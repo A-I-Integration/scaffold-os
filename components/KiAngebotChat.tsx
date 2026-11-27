@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Send } from 'lucide-react'
 import SprachNotiz from '@/components/aufmaß/SprachNotiz'
-import { FELD_LABEL, baueAufmassDaten, fuehreEntwurfZusammen, type AnfrageEntwurf, type KundenTreffer } from '@/lib/ki-anfrage'
+import { FELD_LABEL, baueAufmassDaten, fuehreEntwurfZusammen, beschreibeAenderungen, type AnfrageEntwurf, type KundenTreffer } from '@/lib/ki-anfrage'
 import { baueVorabEingabe } from '@/lib/ki-vorab'
 import { baueDirektAngebot } from '@/lib/ki-angebot-direkt'
 import { erzeugeAngebotPdf } from '@/lib/angebot-pdf'
@@ -97,10 +97,16 @@ export default function KiAngebotChat({ kunde, onFertig }: {
       const j = await r.json()
       if (!j.success) throw new Error(j.error || 'Auslesen fehlgeschlagen.')
       // Weitere Nachricht: nur ergänzen, was sich geändert hat; Handänderungen und die Vorab-Kalkulation bleiben stehen (sie gilt erst nach Neuberechnung wieder)
-      setVerlauf(alle); setEntwurf(fuehreEntwurfZusammen(kiEntwurf, j.entwurf, entwurf)); setKiEntwurf(j.entwurf); setVerworfen(j.verworfen || []); setAbgeleitet(j.abgeleitet || []); setTreffer(j.treffer || [])
+      const zusammen = fuehreEntwurfZusammen(kiEntwurf, j.entwurf, entwurf)
+      const aenderungen = beschreibeAenderungen(entwurf, zusammen)
+      setVerlauf(alle); setEntwurf(zusammen); setKiEntwurf(j.entwurf); setVerworfen(j.verworfen || []); setAbgeleitet(j.abgeleitet || []); setTreffer(j.treffer || [])
       if (!kunde && kundenWahl === 'neu' && j.treffer?.[0]?.art === 'exakt') setKundenWahl(j.treffer[0].kunde.id)
       const e: AnfrageEntwurf = j.entwurf
       const erkannt = [e.kunde && !kunde ? `Kunde ${e.kunde}${e.ansprechpartner ? ` (${e.ansprechpartner})` : ''}` : '', e.leistung, e.strasse || e.ort ? [e.strasse, [e.plz, e.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '', e.flaeche_m2 ? `${e.flaeche_m2} m²` : '', e.arbeitshoehe_m ? `${e.arbeitshoehe_m} m Arbeitshöhe` : '', e.traufhoehe_m ? `${e.traufhoehe_m} m Traufhöhe` : '', e.standzeit_wochen ? `${e.standzeit_wochen} Wochen` : '', e.wunschtermin].filter(Boolean)
+      if (entwurf) { // weitere Nachricht: klar sagen, was sich geändert hat (oder dass nichts erkannt wurde)
+        setNachrichten((n) => [...n, { rolle: 'ki', text: aenderungen.length ? `Geändert: ${aenderungen.join('; ')}. Alles andere bleibt, wie es war.` : 'Aus dieser Nachricht habe ich keine Änderung erkannt. Nenne das Feld und den neuen Wert, zum Beispiel „Festpreis 3.500 €“, „Fläche 25 m²“ oder „Arbeitshöhe 8 m“. Du kannst die Werte auch direkt im Formular unten ändern.' }])
+        return
+      }
       setNachrichten((n) => [...n, { rolle: 'ki', text: `${(j.abgeleitet || []).length ? `Berechnet: ${(j.abgeleitet as string[]).join('; ')}. ` : ''}${erkannt.length ? `Erkannt: ${erkannt.join(' · ')}.` : 'Ich konnte noch keine Angaben erkennen.'}${j.fehlend?.length ? ` Es fehlt noch: ${j.fehlend.join(', ')}. Schreib es einfach dazu.` : ' Die Angaben sind vollständig genug, bitte unten prüfen.'}` }])
     } catch (e: any) { setFehler(e.message) } finally { setLiest(false) }
   }
