@@ -1,0 +1,55 @@
+import { describe, it, expect } from 'vitest'
+import { bruttoVorschau } from '../brutto-vorschau'
+
+const basis = {
+  monat: '2026-11',
+  mitarbeiter: [{ id: 'a', name: 'Alpha, Anna' }, { id: 'b', name: 'Beta, Ben' }, { id: 'c', name: 'Gamma, Gil' }],
+  loehne: { a: [{ stundenlohn: 20, gueltig_ab: '2026-01-01' }, { stundenlohn: 25, gueltig_ab: '2026-11-10' }] },
+  sonder: [], spesenJeMitarbeiter: {}, abwesenheiten: [],
+}
+const buch = (employee_id: string, work_date: string, hours: number) => ({ employee_id, project_id: 'p', work_date, hours })
+
+describe('bruttoVorschau', () => {
+  it('Lohn = Stunden × Satz am Arbeitstag (Verlauf)', () => {
+    const r = bruttoVorschau({ ...basis, buchungen: [buch('a', '2026-11-03', 8), buch('a', '2026-11-12', 8)] })
+    expect(r.zeilen[0]).toMatchObject({ name: 'Alpha, Anna', stunden: 16, lohn: 360, summe: 360 })
+  })
+  it('Stunden ohne Lohn werden nicht mit 0 € verschwiegen', () => {
+    const r = bruttoVorschau({ ...basis, buchungen: [buch('b', '2026-11-03', 5)] })
+    expect(r.zeilen[0]).toMatchObject({ stunden: 5, stundenOhneLohn: 5, lohn: 0 })
+    expect(r.zeilen[0].hinweise.join(' ')).toMatch(/ohne hinterlegten Stundenlohn/)
+  })
+  it('Zulagen zählen, Vorschuss nicht, Eintrag ohne Betrag wird gemeldet', () => {
+    const r = bruttoVorschau({
+      ...basis, buchungen: [buch('a', '2026-11-03', 10)],
+      sonder: [
+        { employee_id: 'a', art: 'zulage', art_label: 'Zulage', betrag: 50 },
+        { employee_id: 'a', art: 'vorschuss', art_label: 'Vorschuss', betrag: 100 },
+        { employee_id: 'a', art: 'gutschein', art_label: 'Gutschein', betrag: null },
+      ],
+    })
+    expect(r.zeilen[0]).toMatchObject({ zulagenSumme: 50, vorschuss: 100, summe: 250 })
+    expect(r.zeilen[0].hinweise.join(' ')).toMatch(/ohne Betrag: Gutschein/)
+  })
+  it('Spesen stehen getrennt und sind nicht in der Summe', () => {
+    const r = bruttoVorschau({ ...basis, buchungen: [buch('a', '2026-11-03', 10)], spesenJeMitarbeiter: { a: 28 } })
+    expect(r.zeilen[0]).toMatchObject({ spesen: 28, summe: 200 })
+  })
+  it('Abwesenheiten als Kalendertage im Monat, nicht bewertet; abgelehnte Urlaube zählen nicht', () => {
+    const r = bruttoVorschau({
+      ...basis, buchungen: [],
+      abwesenheiten: [
+        { employee_id: 'c', start_date: '2026-10-29', end_date: '2026-11-02', type: 'vacation', status: 'approved' },
+        { employee_id: 'c', start_date: '2026-11-10', end_date: '2026-11-11', type: 'vacation', status: 'rejected' },
+        { employee_id: 'c', start_date: '2026-11-20', end_date: '2026-11-20', type: 'sick', status: 'pending' },
+      ],
+    })
+    expect(r.zeilen[0].abwesenheiten).toEqual([{ art: 'Urlaub', tage: 2 }, { art: 'Krank', tage: 1 }])
+    expect(r.zeilen[0].summe).toBe(0)
+  })
+  it('Mitarbeiter ohne jede Daten fehlen, Hinweise nennen die Grenzen', () => {
+    const r = bruttoVorschau({ ...basis, buchungen: [buch('a', '2026-11-03', 1)] })
+    expect(r.zeilen).toHaveLength(1)
+    expect(r.hinweise.join(' ')).toMatch(/Keine Lohnabrechnung/)
+  })
+})
