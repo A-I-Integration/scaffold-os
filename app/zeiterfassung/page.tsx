@@ -1,5 +1,7 @@
 'use client';
 
+import SteuerberaterPaket from '@/components/SteuerberaterPaket';
+import { stundenCsv } from '@/lib/steuerberater-paket';
 import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { workdaysInMonth, BREAK_RULE_TEXT } from '@/lib/worktime';
@@ -309,29 +311,8 @@ export default function ZeiterfassungPage() {
   // Personalnummer: stabiles Kürzel aus der Mitarbeiter-ID (erste 8 Zeichen),
   // bis ein echtes Personalnummern-Feld an den Stammdaten eingeführt wird.
   function exportDatev() {
-    const zq = (s: string) => `"${(s || '').replace(/"/g, '""')}"`;
-    const zahl = (n: number) => String(n).replace('.', ',');
-    const fmtDatev = (d: string) => {
-      const dt = new Date(d + 'T00:00:00');
-      const p = (x: number) => String(x).padStart(2, '0');
-      return `${p(dt.getDate())}.${p(dt.getMonth() + 1)}.${dt.getFullYear()}`;
-    };
-    const lines: string[] = ['Personalnummer;Nachname;Vorname;Datum;Stunden;Bemerkung'];
-
-    for (const emp of employees) {
-      const es = entriesBy[emp.id] || [];
-      if (es.length === 0) continue;
-      const pnr = String(emp.id).replace(/-/g, '').slice(0, 8).toUpperCase();
-      for (const e of es) {
-        if (!e.hours) continue; // laufende (null) und leere (0 h) Einträge nicht exportieren
-        lines.push([
-          zq(pnr), zq(emp.last_name || ''), zq(emp.first_name || ''),
-          fmtDatev(e.work_date), zahl(e.hours), zq(e.note || ''),
-        ].join(';'));
-      }
-    }
-
-    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const { csv } = stundenCsv(employees, entriesBy);
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `datev_lohn_${month}.csv`;
@@ -473,6 +454,8 @@ export default function ZeiterfassungPage() {
           </button>
         </div>
       </div>
+
+      <SteuerberaterPaket monat={month} />
 
       {msg && (
         <div className={`rounded-xl p-3 text-sm mb-4 ${msg.startsWith('✅') ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-red-50 border border-red-200 text-red-700'}`}>
