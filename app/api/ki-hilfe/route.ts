@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
 
     const rolle = r.role as Rolle
     const treffer = sucheEintraege(frage, rolle, 5)
-    if (treffer.length === 0) return NextResponse.json({ success: true, antwort: KEINE_ANTWORT, links: [], gefunden: false })
+    if (treffer.length === 0) return NextResponse.json({ success: true, antwort: KEINE_ANTWORT, links: [], gefunden: false, oeffnen: null })
 
     const apiKey = process.env.KI_API_KEY
     if (!apiKey) return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 })
@@ -57,6 +57,6 @@ export async function POST(req: NextRequest) {
     const raw = (await kiRes.json()).choices?.[0]?.message?.content?.trim()
     let roh: unknown
     try { roh = JSON.parse(raw) } catch { return NextResponse.json({ success: false, error: 'Die Antwort war nicht lesbar. Bitte noch einmal versuchen.' }, { status: 502 }) }
-    return NextResponse.json({ success: true, ...pruefeHilfeAntwort(roh, quellen, rolle) }, { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json({ success: true, ...pruefeHilfeAntwort(roh, quellen, rolle, frage) }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) { return serverErrorResponse(err, 'ki-hilfe POST') }
 }

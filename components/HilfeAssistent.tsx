@@ -3,10 +3,12 @@
 // Hilfe-Assistent: schwebender „?“-Knopf in der ganzen App. Antwortet nur aus der Wissensbasis (lib/hilfe-wissen).
 import { useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { HelpCircle, X } from 'lucide-react'
 import KiHinweis from '@/components/KiHinweis'
 
 export default function HilfeAssistent() {
+  const router = useRouter()
   const [offen, setOffen] = useState(false)
   const [frage, setFrage] = useState('')
   const [laedt, setLaedt] = useState(false)
@@ -22,6 +24,8 @@ export default function HilfeAssistent() {
       const j = await r.json().catch(() => ({}))
       if (!j.success) { setFehler(j.error || 'Die Hilfe ist gerade nicht erreichbar.'); return }
       setA({ frage: f, antwort: j.antwort, links: j.links || [] }); setFrage('')
+      // Eindeutige „Wo …“-Frage: Seite sofort öffnen (die Leiste geht dabei zu, damit man die Seite sieht)
+      if (typeof j.oeffnen === 'string' && j.oeffnen.startsWith('/')) { setOffen(false); router.push(j.oeffnen) }
     } catch { setFehler('Keine Verbindung. Bitte noch einmal versuchen.') }
     finally { setLaedt(false) }
   }
