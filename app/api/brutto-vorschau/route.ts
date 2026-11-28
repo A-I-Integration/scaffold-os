@@ -1,0 +1,63 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
+import { leseAlleZeilen } from '@/lib/zeit-validierung';
+import { monatsGrenzen, type ZeitBuchung } from '@/lib/stundenzettel';
+import type { Stundenlohn } from '@/lib/stundenlohn';
+import { verteileSpesen } from '@/lib/spesen-zentral';
+import { ladeSpesenTage } from '@/lib/spesen-server';
+import { SONDERZAHLUNG_LABEL } from '@/lib/konditionen';
+import { bruttoVorschau } from '@/lib/brutto-vorschau';
+
+// ============================================================
+// SCAFFOLD OS – Brutto-Vorschau (nur Chef): GET ?monat=JJJJ-MM
+// Keine Lohnabrechnung. Siehe lib/brutto-vorschau.ts.
+// ============================================================
+
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
+
+export async function GET(req: NextRequest) {
+  const rolle = await pruefeRolle(['admin']);
+  if (!rolle.ok) return rolle.response;
+  const monat = new URL(req.url).searchParams.get('monat') || '';
+  const g = monatsGrenzen(monat);
+  if (!g) return NextResponse.json({ success: false, error: 'monat im Format JJJJ-MM erforderlich' }, { status: 400 });
+  try {
+    const lies = async (pfad: string, pflicht = true) => {
+      const r = await fetch(`${url}/rest/v1/${pfad}`, { headers });
+      if (!r.ok) { if (pflicht) throw new Error(await r.text()); return null; }
+      return r.json();
+    };
+    const buchungsUrl = (sp: string) => `${url}/rest/v1/time_entries?select=${sp}&work_date=gte.${g.von}&work_date=lte.${g.bis}&order=work_date.asc`;
+    let buchungen: ZeitBuchung[];
+    try { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours,spesen_euro'), headers); }
+    catch { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours'), headers); }
+
+    const [emp, wages, sonder, abw] = await Promise.all([
+      lies('employees?select=id,first_name,last_name&order=last_name.asc,first_name.asc'),
+      lies('employee_wages?select=employee_id,stundenlohn,gueltig_ab'),
+      lies(`employee_sonderzahlungen?monat=eq.${monat}&select=employee_id,art,bezeichnung,betrag`, false),
+      lies(`absences?end_date=gte.${g.von}&start_date=lte.${g.bis}&select=employee_id,start_date,end_date,type,status`, false),
+    ]);
+    const loehne: Record<string, Pick<Stundenlohn, 'stundenlohn' | 'gueltig_ab'>[]> = {};
+    for (const l of wages as any[]) (loehne[l.employee_id] ??= []).push({ stundenlohn: Number(l.stundenlohn), gueltig_ab: l.gueltig_ab });
+
+    const { tage: spesenTage } = await ladeSpesenTage(g.von, g.bis);
+    const sv = verteileSpesen(buchungen, spesenTage);
+    const spesenJe: Record<string, number> = {};
+    buchungen.forEach((b, i) => { const t = sv.jeBuchung[i]; if (t > 0) spesenJe[b.employee_id] = (spesenJe[b.employee_id] || 0) + t; });
+
+    const erg = bruttoVorschau({
+      monat,
+      mitarbeiter: (emp as any[]).map((m) => ({ id: m.id, name: `${m.last_name}, ${m.first_name}`.trim() })),
+      buchungen, loehne,
+      sonder: ((sonder || []) as any[]).map((s) => ({ employee_id: s.employee_id, art: s.art, art_label: SONDERZAHLUNG_LABEL[s.art] || s.art, bezeichnung: s.bezeichnung, betrag: s.betrag == null ? null : Number(s.betrag) })),
+      spesenJeMitarbeiter: spesenJe,
+      abwesenheiten: (abw || []) as any[],
+    });
+    return NextResponse.json({ success: true, monat, ...erg });
+  } catch (err) {
+    return serverErrorResponse(err, 'brutto-vorschau/GET');
+  }
+}

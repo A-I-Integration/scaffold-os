@@ -1,5 +1,6 @@
 'use client';
 
+import BruttoVorschau from './BruttoVorschau';
 import { useCallback, useEffect, useState } from 'react';
 import StundenlohnBlock from '@/components/StundenlohnBlock';
 import UrlaubskontoKarte from '@/components/UrlaubskontoKarte';
@@ -89,6 +90,7 @@ export default function PersonalKonditionen({ employees }: { employees: Ma[] }) 
   return (
     <div className="space-y-6" data-testid="personal-konditionen">
       <BetriebskalenderBlock />
+      <BruttoVorschau />
       <LohnMonatsUebersicht />
       <section className={kasten}>
         <h2 className="text-lg font-semibold">💶 Lohn & Konditionen</h2>
