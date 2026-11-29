@@ -52,6 +52,10 @@ export interface PlanImport {
   dachneigungGrad?: number
   /** Pultdach: Himmelsrichtung der niedrigen Seite (Traufe), aus den Ost-/Westansichten bzw. Nord-/Südansichten; fehlt, wenn nicht eindeutig lesbar */
   pultNiedrigeRichtung?: Himmelsrichtung
+  /** Dachkante je Ansicht, aus dem Bild gelesen (Silhouette, Höhenbezug über die Koten-Dreiecke); Vorschlag */
+  dachLinien?: import('./dachlinie-aus-ansichten').DachLinieAnsicht[]
+  /** Niedrige Seite laut Dachlinien im Bild; weicht sie von `pultNiedrigeRichtung` (Höhenmarken) ab, widersprechen sich die Quellen */
+  pultRichtungBild?: Himmelsrichtung
   /** Terrassen/Balkone, die an ein Geschoss grenzen (Lage in Metern in der Basis von `umriss`) */
   terrassen?: PlanTerrasse[]
   /** Hanglage: tiefste Geländekote je Ansicht (freiliegendes Untergeschoss auf der Talseite), aus den Ansichten; leer ohne nennenswerten Abfall */
@@ -230,6 +234,18 @@ export async function planLesen(datei: File): Promise<PlanImport | null> {
           const linien = await gelaendeLinienAusAnsichten(q, nr, texte, fl, ms, (() => { const hg = r.geschosse.find((g) => g.ebene === r.hauptEbene) ?? r.geschosse[0]; return [hg.laengeM, hg.breiteM] })())
           if (linien.length) r.gelaendeLinien = linien
         } catch { /* Geländelinie ist ein Vorschlag: ohne sie bleibt der Import wie bisher */ }
+        try {
+          // Dachkante aus dem Bild der Ansichten (nur bei Pultdach mit Traufe und First): Gegenprobe zu den Höhenmarken
+          if (r.dachform === 'Pultdach' && r.traufKoteM !== undefined && r.firstKoteM !== undefined) {
+            const { dachLinienAusAnsichten, niedrigeRichtungAusDachlinien } = await import('./dachlinie-aus-ansichten')
+            const dl = await dachLinienAusAnsichten(q, nr, texte, fl, ms, (() => { const hg = r.geschosse.find((g) => g.ebene === r.hauptEbene) ?? r.geschosse[0]; return [hg.laengeM, hg.breiteM] })(), r.traufKoteM, r.firstKoteM)
+            if (dl.length) {
+              r.dachLinien = dl
+              const rb = niedrigeRichtungAusDachlinien(dl, r.traufKoteM, r.firstKoteM)
+              if (rb) { r.pultRichtungBild = rb; if (!r.pultNiedrigeRichtung) r.pultNiedrigeRichtung = rb }
+            }
+          }
+        } catch { /* Dachlinie ist ein Vorschlag: ohne sie bleibt der Import wie bisher */ }
         return r
       }
     }
