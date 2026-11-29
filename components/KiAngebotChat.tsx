@@ -254,6 +254,9 @@ export default function KiAngebotChat({ kunde, onFertig }: {
 
   return (
     <div className="space-y-4" data-testid="ki-angebot-chat">
+      <p className="rounded-lg bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f]" data-testid="ki-angebot-ki-hinweis">
+        🤖 Du schreibst mit einer KI, nicht mit einer Person. Sie liest deine Angaben und kann sich irren. Bitte prüfe den Entwurf, bevor du ihn speicherst oder versendest.
+      </p>
       <div className="space-y-2 rounded-2xl border border-black/10 bg-white p-4 max-h-[420px] overflow-y-auto" data-testid="ki-verlauf">
         {nachrichten.map((m, i) => (
           <div key={i} className={`flex ${m.rolle === 'du' ? 'justify-end' : 'justify-start'}`}>
