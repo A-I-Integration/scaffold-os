@@ -6,10 +6,10 @@ import type { LbErgebnis, LbFund } from '@/lib/lb-einlesen';
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad';
 
 // ============================================================
-// SCAFFOLD OS – LB (Leistungsbeschreibung/-verzeichnis) hochladen
+// SCAFFOLD OS – LV (Leistungsverzeichnis) hochladen
 // Datei → /api/lb-einlesen → Vorschau mit Fundstelle → Nutzer wählt aus →
 // Übernahme in Aufmaß (Schritt 2) und/oder direkt ins CAD.
-// Nur wörtlich im LB stehende Werte; gerechnete Werte sind nicht vorausgewählt.
+// Nur wörtlich im LV stehende Werte; gerechnete Werte sind nicht vorausgewählt.
 // ============================================================
 
 const SCHRITT2_FELDER = ['laenge', 'breite', 'hoehe', 'traufhoehe', 'dachform'] as const;
@@ -52,7 +52,7 @@ export default function LbImport({ onKlassen }: { onKlassen?: (k: { lastklasse?:
     const feld = feldVonLabel as LbFund['feld'];
     const zahlen = parseFloat(anzeige.replace(/\./g, '').replace(',', '.'));
     const wert: number | string = ['lastklasse'].includes(feld) ? Number(anzeige.replace(/\D/g, '')) : Number.isFinite(zahlen) && !/^W\d/i.test(anzeige) && feld !== 'dachform' ? zahlen : anzeige;
-    setFunde((alt) => [...alt, { feld, label, wert, anzeige, fundstelle: 'vom Nutzer gewählt (LB nennt mehrere Werte)', zitat: '' }]);
+    setFunde((alt) => [...alt, { feld, label, wert, anzeige, fundstelle: 'vom Nutzer gewählt (LV nennt mehrere Werte)', zitat: '' }]);
     setAn((a) => ({ ...a, [funde.length]: true }));
     setErg((e) => (e ? { ...e, uneindeutig: e.uneindeutig.filter((u) => u.label !== label) } : e));
   }
@@ -94,7 +94,7 @@ export default function LbImport({ onKlassen }: { onKlassen?: (k: { lastklasse?:
     const s2 = inAufmassSchreiben();
     const r = aufmassZuCad({ step2: s2, step3: {}, kiResult: null, planImport: null });
     if (!r.ok || !r.building) {
-      setHinweis(`Für das CAD fehlen noch: ${r.fehlend.join(', ')}. Die gefundenen Werte sind im Aufmaß übernommen – fehlende Maße bitte in Schritt 2 ergänzen (sie stehen nicht im LB und werden nicht geraten).`);
+      setHinweis(`Für das CAD fehlen noch: ${r.fehlend.join(', ')}. Die gefundenen Werte sind im Aufmaß übernommen – fehlende Maße bitte in Schritt 2 ergänzen (sie stehen nicht im LV und werden nicht geraten).`);
       return;
     }
     try {
@@ -105,13 +105,13 @@ export default function LbImport({ onKlassen }: { onKlassen?: (k: { lastklasse?:
 
   return (
     <div className="rounded-xl border border-black/10 p-6 bg-black/5">
-      <h3 className="text-lg font-bold text-[#1d1d1f] mb-2">Leistungsbeschreibung (LB) einlesen</h3>
+      <h3 className="text-lg font-bold text-[#1d1d1f] mb-2">Leistungsverzeichnis (LV) einlesen</h3>
       <p className="text-sm text-[#86868b] mb-4">
-        PDF (Text oder Scan), GAEB (X83/X84/XML) oder Excel hochladen. Übernommen wird nur, was im LB ausdrücklich steht – mit Fundstelle.
+        PDF (Text oder Scan), GAEB (X83/X84/XML) oder Excel hochladen. Übernommen wird nur, was im LV ausdrücklich steht – mit Fundstelle.
         Was fehlt (z. B. Gebäudetiefe), bleibt leer und wird nicht geraten.
       </p>
       <input type="file" accept=".pdf,.x83,.x84,.x81,.d83,.d84,.xml,.xlsx,.xls,.xlsm" onChange={hochladen} disabled={laedt} className="text-sm" />
-      {laedt && <p className="text-sm mt-3">LB wird gelesen …</p>}
+      {laedt && <p className="text-sm mt-3">LV wird gelesen …</p>}
       {fehler && <p className="text-sm mt-3 text-red-600">{fehler}</p>}
 
       {erg && (
@@ -125,17 +125,17 @@ export default function LbImport({ onKlassen }: { onKlassen?: (k: { lastklasse?:
                 <label key={i} className="flex gap-3 items-start text-sm bg-white rounded-lg p-3 border border-black/10">
                   <input type="checkbox" checked={!!an[i]} onChange={(e) => setAn((a) => ({ ...a, [i]: e.target.checked }))} className="mt-1" />
                   <span>
-                    <b>{f.label}: {f.anzeige}</b>{f.abgeleitet ? ' – gerechnet, nicht im LB genannt' : ''}
+                    <b>{f.label}: {f.anzeige}</b>{f.abgeleitet ? ' – gerechnet, nicht im LV genannt' : ''}
                     <br /><span className="text-xs text-[#86868b]">{f.fundstelle}{f.zitat ? ` · „${f.zitat}“` : ''}</span>
                   </span>
                 </label>
               ))}
             </div>
-          ) : <p className="text-sm">Im LB wurden keine übernehmbaren Maße oder Klassen gefunden.</p>}
+          ) : <p className="text-sm">Im LV wurden keine übernehmbaren Maße oder Klassen gefunden.</p>}
 
           {erg.uneindeutig.map((u) => (
             <div key={u.label} className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-3">
-              <b>{u.label}</b>: Das LB nennt mehrere Werte – welcher gilt?
+              <b>{u.label}</b>: Das LV nennt mehrere Werte – welcher gilt?
               <div className="flex flex-wrap gap-2 mt-2">
                 {u.werte.map((w) => (
                   <button key={w} type="button" onClick={() => waehleUneindeutig(u.label, w, FELD_VON_LABEL[u.label] || '')} disabled={!FELD_VON_LABEL[u.label]}
@@ -146,12 +146,12 @@ export default function LbImport({ onKlassen }: { onKlassen?: (k: { lastklasse?:
           ))}
 
           {erg.nichtGefunden.length > 0 && (
-            <p className="text-sm text-[#86868b]">Nicht im LB gefunden: {erg.nichtGefunden.join(', ')}.</p>
+            <p className="text-sm text-[#86868b]">Nicht im LV gefunden: {erg.nichtGefunden.join(', ')}.</p>
           )}
 
           {erg.positionen.length > 0 && (
             <details className="text-sm">
-              <summary className="cursor-pointer">{erg.positionen.length} Position(en) mit Menge im LB (nur zur Kontrolle)</summary>
+              <summary className="cursor-pointer">{erg.positionen.length} Position(en) mit Menge im LV (nur zur Kontrolle)</summary>
               <ul className="mt-2 space-y-1">
                 {erg.positionen.slice(0, 40).map((p, i) => (
                   <li key={i}>{p.nr} · {p.text} · {p.menge.toLocaleString('de-DE')} {p.einheit}</li>
