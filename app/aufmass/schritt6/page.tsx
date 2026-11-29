@@ -2,7 +2,7 @@
 
 import { adresseMitLand } from '@/lib/land';
 import { zahlAusEingabe } from '@/lib/zahl-eingabe';
-import { berechneAngebot } from '@/lib/schlussrechnung';
+import { berechneAngebot, gueltigeZusatzpositionen, type ZusatzPosition } from '@/lib/schlussrechnung';
 import { dauerTage, dauerText } from '@/lib/projektdauer';
 import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
 import { angebotsVorbelegung, fahrtSatz, fahrtBetrag, fahrtText, type KundenPreis } from '@/lib/kunden-preis';
@@ -142,6 +142,8 @@ function Schritt6Content() {
     fahrt: { aktiv: false, km: '', satzProKm: '' },
     // Gerüstergänzungen fürs Aufmaßblatt (Stück/lfm) – fließen NICHT in den Angebotspreis
     zulagen: [] as { bezeichnung: string; einheit: 'Stk' | 'lfm'; menge: string }[],
+    // Freie Zusatzpositionen (Schutzgitter, Material, Werkzeug, Baustellentoilette …): gehen in den Angebotspreis, ins PDF und in die Rechnung
+    zusatz: [] as ZusatzPosition[],
   });
 
   // NEU (Phase 30): Preisbasis wählbar – KI-Kalkulation oder Festpreis pro m².
@@ -192,7 +194,7 @@ function Schritt6Content() {
       kiResult: kiResult ?? null, preisModus, festpreisProM2, pauschale, anpassungen: anpassungen as any,
       kranAktiv, kranTage, kranTagessatz,
     });
-    return { basis: r.basis, mieteBetrag: r.mieteBetrag, nachtragBetrag: r.nachtragBetrag, statikBetrag: r.statikBetrag, kranBetrag: r.kranBetrag, kranTage, kranTagessatz, kranAktiv, fahrtBetrag: r.fahrtBetrag, rabattBetrag: r.rabattBetrag, endpreis: r.endpreis, skontoBetrag: r.skontoBetrag };
+    return { basis: r.basis, mieteBetrag: r.mieteBetrag, nachtragBetrag: r.nachtragBetrag, statikBetrag: r.statikBetrag, kranBetrag: r.kranBetrag, kranTage, kranTagessatz, kranAktiv, fahrtBetrag: r.fahrtBetrag, rabattBetrag: r.rabattBetrag, zusatzBetrag: r.zusatzBetrag, endpreis: r.endpreis, skontoBetrag: r.skontoBetrag };
   }
   const eur = (n: number) => n.toFixed(2) + ' €';
 
@@ -990,6 +992,7 @@ function Schritt6Content() {
     if (anpassungen.statik?.aktiv && ang.statikBetrag > 0) {
       positions.push({ bezeichnung: anpassungen.statik.text?.trim() || 'Statik (Fremdleistung)', menge: 1, einheit: 'Pauschale', einzelpreis: ang.statikBetrag });
     }
+    for (const z of gueltigeZusatzpositionen(anpassungen.zusatz)) positions.push(z);
     if (anpassungen.rabatt.aktiv && ang.rabattBetrag > 0) {
       positions.push({ bezeichnung: 'Sonderrabatt', menge: 1, einheit: 'Pauschale', einzelpreis: -ang.rabattBetrag });
     }
@@ -1707,6 +1710,35 @@ function Schritt6Content() {
                     )}
                   </div>
 
+                  {/* ─── Zusätzliche Positionen (Schutzgitter, Material, Werkzeug, Baustellentoilette …) ─── */}
+                  <div className="bg-black/10/40 rounded-xl p-3 mb-4" data-testid="zusatz-positionen">
+                    <p className="text-sm font-semibold text-[#1d1d1f]">Zusätzliche Positionen</p>
+                    <p className="text-xs text-[#86868b] mb-2">z. B. Schutzgitter, Material, Werkzeug, Baustellentoilette. Jede Zeile steht einzeln im Angebot und auf der Rechnung (netto).</p>
+                    {leistungskatalog.length > 0 && (
+                      <select value="" aria-label="Zusatzposition aus Leistungskatalog" onChange={(e) => { const k = leistungskatalog.find((x) => x.id === e.target.value); if (k) setAnpassungen((p) => ({ ...p, zusatz: [...(p.zusatz ?? []), { bezeichnung: k.bezeichnung, einheit: k.einheit, menge: '1', einzelpreis: k.preis === null ? '' : String(k.preis).replace('.', ',') }] })); }} className="mb-2 w-full px-3 py-2 border rounded-xl text-sm bg-white">
+                        <option value="">Aus Leistungskatalog hinzufügen …</option>
+                        {leistungskatalog.map((k) => <option key={k.id} value={k.id}>{k.bezeichnung} ({k.einheit}{k.preis !== null ? `, ${k.preis.toFixed(2).replace('.', ',')} €` : ', Preis eintragen'})</option>)}
+                      </select>
+                    )}
+                    {(anpassungen.zusatz ?? []).map((z, i) => {
+                      const set = (feld: keyof ZusatzPosition, wert: string) => setAnpassungen((p) => ({ ...p, zusatz: (p.zusatz ?? []).map((x, j) => (j === i ? { ...x, [feld]: wert } : x)) }));
+                      const vollstaendig = gueltigeZusatzpositionen([z]).length === 1;
+                      return (
+                        <div key={i} className="mb-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <input value={z.bezeichnung} onChange={(e) => set('bezeichnung', e.target.value)} placeholder="Bezeichnung" aria-label="Bezeichnung" className="min-w-0 flex-1 rounded-md border border-black/10 bg-white px-2 py-1.5 text-xs" />
+                            <input value={z.menge} onChange={(e) => set('menge', e.target.value)} placeholder="Menge" aria-label="Menge" inputMode="decimal" className="w-14 rounded-md border border-black/10 bg-white px-2 py-1.5 text-xs" />
+                            <input value={z.einheit} onChange={(e) => set('einheit', e.target.value)} placeholder="Einheit" aria-label="Einheit" className="w-16 rounded-md border border-black/10 bg-white px-2 py-1.5 text-xs" />
+                            <input value={z.einzelpreis} onChange={(e) => set('einzelpreis', e.target.value)} placeholder="€ netto" aria-label="Einzelpreis netto" inputMode="decimal" className="w-20 rounded-md border border-black/10 bg-white px-2 py-1.5 text-xs" />
+                            <button type="button" aria-label="Position entfernen" onClick={() => setAnpassungen((p) => ({ ...p, zusatz: (p.zusatz ?? []).filter((_, j) => j !== i) }))} className="px-1.5 text-sm text-[#86868b] hover:text-red-600">✕</button>
+                          </div>
+                          {!vollstaendig && (z.bezeichnung || z.menge || z.einzelpreis) && <p className="text-[11px] text-amber-700">Wird erst berücksichtigt, wenn Bezeichnung, Menge und Preis ausgefüllt sind.</p>}
+                        </div>
+                      );
+                    })}
+                    <button type="button" onClick={() => setAnpassungen((p) => ({ ...p, zusatz: [...(p.zusatz ?? []), { bezeichnung: '', einheit: 'Stk', menge: '1', einzelpreis: '' }] }))} className="text-xs font-semibold text-[#e8590c] hover:underline">+ Position hinzufügen</button>
+                  </div>
+
                   {/* ─── Sonderrabatt ─── */}
                   <div className="bg-black/10/40 rounded-xl p-3 mb-4">
                     <div className="flex items-center justify-between">
@@ -1736,6 +1768,7 @@ function Schritt6Content() {
                     {a.mieteBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>+ Mietverlängerung</span><span className="text-[#1d1d1f]">{eur(a.mieteBetrag)}</span></div>}
                     {a.nachtragBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>+ Nachtrag</span><span className="text-[#1d1d1f]">{eur(a.nachtragBetrag)}</span></div>}
                     {a.statikBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>+ Statik (Fremdleistung)</span><span className="text-[#1d1d1f]">{eur(a.statikBetrag)}</span></div>}
+                    {gueltigeZusatzpositionen(anpassungen.zusatz).map((z, i) => <div key={'zs' + i} className="flex justify-between text-[#86868b]"><span>+ {z.bezeichnung} ({z.menge.toLocaleString('de-DE')} {z.einheit})</span><span className="text-[#1d1d1f]">{eur(z.menge * z.einzelpreis)}</span></div>)}
                     {a.rabattBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>− Sonderrabatt</span><span className="text-red-600">−{eur(a.rabattBetrag)}</span></div>}
                     <div className="border-t border-black/10 pt-2 flex justify-between font-bold text-base">
                       <span className="text-[#e8590c]">Endpreis</span>

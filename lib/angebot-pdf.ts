@@ -4,6 +4,7 @@ import { adresseMitLand } from '@/lib/land';
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme';
 import { zeichneProjektnummer } from '@/lib/invoice-pdf';
 import { fahrtText } from '@/lib/kunden-preis';
+import { gueltigeZusatzpositionen } from '@/lib/schlussrechnung';
 import { passeBildEin, type GeladenesBild } from '@/lib/angebot-3d-ansicht';
 import { gewerkeVonStep1 } from '@/lib/aufmass-projekt-session';
 import type { KIAnalysis } from '@/types/scaffold';
@@ -92,7 +93,7 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   // Kunden-PDF – sie bleibt auf dem Bildschirm. Im PDF gilt nur der Angebotspreis laut gewählter Preisbasis.
   let cy = finalY - 14;
   // NEU: Angebot-Anpassungen (Skonto, Mietverlängerung, Nachtrag, Sonderrabatt)
-    const hatAnpassungen = anpassungen.skonto || anpassungen.miete.aktiv || anpassungen.nachtrag.aktiv || anpassungen.statik?.aktiv || anpassungen.rabatt.aktiv || ang.fahrtBetrag > 0 || preisModus !== 'ki';
+    const hatAnpassungen = anpassungen.skonto || anpassungen.miete.aktiv || anpassungen.nachtrag.aktiv || anpassungen.statik?.aktiv || anpassungen.rabatt.aktiv || ang.fahrtBetrag > 0 || (ang.zusatzBetrag ?? 0) !== 0 || preisModus !== 'ki';
   {
     cy += 22;
     if (cy > 235) { doc.addPage(); cy = 30; } // Platz-Sicherung bei langen Materiallisten
@@ -117,6 +118,11 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
     if (anpassungen.statik?.aktiv && ang.statikBetrag > 0) {
       doc.text(`${(anpassungen.statik.text || 'Statik (Fremdleistung)').slice(0, 34)}`, 116, cy);
       doc.text('+' + ang.statikBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
+    }
+    for (const z of gueltigeZusatzpositionen(anpassungen.zusatz)) {
+      if (cy > 270) { doc.addPage(); cy = 30; doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105); }
+      doc.text(`${z.bezeichnung} (${z.menge.toLocaleString('de-DE')} ${z.einheit})`.slice(0, 40), 116, cy);
+      doc.text('+' + (Math.round(z.menge * z.einzelpreis * 100) / 100).toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
     }
     if (anpassungen.rabatt.aktiv && ang.rabattBetrag > 0) {
       doc.text('Sonderrabatt', 116, cy);

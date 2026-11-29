@@ -25,6 +25,23 @@ export interface AnpassungenLike {
   /** Fahrt nach Kilometern (km × Satz) – nur zusammen mit festem Preis, siehe lib/kunden-preis.ts */
   fahrt?: FahrtEingabe;
   skonto?: boolean;
+  /** Freie Zusatzpositionen (z. B. Schutzgitter, Material, Werkzeug, Baustellentoilette): Menge × Einzelpreis netto, je Zeile */
+  zusatz?: ZusatzPosition[];
+}
+
+export interface ZusatzPosition { bezeichnung: string; einheit: string; menge: string; einzelpreis: string }
+
+/** Nur vollständige Zeilen zählen: Bezeichnung, Menge > 0 und ein Preis (0 ist erlaubt, z. B. „inklusive“). */
+export function gueltigeZusatzpositionen(z: ZusatzPosition[] | undefined): RechnungsPosition[] {
+  const out: RechnungsPosition[] = []
+  for (const x of Array.isArray(z) ? z : []) {
+    const bez = String(x?.bezeichnung ?? '').trim()
+    const menge = zahlAusEingabe(String(x?.menge ?? ''))
+    const hatPreis = String(x?.einzelpreis ?? '').trim() !== ''
+    if (!bez || !(menge > 0) || !hatPreis) continue
+    out.push({ bezeichnung: bez, menge: Math.round(menge * 100) / 100, einheit: String(x?.einheit ?? '').trim() || 'Stk', einzelpreis: Math.round(zahlAusEingabe(String(x.einzelpreis)) * 100) / 100 })
+  }
+  return out
 }
 
 export interface RechnungsEingabe {
@@ -60,7 +77,8 @@ export function berechneAngebotBetraege(e: RechnungsEingabe) {
   const kranBetrag = e.kranAktiv ? runde(e.kranTagessatz * e.kranTage) : 0;
   // Fahrt nach km gibt es nur zusammen mit festem Preis (bei der Kalkulation steckt der Transport schon im Preis)
   const fahrt = e.preisModus === 'ki' ? 0 : fahrtBetrag(a.fahrt);
-  return { flaeche, basis, mieteBetrag, nachtragBetrag, statikBetrag, rabattBetrag, kranBetrag, fahrtBetrag: fahrt };
+  const zusatzBetrag = runde(gueltigeZusatzpositionen(a.zusatz).reduce((x, p) => x + p.menge * p.einzelpreis, 0));
+  return { flaeche, basis, mieteBetrag, nachtragBetrag, statikBetrag, rabattBetrag, kranBetrag, fahrtBetrag: fahrt, zusatzBetrag };
 }
 
 /**
@@ -69,7 +87,7 @@ export function berechneAngebotBetraege(e: RechnungsEingabe) {
  */
 export function berechneAngebot(e: RechnungsEingabe) {
   const b = berechneAngebotBetraege(e);
-  const endpreis = Math.max(0, b.basis + b.mieteBetrag + b.nachtragBetrag + b.statikBetrag + b.kranBetrag + b.fahrtBetrag - b.rabattBetrag);
+  const endpreis = Math.max(0, b.basis + b.mieteBetrag + b.nachtragBetrag + b.statikBetrag + b.kranBetrag + b.fahrtBetrag + b.zusatzBetrag - b.rabattBetrag);
   const skontoBetrag = e.anpassungen?.skonto ? endpreis * 0.02 : 0;
   return { ...b, endpreis, skontoBetrag };
 }
@@ -121,6 +139,7 @@ export function baueRechnungsPositionen(args: {
   if (a.statik?.aktiv && b.statikBetrag > 0) {
     pos.push({ bezeichnung: a.statik.text?.trim() || 'Statik (Fremdleistung)', menge: 1, einheit: 'Pauschale', einzelpreis: b.statikBetrag });
   }
+  for (const z of gueltigeZusatzpositionen(a.zusatz)) pos.push(z);
   for (const n of args.nachtraege ?? []) {
     for (const p of nachtragPositionen(n)) pos.push(p);
   }
