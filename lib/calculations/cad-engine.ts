@@ -250,6 +250,8 @@ export interface BuildingParams {
   geruestNurKanten?: number[]
   /** Intern (Unterbau am Keller-Block): Geländehöhe in den Szenen-Koordinaten dieses Umrisses statt der Fläche aus geruestOptionen */
   gelaendeUeberschreibung?: (x: number, z: number) => number
+  /** Intern (Unterbau am Keller-Block): Lagenraster so legen, dass der oberste Belag genau auf dieser Höhe liegt (statt am tiefsten Geländepunkt zu beginnen) */
+  belagObergrenzeM?: number
   /** Umriss des Untergeschosses aus dem Plan (Plan-Basis, wie `umriss`); im Umriss-Modus als Holzfassade unter dem Erdgeschoss gezeichnet */
   untergeschoss?: UmrissPunkt[]
   /** Szenen-Koordinaten des Untergeschosses (vom Umriss-Modus berechnet) */
@@ -2712,9 +2714,9 @@ function generiereUmrissModell(
   }
   if (!hangU) { const h = hangIgnoriert(gebaeude.geruestOptionen); if (h) warnings.push(h) }
   rasterU = hangU
-  if (hangU && system && rinneRegelUmriss) {
+  if (hangU && system && (rinneRegelUmriss || gebaeude.belagObergrenzeM !== undefined)) {
     // Pultdach: das Raster richtet sich nach der niedrigen Dachkante (Traufe): dort endet der oberste Belag genau 1 m darunter; die hohe Seite steigt nicht über dieses Raster hinaus
-    const ok = pultNeu ? building.eavesHeightM - BELAG_UNTER_DACHKANTE_PULT_M : obererBelagZielU
+    const ok = gebaeude.belagObergrenzeM !== undefined ? gebaeude.belagObergrenzeM : pultNeu ? building.eavesHeightM - BELAG_UNTER_DACHKANTE_PULT_M : obererBelagZielU
     const n0 = Math.max(1, Math.ceil((ok - hangU) / system.rasterHoeheM - 1e-6))
     rasterU = Math.round((ok - n0 * system.rasterHoeheM) * 100) / 100
   }
@@ -2949,6 +2951,16 @@ function fuegeKellerRingHinzu(
   if (!system || !ugSzene || ugSzene.length < 3 || !gelaendeSzene || !modell.building.umriss || modell.building.umriss.length < 3) return modell
   const haupt = modell.building.umriss
   // Kanten des Blocks, die ein Stück an der Wand des Erdgeschosses entlanglaufen und dann darüber hinaus, werden an der Stelle geteilt, an der sie die Wand verlassen
+  // „Außerhalb“ = nicht im Erdgeschoss-Grundriss und mehr als 0,3 m von dessen Wand entfernt. Kanten des Blocks, die innerhalb des Grundrisses liegen (Innenhöfe, zurückgesetzte Wände), sind nicht außen zugänglich.
+  const imGrundriss = (x: number, z: number): boolean => {
+    let drin = false
+    for (let i = 0, j = haupt.length - 1; i < haupt.length; j = i++) {
+      const a = haupt[i], b = haupt[j]
+      if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) drin = !drin
+    }
+    return drin
+  }
+  const ausserhalbHaupt = (x: number, z: number): boolean => !imGrundriss(x, z) && abstandZumUmrissM(x, z, haupt) > 0.3
   const roh = normalisiereUmriss(ugSzene)
   const geteilt: { x: number; z: number }[] = []
   for (let i = 0; i < roh.length; i++) {
@@ -2956,17 +2968,17 @@ function fuegeKellerRingHinzu(
     geteilt.push(a)
     const len = Math.hypot(b.x - a.x, b.z - a.z)
     const schritte = Math.max(1, Math.ceil(len / 0.05))
-    let vorher = abstandZumUmrissM(a.x, a.z, haupt) > 0.3
+    let vorher = ausserhalbHaupt(a.x, a.z)
     for (let q = 1; q < schritte; q++) {
       const px = a.x + ((b.x - a.x) * q) / schritte, pz = a.z + ((b.z - a.z) * q) / schritte
-      const jetzt = abstandZumUmrissM(px, pz, haupt) > 0.3
+      const jetzt = ausserhalbHaupt(px, pz)
       if (jetzt !== vorher) geteilt.push({ x: Math.round(px * 100) / 100, z: Math.round(pz * 100) / 100 })
       vorher = jetzt
     }
   }
   const uNorm = normalisiereUmriss(geteilt)
   const uKanten = umrissKanten(uNorm)
-  const aussen = uKanten.filter((k) => abstandZumUmrissM((k.von.x + k.bis.x) / 2, (k.von.z + k.bis.z) / 2, haupt) > 0.3)
+  const aussen = uKanten.filter((k) => ausserhalbHaupt((k.von.x + k.bis.x) / 2, (k.von.z + k.bis.z) / 2))
   if (aussen.length === 0 || aussen.length === uKanten.length) return modell
   // Der Block steht nur dort über dem Gelände, wo das Gelände unter seiner Oberkante (±0,00) liegt
   const tb = zentriereUmriss(uNorm)[0]
@@ -2984,12 +2996,14 @@ function fuegeKellerRingHinzu(
     planTerrassen: undefined,
     terrassen: undefined,
     planOeffnungen: undefined,
-    geruestOptionen: undefined,
+    geruestOptionen: { treppe: false },
     umrissKantenHoeheM: undefined,
     geruestNurKanten: aussen.map((k) => k.index),
-    heightM: 0.05,
-    eavesHeightM: 0.05,
+    // Oberkante des Blocks ist ±0,00: der oberste Belag des Rings liegt wie bei der Rinne höchstens BELAG_UEBER_RINNE_M darüber (Geländer des Belags schützt an der Dachkante)
+    heightM: BELAG_UEBER_RINNE_M,
+    eavesHeightM: BELAG_UEBER_RINNE_M,
     roofHeightM: 0,
+    belagObergrenzeM: BELAG_UEBER_RINNE_M,
     // Gelände in den Szenen-Koordinaten des Hauptmodells: Werte der Hauptmodell-Fläche, hier ohne die Dachfläche des Blocks
     gelaendeUeberschreibung: (x, z) => gelaendeSzene(x + dx, z + dz),
   }
