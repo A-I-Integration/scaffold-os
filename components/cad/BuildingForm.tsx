@@ -35,7 +35,8 @@ import { pruefePlanImport, formatHinweis, type Pruefbericht } from '@/lib/cad/da
 import GelaendeEbenenPanel from '@/components/cad/GelaendeEbenenPanel'
 import { bestaetigungAus, darfUebernehmen, type Bestaetigung } from '@/lib/cad/gebaeude-bestaetigung'
 import { parseGelaendeLinie, formatGelaendeLinie } from '@/lib/calculations/gelaende'
-import { oeffnungenFuerModell, vorbautenFuerModell } from '@/lib/cad/plan-oeffnungen-modell'
+import { oeffnungenFuerModell, vorbautenFuerModell, seiteVonKante } from '@/lib/cad/plan-oeffnungen-modell'
+import { grenzHinweis } from '@/lib/cad/grundgrenze-aus-plan'
 import { gelaendeOptionenAusPlan } from '@/lib/cad/gelaende-optionen-aus-plan'
 import { umrissBox } from '@/lib/calculations/cad-umriss'
 import { leseDxfUmriss, mitHoehen, DXF_FORM_NAME, type DxfUmrissErgebnis } from '@/lib/cad/dxf-umriss'
@@ -522,6 +523,8 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                 }
               }
               // Gelände (Eckkoten, Geländelinien je Ansicht, Pultdach-Traufseite) → Gerüst-Optionen; Regeln und Vorrang siehe gelaende-optionen-aus-plan.ts
+              // Grundgrenze laut Legende des Plans: Abstand jeder Fassade zur Grenze, Warnung wo das Gerüst auf dem Nachbargrund stünde
+              if (pl.grundgrenze && vorne) oeffnungenHinweis += grenzHinweis(pl.grundgrenze, (k) => seiteVonKante(k, vorne))
               const gel = gelaendeOptionenAusPlan(pl, vorne, building.geruestOptionen, patch.roofForm ?? building.roofForm)
               if (gel.geruestOptionen) patch.geruestOptionen = gel.geruestOptionen
               oeffnungenHinweis += gel.hinweis
