@@ -248,6 +248,8 @@ export interface BuildingParams {
   /** Terrassen/Balkone aus dem Plan (Lage in Metern in der Plan-Basis des Umrisses); im Umriss-Modus als Platte mit Geländer dargestellt */
   /** Intern (Oberbau): nur diese Kanten des Umrisses werden eingerüstet */
   geruestNurKanten?: number[]
+  /** Intern (Unterbau am Keller-Block): Geländehöhe in den Szenen-Koordinaten dieses Umrisses statt der Fläche aus geruestOptionen */
+  gelaendeUeberschreibung?: (x: number, z: number) => number
   /** Umriss des Untergeschosses aus dem Plan (Plan-Basis, wie `umriss`); im Umriss-Modus als Holzfassade unter dem Erdgeschoss gezeichnet */
   untergeschoss?: UmrissPunkt[]
   /** Szenen-Koordinaten des Untergeschosses (vom Umriss-Modus berechnet) */
@@ -2682,7 +2684,8 @@ function generiereUmrissModell(
 
   const bAussenU = scaffoldWidthM - 0.075
   // Der zentrierte Umriss liegt in Szenen-Koordinaten (Rückseite bei z = −0,5): die Geländefläche steht über der Boxmitte in Gebäude-Koordinaten
-  const gfRoh = system ? gelaendeHoeheFn({ ...gebaeude, lengthM: building.lengthM, widthM: building.widthM, umriss: undefined, sections: undefined } as BuildingParams) : null
+  const gfRoh = system ? (gebaeude.gelaendeUeberschreibung ?? gelaendeHoeheFn({ ...gebaeude, lengthM: building.lengthM, widthM: building.widthM, umriss: undefined, sections: undefined } as BuildingParams)) : null
+  const gfVersatzZ = gebaeude.gelaendeUeberschreibung ? 0 : building.widthM / 2 + GEBAEUDE_SZENEN_VERSATZ_M
   // Ragt das Untergeschoss (Garage) über das Erdgeschoss hinaus, steht das Gerüst dort auf dessen Dach (±0,00), nicht auf dem Gelände darunter
   const ugFlaeche = building.untergeschossKoerper && building.untergeschossKoerper.length >= 3 ? building.untergeschossKoerper : null
   const imUg = (x: number, z: number): boolean => {
@@ -2694,7 +2697,7 @@ function generiereUmrissModell(
     }
     return drin
   }
-  const gfU: ((x: number, z: number) => number) | null = gfRoh ? (x, z) => { const h = gfRoh(x, z + building.widthM / 2 + GEBAEUDE_SZENEN_VERSATZ_M); return imUg(x, z) ? Math.max(h, 0) : h } : null
+  const gfU: ((x: number, z: number) => number) | null = gfRoh ? (x, z) => { const h = gfRoh(x, z + gfVersatzZ); return imUg(x, z) ? Math.max(h, 0) : h } : null
   if (gfU) {
     let mn = Infinity
     kanten.forEach((k, ki) => {
@@ -2924,7 +2927,92 @@ function generiereUmrissModell(
     fassadenAbschnitte,
   }
   const mitKomponenten: CADModel = { ...modell, components3D: generateScaffoldComponents(modell) }
-  return fuegeOberbauHinzu(mitKomponenten, geschossKoerper, gebaeude, system, scaffoldWidthM, abstandM, teile)
+  const mitOberbau = fuegeOberbauHinzu(mitKomponenten, geschossKoerper, gebaeude, system, scaffoldWidthM, abstandM, teile)
+  return fuegeKellerRingHinzu(mitOberbau, building.untergeschossKoerper ?? null, gfRoh ? (x, z) => gfRoh(x, z + gfVersatzZ) : null, gebaeude, system, scaffoldWidthM, abstandM, teile)
+}
+
+/**
+ * Zweiter Ring um den Keller-/Garagenblock, der über das Erdgeschoss hinausragt: Das Hauptgerüst steht dort auf dem Dach des Blocks (±0,00);
+ * der Ring führt von dem Gelände neben dem Block bis zu dessen Oberkante (Annahme: ±0,00, wie die Aufstandsfläche des Hauptgerüsts). Nur die Außenkanten des Blocks,
+ * die nicht an der Wand des Erdgeschosses liegen. Wände des Blocks unter dem Erdgeschoss erreicht schon das Hauptgerüst.
+ */
+function fuegeKellerRingHinzu(
+  modell: CADModel,
+  ugSzene: { x: number; z: number }[] | null,
+  gelaendeSzene: ((x: number, z: number) => number) | null,
+  gebaeude: BuildingParams,
+  system: GeruestSystem | null,
+  scaffoldWidthM: number,
+  abstandM: number,
+  teile: (laengeM: number) => { distribution: number[]; fields: number; fieldLengthM: number }
+): CADModel {
+  if (!system || !ugSzene || ugSzene.length < 3 || !gelaendeSzene || !modell.building.umriss || modell.building.umriss.length < 3) return modell
+  const haupt = modell.building.umriss
+  // Kanten des Blocks, die ein Stück an der Wand des Erdgeschosses entlanglaufen und dann darüber hinaus, werden an der Stelle geteilt, an der sie die Wand verlassen
+  const roh = normalisiereUmriss(ugSzene)
+  const geteilt: { x: number; z: number }[] = []
+  for (let i = 0; i < roh.length; i++) {
+    const a = roh[i], b = roh[(i + 1) % roh.length]
+    geteilt.push(a)
+    const len = Math.hypot(b.x - a.x, b.z - a.z)
+    const schritte = Math.max(1, Math.ceil(len / 0.05))
+    let vorher = abstandZumUmrissM(a.x, a.z, haupt) > 0.3
+    for (let q = 1; q < schritte; q++) {
+      const px = a.x + ((b.x - a.x) * q) / schritte, pz = a.z + ((b.z - a.z) * q) / schritte
+      const jetzt = abstandZumUmrissM(px, pz, haupt) > 0.3
+      if (jetzt !== vorher) geteilt.push({ x: Math.round(px * 100) / 100, z: Math.round(pz * 100) / 100 })
+      vorher = jetzt
+    }
+  }
+  const uNorm = normalisiereUmriss(geteilt)
+  const uKanten = umrissKanten(uNorm)
+  const aussen = uKanten.filter((k) => abstandZumUmrissM((k.von.x + k.bis.x) / 2, (k.von.z + k.bis.z) / 2, haupt) > 0.3)
+  if (aussen.length === 0 || aussen.length === uKanten.length) return modell
+  // Der Block steht nur dort über dem Gelände, wo das Gelände unter seiner Oberkante (±0,00) liegt
+  const tb = zentriereUmriss(uNorm)[0]
+  const dx = -(tb.x - uNorm[0].x), dz = -(tb.z - uNorm[0].z)
+  const mitte = aussen.map((k) => gelaendeSzene((k.von.x + k.bis.x) / 2, (k.von.z + k.bis.z) / 2))
+  if (!mitte.some((h) => Number.isFinite(h) && h < -0.3)) return modell
+  const sub: BuildingParams = {
+    ...gebaeude,
+    umriss: uNorm,
+    roofForm: 'flachdach',
+    fassadenGeschosse: undefined,
+    geschossKoerper: undefined,
+    untergeschoss: undefined,
+    untergeschossKoerper: undefined,
+    planTerrassen: undefined,
+    terrassen: undefined,
+    planOeffnungen: undefined,
+    geruestOptionen: undefined,
+    umrissKantenHoeheM: undefined,
+    geruestNurKanten: aussen.map((k) => k.index),
+    heightM: 0.05,
+    eavesHeightM: 0.05,
+    roofHeightM: 0,
+    // Gelände in den Szenen-Koordinaten des Hauptmodells: Werte der Hauptmodell-Fläche, hier ohne die Dachfläche des Blocks
+    gelaendeUeberschreibung: (x, z) => gelaendeSzene(x + dx, z + dz),
+  }
+  const teil = generiereUmrissModell(sub, system, scaffoldWidthM, abstandM, [], teile)
+  if (teil.components3D.length === 0) return modell
+  const nL = modell.levels.length
+  const pf = (id?: string) => (id ? `ub-${id}` : id)
+  const comps = teil.components3D.map((c) => ({ ...c, id: `ub-${c.id}`, fieldId: pf(c.fieldId), levelId: pf(c.levelId), position: [c.position[0] + dx, c.position[1], c.position[2] + dz] as [number, number, number] }))
+  const felder = teil.fields.map((f) => ({ ...f, id: `ub-${f.id}`, positionX: f.positionX + dx, positionZ: f.positionZ + dz, levelIndex: f.levelIndex + nL, kante: f.kante !== undefined ? f.kante + 2000 : f.kante }))
+  const lagen = teil.levels.map((l) => ({ ...l, id: `ub-${l.id}`, index: l.index + nL, fields: felder.filter((f) => f.levelIndex === l.index + nL) }))
+  const warnings = [...modell.warnings, ...teil.warnings.filter((w) => w.code === 'HANG_AUSGLEICH_FEHLT'), { type: 'info' as const, code: 'KELLER_RING', message: `Keller-/Garagenblock: Das Hauptgerüst steht auf dem Dach des Blocks. Zusätzlich läuft ein zweiter Ring um ${aussen.length} Außenwand/Außenwände des Blocks vom Gelände bis zur Oberkante des Blocks (Annahme ±0,00, wie die Aufstandsfläche des Hauptgerüsts). Verbindung, Verankerung und Absturzsicherung an der Dachkante bitte vor Ort und in der Statik prüfen.` }]
+  return {
+    ...modell,
+    fields: [...modell.fields, ...felder],
+    levels: [...modell.levels, ...lagen],
+    anchors: [...modell.anchors, ...teil.anchors.map((a) => ({ ...a, id: `ub-${a.id}`, positionX: a.positionX + dx, positionZ: a.positionZ + dz }))],
+    components3D: [...modell.components3D, ...comps],
+    totalAreaM2: modell.totalAreaM2 + teil.totalAreaM2,
+    gebauteFlaecheM2: (modell.gebauteFlaecheM2 ?? modell.totalAreaM2) + (teil.gebauteFlaecheM2 ?? teil.totalAreaM2),
+    fieldCount: modell.fieldCount + teil.fieldCount,
+    levelCount: modell.levelCount + lagen.filter((l) => l.fields.length > 0).length,
+    warnings,
+  }
 }
 
 /** Abstand eines Punktes zum Linienzug des Umrisses (m). */
