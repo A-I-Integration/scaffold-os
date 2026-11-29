@@ -26,7 +26,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { nordVektor } from '@/lib/cad/ausrichtung'
 import { treppenTeile } from '@/lib/cad/treppen-geometrie'
 import { HAUBEN_PROFIL } from '@/lib/cad/haube'
-import { CADModel, ScaffoldComponent3D, BuildingFeature3D, berechneGebaeudeSegmente, hatGeradeAbschnitte } from '@/lib/calculations/cad-engine'
+import { CADModel, ScaffoldComponent3D, BuildingFeature3D, berechneGebaeudeSegmente, hatGeradeAbschnitte, gelaendeHoeheFn } from '@/lib/calculations/cad-engine'
 import { CATALOG_ITEMS } from './ComponentCatalog'
 import Umgebung3D from './Umgebung3D'
 import { bauteilFarbe, type FarbModus } from '@/lib/cad/bauteil-farben'
@@ -1450,6 +1450,28 @@ function abstandZumUmriss(px: number, pz: number, punkte: { x: number; z: number
   return best
 }
 
+/** Grundgrenze aus dem Plan (nur Darstellung, eigenes Objekt – keine Gerüstlage): flache orange Streifen am Boden, folgen dem Gelände. */
+function Grundgrenze3D({ linien, building, imHang }: { linien: { x1: number; z1: number; x2: number; z2: number }[]; building: CADModel['building']; imHang: boolean }) {
+  const hoeheBei = useMemo(() => (imHang ? gelaendeHoeheFn(building) : () => 0), [building, imHang])
+  const geo = useMemo(() => {
+    const pos: number[] = []
+    const b = 0.09
+    for (const l of linien) {
+      const dx = l.x2 - l.x1, dz = l.z2 - l.z1, len = Math.hypot(dx, dz)
+      if (!(len > 0.01)) continue
+      const nx = (-dz / len) * b, nz = (dx / len) * b
+      const y1 = hoeheBei(l.x1, l.z1) + 0.06, y2 = hoeheBei(l.x2, l.z2) + 0.06
+      const a = [l.x1 + nx, y1, l.z1 + nz], c = [l.x1 - nx, y1, l.z1 - nz], d = [l.x2 - nx, y2, l.z2 - nz], e = [l.x2 + nx, y2, l.z2 + nz]
+      pos.push(...a, ...c, ...d, ...a, ...d, ...e)
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    return g
+  }, [linien, hoeheBei])
+  useEffect(() => () => geo.dispose(), [geo])
+  return <mesh geometry={geo} renderOrder={2}><meshBasicMaterial color="#e8590c" side={THREE.DoubleSide} /></mesh>
+}
+
 /** Terrassen und Balkone aus dem Plan (nur Darstellung): Platte auf Geschosshöhe, Geländer (1,0 m) an den Seiten, die nicht an der Gebäudewand liegen. */
 function Terrassen3D({ terrassen, umriss }: { terrassen: { ebene: number; x0: number; z0: number; x1: number; z1: number; bottomY: number }[]; umriss: { x: number; z: number }[] }) {
   return (
@@ -1922,6 +1944,7 @@ function Building3D({
           {oberbau && <UmrissOberbau flaechen={oberbau} />}
           {ug && <UntergeschossKoerper punkte={building.untergeschossKoerper!} untenM={hangM} />}
           {!building.umrissKantenHoeheM && !(building.geschossKoerper && building.geschossKoerper.length >= 2) && !pult && <UmrissGesimse punkte={building.umriss} hoeheM={oberbau ? building.eavesHeightM : heightM} />}
+          {building.grundgrenzeLinien && building.grundgrenzeLinien.length > 0 && <Grundgrenze3D linien={building.grundgrenzeLinien} building={building} imHang={hangM > 0.05} />}
           {building.terrassen && building.terrassen.length > 0 && <Terrassen3D terrassen={building.terrassen} umriss={building.umriss} />}
           {pult && <UmrissPultdach punkte={building.umriss} traufeM={pult.traufeM} firstM={pult.firstM} niedrig={pult.niedrig} ueberstandM={Math.max(0, building.overhangM || 0)} />}
           {features.filter((f) => f.umriss).map((f) => {

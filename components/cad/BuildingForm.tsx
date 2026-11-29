@@ -496,6 +496,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
               const planOe = ueber.flatMap((g) => (g.oeffnungenPlan ?? []).map((q) => ({ ebene: g.ebene, ...q })))
               if (planOe.length) patch.planOeffnungen = planOe
               if (pl.terrassen?.length) { patch.planTerrassen = pl.terrassen; aus.push('Terrassen') }
+              if (pl.grundgrenzeLinienM?.length) { patch.planGrundgrenze = pl.grundgrenzeLinienM; aus.push('Grundgrenze') }
               const kg = pl.geschosse.filter((g) => g.ebene < 0 && g.umriss && g.umriss.length >= 3).sort((a, b) => b.ebene - a.ebene)[0]
               if (kg?.umriss) { patch.untergeschoss = kg.umriss; aus.push('Untergeschoss') }
               aus.push('Fenster/Türen')
@@ -575,7 +576,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
           delete neuesGebaeude.umrissKantenHoeheM
         }
         // Fenster/Türen aus einem früheren Plan nicht an den neuen hängen
-        for (const f of ['tueren', 'fensterFest', 'vorbauten', 'planOeffnungen', 'planTerrassen', 'untergeschoss'] as const) if (vorherigeAutoFelder.includes(f) && !(f in patch)) delete neuesGebaeude[f]
+        for (const f of ['tueren', 'fensterFest', 'vorbauten', 'planOeffnungen', 'planTerrassen', 'planGrundgrenze', 'untergeschoss'] as const) if (vorherigeAutoFelder.includes(f) && !(f in patch)) delete neuesGebaeude[f]
         if (planBericht) {
           // Erst zeigen, dann übernehmen: nichts am Gerüst ändern, bis die Person bestätigt
           setPlanWartet({ gebaeude: neuesGebaeude, bestaetigung: bestaetigungAus(planBericht), haken: false, vorherFelder: vorherFelderMerken })

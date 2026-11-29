@@ -53,3 +53,19 @@ describe('Umriss und Pultdach: Höhe je Seite', () => {
     expect(lagen(bau({ umriss: rect }))).toBe(3)
   })
 })
+
+describe('Grundgrenze im Umriss-Modus', () => {
+  it('wird in Szenen-Koordinaten mit demselben Versatz wie der Umriss übergeben, getrennt von den Gerüstlagen', () => {
+    const m = generateCADModel(bau({ umriss: rect, planGrundgrenze: [{ x1: -10, z1: -10, x2: 10, z2: -10 }] }), 'layher-allround')
+    const g = (m.building as unknown as { grundgrenzeLinien?: { x1: number; z1: number; x2: number; z2: number }[] }).grundgrenzeLinien!
+    expect(g).toHaveLength(1)
+    // rect liegt bei (0,0)…(13,8,85) → Versatz (−6,9; −5,0 bis −4,9): Linienlänge bleibt erhalten, Lage verschoben
+    expect(Math.hypot(g[0].x2 - g[0].x1, g[0].z2 - g[0].z1)).toBeCloseTo(20, 1)
+    expect(g[0].x1).not.toBe(-10)
+    expect(m.levelCount).toBe(lagen(bau({ umriss: rect })))
+  })
+  it('ohne Grenze kein Feld', () => {
+    const m = generateCADModel(bau({ umriss: rect }), 'layher-allround')
+    expect((m.building as unknown as { grundgrenzeLinien?: unknown }).grundgrenzeLinien).toBeUndefined()
+  })
+})
