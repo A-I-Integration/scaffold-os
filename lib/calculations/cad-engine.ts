@@ -2568,7 +2568,27 @@ function generiereUmrissModell(
     const r = system?.rasterHoeheM ?? 2
     return rasterU + Math.max(1, Math.floor((building.eavesHeightM + BELAG_UEBER_RINNE_M - rasterU) / r + 1e-6)) * r
   }
-  const kanteHoehe = (idx: number): number => kHoehe
+  // Pultdach mit bekannter niedriger Seite: Die Kanten der niedrigen Seite enden an der Rinne, die der hohen Seite an der First-Kante,
+  // Seitenkanten steigen dazwischen (Mittelwert). Außennormale: front = +z, back = −z, right = +x, left = −x.
+  const pultNiedrigU = rinneRegelUmriss && building.roofForm === 'pultdach' && !kHoehe ? gebaeude.geruestOptionen?.pultNiedrigeSeite : undefined
+  const kanteSeiteU = (idx: number): 'front' | 'back' | 'left' | 'right' => {
+    const [nx, nz] = kanten[idx].n
+    return Math.abs(nz) >= Math.abs(nx) ? (nz > 0 ? 'front' : 'back') : (nx > 0 ? 'right' : 'left')
+  }
+  const pultKanteZiel = (idx: number): number => {
+    const gegen: Record<string, string> = { front: 'back', back: 'front', left: 'right', right: 'left' }
+    const sd = kanteSeiteU(idx)
+    const traufe = building.eavesHeightM, first = building.heightM
+    if (sd === pultNiedrigU) return traufe + BELAG_UEBER_RINNE_M
+    if (sd === gegen[pultNiedrigU!]) return Math.max(traufe + BELAG_UEBER_RINNE_M, first)
+    return Math.max(traufe + BELAG_UEBER_RINNE_M, (traufe + first) / 2 + BELAG_UEBER_RINNE_M)
+  }
+  const pultKanteHoehe = (idx: number): number => {
+    const r = system?.rasterHoeheM ?? 2
+    const n = Math.max(1, Math.floor((pultKanteZiel(idx) - rasterU) / r + 1e-6))
+    return Math.min(building.heightM, rasterU + n * r)
+  }
+  const kanteHoehe = (idx: number): number => pultNiedrigU ? pultKanteHoehe(idx) : kHoehe
     ? (kHoeheAusGiebel
       ? (kHoehe[idx] >= building.heightM - 1e-6 ? building.heightM : Math.min(building.heightM, traufeBisRinne()))
       : (kHoehe[idx] >= building.heightM - 1e-6 ? hoeheBisRinne(kHoehe[idx]) : kHoehe[idx]))
@@ -2698,7 +2718,7 @@ function generiereUmrissModell(
     aktive.forEach((s) => {
       const div = divs.get(s.k.index)!
       let cum = 0
-      if (kHoehe && ld.index >= kanteLagen(s.k.index)) return
+      if ((kHoehe || pultNiedrigU) && ld.index >= kanteLagen(s.k.index)) return
       div.distribution.forEach((fl, fi) => {
         const t = cum + fl / 2
         cum += fl

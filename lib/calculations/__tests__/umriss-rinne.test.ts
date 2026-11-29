@@ -33,3 +33,23 @@ describe('Umriss und Rinnen-Regel', () => {
     expect(m.components3D.some((c) => c.type === 'stair')).toBe(true)
   })
 })
+
+describe('Umriss und Pultdach: Höhe je Seite', () => {
+  const lagenJeSeite = (b: BuildingParams) => {
+    const m = generateCADModel(b, 'layher-allround')
+    const r: Record<number, Set<string>> = {}
+    for (const l of m.levels) for (const f of l.fields) (r[f.kante ?? -1] ??= new Set()).add(l.id)
+    return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.size]))
+  }
+  const hoch = { eavesHeightM: 4.0, heightM: 8.0 }
+  it('niedrige Seite endet an der Traufe, hohe Seite an der First-Kante', () => {
+    const ohne = lagenJeSeite(bau({ ...hoch, umriss: rect }))
+    const mit = lagenJeSeite(bau({ ...hoch, umriss: rect, geruestOptionen: { treppe: true, pultNiedrigeSeite: 'front' } }))
+    const werte = Object.values(mit)
+    expect(Math.min(...werte)).toBeLessThan(Math.max(...werte))
+    expect(Math.min(...Object.values(ohne))).toBe(Math.max(...Object.values(ohne)))
+  })
+  it('ohne gewählte Seite bleibt alles wie bisher', () => {
+    expect(lagen(bau({ umriss: rect }))).toBe(3)
+  })
+})
