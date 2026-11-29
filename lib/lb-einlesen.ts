@@ -1,9 +1,9 @@
 // ============================================================
-// SCAFFOLD OS – Leistungsbeschreibung / Leistungsverzeichnis (LB) einlesen
+// SCAFFOLD OS – Leistungsverzeichnis (LV) einlesen
 //
-// Liest aus dem TEXT eines LB (PDF-Text, OCR, GAEB, Excel) nur Angaben, die dort
+// Liest aus dem TEXT eines LV (PDF-Text, OCR, GAEB, Excel) nur Angaben, die dort
 // ausdrücklich stehen. Jeder Wert hat eine Fundstelle mit dem Originalsatz.
-// Steht ein Wert mehrfach mit unterschiedlichen Zahlen im LB, wird er NICHT
+// Steht ein Wert mehrfach mit unterschiedlichen Zahlen im LV, wird er NICHT
 // übernommen (uneindeutig) – der Nutzer entscheidet. Nichts wird geraten.
 // Abgeleitete Werte (Länge = Fläche ÷ Höhe) sind getrennt markiert und nie vorausgewählt.
 // ============================================================
@@ -20,9 +20,9 @@ export interface LbFund {
   /** Anzeigetext, z. B. „12,5 m“ */
   anzeige: string
   fundstelle: string
-  /** Originalausschnitt aus dem LB */
+  /** Originalausschnitt aus dem LV */
   zitat: string
-  /** true = aus anderen Angaben gerechnet, nicht wörtlich im LB */
+  /** true = aus anderen Angaben gerechnet, nicht wörtlich im LV */
   abgeleitet?: boolean
 }
 

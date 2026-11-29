@@ -10,7 +10,7 @@ import {
 } from '@/lib/lb-einlesen';
 
 // ============================================================
-// SCAFFOLD OS – LB hochladen und auslesen
+// SCAFFOLD OS – LV hochladen und auslesen
 // POST multipart (file) → { typ, ergebnis }. Nichts wird gespeichert.
 // PDF: Text direkt (ohne KI); nur bei Scans OCR (Mistral, wie bei der Grundriss-Analyse).
 // GAEB X83/X84: Positionen aus der Datei. Excel: Zellen.

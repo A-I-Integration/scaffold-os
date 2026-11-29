@@ -835,7 +835,7 @@ function Schritt1Content() {
             </div>
           )}
 
-          {/* ─── LB (Leistungsbeschreibung) einlesen ─── */}
+          {/* ─── LV (Leistungsverzeichnis) einlesen ─── */}
           <LbImport onKlassen={(k) => setForm((prev) => ({ ...prev, ...(k.lastklasse ? { lastklasse: k.lastklasse } : {}), ...(k.breitenklasse ? { breitenklasse: k.breitenklasse } : {}) }))} />
 
           {/* ─── WEITER ─── */}
