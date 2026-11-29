@@ -74,6 +74,19 @@ describe('Pultdach mit bestätigten Geschossen (nach „Höhen bestätigen")', (
   })
 })
 
+describe('Höhenübersicht je Kante', () => {
+  it('nennt je Kante Dachkante, obersten Belag, Abstand und Lagen', () => {
+    const m = generateCADModel(bau({ umriss: rect, geruestOptionen: { treppe: true, pultNiedrigeSeite: 'front' } }), 'layher-allround')
+    const w = m.warnings.find((x) => x.code === 'HOEHEN_JE_KANTE')
+    expect(w).toBeTruthy()
+    expect(w!.message).toMatch(/Kante 1 .*Dachkante .* m, oberster Belag .* m \(.* m darunter\), \d Lagen?/)
+    expect(w!.message.match(/Kante \d/g)!.length).toBe(4)
+  })
+  it('kein Hinweis ohne Pultdach', () => {
+    expect(generateCADModel(bau({ roofForm: 'flachdach', umriss: rect }), 'layher-allround').warnings.some((x) => x.code === 'HOEHEN_JE_KANTE')).toBe(false)
+  })
+})
+
 describe('Grundgrenze im Umriss-Modus', () => {
   it('wird in Szenen-Koordinaten mit demselben Versatz wie der Umriss übergeben, getrennt von den Gerüstlagen', () => {
     const m = generateCADModel(bau({ umriss: rect, planGrundgrenze: [{ x1: -10, z1: -10, x2: 10, z2: -10 }] }), 'layher-allround')

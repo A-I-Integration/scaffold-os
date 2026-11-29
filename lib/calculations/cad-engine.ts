@@ -2781,6 +2781,20 @@ function generiereUmrissModell(
     warnings.push({ type: 'info', code: 'UMRISS_HANG_ABGETREPPT', message: `Hang im Umriss-Modus: Der Gerüstfuß treppt je Feld entlang der Kanten ab (tiefster Punkt ${hangU.toFixed(2).replace('.', ',')} m). Fußausgleich: ${stielTxt || 'nur Fußspindel'}.${s80 ? ` ${s80} Fuß(e) mit verstärkter Fußspindel 80.` : ''} Nach Layher-Standardlängen; vor Ort prüfen.` })
   }
 
+  // Höhenübersicht je Kante (Pultdach mit bekannter Dachlinie): Dachkante, oberster Belag und Lagen – damit sich jede Wand ohne Nachmessen prüfen lässt
+  if (system && pultNeu && levels.length > 0) {
+    const zeilen: string[] = []
+    for (const k of kanten) {
+      const obenM = Math.max(...levels.filter((lv) => lv.fields.some((f) => f.kante === k.index)).map((lv) => lv.topY), -Infinity)
+      if (!Number.isFinite(obenM)) continue
+      const lagenN = levels.filter((lv) => lv.fields.some((f) => f.kante === k.index)).length
+      const dk = dachkanteAnWand(dachModellU, k.von, k.bis)
+      const f2 = (v: number) => v.toFixed(2).replace('.', ',')
+      zeilen.push(`Kante ${k.index + 1} (${f2(k.laengeM)} m): Dachkante ${f2(dk.tiefsteM)}${dk.hoechsteM - dk.tiefsteM > 0.01 ? `–${f2(dk.hoechsteM)}` : ''} m, oberster Belag ${f2(obenM)} m (${f2(dk.tiefsteM - obenM)} m darunter), ${lagenN} Lage${lagenN === 1 ? '' : 'n'}`)
+    }
+    if (zeilen.length) warnings.push({ type: 'info', code: 'HOEHEN_JE_KANTE', message: `Höhen je Kante (über ±0,00): ${zeilen.join('; ')}.` })
+  }
+
   // Eckpunkte für den Eckbelag (nur wenn beide Nachbarkanten ein Gerüst haben)
   const aktiveIdx = new Set(aktive.map((s) => s.k.index))
   const umrissEckenModell: UmrissGeruestEcke[] = ecken
