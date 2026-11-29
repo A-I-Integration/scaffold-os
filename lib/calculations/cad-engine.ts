@@ -13,6 +13,7 @@ import { type UmrissPunkt, pruefeUmriss, normalisiereUmriss, umrissKanten, umris
 import { KONSOLE_BREITE_M, type CadBalkon } from '../balkon'
 import { fassadenFlaechenAusGeschossen } from '../cad/fassaden-flaechen'
 import { kantenHoehenAusGeschossen } from '../cad/kanten-hoehen-aus-geschossen'
+import { dachModellAus, dachkanteAnWand } from '../cad/dach-modell'
 import { erzeugeFassadenAbschnitte } from '../cad/fassaden-abschnitte'
 
 /** Länge der Podeste der Außentreppe an den Turmenden (m) – zugleich Breite des Durchgangs im Gerüstgeländer. */
@@ -2580,17 +2581,9 @@ function generiereUmrissModell(
   // Pultdach mit bekannter niedriger Seite: Die Kanten der niedrigen Seite enden an der Rinne, die der hohen Seite an der First-Kante,
   // Seitenkanten steigen dazwischen (Mittelwert). Außennormale: front = +z, back = −z, right = +x, left = −x.
   const pultNiedrigU = pultNeu ? gebaeude.geruestOptionen?.pultNiedrigeSeite : undefined
-  const kanteSeiteU = (idx: number): 'front' | 'back' | 'left' | 'right' => {
-    const [nx, nz] = kanten[idx].n
-    return Math.abs(nz) >= Math.abs(nx) ? (nz > 0 ? 'front' : 'back') : (nx > 0 ? 'right' : 'left')
-  }
-  /** Dachkante an der Wand der Kante: niedrige Seite = Traufe, hohe Seite = First, Seitenwände: tiefster Punkt (Traufe). Ohne bekannte Seite überall die Traufe (vorsichtig). */
-  const pultKanteZiel = (idx: number): number => {
-    const gegen: Record<string, string> = { front: 'back', back: 'front', left: 'right', right: 'left' }
-    const sd = kanteSeiteU(idx)
-    const dachkante = pultNiedrigU && sd === gegen[pultNiedrigU] ? building.heightM : building.eavesHeightM
-    return dachkante - BELAG_UNTER_DACHKANTE_PULT_M
-  }
+  // Dachkante an der Wand: tiefster Punkt der Dachebene über der Kante (Dachmodell, lib/cad/dach-modell.ts); ohne bekannte Seite überall die Traufe (vorsichtig)
+  const dachModellU = dachModellAus(building.roofForm, building.eavesHeightM, building.heightM, pultNiedrigU ?? null, umriss)
+  const pultKanteZiel = (idx: number): number => dachkanteAnWand(dachModellU, kanten[idx].von, kanten[idx].bis).tiefsteM - BELAG_UNTER_DACHKANTE_PULT_M
   const pultKanteHoehe = (idx: number): number => {
     const r = system?.rasterHoeheM ?? 2
     const n = Math.max(1, Math.floor((pultKanteZiel(idx) - rasterU) / r + 1e-6))
