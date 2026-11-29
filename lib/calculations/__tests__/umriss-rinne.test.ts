@@ -9,10 +9,10 @@ const lagen = (b: BuildingParams) => generateCADModel(b, 'layher-allround').leve
 const obersterBelag = (b: BuildingParams) => { const m = generateCADModel(b, 'layher-allround'); return Math.max(...m.levels.map((l) => l.topY)) }
 
 describe('Umriss und Rinnen-Regel', () => {
-  it('Pultdach: Umriss hat dieselbe Lagenzahl wie das Rechteck (3, nicht 4)', () => {
+  it('Pultdach im Umriss: oberster Belag mindestens 1 m unter dem First (2 Lagen bei First 6,94 m, Raster ab ±0,00); Rechteck-Modus bleibt', () => {
     expect(lagen(bau({}))).toBe(3)
-    expect(lagen(bau({ umriss: rect }))).toBe(3)
-    expect(lagen(bau({ umriss: lform }))).toBe(3)
+    expect(lagen(bau({ umriss: rect }))).toBe(2)
+    expect(lagen(bau({ umriss: lform }))).toBe(2)
   })
   it('oberster Belag liegt höchstens 1 m über der Traufe', () => {
     expect(obersterBelag(bau({ umriss: rect }))).toBeLessThanOrEqual(5.92 + 1 + 1e-6)
@@ -49,8 +49,8 @@ describe('Umriss und Pultdach: Höhe je Seite', () => {
     expect(Math.min(...werte)).toBeLessThan(Math.max(...werte))
     expect(Math.min(...Object.values(ohne))).toBe(Math.max(...Object.values(ohne)))
   })
-  it('ohne gewählte Seite bleibt alles wie bisher', () => {
-    expect(lagen(bau({ umriss: rect }))).toBe(3)
+  it('ohne gewählte Seite gilt überall die vorsichtige Traufe − 1 m', () => {
+    expect(lagen(bau({ umriss: rect }))).toBe(2)
   })
 })
 
