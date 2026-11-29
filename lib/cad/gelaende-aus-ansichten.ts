@@ -6,7 +6,7 @@ import type { PlanQuelle } from './plan-rendern'
 import type { PlanText } from './grundriss-finden'
 import type { VektorFlaeche } from './pdf-vektoren'
 import { kotenJeAnsicht, type Himmelsrichtung } from './koten-je-ansicht'
-import { gelaendeLinieAusPixeln, koteDreiecke, hoehenBezug, profilAusLinie, fassadenAusdehnung } from './gelaende-linie-raster'
+import { gelaendeLinieAusPixeln, koteDreiecke, hoehenBezug, hoehenBezugMitReferenz, profilAusLinie, fassadenAusdehnung } from './gelaende-linie-raster'
 
 export interface GelaendeLinieAnsicht {
   art: Himmelsrichtung
@@ -34,8 +34,12 @@ export async function gelaendeLinienAusAnsichten(
   const ansichten = kotenJeAnsicht(texte).filter((a) => a.art !== 'schnitt')
   const dreiecke = koteDreiecke(flaechen)
   const out: GelaendeLinieAnsicht[] = []
+  // Ansichten mit zu wenigen Koten (z. B. Ost/West mit nur Traufe und First) bekommen den Höhenbezug der anderen Ansichten, wenn mindestens 2 eigene Paare ihn bestätigen
+  const eigene = new Map(ansichten.map((a) => [a, hoehenBezug(a.koten, dreiecke, ptJeM)] as const))
+  const refKs = [...eigene.values()].filter((v): v is { k: number; paare: number } => !!v).map((v) => v.k).sort((x, y) => x - y)
+  const refK = refKs.length ? refKs[Math.floor(refKs.length / 2)] : null
   for (const a of ansichten) {
-    const bezug = hoehenBezug(a.koten, dreiecke, ptJeM)
+    const bezug = eigene.get(a) ?? (refK !== null ? hoehenBezugMitReferenz(a.koten, dreiecke, ptJeM, refK) : null)
     if (!bezug) { dbg?.(a.art + ': kein Höhenbezug (' + a.koten.length + ' Koten)'); continue }
     const naechster = ansichten.filter((b) => b.y === a.y && b.x > a.x).map((b) => b.x).sort((x, y) => x - y)[0]
     const x0 = a.x - 10, w = Math.min(1000, (naechster ?? a.x + 1000) - x0 - 5), y0 = a.y, h = 330
