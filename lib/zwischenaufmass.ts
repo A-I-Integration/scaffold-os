@@ -24,7 +24,34 @@ export interface Zwischenaufmass {
   abgerechnetAm?: string;
   /** Aufmaß je Position (kumuliert). Ohne Angabe: altes Aufmaß nur mit Gesamtfläche. */
   positionen?: ZaPosition[];
+  /**
+   * Bauabschnitt (z. B. „Dach“, „Fassade“). Jeder Bauabschnitt hat seine eigene Folge von Zwischenaufmaßen: Mengen, „bisher abgerechnet“
+   * und „letzter Stand“ werden nur innerhalb desselben Bauabschnitts verglichen. Ohne Angabe gehört das Zwischenaufmaß zum Auftrag ohne
+   * Abschnitt (alle bisherigen Aufträge) und rechnet unverändert wie bisher.
+   */
+  abschnitt?: string;
 }
+
+/** Bauabschnitt bereinigt (Leerzeichen, Länge). Leer = kein Bauabschnitt. */
+export const normAbschnitt = (a?: unknown): string => String(a ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+export const abschnittVon = (z: Pick<Zwischenaufmass, 'abschnitt'>): string => normAbschnitt(z.abschnitt);
+const gleich = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** Nur die Zwischenaufmaße eines Bauabschnitts ('' = ohne Abschnitt). Groß-/Kleinschreibung zählt nicht. */
+export function nurAbschnitt(liste: Zwischenaufmass[], abschnitt: string): Zwischenaufmass[] {
+  const a = normAbschnitt(abschnitt);
+  return liste.filter((z) => gleich(abschnittVon(z), a));
+}
+
+/** Alle vorkommenden Bauabschnitte in der Reihenfolge ihres ersten Auftretens (ohne den leeren). */
+export function abschnittsNamen(liste: Zwischenaufmass[]): string[] {
+  const out: string[] = [];
+  for (const z of [...liste].sort((x, y) => x.nr - y.nr)) { const a = abschnittVon(z); if (a && !out.some((o) => gleich(o, a))) out.push(a); }
+  return out;
+}
+
+/** Zwischenaufmaße, die mit z verglichen werden: die desselben Bauabschnitts. */
+const imAbschnittVon = (z: Zwischenaufmass, liste: Zwischenaufmass[]): Zwischenaufmass[] => nurAbschnitt(liste, abschnittVon(z));
 
 /** Eine Position im Zwischenaufmaß: kumulierte Menge bis zum Stichtag, Preis netto je Einheit. */
 export interface ZaPosition {
@@ -106,6 +133,7 @@ export function normalisiereZwischenaufmasse(raw: unknown): Zwischenaufmass[] {
       rechnungNr: x.rechnungNr ? String(x.rechnungNr) : undefined,
       abgerechnetAm: x.abgerechnetAm ? String(x.abgerechnetAm) : undefined,
       positionen: normalisierePositionen(x.positionen),
+      ...(normAbschnitt(x.abschnitt) ? { abschnitt: normAbschnitt(x.abschnitt) } : {}),
     }))
     .sort((a, b) => a.nr - b.nr);
 }
@@ -133,7 +161,7 @@ export function ueberabgerechnetM2(liste: Zwischenaufmass[]): number {
 
 /** True, wenn dieses Zwischenaufmaß weniger ausweist als das vorherige (Rückbau oder Korrektur). */
 export function istRueckgang(z: Zwischenaufmass, liste: Zwischenaufmass[]): boolean {
-  const vorher = liste.filter((x) => x.nr < z.nr).sort((a, b) => a.nr - b.nr).pop();
+  const vorher = imAbschnittVon(z, liste).filter((x) => x.nr < z.nr).sort((a, b) => a.nr - b.nr).pop();
   return !!vorher && z.flaecheM2 < vorher.flaecheM2;
 }
 
@@ -146,17 +174,19 @@ export function bisherAbgerechneteM2(liste: Zwischenaufmass[], ausserId?: string
 
 /** Neue (noch nicht abgerechnete) Menge dieses Zwischenaufmaßes in m². */
 export function neueMengeM2(z: Zwischenaufmass, liste: Zwischenaufmass[]): number {
-  return runde2(z.flaecheM2 - bisherAbgerechneteM2(liste, z.id));
+  return runde2(z.flaecheM2 - bisherAbgerechneteM2(imAbschnittVon(z, liste), z.id));
 }
 
 export type ErfassungsErgebnis = { ok: true; eintrag: Zwischenaufmass } | { ok: false; fehler: string };
 
 export function neuesZwischenaufmass(
-  liste: Zwischenaufmass[],
-  eingabe: { stichtag: string; flaecheM2: number; notiz?: string },
+  listeAlle: Zwischenaufmass[],
+  eingabe: { stichtag: string; flaecheM2: number; notiz?: string; abschnitt?: string },
   id: string,
   jetzt: Date = new Date(),
 ): ErfassungsErgebnis {
+  const abschnitt = normAbschnitt(eingabe.abschnitt);
+  const liste = nurAbschnitt(listeAlle, abschnitt); // verglichen wird nur innerhalb des Bauabschnitts, die Nummer läuft über alle
   if (!/^\d{4}-\d{2}-\d{2}$/.test(eingabe.stichtag)) return { ok: false, fehler: 'Bitte einen Stichtag angeben.' };
   const flaeche = runde2(eingabe.flaecheM2);
   if (!(flaeche > 0)) return { ok: false, fehler: 'Bitte die bis zum Stichtag gestellte Gesamtfläche (kumuliert) in m² eingeben.' };
@@ -171,8 +201,9 @@ export function neuesZwischenaufmass(
   return {
     ok: true,
     eintrag: {
-      id, nr: naechsteZwischenaufmassNr(liste), stichtag: eingabe.stichtag, flaecheM2: flaeche,
+      id, nr: naechsteZwischenaufmassNr(listeAlle), stichtag: eingabe.stichtag, flaecheM2: flaeche,
       notiz: (eingabe.notiz || '').trim(), erstelltAm: jetzt.toISOString(),
+      ...(abschnitt ? { abschnitt } : {}),
     },
   };
 }
@@ -183,7 +214,8 @@ export function baueTeilleistungsPosition(args: {
   liste: Zwischenaufmass[];
   preisProM2: number;
 }): { position: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number } | null; fehler: string | null } {
-  const { z, liste, preisProM2 } = args;
+  const { z, preisProM2 } = args;
+  const liste = imAbschnittVon(z, args.liste);
   if (z.rechnungId) return { position: null, fehler: `${zwischenaufmassNr(z)} ist bereits mit Rechnung ${z.rechnungNr || ''} abgerechnet.`.replace('  ', ' ') };
   if (!(preisProM2 > 0)) return { position: null, fehler: 'Bitte den Preis je m² (netto) eingeben.' };
   const bisher = bisherAbgerechneteM2(liste, z.id);
@@ -247,8 +279,8 @@ export interface ZaZeile extends ZaPosition {
 }
 
 /** Je Position: kumuliert, bereits abgerechnet, neue Menge. `zuViel` > 0: es ist mehr abgerechnet als aufgemessen (wird nicht automatisch korrigiert). */
-export function zaZeilen(z: Zwischenaufmass, liste: Zwischenaufmass[]): ZaZeile[] {
-  const bisher = bisherAbgerechnetJePosition(liste, z.id);
+export function zaZeilen(z: Zwischenaufmass, listeAlle: Zwischenaufmass[]): ZaZeile[] {
+  const bisher = bisherAbgerechnetJePosition(imAbschnittVon(z, listeAlle), z.id);
   return (z.positionen || []).map((p) => {
     const b = bisher.get(p.key) ?? 0;
     const diff = runde2(p.menge - b);
@@ -294,11 +326,13 @@ export function pruefePositionenGegenStand(stand: Map<string, ZaPosition>, posit
 }
 
 export function neuesZwischenaufmassJePosition(
-  liste: Zwischenaufmass[],
-  eingabe: { stichtag: string; positionen: ZaPositionEingabe[]; notiz?: string },
+  listeAlle: Zwischenaufmass[],
+  eingabe: { stichtag: string; positionen: ZaPositionEingabe[]; notiz?: string; abschnitt?: string },
   id: string,
   jetzt: Date = new Date(),
 ): ErfassungsErgebnis {
+  const abschnitt = normAbschnitt(eingabe.abschnitt);
+  const liste = nurAbschnitt(listeAlle, abschnitt); // Stand und Vergleich nur innerhalb des Bauabschnitts, die Nummer läuft über alle
   if (!/^\d{4}-\d{2}-\d{2}$/.test(eingabe.stichtag)) return { ok: false, fehler: 'Bitte einen Stichtag angeben.' };
   const rows = eingabe.positionen.filter((p) => p.bezeichnung.trim());
   if (!rows.length) return { ok: false, fehler: 'Bitte mindestens eine Position mit Bezeichnung erfassen.' };
@@ -339,7 +373,7 @@ export function neuesZwischenaufmassJePosition(
   // Vorhandene Positionen dürfen nicht stillschweigend verschwinden: fehlt eine (mit Begründung), wird sie mit Menge 0 geführt.
   for (const p of stand.values()) if (p.menge > 0 && !positionen.some((x) => x.key === p.key)) positionen.push({ ...p, menge: 0 });
   const flaeche = runde2(positionen.filter((p) => p.einheit.toLowerCase() === 'm²' || p.einheit.toLowerCase() === 'm2').reduce((s, p) => s + p.menge, 0));
-  return { ok: true, eintrag: { id, nr: naechsteZwischenaufmassNr(liste), stichtag: eingabe.stichtag, flaecheM2: flaeche, notiz: (eingabe.notiz || '').trim(), erstelltAm: jetzt.toISOString(), positionen } };
+  return { ok: true, eintrag: { id, nr: naechsteZwischenaufmassNr(listeAlle), stichtag: eingabe.stichtag, flaecheM2: flaeche, notiz: (eingabe.notiz || '').trim(), erstelltAm: jetzt.toISOString(), ...(abschnitt ? { abschnitt } : {}), positionen } };
 }
 
 /** Rechnungspositionen aus einem Zwischenaufmaß je Position: nur die neue Menge je Position. Mengenrückgänge werden NICHT automatisch verrechnet, sondern als Hinweis geliefert. */
@@ -366,7 +400,7 @@ export function baueTeilleistungsPositionen(z: Zwischenaufmass, liste: Zwischena
 
 /** True, wenn dieses Zwischenaufmaß der aktuellste Stand ist (höchste Nr.). Nur dann kann es das Schlussaufmaß sein. */
 export function istLetzterStand(z: Zwischenaufmass, liste: Zwischenaufmass[]): boolean {
-  return liste.every((x) => x.nr <= z.nr);
+  return imAbschnittVon(z, liste).every((x) => x.nr <= z.nr);
 }
 
 /**
@@ -432,13 +466,13 @@ export function aenderungenZwischenaufmasse(alt: unknown, neu: unknown): Aufmass
   const out: AufmassAenderung[] = [];
   const stand = (liste: Zwischenaufmass[], vorNr: number) => { const m = new Map<string, number>(); for (const z of [...liste].sort((x, y) => x.nr - y.nr)) { if (z.nr >= vorNr) break; for (const p of z.positionen || []) m.set(p.key, p.menge); } return m; };
   const pos = (z: Zwischenaufmass, liste: Zwischenaufmass[], loeschen: boolean) => {
-    const vor = stand(liste, z.nr);
+    const vor = stand(nurAbschnitt(liste, abschnittVon(z)), z.nr);
     return (z.positionen || []).map((p) => ({ bezeichnung: p.bezeichnung, einheit: p.einheit, von: vor.get(p.key) ?? null, auf: loeschen ? null : p.menge }));
   };
   const vorFlaeche = (liste: Zwischenaufmass[], nr: number) => [...liste].filter((x) => x.nr < nr).sort((x, y) => x.nr - y.nr).pop()?.flaecheM2 ?? null;
   for (const z of n) {
     const o = a.find((x) => x.id === z.id);
-    if (!o) out.push({ aktion: 'aufmass_erfasst', nr: zwischenaufmassNr(z), stichtag: z.stichtag, notiz: z.notiz, flaecheM2: { von: vorFlaeche(n, z.nr), auf: z.flaecheM2 }, positionen: pos(z, n, false) });
+    if (!o) out.push({ aktion: 'aufmass_erfasst', nr: zwischenaufmassNr(z), stichtag: z.stichtag, notiz: z.notiz, flaecheM2: { von: vorFlaeche(nurAbschnitt(n, abschnittVon(z)), z.nr), auf: z.flaecheM2 }, positionen: pos(z, n, false) });
     else if (!o.rechnungId && z.rechnungId) out.push({ aktion: 'aufmass_abgerechnet', nr: zwischenaufmassNr(z), stichtag: z.stichtag, notiz: z.notiz, rechnungNr: z.rechnungNr, flaecheM2: { von: o.flaecheM2, auf: z.flaecheM2 }, positionen: pos(z, n, false) });
   }
   for (const o of a) if (!n.some((z) => z.id === o.id)) out.push({ aktion: 'aufmass_geloescht', nr: zwischenaufmassNr(o), stichtag: o.stichtag, notiz: o.notiz, flaecheM2: { von: o.flaecheM2, auf: null }, positionen: pos(o, a, true) });
@@ -454,5 +488,7 @@ export function nachtraegeUeberAufmass(liste: Zwischenaufmass[]): Set<string> {
 
 /** IDs der Rechnungen, mit denen Zwischenaufmaße (vor dem Schlussaufmaß) bereits abgerechnet wurden: genau diese Abschläge gehören beim Schlussaufmaß in den Abzug. */
 export function rechnungenAusAufmass(liste: Zwischenaufmass[], schlussId: string): Set<string> {
-  return new Set(liste.filter((z) => z.id !== schlussId && z.rechnungId).map((z) => z.rechnungId!));
+  const schluss = liste.find((z) => z.id === schlussId);
+  const basis = schluss ? imAbschnittVon(schluss, liste) : liste;
+  return new Set(basis.filter((z) => z.id !== schlussId && z.rechnungId).map((z) => z.rechnungId!));
 }

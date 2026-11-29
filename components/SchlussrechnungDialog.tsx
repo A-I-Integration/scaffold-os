@@ -16,7 +16,7 @@ import { katalogAlsPosition, normalisiereKatalog, type LeistungKatalogEintrag } 
 import PositionDetails from '@/components/rechnung/PositionDetails';
 import { normalisiereBauphasen, berechneBauphasen, baueBauphasenPosition, markiereBauphaseAbgerechnet, type Bauphase, type BauphasenEinstellung } from '@/lib/bauphasen';
 import { aufmassStand } from '@/lib/aufmass-integritaet';
-import { normalisiereZwischenaufmasse, baueTeilleistungsPosition, baueTeilleistungsPositionen, baueSchlussaufmassPositionen, zwischenaufmassNr, neueMengeM2, nachtraegeUeberAufmass, rechnungenAusAufmass, type Zwischenaufmass } from '@/lib/zwischenaufmass';
+import { normalisiereZwischenaufmasse, baueTeilleistungsPosition, baueTeilleistungsPositionen, baueSchlussaufmassPositionen, zwischenaufmassNr, neueMengeM2, nachtraegeUeberAufmass, rechnungenAusAufmass, abschnittVon, type Zwischenaufmass } from '@/lib/zwischenaufmass';
 
 // ============================================================
 // SCAFFOLD OS – Schlussrechnung aus Auftrag erstellen
@@ -160,7 +160,9 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
 
   const nachtraegeAufmass = useMemo(() => nachtraegeUeberAufmass(zwischenaufmasse), [zwischenaufmasse]);
   const letztesZA = zwischenaufmasse.length ? zwischenaufmasse[zwischenaufmasse.length - 1] : null;
-  const schlussModus = art === 'schluss' && schlussAufmass && !!letztesZA;
+  // Aufträge mit Bauabschnitten: ein gemeinsames Schlussaufmaß gibt es nicht (Teilschlussrechnung je Abschnitt folgt), Abschläge laufen je Abschnitt
+  const hatAbschnitte = zwischenaufmasse.some((z) => !!abschnittVon(z));
+  const schlussModus = art === 'schluss' && schlussAufmass && !!letztesZA && !hatAbschnitte;
   const schlussPos = useMemo(() => (schlussModus && letztesZA ? baueSchlussaufmassPositionen(letztesZA, zwischenaufmasse) : null), [schlussModus, letztesZA, zwischenaufmasse]);
 
   const leistungsPositionen = useMemo(() => {
@@ -331,7 +333,10 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
             {!schlussModus && basis === 'angebot' && !hatAngebotspreis && (
               <p className="text-xs text-red-600">Für diesen Auftrag ist kein berechnetes Angebot gespeichert. Bitte nach Aufmaß abrechnen oder zuerst im Aufmaß (Schritt 6) berechnen.</p>
             )}
-            {art === 'schluss' && letztesZA && (
+            {art === 'schluss' && hatAbschnitte && (
+              <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900" data-testid="schluss-abschnitte-hinweis">Dieser Auftrag hat Bauabschnitte (z. B. Dach, Fassade). Das gemeinsame Schlussaufmaß ist dafür nicht vorgesehen. Abschlagsrechnungen stellst du je Bauabschnitt über „Nach Zwischenaufmaß“. Die Teilschlussrechnung je Bauabschnitt folgt.</p>
+            )}
+            {art === 'schluss' && letztesZA && !hatAbschnitte && (
               <div className="rounded-lg bg-[#f5f5f7] p-3 space-y-2" data-testid="schluss-aufmass">
                 <label className="flex items-start gap-2 text-xs cursor-pointer text-[#1d1d1f]">
                   <input type="checkbox" checked={schlussAufmass} onChange={(e) => {
@@ -404,7 +409,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
                       <select value={gewaehltesZA} onChange={(e) => setGewaehltesZA(e.target.value)} className={inputCls}>
                         {zwischenaufmasse.map((z) => (
                           <option key={z.id} value={z.id} disabled={!!z.rechnungId}>
-                            {zwischenaufmassNr(z)} · {new Date(z.stichtag + 'T12:00:00').toLocaleDateString('de-DE')} · {z.flaecheM2.toLocaleString('de-DE')} m² kumuliert{z.rechnungId ? ` · schon abgerechnet (${z.rechnungNr || ''})` : ` · neu ${neueMengeM2(z, zwischenaufmasse).toLocaleString('de-DE')} m²`}
+                            {zwischenaufmassNr(z)}{abschnittVon(z) ? ` · ${abschnittVon(z)}` : ''} · {new Date(z.stichtag + 'T12:00:00').toLocaleDateString('de-DE')} · {z.flaecheM2.toLocaleString('de-DE')} m² kumuliert{z.rechnungId ? ` · schon abgerechnet (${z.rechnungNr || ''})` : ` · neu ${neueMengeM2(z, zwischenaufmasse).toLocaleString('de-DE')} m²`}
                           </option>
                         ))}
                       </select>
