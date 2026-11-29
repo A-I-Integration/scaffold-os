@@ -226,3 +226,18 @@ describe('Gerüstfläche gegen Felder (Pultdach, Hang): Dachabstand ist kein Feh
     expect(codes(pruefeModell3D({ ...m, totalAreaM2: m.totalAreaM2 * 3 }))).toContain('FLAECHE_FELDER')
   })
 })
+
+describe('Geschosshöhe: Untergeschoss liegt unter ±0,00 und zählt nicht', () => {
+  const ug = [{ x: -5, z: -5 }, { x: 5, z: -5 }, { x: 5, z: 3 }, { x: -5, z: 3 }]
+  const haus: BuildingParams = {
+    lengthM: 10, widthM: 8, heightM: 6.94, eavesHeightM: 5.92, roofHeightM: 1.02, roofForm: 'pultdach', floors: 3, floorHeightsM: [],
+    windowCount: 0, doorCount: 0, balconyCount: 0, overhangM: 0, setbackM: 0, sides: ['front', 'back', 'left', 'right'],
+  }
+  it('3 Geschosse mit Untergeschoss: 2 Geschosse über ±0,00 ergeben 2,96 m je Geschoss, keine Meldung', () => {
+    const m = generateCADModel({ ...haus, untergeschoss: ug }, 'mj-uniconnect')
+    expect(codes(pruefeModell3D(m))).not.toContain('GESCHOSSHOEHE')
+  })
+  it('3 Geschosse ohne Untergeschoss bis 5,92 m (1,97 m je Geschoss) werden weiter gemeldet', () => {
+    expect(codes(pruefeModell3D(generateCADModel(haus, 'mj-uniconnect')))).toContain('GESCHOSSHOEHE')
+  })
+})
