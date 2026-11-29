@@ -188,3 +188,20 @@ describe('Plan-Import: Maßkette neben dem Geschoss (synthetisch)', () => {
     expect(codes(pruefePlanImport(mitMass(5)))).not.toContain('MASS_GESCHOSS_ABWEICHT')
   })
 })
+
+describe('Plan-Zerlegung: Gruppen und Pultdach-Seite', () => {
+  it('Pultdach ohne lesbare Seite: Zeile „fehlt“ in der Gruppe Ansichten; mit Seite „Süden“', async () => {
+    const { pruefePlanImport } = await import('../datenqualitaet')
+    const basis = { dateiname: 'x', massstab: 100, geschosse: [], hauptEbene: 0, geschossHoehenVorschlaege: [], dachform: 'Pultdach' } as never
+    const ohne = pruefePlanImport(basis).werte.find((w) => w.schluessel === 'dach.niedrigeSeite')
+    expect(ohne?.gruppe).toBe('ansichten'); expect(ohne?.wert).toBeUndefined(); expect(ohne?.ampel).toBe('gelb')
+    const mit = pruefePlanImport({ ...(basis as object), pultNiedrigeRichtung: 'sued' } as never).werte.find((w) => w.schluessel === 'dach.niedrigeSeite')
+    expect(mit?.wert).toBe('Süden'); expect(mit?.ampel).toBe('gruen')
+  })
+  it('Maßzahlen-Zeile gehört in die Gruppe Maße', async () => {
+    const { pruefePlanImport } = await import('../datenqualitaet')
+    const pl = { dateiname: 'x', massstab: 100, geschosse: [], hauptEbene: 0, geschossHoehenVorschlaege: [], masse: { angaben: [{}, {}, {}, {}, {}], bestaetigt: 4, abweichend: 1, ohneLinie: 0 } } as never
+    const w = pruefePlanImport(pl).werte.find((x) => x.schluessel === 'masse.ketten')
+    expect(w?.gruppe).toBe('masse'); expect(w?.ampel).toBe('gruen')
+  })
+})
