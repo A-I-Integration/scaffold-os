@@ -13,7 +13,7 @@ import { gelaendeAusPlan, gelaendeJeKante, gelaendeEckenAusPlan, type GelaendeAu
 import { hauptkoerperAusKontur, type Vorbau } from './hauptkoerper'
 import type { UmrissPunkt } from '@/lib/calculations/cad-umriss'
 import { oeffnungenAnKanten, vorbautenAnKanten, type PlanOeffnungAnKante, type PlanVorbauAnKante } from './plan-oeffnungen-modell'
-import { kotenJeAnsicht, pultNiedrigeRichtung, gelaendeTiefeJeAnsicht, type Himmelsrichtung, type GelaendeTiefe } from './koten-je-ansicht'
+import { kotenJeAnsicht, pultNiedrigeRichtung, gefaelleAchse, gelaendeTiefeJeAnsicht, type Himmelsrichtung, type GelaendeTiefe } from './koten-je-ansicht'
 import { dachAusPlan, dachKotenAusPlan, pultdachNeigung, type PlanDachform } from './dachform-aus-plan'
 import { geschossHoehenAusPlan, geschossHoehenAusKotenVorschlag, type GeschossHoehenVorschlag } from './geschoss-hoehen-aus-plan'
 
@@ -49,7 +49,7 @@ export interface PlanImport {
   traufKoteM?: number
   /** Nur bei Pultdach mit beiden Koten: atan(Höhenunterschied / Tiefe), ohne Dachüberstand */
   dachneigungGrad?: number
-  /** Pultdach: Himmelsrichtung der niedrigen Seite (Traufe), aus den Nord-/Südansichten; fehlt, wenn nicht eindeutig lesbar */
+  /** Pultdach: Himmelsrichtung der niedrigen Seite (Traufe), aus den Ost-/Westansichten bzw. Nord-/Südansichten; fehlt, wenn nicht eindeutig lesbar */
   pultNiedrigeRichtung?: Himmelsrichtung
   /** Terrassen/Balkone, die an ein Geschoss grenzen (Lage in Metern in der Basis von `umriss`) */
   terrassen?: PlanTerrasse[]
@@ -139,7 +139,8 @@ export function planImportAus(dateiname: string, massstab: number, gefunden: Gef
     ? pultdachNeigung(koten.firstM, koten.traufeM, dachTiefeOhneVorbau(dach.tiefeM, haupt)) : null
   const ansichten = kotenJeAnsicht(texte)
   const pultRichtung = dach?.dachform === 'Pultdach' && koten.firstM !== undefined && koten.traufeM !== undefined
-    ? pultNiedrigeRichtung(ansichten, koten.traufeM, koten.firstM) : null
+    ? pultNiedrigeRichtung(ansichten, koten.traufeM, koten.firstM,
+      dach && haupt.langeAchse ? gefaelleAchse(dachTiefeOhneVorbau(dach.tiefeM, haupt), haupt.laengeM, haupt.breiteM, haupt.langeAchse) : undefined) : null
   const gelTiefe = gelaendeTiefeJeAnsicht(ansichten)
   const masse = flaechen.length && texte.length ? lesMassketten(flaechen, texte, massstab) : null
   const terrassen = flaechen.length ? terrassenFinden(flaechen, texte, gefunden.filter((g) => g.ebene >= 0 && g.kontur.length).map((g) => ({
