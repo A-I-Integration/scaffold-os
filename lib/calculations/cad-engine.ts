@@ -2579,7 +2579,7 @@ function generiereUmrissModell(
   }
   // Pultdach mit bekannter niedriger Seite: Die Kanten der niedrigen Seite enden an der Rinne, die der hohen Seite an der First-Kante,
   // Seitenkanten steigen dazwischen (Mittelwert). Außennormale: front = +z, back = −z, right = +x, left = −x.
-  const pultNiedrigU = pultNeu && !kHoehe ? gebaeude.geruestOptionen?.pultNiedrigeSeite : undefined
+  const pultNiedrigU = pultNeu ? gebaeude.geruestOptionen?.pultNiedrigeSeite : undefined
   const kanteSeiteU = (idx: number): 'front' | 'back' | 'left' | 'right' => {
     const [nx, nz] = kanten[idx].n
     return Math.abs(nz) >= Math.abs(nx) ? (nz > 0 ? 'front' : 'back') : (nx > 0 ? 'right' : 'left')
@@ -2596,7 +2596,8 @@ function generiereUmrissModell(
     const n = Math.max(1, Math.floor((pultKanteZiel(idx) - rasterU) / r + 1e-6))
     return Math.min(building.heightM, rasterU + n * r)
   }
-  const kanteHoehe = (idx: number): number => pultNeu && !kHoehe ? pultKanteHoehe(idx) : kHoehe
+  // Pultdach: Kanten ohne eigene Höhe – auch die, die nach den bestätigten Geschossen bis zur Gebäudehöhe reichen – folgen der Dachkante ihrer Seite; Rücksprünge (niedrigere Kanten) behalten ihre Geschosshöhe
+  const kanteHoehe = (idx: number): number => pultNeu && (!kHoehe || kHoehe[idx] >= building.heightM - 1e-6) ? pultKanteHoehe(idx) : kHoehe
     ? (kHoeheAusGiebel
       ? (kHoehe[idx] >= building.heightM - 1e-6 ? building.heightM : Math.min(building.heightM, traufeBisRinne()))
       : (kHoehe[idx] >= building.heightM - 1e-6 ? hoeheBisRinne(kHoehe[idx]) : kHoehe[idx]))
@@ -2726,7 +2727,7 @@ function generiereUmrissModell(
     aktive.forEach((s) => {
       const div = divs.get(s.k.index)!
       let cum = 0
-      if ((kHoehe || (pultNeu && !kHoehe)) && ld.index >= kanteLagen(s.k.index)) return
+      if ((kHoehe || pultNeu) && ld.index >= kanteLagen(s.k.index)) return
       div.distribution.forEach((fl, fi) => {
         const t = cum + fl / 2
         cum += fl

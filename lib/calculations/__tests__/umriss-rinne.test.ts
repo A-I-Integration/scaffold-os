@@ -54,6 +54,26 @@ describe('Umriss und Pultdach: Höhe je Seite', () => {
   })
 })
 
+describe('Pultdach mit bestätigten Geschossen (nach „Höhen bestätigen")', () => {
+  const topJeSeite = (b: BuildingParams) => {
+    const m = generateCADModel(b, 'layher-allround')
+    const r: Record<number, number> = {}
+    for (const l of m.levels) for (const f of l.fields) r[f.kante ?? -1] = Math.max(r[f.kante ?? -1] ?? 0, l.topY)
+    return r
+  }
+  const geschosse = [
+    { name: 'EG', obenM: 2.0, umriss: lform },
+    { name: 'OG', obenM: 4.0, umriss: rect },
+  ]
+  it('niedrige Seite endet auch mit bestätigten Geschossen unter der Traufe − 1 m, hohe Seite unter dem First − 1 m', () => {
+    const b = bau({ eavesHeightM: 4.0, heightM: 8.0, umriss: lform, fassadenGeschosse: geschosse, geruestOptionen: { treppe: true, pultNiedrigeSeite: 'front' } })
+    const werte = Object.entries(topJeSeite(b)).filter(([k]) => k !== '1000').map(([, v]) => v)
+    // nur die hohe Seite (First 8 m − 1 m) darf über Traufe − 1 m liegen; alle anderen Kanten enden darunter
+    expect(werte.filter((v) => v > 4.0 - 1 + 1e-6).length).toBe(1)
+    expect(Math.max(...werte)).toBeLessThanOrEqual(8.0 - 1 + 1e-6)
+  })
+})
+
 describe('Grundgrenze im Umriss-Modus', () => {
   it('wird in Szenen-Koordinaten mit demselben Versatz wie der Umriss übergeben, getrennt von den Gerüstlagen', () => {
     const m = generateCADModel(bau({ umriss: rect, planGrundgrenze: [{ x1: -10, z1: -10, x2: 10, z2: -10 }] }), 'layher-allround')
