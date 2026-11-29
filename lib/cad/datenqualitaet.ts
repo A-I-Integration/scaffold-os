@@ -260,11 +260,24 @@ export interface FussAbweichung { id: string; x: number; z: number; gelaendeY: n
 /** Je Fußplatte: Gelände-Y (selbe Fläche wie die Darstellung), Plattenunterseite und Abweichung. Leer, wenn die Fläche nicht definiert ist. */
 export function fussAbweichungen(model: CADModel): FussAbweichung[] | null {
   const b = model.building
-  if ((b.sections && b.sections.length >= 2) || (b.umriss && b.umriss.length >= 3)) return null
-  const gf = gelaendeHoeheFn(b)
+  if (b.sections && b.sections.length >= 2) return null
+  const umrissModus = !!(b.umriss && b.umriss.length >= 3)
+  // Umriss-Gebäude: dieselbe Geländefläche wie die Berechnung (über das umschließende Rechteck); wo das Untergeschoss über das Erdgeschoss hinausragt, gilt dessen Dach (±0,00) als Aufstandsfläche
+  const gf = gelaendeHoeheFn(umrissModus ? { ...b, umriss: undefined, sections: undefined } : b)
+  const ug = umrissModus && b.untergeschossKoerper && b.untergeschossKoerper.length >= 3 ? b.untergeschossKoerper : null
+  const imUg = (x: number, z: number): boolean => {
+    if (!ug) return false
+    let drin = false
+    for (let i = 0, j = ug.length - 1; i < ug.length; j = i++) {
+      const a = ug[i], c = ug[j]
+      if ((a.z > z) !== (c.z > z) && x < ((c.x - a.x) * (z - a.z)) / (c.z - a.z) + a.x) drin = !drin
+    }
+    return drin
+  }
   const W = b.widthM || 0
   return model.components3D.filter((c) => c.type === 'footplate').map((c) => {
-    const gelaendeY = gf(c.position[0], c.position[2] + W / 2 + 0.5)
+    const roh = gf(c.position[0], c.position[2] + W / 2 + 0.5)
+    const gelaendeY = imUg(c.position[0], c.position[2]) ? Math.max(roh, 0) : roh
     const plattenY = c.position[1] + FUSSPLATTE_UNTERKANTE_REL_M
     return { id: c.id, x: c.position[0], z: c.position[2], gelaendeY, plattenY, abweichungM: plattenY - gelaendeY }
   })
@@ -305,14 +318,16 @@ export function pruefeModell3D(model: CADModel, opt: Pruef3DOptionen = {}): Prue
   const fuesse = fussAbweichungen(model)
   const plattenAnzahl = comps.filter((c) => c.type === 'footplate').length
   if (fields.length > 0 && plattenAnzahl === 0) b('KEINE_FUESSE', 'rot', 'Fußpunkte', 'Es gibt Felder, aber keine Fußplatten.')
-  else if (fuesse === null) b('FUESSE_NICHT_PRUEFBAR', 'gelb', 'Fußpunkte', 'Bei mehrteiligen Gebäuden oder Umriss-Gebäuden ist keine Geländefläche definiert; die Höhe der Füße konnte nicht gegen das Gelände geprüft werden.')
+  else if (fuesse === null) b('FUESSE_NICHT_PRUEFBAR', 'gelb', 'Fußpunkte', 'Bei mehrteiligen Gebäuden ist keine Geländefläche definiert; die Höhe der Füße konnte nicht gegen das Gelände geprüft werden.')
   else if (fuesse.length > 0) {
     const bad = fuesse.filter((f) => !(Math.abs(f.abweichungM) <= tol))
     const schwebend = bad.filter((f) => f.abweichungM > tol), imBoden = bad.filter((f) => f.abweichungM < -tol)
     const maxAbw = Math.max(...fuesse.map((f) => Math.abs(f.abweichungM)))
     if (bad.length) {
-      const stark = bad.some((f) => Math.abs(f.abweichungM) > 0.05)
-      b('FUESSE_GELAENDE', stark ? 'rot' : 'gelb', 'Fußpunkte', `${schwebend.length} Ständer schweben über dem Gelände, ${imBoden.length} stehen im Boden (größte Abweichung ${de(maxAbw * 100, 1)} cm, Toleranz ${de(tol * 100, 0)} cm). Beispiel: ${bad[0].id} bei x=${de(bad[0].x)}, z=${de(bad[0].z)}.`)
+      // Bei Umriss-Gebäuden ist das Gelände aus dem umschließenden Rechteck abgeleitet (Näherung): Abweichungen sind dort höchstens gelb
+      const umrissModus = !!(model.building.umriss && model.building.umriss.length >= 3)
+      const stark = !umrissModus && bad.some((f) => Math.abs(f.abweichungM) > 0.05)
+      b('FUESSE_GELAENDE', stark ? 'rot' : 'gelb', 'Fußpunkte', `${schwebend.length} Ständer schweben über dem Gelände, ${imBoden.length} stehen im Boden (größte Abweichung ${de(maxAbw * 100, 1)} cm, Toleranz ${de(tol * 100, 0)} cm). Beispiel: ${bad[0].id} bei x=${de(bad[0].x)}, z=${de(bad[0].z)}.${umrissModus ? ' Das Gelände ist hier aus dem umschließenden Rechteck des Gebäudes abgeleitet (Näherung).' : ''}`)
     }
   }
 
