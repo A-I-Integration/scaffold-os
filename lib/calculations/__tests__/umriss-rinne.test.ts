@@ -67,10 +67,39 @@ describe('Pultdach mit bestätigten Geschossen (nach „Höhen bestätigen")', (
   ]
   it('niedrige Seite endet auch mit bestätigten Geschossen unter der Traufe − 1 m, hohe Seite unter dem First − 1 m', () => {
     const b = bau({ eavesHeightM: 4.0, heightM: 8.0, umriss: lform, fassadenGeschosse: geschosse, geruestOptionen: { treppe: true, pultNiedrigeSeite: 'front' } })
-    const werte = Object.entries(topJeSeite(b)).filter(([k]) => k !== '1000').map(([, v]) => v)
-    // nur die hohe Seite (First 8 m − 1 m) darf über Traufe − 1 m liegen; alle anderen Kanten enden darunter
-    expect(werte.filter((v) => v > 4.0 - 1 + 1e-6).length).toBe(1)
-    expect(Math.max(...werte)).toBeLessThanOrEqual(8.0 - 1 + 1e-6)
+    const m = generateCADModel(b, 'layher-allround')
+    const tops = new Map<string, number>()
+    for (const l of m.levels) for (const f of l.fields) { const k = `${f.positionX}:${f.positionZ}`; tops.set(k, Math.max(tops.get(k) ?? -Infinity, l.topY)) }
+    const zMax = Math.max(...m.fields.map((f) => f.positionZ))
+    // Felder an der südlichsten Wand (niedrige Seite) enden höchstens 1 m unter der Traufe, nirgends liegt ein Belag höher als 1 m unter dem First
+    for (const f of m.fields) { if (Math.abs(f.positionZ - zMax) < 0.1) expect(tops.get(`${f.positionX}:${f.positionZ}`)!).toBeLessThanOrEqual(4.0 - 1 + 1e-6) }
+    expect(Math.max(...tops.values())).toBeLessThanOrEqual(8.0 - 1 + 1e-6)
+  })
+})
+
+describe('Pultdach am Hang und steigende Seitenwände', () => {
+  const hang = { fl: -2.37, fr: -2.37, bl: -0.2, br: -0.2 }
+  const topsJeKante = (b: BuildingParams) => {
+    const m = generateCADModel(b, 'mj-uniconnect')
+    const r: Record<number, number[]> = {}
+    const je = new Map<string, { k: number; v: number }>()
+    for (const l of m.levels) for (const f of l.fields) { const key = `${f.positionX}:${f.positionZ}`; const e = je.get(key); je.set(key, { k: f.kante ?? -1, v: Math.max(e?.v ?? -Infinity, l.topY) }) }
+    je.forEach(({ k, v }) => (r[k] ??= []).push(v))
+    return r
+  }
+  it('Raster richtet sich nach der Traufe: oberster Belag der niedrigen Seite genau 1 m darunter (Keller-Hang −2,37 m)', () => {
+    const r = topsJeKante(bau({ umriss: rect, lengthM: 13.78, widthM: 10.34, geruestOptionen: { treppe: false, pultNiedrigeSeite: 'front', gelaendeEckenM: hang } }))
+    const alle = Object.values(r).flat()
+    expect(Math.max(...alle)).toBeCloseTo(5.92 - 1, 2)
+  })
+  it('Seitenwand mit stark steigendem Dach (Traufe 4 m, First 10 m) steigt in Stufen mit', () => {
+    const b = bau({ umriss: rect, eavesHeightM: 4.0, heightM: 10.0, geruestOptionen: { treppe: false, pultNiedrigeSeite: 'front' } })
+    const m = generateCADModel(b, 'mj-uniconnect')
+    const tops = new Map<string, { k: number; v: number; x: number }>()
+    for (const l of m.levels) for (const f of l.fields) { const key = `${f.positionX}:${f.positionZ}`; tops.set(key, { k: f.kante ?? -1, x: f.positionX, v: Math.max(tops.get(key)?.v ?? -Infinity, l.topY) }) }
+    const seiten = [...tops.values()].filter((e) => Math.abs(Math.abs(e.x) - Math.max(...[...tops.values()].map((q) => Math.abs(q.x)))) < 0.5)
+    expect(new Set(seiten.map((e) => e.v)).size).toBeGreaterThan(1)
+    expect(Math.max(...[...tops.values()].map((e) => e.v))).toBeLessThanOrEqual(10 - 1 + 1e-6)
   })
 })
 
