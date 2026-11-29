@@ -63,7 +63,7 @@ describe('Alle vier Seiten: jede Fußplatte steht auf der 3D-Geländefläche (Re
     lengthM: haupt.laengeM, widthM: haupt.breiteM, heightM: plan.firstKoteM, eavesHeightM: plan.traufKoteM, roofHeightM: plan.firstKoteM - plan.traufKoteM,
     roofForm: 'pultdach', floors: 2, floorHeightsM: [], windowCount: 0, doorCount: 0, balconyCount: 0, overhangM: 0.3, setbackM: 0,
     sides: ['front', 'back', 'left', 'right'],
-    geruestOptionen: { gelaendeProfilM: profile, pultNiedrigeSeite: seiteVonHimmelsrichtung('ost', 'unten') },
+    geruestOptionen: { gelaendeProfilM: profile, pultNiedrigeSeite: seiteVonHimmelsrichtung('sued', 'unten') },
   }
   const m = generateCADModel(b, 'layher-allround')
   const hoehe = gelaendeHoeheFn(b) // dieselbe Fläche wie in Scaffold3D (Gebäudemitte bei x/z = 0)
