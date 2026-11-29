@@ -104,9 +104,11 @@ describe('3D-Prüfung: Modelle (synthetisch, gekennzeichnet) – korrekte Modell
       expect(r.befunde.filter((x) => x.ampel === 'rot')).toEqual([])
     }
   })
-  it('L-förmiger Umriss: Füße „nicht prüfbar“ → GELB, nie stillschweigend grün', () => {
+  it('L-förmiger Umriss: Füße werden gegen das Gelände geprüft (nicht mehr „nicht prüfbar“), ebener Boden ohne Abweichung', () => {
     const m = generateCADModel(rechteck({ umriss: [{ x: -6, z: -4 }, { x: 6, z: -4 }, { x: 6, z: 0 }, { x: 0, z: 0 }, { x: 0, z: 4 }, { x: -6, z: 4 }] as never }), 'layher-allround')
-    expect(codes(pruefeModell3D(m))).toContain('FUESSE_NICHT_PRUEFBAR')
+    const c = codes(pruefeModell3D(m))
+    expect(c).not.toContain('FUESSE_NICHT_PRUEFBAR')
+    expect(c).not.toContain('FUESSE_GELAENDE')
   })
 })
 
@@ -239,5 +241,30 @@ describe('Geschosshöhe: Untergeschoss liegt unter ±0,00 und zählt nicht', () 
   })
   it('3 Geschosse ohne Untergeschoss bis 5,92 m (1,97 m je Geschoss) werden weiter gemeldet', () => {
     expect(codes(pruefeModell3D(generateCADModel(haus, 'mj-uniconnect')))).toContain('GESCHOSSHOEHE')
+  })
+})
+
+describe('Fußpunkte bei Umriss-Gebäuden am Hang: werden gegen das Gelände geprüft', () => {
+  const umriss = [{x:-8.54,z:-7.11},{x:-4.18,z:-7.11},{x:-4.18,z:-5.61},{x:2.13,z:-5.53},{x:2.13,z:3.15},{x:-11.65,z:3.23},{x:-11.65,z:-5.61},{x:-8.54,z:-5.61}]
+  const prof = (a: number[][]) => a.map(([posM, hoeheM]) => ({ posM, hoeheM }))
+  const front = prof([[0.98,-1.02],[1.96,-0.88],[2.95,-0.73],[3.93,-0.59],[4.91,-0.44],[5.89,-0.29],[6.87,-0.15],[7.86,-0.09],[8.84,-0.08],[9.82,-0.08],[10.8,-0.07],[11.78,-0.06],[12.76,-0.06],[13.75,0.43]])
+  const back = prof([[0,-2.45],[1.01,-2.28],[2.02,-2.1],[3.04,-1.92],[4.05,-1.74],[5.06,-1.56],[6.07,-1.38],[7.08,-1.2],[8.09,-1.02],[9.1,-0.84],[10.11,-0.66],[11.12,-0.48],[12.13,-0.3],[13.14,0.39]])
+  const haus: BuildingParams = {
+    lengthM: 13.78, widthM: 10.34, heightM: 6.94, eavesHeightM: 5.92, roofHeightM: 1.02, roofForm: 'pultdach', floors: 2, floorHeightsM: [],
+    windowCount: 0, doorCount: 0, balconyCount: 0, overhangM: 0, setbackM: 0, sides: ['front', 'back', 'left', 'right'], umriss,
+    geruestOptionen: { pultNiedrigeSeite: 'front', gelaendeProfilM: { front, back } } as never,
+  }
+  it('Umriss + Hang: alle Fußplatten liegen auf dem Gelände (kein „nicht prüfbar“, keine Abweichung)', () => {
+    const m = generateCADModel(haus, 'mj-uniconnect')
+    const f = fussAbweichungen(m)
+    expect(f).not.toBeNull()
+    expect(f!.length).toBeGreaterThan(20)
+    expect(f!.every((x) => Math.abs(x.abweichungM) <= 0.02)).toBe(true)
+    const c = codes(pruefeModell3D(m))
+    expect(c).not.toContain('FUESSE_NICHT_PRUEFBAR')
+    expect(c).not.toContain('FUESSE_GELAENDE')
+  })
+  it('mehrteilige Gebäude bleiben „nicht prüfbar“', () => {
+    expect(fussAbweichungen({ ...generateCADModel(haus, 'mj-uniconnect'), building: { ...haus, umriss: undefined, sections: [{ lengthM: 5, heightM: 4 }, { lengthM: 5, heightM: 6 }] } as never })).toBeNull()
   })
 })
