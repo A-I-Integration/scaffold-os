@@ -8,7 +8,7 @@ import type { PlanQuelle } from './plan-rendern'
 import type { PlanText } from './grundriss-finden'
 import type { VektorFlaeche } from './pdf-vektoren'
 import { kotenJeAnsicht, type Himmelsrichtung } from './koten-je-ansicht'
-import { koteDreiecke, hoehenBezug, fassadenAusdehnung, dachLinieAusPixeln } from './gelaende-linie-raster'
+import { koteDreiecke, hoehenBezug, hoehenBezugMitReferenz, fassadenAusdehnung, dachLinieAusPixeln } from './gelaende-linie-raster'
 
 export interface DachLinieAnsicht {
   art: Himmelsrichtung
@@ -50,9 +50,13 @@ export async function dachLinienAusAnsichten(
   const ansichten = kotenJeAnsicht(texte).filter((a) => a.art !== 'schnitt')
   const dreiecke = koteDreiecke(flaechen)
   const out: DachLinieAnsicht[] = []
+  // Erst alle Ansichten mit eigenem Höhenbezug; deren Median dient als Gegenprobe für Ansichten mit zu wenigen Koten
+  const eigene = new Map<(typeof ansichten)[number], { k: number; paare: number } | null>(ansichten.map((a) => [a, a.art === 'schnitt' ? null : hoehenBezug(a.koten, dreiecke, ptJeM)]))
+  const refKs = [...eigene.values()].filter((v): v is { k: number; paare: number } => !!v).map((v) => v.k).sort((x, y) => x - y)
+  const refK = refKs.length ? refKs[Math.floor(refKs.length / 2)] : null
   for (const a of ansichten) {
     if (a.art === 'schnitt') continue
-    const bezug = hoehenBezug(a.koten, dreiecke, ptJeM)
+    const bezug = eigene.get(a) ?? (refK !== null ? hoehenBezugMitReferenz(a.koten, dreiecke, ptJeM, refK) : null)
     if (!bezug) continue
     const naechster = ansichten.filter((b) => b.y === a.y && b.x > a.x).map((b) => b.x).sort((x, y) => x - y)[0]
     const x0 = a.x - 10, w = Math.min(1000, (naechster ?? a.x + 1000) - x0 - 5), y0 = a.y, h = 330
