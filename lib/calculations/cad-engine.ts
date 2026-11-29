@@ -251,6 +251,10 @@ export interface BuildingParams {
   untergeschoss?: UmrissPunkt[]
   /** Szenen-Koordinaten des Untergeschosses (vom Umriss-Modus berechnet) */
   untergeschossKoerper?: UmrissPunkt[]
+  /** Grundgrenze aus dem Plan (Linienstücke in Metern in der Plan-Basis des Umrisses); nur Darstellung im 3D-Modell, getrennt von den Gerüstlagen */
+  planGrundgrenze?: { x1: number; z1: number; x2: number; z2: number }[]
+  /** Szenen-Koordinaten der Grundgrenze (vom Umriss-Modus berechnet) */
+  grundgrenzeLinien?: { x1: number; z1: number; x2: number; z2: number }[]
   planTerrassen?: { ebene: number; titel: string; x: number; z: number; laengeM: number; tiefeM: number }[]
   /** Szenen-Koordinaten der Terrassen (vom Umriss-Modus berechnet) */
   terrassen?: { ebene: number; x0: number; z0: number; x1: number; z1: number; bottomY: number }[]
@@ -2517,6 +2521,9 @@ function generiereUmrissModell(
       : undefined,
     untergeschossKoerper: gebaeude.untergeschoss && gebaeude.untergeschoss.length >= 3
       ? gebaeude.untergeschoss.map((q) => ({ x: Math.round((q.x + versatz.x) * 100) / 100, z: Math.round((q.z + versatz.z) * 100) / 100 }))
+      : undefined,
+    grundgrenzeLinien: gebaeude.planGrundgrenze && gebaeude.planGrundgrenze.length
+      ? gebaeude.planGrundgrenze.map((q) => ({ x1: Math.round((q.x1 + versatz.x) * 100) / 100, z1: Math.round((q.z1 + versatz.z) * 100) / 100, x2: Math.round((q.x2 + versatz.x) * 100) / 100, z2: Math.round((q.z2 + versatz.z) * 100) / 100 }))
       : undefined,
     terrassen: (gebaeude.planTerrassen ?? []).map((t) => {
       const floors = Math.max(1, gebaeude.floors || 1)

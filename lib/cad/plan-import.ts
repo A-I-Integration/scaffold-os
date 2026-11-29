@@ -72,6 +72,8 @@ export interface PlanImport {
   masse?: MasskettenErgebnis
   /** Grundgrenze laut Legende des Plans und Abstand der Hauptkörper-Kanten dazu (Plan-Kanten); fehlt ohne Legende/Linien */
   grundgrenze?: GrundgrenzeAusPlan
+  /** Grenzlinie in Metern in der Basis von `umriss` (Mitte aller Geschosse = 0, z nach unten im Plan); für die Darstellung im 3D-Modell */
+  grundgrenzeLinienM?: { x1: number; z1: number; x2: number; z2: number }[]
 }
 
 const runde = (v: number) => Math.round(v * 100) / 100
@@ -167,6 +169,7 @@ export function planImportAus(dateiname: string, massstab: number, gefunden: Gef
     ...(Object.keys(eckenPlan).length ? { gelaendeEckenPlan: eckenPlan } : {}),
     ...(masse && masse.angaben.length ? { masse } : {}),
     ...(grenze ? { grundgrenze: grenze } : {}),
+    ...(grenze?.linienPt?.length ? { grundgrenzeLinienM: grenze.linienPt.map((q) => ({ x1: runde((q.x1 - mitteX) * mpp), z1: runde((q.y1 - mitteY) * mpp), x2: runde((q.x2 - mitteX) * mpp), z2: runde((q.y2 - mitteY) * mpp) })) } : {}),
     ...(terrassen.length ? { terrassen } : {}),
   }
 }

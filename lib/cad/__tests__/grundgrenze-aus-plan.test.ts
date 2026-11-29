@@ -72,3 +72,12 @@ describe('grenzHinweis', () => {
   })
   it('weist auf eine nicht geschlossene Grenzlinie hin', () => { expect(grenzHinweis({ ...g, umschliesst: false }, seite)).toContain('nicht rundum geschlossen') })
 })
+
+describe('Grenzlinie für die 3D-Darstellung', () => {
+  it('liefert die Teilstücke der gewählten Grenzlinie in Seiten-Punkten', () => {
+    const r = grundgrenzeAusPlan(LEGENDE, [...GRENZE, SWATCH], HAUS, MPP)!
+    expect(r.linienPt!.length).toBeGreaterThan(8)
+    expect(r.linienPt!.length).toBeLessThanOrEqual(600)
+    for (const q of r.linienPt!) { expect(q.x1).toBeGreaterThanOrEqual(149); expect(q.x2).toBeLessThanOrEqual(341) }
+  })
+})

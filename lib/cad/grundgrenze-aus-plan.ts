@@ -19,6 +19,8 @@ export interface GrundgrenzeAusPlan {
   umschliesst: boolean
   /** Abstand der Hauptkörper-Kante zur Grenze nach außen; fehlt, wenn dort keine Grenze gefunden wurde */
   abstaende: Partial<Record<PlanKante, GrenzAbstand>>
+  /** Teilstücke der Grenzlinie in Seiten-Punkten (nur Stücke im Umkreis von 40 m um das Haus, höchstens 600); der Import rechnet sie in Meter um */
+  linienPt?: { x1: number; y1: number; x2: number; y2: number }[]
 }
 
 /** Platzbedarf des Gerüsts neben der Fassade: Wandabstand + Feldbreite 0,73 m + Geländerrand. Darunter steht das Gerüst praktisch auf der Grenze. */
@@ -138,7 +140,9 @@ export function grundgrenzeAusPlan(texte: PlanText[], flaechen: VektorFlaeche[],
     if (seiten && (!beste || seiten > beste.seiten || (seiten === beste.seiten && g.length > beste.g.length))) beste = { g, abstaende, seiten }
   }
   if (!beste) return null
-  return { farbe, teilstuecke: beste.g.length, umschliesst: beste.seiten === 4, abstaende: beste.abstaende }
+  const nah = 40 / meterJePunkt
+  const linienPt = beste.g.filter((q) => Math.max(q.x1, q.x2) >= x0 - nah && Math.min(q.x1, q.x2) <= x1 + nah && Math.max(q.y1, q.y2) >= y0 - nah && Math.min(q.y1, q.y2) <= y1 + nah).slice(0, 600)
+  return { farbe, teilstuecke: beste.g.length, umschliesst: beste.seiten === 4, abstaende: beste.abstaende, ...(linienPt.length ? { linienPt } : {}) }
 }
 
 /** Hinweistext je Gerüstseite (vorne/hinten/links/rechts); `seiteVon` übersetzt die Plan-Kante in die Modell-Seite. */
