@@ -27,7 +27,7 @@ describe('Umriss + Hang + Pultdach', () => {
   it('mit Hang: oberster Belag höchstens First − 1 m, niedrige Seite höchstens Traufe − 1 m', () => {
     const { m, top } = obersterBelag({ ...basis, geruestOptionen: hang })
     expect(top).toBeLessThanOrEqual(basis.heightM - BELAG_UNTER_DACHKANTE_PULT_M + 1e-6)
-    expect(top).toBeCloseTo(5.05, 2) // Raster ab tiefstem Gelände (−2,95): −0,95 / 1,05 / 3,05 / 5,05
+    expect(top).toBeCloseTo(basis.eavesHeightM - BELAG_UNTER_DACHKANTE_PULT_M, 2) // Raster richtet sich nach der Traufe: oberster Belag genau 1 m darunter
     const nieder = Math.max(...m.levels.flatMap((l) => l.fields.filter((f) => f.side === 'right' || f.side === 'left').map(() => l.topY)))
     expect(nieder).toBeLessThanOrEqual(basis.heightM - BELAG_UNTER_DACHKANTE_PULT_M + 1e-6)
   })

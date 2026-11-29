@@ -13,7 +13,7 @@ import { type UmrissPunkt, pruefeUmriss, normalisiereUmriss, umrissKanten, umris
 import { KONSOLE_BREITE_M, type CadBalkon } from '../balkon'
 import { fassadenFlaechenAusGeschossen } from '../cad/fassaden-flaechen'
 import { kantenHoehenAusGeschossen } from '../cad/kanten-hoehen-aus-geschossen'
-import { dachModellAus, dachkanteAnWand } from '../cad/dach-modell'
+import { dachModellAus, dachkanteAnWand, dachHoeheAn } from '../cad/dach-modell'
 import { erzeugeFassadenAbschnitte } from '../cad/fassaden-abschnitte'
 
 /** Länge der Podeste der Außentreppe an den Turmenden (m) – zugleich Breite des Durchgangs im Gerüstgeländer. */
@@ -2589,8 +2589,32 @@ function generiereUmrissModell(
     const n = Math.max(1, Math.floor((pultKanteZiel(idx) - rasterU) / r + 1e-6))
     return Math.min(building.heightM, rasterU + n * r)
   }
+  // Seitenwände eines Pultdachs, über denen die Dachkante steigt: das Gerüst steigt in Stufen mit (jedes Feld höchstens bis 1 m unter seine niedrigste Dachkante)
+  const pultSteigt = (idx: number): boolean => {
+    if (!pultNeu || !pultNiedrigU || (kHoehe && kHoehe[idx] < building.heightM - 1e-6)) return false
+    const d = dachkanteAnWand(dachModellU, kanten[idx].von, kanten[idx].bis)
+    return d.hoechsteM - d.tiefsteM > 0.3
+  }
+  const pultKanteHoeheMax = (idx: number): number => {
+    const r = system?.rasterHoeheM ?? 2
+    const d = dachkanteAnWand(dachModellU, kanten[idx].von, kanten[idx].bis)
+    const n = Math.max(1, Math.floor((d.hoechsteM - BELAG_UNTER_DACHKANTE_PULT_M - rasterU) / r + 1e-6))
+    return Math.min(building.heightM, rasterU + n * r)
+  }
+  /** Lagen eines Feldes auf einer steigenden Pultwand: oberster Belag höchstens bis 1 m unter die niedrigste Dachkante im Feld, nie unter die Lagen der niedrigen Dachkante */
+  const pultFeldLagen = (k: (typeof kanten)[number], von: number, bis: number): number => {
+    const r = system?.rasterHoeheM ?? 2
+    let tiefste = Infinity
+    for (let q = 0; q <= 6; q++) {
+      const sm = Math.max(0, Math.min(k.laengeM, von + ((bis - von) * q) / 6))
+      tiefste = Math.min(tiefste, dachHoeheAn(dachModellU, k.von.x + k.u[0] * sm, k.von.z + k.u[1] * sm))
+    }
+    const nDach = Math.floor((tiefste - BELAG_UNTER_DACHKANTE_PULT_M - rasterU) / r + 1e-6)
+    const nBasis = Math.max(1, Math.floor((pultKanteZiel(k.index) - rasterU) / r + 1e-6))
+    return Math.min(kanteLagen(k.index), Math.max(nBasis, nDach))
+  }
   // Pultdach: Kanten ohne eigene Höhe – auch die, die nach den bestätigten Geschossen bis zur Gebäudehöhe reichen – folgen der Dachkante ihrer Seite; Rücksprünge (niedrigere Kanten) behalten ihre Geschosshöhe
-  const kanteHoehe = (idx: number): number => pultNeu && (!kHoehe || kHoehe[idx] >= building.heightM - 1e-6) ? pultKanteHoehe(idx) : kHoehe
+  const kanteHoehe = (idx: number): number => pultNeu && (!kHoehe || kHoehe[idx] >= building.heightM - 1e-6) ? (pultSteigt(idx) ? pultKanteHoeheMax(idx) : pultKanteHoehe(idx)) : kHoehe
     ? (kHoeheAusGiebel
       ? (kHoehe[idx] >= building.heightM - 1e-6 ? building.heightM : Math.min(building.heightM, traufeBisRinne()))
       : (kHoehe[idx] >= building.heightM - 1e-6 ? hoeheBisRinne(kHoehe[idx]) : kHoehe[idx]))
@@ -2685,8 +2709,9 @@ function generiereUmrissModell(
   }
   if (!hangU) { const h = hangIgnoriert(gebaeude.geruestOptionen); if (h) warnings.push(h) }
   rasterU = hangU
-  if (hangU && system && rinneRegelUmriss && !pultNeu) {
-    const ok = obererBelagZielU
+  if (hangU && system && rinneRegelUmriss) {
+    // Pultdach: das Raster richtet sich nach der niedrigen Dachkante (Traufe): dort endet der oberste Belag genau 1 m darunter; die hohe Seite steigt nicht über dieses Raster hinaus
+    const ok = pultNeu ? building.eavesHeightM - BELAG_UNTER_DACHKANTE_PULT_M : obererBelagZielU
     const n0 = Math.max(1, Math.ceil((ok - hangU) / system.rasterHoeheM - 1e-6))
     rasterU = Math.round((ok - n0 * system.rasterHoeheM) * 100) / 100
   }
@@ -2724,6 +2749,11 @@ function generiereUmrissModell(
       div.distribution.forEach((fl, fi) => {
         const t = cum + fl / 2
         cum += fl
+        // Pultdach (steigende Seitenwand): Lagen je Feld folgen der Dachkante in Stufen; Lage 0 bleibt immer
+        if (pultSteigt(s.k.index)) {
+          const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1]
+          if (ld.index >= pultFeldLagen(s.k, off + cum - fl, off + cum)) return
+        }
         // Giebel: Lagen je Feld folgen der Dachlinie (Abtreppung); Lage 0 bleibt immer
         if (giebelAktiv && giebelKanteIdx(s.k.index)) {
           const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1] // Lage des Strangbeginns auf der Kante (negativ = vor der Wand)
@@ -2790,7 +2820,14 @@ function generiereUmrissModell(
       const lagenN = levels.filter((lv) => lv.fields.some((f) => f.kante === k.index)).length
       const dk = dachkanteAnWand(dachModellU, k.von, k.bis)
       const f2 = (v: number) => v.toFixed(2).replace('.', ',')
-      zeilen.push(`Kante ${k.index + 1} (${f2(k.laengeM)} m): Dachkante ${f2(dk.tiefsteM)}${dk.hoechsteM - dk.tiefsteM > 0.01 ? `–${f2(dk.hoechsteM)}` : ''} m, oberster Belag ${f2(obenM)} m (${f2(dk.tiefsteM - obenM)} m darunter), ${lagenN} Lage${lagenN === 1 ? '' : 'n'}`)
+      let belagTxt = `oberster Belag ${f2(obenM)} m (${f2(dk.tiefsteM - obenM)} m darunter)`
+      if (pultSteigt(k.index)) {
+        const jeFeld = new Map<string, number>()
+        for (const lv of levels) for (const f of lv.fields) if (f.kante === k.index) { const key = `${f.positionX}:${f.positionZ}`; jeFeld.set(key, Math.max(jeFeld.get(key) ?? -Infinity, lv.topY)) }
+        const tops = [...jeFeld.values()]
+        belagTxt = `oberster Belag in Stufen von ${f2(Math.min(...tops))} bis ${f2(Math.max(...tops))} m`
+      }
+      zeilen.push(`Kante ${k.index + 1} (${f2(k.laengeM)} m): Dachkante ${f2(dk.tiefsteM)}${dk.hoechsteM - dk.tiefsteM > 0.01 ? `–${f2(dk.hoechsteM)}` : ''} m, ${belagTxt}, ${lagenN} Lage${lagenN === 1 ? '' : 'n'}`)
     }
     if (zeilen.length) warnings.push({ type: 'info', code: 'HOEHEN_JE_KANTE', message: `Höhen je Kante (über ±0,00): ${zeilen.join('; ')}.` })
   }
@@ -2819,6 +2856,10 @@ function generiereUmrissModell(
           const t = cum + fl / 2
           cum += fl
           if (f % 2 !== 0) return
+          if (pultSteigt(s.k.index)) {
+            const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1]
+            if (yAnchor > rasterU + pultFeldLagen(s.k, off + cum - fl, off + cum) * levelCalc.levelHeightM + 1e-6) return
+          }
           if (giebelAktiv && giebelKanteIdx(s.k.index)) {
             const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1]
             if (yAnchor > rasterU + giebelFeldLagen(s.k, off + cum - fl, off + cum) * levelCalc.levelHeightM + 1e-6) return
@@ -2850,6 +2891,15 @@ function generiereUmrissModell(
     for (const fl of divs.get(idx)!.distribution) { sum += fl * giebelFeldLagen(sg.k, off + cum, off + cum + fl) * levelCalc.levelHeightM; cum += fl }
     return sum / Math.max(0.01, sg.laenge) * sg.k.laengeM
   }
+  // Gebaute Fläche an steigenden Pultwänden: Summe der Felder × ihre gestuften Lagen
+  const pultGebaut = (idx: number): number => {
+    const sg = aktive.find((x) => x.k.index === idx)
+    if (!sg || !system) return 0
+    const off = (sg.start.x - sg.k.von.x) * sg.k.u[0] + (sg.start.z - sg.k.von.z) * sg.k.u[1]
+    let cum = 0, sum = 0
+    for (const fl of divs.get(idx)!.distribution) { sum += fl * pultFeldLagen(sg.k, off + cum, off + cum + fl) * levelCalc.levelHeightM; cum += fl }
+    return sum / Math.max(0.01, sg.laenge) * sg.k.laengeM
+  }
   const modell: CADModel = {
     building,
     system,
@@ -2861,7 +2911,7 @@ function generiereUmrissModell(
     totalHeightM: building.heightM,
     // Fläche je Kante: Länge × Höhe dieser Kante (Traufseite bis Traufe, Giebel bis First, Anbau bis eigene Höhe); ohne Höhen je Kante überall die Gebäudehöhe
     totalAreaM2: kanten.filter((k) => aktiveIdx.has(k.index)).reduce((sum, k) => sum + k.laengeM * flaechenHoehe(k.index), 0),
-    gebauteFlaecheM2: kanten.filter((k) => aktiveIdx.has(k.index)).reduce((sum, k) => sum + (giebelAktiv && giebelKanteIdx(k.index) ? Math.max(k.laengeM * flaechenHoehe(k.index), giebelGebaut(k.index)) : k.laengeM * Math.max(flaechenHoehe(k.index), kHoehe ? kanteLagen(k.index) * levelCalc.levelHeightM : levelCalc.levels * levelCalc.levelHeightM)), 0),
+    gebauteFlaecheM2: kanten.filter((k) => aktiveIdx.has(k.index)).reduce((sum, k) => sum + (pultSteigt(k.index) ? pultGebaut(k.index) : giebelAktiv && giebelKanteIdx(k.index) ? Math.max(k.laengeM * flaechenHoehe(k.index), giebelGebaut(k.index)) : k.laengeM * Math.max(flaechenHoehe(k.index), kHoehe ? kanteLagen(k.index) * levelCalc.levelHeightM : levelCalc.levels * levelCalc.levelHeightM)), 0),
     fieldCount: unten.length,
     levelCount: hangU ? jeLage.size : levelCalc.levels,
     warnings,
