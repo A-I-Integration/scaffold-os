@@ -4,7 +4,7 @@
 // ============================================================
 import { normalisiereNachtraege, nachtragNummer } from '@/lib/nachtrag'
 import {
-  normalisiereZwischenaufmasse, baueTeilleistungsPositionen, baueTeilleistungsPosition, baueSchlussaufmassPositionen, positionsKey, pruefePositionenGegenStand, aktuellerStandJePosition,
+  normalisiereZwischenaufmasse, baueTeilleistungsPositionen, baueTeilleistungsPosition, baueSchlussaufmassPositionen, positionsKey, pruefePositionenGegenStand, nurAbschnitt, abschnittVon, aktuellerStandJePosition,
   type Zwischenaufmass,
 } from '@/lib/zwischenaufmass'
 
@@ -92,7 +92,7 @@ export function pruefeAufmassAenderung(altRoh: unknown, neuRoh: unknown, nachtra
   // Neu gespeicherte Zwischenaufmaße je Position gegen den bisherigen Stand prüfen (nicht nur im Dialog): sinkende oder fehlende Positionen brauchen eine Begründung
   for (const zNeu of neuN) {
     if (altN.some((z) => z.id === zNeu.id) || !zNeu.positionen?.length) continue
-    const aeltere = altN.filter((z) => z.nr < zNeu.nr)
+    const aeltere = nurAbschnitt(altN.filter((z) => z.nr < zNeu.nr), abschnittVon(zNeu))
     const fehler = pruefePositionenGegenStand(aktuellerStandJePosition(aeltere), zNeu.positionen, zNeu.notiz)
     if (fehler) return `ZA-${String(zNeu.nr).padStart(2, '0')}: ${fehler}`
   }
