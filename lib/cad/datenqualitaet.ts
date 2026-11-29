@@ -285,8 +285,11 @@ export function pruefeModell3D(model: CADModel, opt: Pruef3DOptionen = {}): Prue
   else {
     if (bg.eavesHeightM > bg.heightM + 1e-6) b('HOEHE_TRAUFE', 'rot', 'Höhen', `Traufhöhe ${de(bg.eavesHeightM)} m liegt über der Gebäudehöhe ${de(bg.heightM)} m.`)
     if (bg.heightM > 60 || bg.lengthM > 120 || bg.widthM > 80) b('MASSE_GROSS', 'gelb', 'Höhen und Abstände', `Maße ${de(bg.lengthM, 1)} × ${de(bg.widthM, 1)} × ${de(bg.heightM, 1)} m sind ungewöhnlich groß – Einheit prüfen.`)
-    const proGeschoss = bg.floors > 0 ? bg.eavesHeightM / bg.floors : NaN
-    if (Number.isFinite(proGeschoss) && (proGeschoss < 2.0 || proGeschoss > 4.8)) b('GESCHOSSHOEHE', 'gelb', 'Geschosshöhen', `${de(proGeschoss)} m je Geschoss (${bg.floors} Geschosse bis Traufe ${de(bg.eavesHeightM)} m) – unplausibel.`)
+    // Die Traufe misst von ±0,00 (Erdgeschoss-Fußboden) aufwärts: ein Untergeschoss im Plan zählt in „Geschosse“ mit, liegt aber unter ±0,00 und gehört nicht in die Rechnung.
+    const hatUntergeschoss = (bg.untergeschoss?.length ?? 0) >= 3 || (bg.untergeschossKoerper?.length ?? 0) >= 3
+    const geschosseOben = bg.floors > 0 ? Math.max(1, bg.floors - (hatUntergeschoss ? 1 : 0)) : 0
+    const proGeschoss = geschosseOben > 0 ? bg.eavesHeightM / geschosseOben : NaN
+    if (Number.isFinite(proGeschoss) && (proGeschoss < 2.0 || proGeschoss > 4.8)) b('GESCHOSSHOEHE', 'gelb', 'Geschosshöhen', `${de(proGeschoss)} m je Geschoss (${geschosseOben} Geschosse über ±0,00 bis Traufe ${de(bg.eavesHeightM)} m) – unplausibel.`)
   }
 
   // 2: alle Gerüstseiten vorhanden
