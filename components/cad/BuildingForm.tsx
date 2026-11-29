@@ -1185,7 +1185,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
             <div><label className='block text-xs font-medium text-[#424245] mb-1'>Traufenhöhe (m)</label><input type='number' step='0.01' value={building.eavesHeightM} onChange={(e) => update('eavesHeightM', parseFloat(e.target.value))} className='w-full px-3 py-2 border rounded-xl text-sm' /></div>
             <div><label className='block text-xs font-medium text-[#424245] mb-1'>Dachhöhe (m)</label><input type='number' step='0.01' value={building.roofHeightM} onChange={(e) => update('roofHeightM', parseFloat(e.target.value))} className='w-full px-3 py-2 border rounded-xl text-sm' /></div>
             <div><label className='block text-xs font-medium text-[#424245] mb-1'>Dachform</label><select value={building.roofForm} onChange={(e) => update('roofForm', e.target.value)} className='w-full px-3 py-2 border rounded-xl text-sm'><option value='flachdach'>Flachdach</option><option value='satteldach'>Satteldach</option><option value='walmdach'>Walmdach</option><option value='pultdach'>Pultdach</option><option value='mansardendach'>Mansardendach</option><option value='kein'>Kein Dach</option></select></div>
-            {building.roofForm === 'pultdach' && !(building.sections && building.sections.length >= 1) && !building.umriss && (
+            {building.roofForm === 'pultdach' && !(building.sections && building.sections.length >= 1) && (
               <div className='col-span-2'>
                 <label className='block text-xs font-medium text-[#424245] mb-1'>Pultdach: Seite mit der niedrigen Traufe</label>
                 <select
