@@ -205,3 +205,24 @@ describe('Plan-Zerlegung: Gruppen und Pultdach-Seite', () => {
     expect(w?.gruppe).toBe('masse'); expect(w?.ampel).toBe('gruen')
   })
 })
+
+describe('Gerüstfläche gegen Felder (Pultdach, Hang): Dachabstand ist kein Fehler', () => {
+  const umriss = [
+    { x: -8.54, z: -7.11 }, { x: -4.18, z: -7.11 }, { x: -4.18, z: -5.61 }, { x: 2.13, z: -5.53 },
+    { x: 2.13, z: 3.15 }, { x: -11.65, z: 3.23 }, { x: -11.65, z: -5.61 }, { x: -8.54, z: -5.61 },
+  ]
+  const haus: BuildingParams = {
+    lengthM: 13.78, widthM: 10.34, heightM: 6.94, eavesHeightM: 5.92, roofHeightM: 1.02, roofForm: 'pultdach', floors: 3, floorHeightsM: [],
+    windowCount: 0, doorCount: 0, balconyCount: 0, overhangM: 0.3, setbackM: 0, sides: ['front', 'back', 'left', 'right'], umriss,
+    geruestOptionen: { gelaendeEckenM: { fl: -2.95, fr: 0, bl: -2.95, br: 0 }, pultNiedrigeSeite: 'right' },
+  }
+  it('Gerüst endet 1 m unter dem Dach: keine Meldung „passt nicht zu den Feldern“ (ohne und mit Hang)', () => {
+    const eben = generateCADModel({ ...haus, geruestOptionen: { pultNiedrigeSeite: 'right' } }, 'mj-uniconnect')
+    expect(codes(pruefeModell3D(eben))).not.toContain('FLAECHE_FELDER')
+    expect(codes(pruefeModell3D(generateCADModel(haus, 'mj-uniconnect')))).not.toContain('FLAECHE_FELDER')
+  })
+  it('grob falsche Fläche (dreifach) wird weiter gemeldet', () => {
+    const m = generateCADModel(haus, 'mj-uniconnect')
+    expect(codes(pruefeModell3D({ ...m, totalAreaM2: m.totalAreaM2 * 3 }))).toContain('FLAECHE_FELDER')
+  })
+})

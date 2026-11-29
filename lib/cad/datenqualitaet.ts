@@ -333,7 +333,11 @@ export function pruefeModell3D(model: CADModel, opt: Pruef3DOptionen = {}): Prue
       const gebaut = model.gebauteFlaecheM2
       if (gebaut !== undefined && gebaut + 0.5 < model.totalAreaM2) b('FLAECHE_GEBAUT', 'gelb', 'Gerüstfläche', `Gebaute Fläche ${de(gebaut, 1)} m² ist kleiner als die Fassadenfläche ${de(model.totalAreaM2, 1)} m².`)
       const aus = fields.reduce((s, f) => s + f.lengthM * (model.levels.find((l) => l.index === f.levelIndex)?.heightM ?? 2), 0)
-      if (aus > 0 && (model.totalAreaM2 > aus * 1.35 || model.totalAreaM2 < aus * 0.45)) b('FLAECHE_FELDER', 'gelb', 'Gerüstfläche', `Fläche ${de(model.totalAreaM2, 1)} m² passt nicht zu den Feldern (${de(aus, 1)} m² aus ${fields.length} Feldern).`)
+      // Die Fassadenfläche reicht bis zur Dachkante, die Felder enden mindestens 1 m darunter (Raster: bis zu eine Lage tiefer) und beginnen bei Ausgleich am Fuß über dem Gelände.
+      // Dieser Unterschied ist gewollt und kein Fehler: erlaubt ist je Meter Gerüstlänge Dachabstand + eine Lage + Fußausgleich (höchstens 2 m).
+      const lageH = model.levels[0]?.heightM ?? 2
+      const erlaubterUnterschied = model.totalLengthM * (1 + lageH + 2)
+      if (aus > 0 && (model.totalAreaM2 > aus * 1.35 + erlaubterUnterschied || model.totalAreaM2 < aus * 0.45)) b('FLAECHE_FELDER', 'gelb', 'Gerüstfläche', `Fläche ${de(model.totalAreaM2, 1)} m² passt nicht zu den Feldern (${de(aus, 1)} m² aus ${fields.length} Feldern).`)
     }
   }
   return { ampel: gesamtAmpel(befunde), befunde, werte: [] }
