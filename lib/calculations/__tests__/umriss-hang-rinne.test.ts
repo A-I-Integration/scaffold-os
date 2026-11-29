@@ -1,7 +1,7 @@
 // Umriss-Modus am Hang mit geneigtem Dach: der oberste Belag liegt auf Traufe + 1 m (wie im Rechteck-Modus),
 // nicht auf einem Raster, das am tiefsten Geländepunkt beginnt (Regression: Pultdach-EFH am Hang, Gerüst endete ca. 1,9 m zu tief).
 import { describe, it, expect } from 'vitest'
-import { generateCADModel, BELAG_UEBER_RINNE_M, type BuildingParams } from '@/lib/calculations/cad-engine'
+import { generateCADModel, BELAG_UNTER_DACHKANTE_PULT_M, type BuildingParams } from '@/lib/calculations/cad-engine'
 
 const umriss = [
   { x: -8.54, z: -7.11 }, { x: -4.18, z: -7.11 }, { x: -4.18, z: -5.61 }, { x: 2.13, z: -5.53 },
@@ -18,14 +18,18 @@ const obersterBelag = (b: BuildingParams) => {
 
 describe('Umriss + Hang + Pultdach', () => {
   const hang = { gelaendeEckenM: { fl: -2.95, fr: 0, bl: -2.95, br: 0 }, pultNiedrigeSeite: 'right' as const }
-  it('ohne Hang: oberster Belag auf Traufe + 1 m (Raster ab ±0,00)', () => {
+  // Regel (Pultdach): Der oberste Belag liegt an jeder Wand mindestens BELAG_UNTER_DACHKANTE_PULT_M unter der Dachkante; höchste Lage im 2-m-Raster, die das einhält.
+  it('ohne Hang: oberster Belag höchstens First − 1 m (Raster ab ±0,00)', () => {
     const { top } = obersterBelag({ ...basis, geruestOptionen: { pultNiedrigeSeite: 'right' } })
-    expect(top).toBeCloseTo(6, 2)
+    expect(top).toBeCloseTo(4, 2)
+    expect(top).toBeLessThanOrEqual(basis.heightM - BELAG_UNTER_DACHKANTE_PULT_M + 1e-6)
   })
-  it('mit Hang, Pultdach: oberster Belag mindestens auf der höchsten Dachkante (Geländer überragt sie um 1 m)', () => {
-    const { top } = obersterBelag({ ...basis, geruestOptionen: hang })
-    expect(top).toBeGreaterThanOrEqual(basis.heightM - 1e-6)
-    expect(top).toBeCloseTo(Math.max(basis.eavesHeightM + BELAG_UEBER_RINNE_M, basis.heightM), 2)
+  it('mit Hang: oberster Belag höchstens First − 1 m, niedrige Seite höchstens Traufe − 1 m', () => {
+    const { m, top } = obersterBelag({ ...basis, geruestOptionen: hang })
+    expect(top).toBeLessThanOrEqual(basis.heightM - BELAG_UNTER_DACHKANTE_PULT_M + 1e-6)
+    expect(top).toBeCloseTo(5.05, 2) // Raster ab tiefstem Gelände (−2,95): −0,95 / 1,05 / 3,05 / 5,05
+    const nieder = Math.max(...m.levels.flatMap((l) => l.fields.filter((f) => f.side === 'right' || f.side === 'left').map(() => l.topY)))
+    expect(nieder).toBeLessThanOrEqual(basis.heightM - BELAG_UNTER_DACHKANTE_PULT_M + 1e-6)
   })
   it('mit Hang: alle Lagen liegen auf demselben Raster (2 m) und enden an der Rinne', () => {
     const { m } = obersterBelag({ ...basis, geruestOptionen: hang })
