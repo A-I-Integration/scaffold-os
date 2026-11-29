@@ -112,13 +112,13 @@ export function SchwaerzDialog({ datei, onFertig }: Props) {
               {!seite.bereiche.length && <li className='text-[#86868b]'>Noch nichts geschwärzt auf dieser Seite.</li>}
             </ul>
 
-            <label className='flex items-start gap-2 text-sm'>
-              <input type='checkbox' className='mt-1' checked={geprueft} onChange={(e) => setGeprueft(e.target.checked)} data-testid='schwaerz-bestaetigung' />
-              <span>Ich habe alle Seiten geprüft: Es sind keine Namen, Anschriften und Unterschriften von Bauherr, Eigentümern, Nachbarn oder Planverfasser mehr zu sehen.</span>
+            <label className='flex items-start gap-2 text-sm font-medium rounded-xl p-3 cursor-pointer' style={{ border: '2px solid #e8590c', background: geprueft ? '#e8590c' : 'rgba(232,89,12,0.12)', color: geprueft ? '#ffffff' : '#e8590c' }}>
+              <input type='checkbox' className='mt-1' style={{ accentColor: '#ffffff' }} checked={geprueft} onChange={(e) => setGeprueft(e.target.checked)} data-testid='schwaerz-bestaetigung' />
+              <span>Ich habe alles geprüft: Es sind keine Namen, Anschriften und Unterschriften von Bauherr, Eigentümern, Nachbarn oder Planverfasser mehr zu sehen.</span>
             </label>
             <div className='sticky bottom-0 z-10 -mx-4 -mb-4 px-4 py-3 bg-white border-t flex gap-2 justify-end'>
               <button type='button' className='text-sm px-3 py-2 rounded-lg border text-[#1d1d1f]' onClick={() => onFertig(null)}>Abbrechen</button>
-              <button type='button' disabled={!geprueft || arbeitet} className='text-sm px-3 py-2 rounded-lg bg-[#0071e3] text-white disabled:opacity-40' onClick={hochladen} data-testid='schwaerz-hochladen'>
+              <button type='button' disabled={!geprueft || arbeitet} className='text-sm font-semibold px-4 py-2 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed' style={{ background: '#e8590c', color: '#ffffff' }} onClick={hochladen} data-testid='schwaerz-hochladen'>
                 {arbeitet ? 'Wird erzeugt …' : `Geschwärzt hochladen (${gesamt} Bereiche)`}
               </button>
             </div>
