@@ -114,6 +114,12 @@ describe('Höhenübersicht je Kante', () => {
   it('kein Hinweis ohne Pultdach', () => {
     expect(generateCADModel(bau({ roofForm: 'flachdach', umriss: rect }), 'layher-allround').warnings.some((x) => x.code === 'HOEHEN_JE_KANTE')).toBe(false)
   })
+  it('steigende Seitenwand ohne Stufe: kein Text „Stufen von X bis X“, sondern Abstand am tiefen und hohen Ende', () => {
+    const m = generateCADModel(bau({ umriss: rect, geruestOptionen: { pultNiedrigeSeite: 'front' } }), 'layher-allround')
+    const w = m.warnings.find((x) => x.code === 'HOEHEN_JE_KANTE')!
+    const gleich = [...w.message.matchAll(/Stufen von ([\d,]+) bis ([\d,]+) m/g)].filter((x) => x[1] === x[2])
+    expect(gleich).toHaveLength(0)
+  })
 })
 
 describe('Grundgrenze im Umriss-Modus', () => {

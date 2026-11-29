@@ -2825,7 +2825,11 @@ function generiereUmrissModell(
         const jeFeld = new Map<string, number>()
         for (const lv of levels) for (const f of lv.fields) if (f.kante === k.index) { const key = `${f.positionX}:${f.positionZ}`; jeFeld.set(key, Math.max(jeFeld.get(key) ?? -Infinity, lv.topY)) }
         const tops = [...jeFeld.values()]
-        belagTxt = `oberster Belag in Stufen von ${f2(Math.min(...tops))} bis ${f2(Math.max(...tops))} m`
+        const tMin = Math.min(...tops), tMax = Math.max(...tops)
+        // Steigt das Dach über die Wand weniger als eine Lage, bleibt der Belag überall gleich hoch: kein Stufentext, sondern der Abstand am tiefen und am hohen Ende
+        belagTxt = tMax - tMin < 0.01
+          ? `oberster Belag ${f2(tMax)} m (${f2(dk.tiefsteM - tMax)} m unter dem tiefen, ${f2(dk.hoechsteM - tMax)} m unter dem hohen Ende der Dachkante)`
+          : `oberster Belag in Stufen von ${f2(tMin)} bis ${f2(tMax)} m`
       }
       zeilen.push(`Kante ${k.index + 1} (${f2(k.laengeM)} m): Dachkante ${f2(dk.tiefsteM)}${dk.hoechsteM - dk.tiefsteM > 0.01 ? `–${f2(dk.hoechsteM)}` : ''} m, ${belagTxt}, ${lagenN} Lage${lagenN === 1 ? '' : 'n'}`)
     }
