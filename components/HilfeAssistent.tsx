@@ -3,10 +3,12 @@
 // Hilfe-Assistent: schwebender „?“-Knopf in der ganzen App. Antwortet nur aus der Wissensbasis (lib/hilfe-wissen).
 import { useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { HelpCircle, X } from 'lucide-react'
 import KiHinweis from '@/components/KiHinweis'
 
 export default function HilfeAssistent() {
+  const router = useRouter()
   const [offen, setOffen] = useState(false)
   const [frage, setFrage] = useState('')
   const [laedt, setLaedt] = useState(false)
@@ -22,6 +24,8 @@ export default function HilfeAssistent() {
       const j = await r.json().catch(() => ({}))
       if (!j.success) { setFehler(j.error || 'Die Hilfe ist gerade nicht erreichbar.'); return }
       setA({ frage: f, antwort: j.antwort, links: j.links || [] }); setFrage('')
+      // Eindeutige „Wo …“-Frage: Seite sofort öffnen (die Leiste geht dabei zu, damit man die Seite sieht)
+      if (typeof j.oeffnen === 'string' && j.oeffnen.startsWith('/')) { setOffen(false); router.push(j.oeffnen) }
     } catch { setFehler('Keine Verbindung. Bitte noch einmal versuchen.') }
     finally { setLaedt(false) }
   }
@@ -35,6 +39,9 @@ export default function HilfeAssistent() {
       {offen && (
         <div className="fixed inset-y-0 right-0 z-40 flex w-[min(100vw,520px)] flex-col gap-4 border-l border-black/10 bg-white p-6 pb-24 text-lg text-[#1d1d1f] shadow-2xl" data-testid="hilfe-fenster">
           <div className="text-xl font-semibold">Frag mich, wie etwas geht oder wo du es findest</div>
+          <p className="rounded-lg bg-[#f5f5f7] px-4 py-3 text-base text-[#1d1d1f]" data-testid="hilfe-ki-hinweis">
+            🤖 Du schreibst mit einer KI, nicht mit einer Person. Sie antwortet nur aus der Programm-Hilfe und kann sich irren. Bitte gib keine Namen oder persönlichen Daten ein.
+          </p>
           <div className="flex gap-2">
             <input className="min-w-0 flex-1 rounded-lg border border-black/15 px-4 py-3 text-lg" value={frage} maxLength={400} placeholder="z. B. Wo schreibe ich eine Rechnung?"
               onChange={(e) => setFrage(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') senden() }} data-testid="hilfe-frage" />

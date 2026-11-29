@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { alleEintraege, sucheEintraege, HANDBUCH, KEINE_ANTWORT, sichtbarFuer } from '@/lib/hilfe-wissen'
-import { pruefeHilfeAntwort } from '@/lib/hilfe-antwort'
+import { pruefeHilfeAntwort, istOrtsfrage } from '@/lib/hilfe-antwort'
 import { NAV_GRUPPEN } from '@/components/shell/nav-config'
 
 describe('Wissensbasis', () => {
@@ -51,5 +51,25 @@ describe('pruefeHilfeAntwort', () => {
   it('Seite, die die Rolle nicht sieht, wird nicht verlinkt und ehrlich benannt', () => {
     const r = pruefeHilfeAntwort({ gefunden: true, antwort: 'Dort.', quellen: [1] }, quellen, 'mitarbeiter')
     expect(r.links).toEqual([]); expect(r.antwort).toMatch(/nicht freigeschaltet/)
+  })
+})
+
+describe('Sofort öffnen', () => {
+  const q = alleEintraege().filter((e) => ['f-ki-angebot', 'm-/lager'].includes(e.id))
+  const ki = q.findIndex((e) => e.id === 'f-ki-angebot') + 1
+  const lager = q.findIndex((e) => e.id === 'm-/lager') + 1
+  it('erkennt Ortsfragen', () => {
+    expect(istOrtsfrage('Wo finde ich das Lager?')).toBe(true)
+    expect(istOrtsfrage('Öffne die Zeiterfassung')).toBe(true)
+    expect(istOrtsfrage('Wie erstelle ich eine Rechnung?')).toBe(false)
+  })
+  it('öffnet bei Ortsfrage und genau einer Seite', () => {
+    expect(pruefeHilfeAntwort({ gefunden: true, antwort: 'Dort.', quellen: [lager] }, q, 'admin', 'Wo ist das Lager?').oeffnen).toBe('/lager')
+  })
+  it('öffnet nicht bei „Wie …“-Fragen, mehreren Seiten, fehlender Berechtigung oder ohne Treffer', () => {
+    expect(pruefeHilfeAntwort({ gefunden: true, antwort: 'So.', quellen: [lager] }, q, 'admin', 'Wie funktioniert das Lager?').oeffnen).toBeNull()
+    expect(pruefeHilfeAntwort({ gefunden: true, antwort: 'Dort.', quellen: [lager, ki] }, q, 'admin', 'Wo ist das?').oeffnen).toBeNull()
+    expect(pruefeHilfeAntwort({ gefunden: true, antwort: 'Dort.', quellen: [ki] }, q, 'mitarbeiter', 'Wo ist das KI-Angebot?').oeffnen).toBeNull()
+    expect(pruefeHilfeAntwort({ gefunden: false, antwort: 'x', quellen: [lager] }, q, 'admin', 'Wo ist das?').oeffnen).toBeNull()
   })
 })
