@@ -16,7 +16,7 @@ import { katalogAlsPosition, normalisiereKatalog, type LeistungKatalogEintrag } 
 import PositionDetails from '@/components/rechnung/PositionDetails';
 import { normalisiereBauphasen, berechneBauphasen, baueBauphasenPosition, markiereBauphaseAbgerechnet, type Bauphase, type BauphasenEinstellung } from '@/lib/bauphasen';
 import { aufmassStand } from '@/lib/aufmass-integritaet';
-import { normalisiereZwischenaufmasse, baueTeilleistungsPosition, baueTeilleistungsPositionen, baueSchlussaufmassPositionen, zwischenaufmassNr, neueMengeM2, nachtraegeUeberAufmass, rechnungenAusAufmass, abschnittVon, type Zwischenaufmass } from '@/lib/zwischenaufmass';
+import { nurAbschnitt, abschnittsNamen, normalisiereZwischenaufmasse, baueTeilleistungsPosition, baueTeilleistungsPositionen, baueSchlussaufmassPositionen, zwischenaufmassNr, neueMengeM2, nachtraegeUeberAufmass, rechnungenAusAufmass, abschnittVon, type Zwischenaufmass } from '@/lib/zwischenaufmass';
 
 // ============================================================
 // SCAFFOLD OS – Schlussrechnung aus Auftrag erstellen
@@ -68,6 +68,8 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   const [gewaehltesZA, setGewaehltesZA] = useState('');
   // Schlussrechnung nach Schlussaufmaß (letztes Zwischenaufmaß je Position, Gesamtleistung abzüglich Abschläge)
   const [schlussAufmass, setSchlussAufmass] = useState(false);
+  // Teilschlussrechnung: für welchen Bauabschnitt (nur bei Aufträgen mit Bauabschnitten)
+  const [schlussAbschnitt, setSchlussAbschnitt] = useState('');
   const [preisM2, setPreisM2] = useState('');
   const [gewaehlteNachtraege, setGewaehlteNachtraege] = useState<Set<string>>(new Set());
 
@@ -160,23 +162,34 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
 
   const nachtraegeAufmass = useMemo(() => nachtraegeUeberAufmass(zwischenaufmasse), [zwischenaufmasse]);
   const letztesZA = zwischenaufmasse.length ? zwischenaufmasse[zwischenaufmasse.length - 1] : null;
-  // Aufträge mit Bauabschnitten: ein gemeinsames Schlussaufmaß gibt es nicht (Teilschlussrechnung je Abschnitt folgt), Abschläge laufen je Abschnitt
+  // Aufträge mit Bauabschnitten: kein gemeinsames Schlussaufmaß, sondern eine Teilschlussrechnung je Bauabschnitt (nach dessen letztem Zwischenaufmaß)
   const hatAbschnitte = zwischenaufmasse.some((z) => !!abschnittVon(z));
-  const schlussModus = art === 'schluss' && schlussAufmass && !!letztesZA && !hatAbschnitte;
-  const schlussPos = useMemo(() => (schlussModus && letztesZA ? baueSchlussaufmassPositionen(letztesZA, zwischenaufmasse) : null), [schlussModus, letztesZA, zwischenaufmasse]);
+  const abschnittsListe = useMemo(() => abschnittsNamen(zwischenaufmasse), [zwischenaufmasse]);
+  const schlussZA = useMemo(() => {
+    if (!hatAbschnitte) return letztesZA;
+    if (!schlussAbschnitt) return null;
+    const l = nurAbschnitt(zwischenaufmasse, schlussAbschnitt);
+    return l.length ? l[l.length - 1] : null;
+  }, [hatAbschnitte, letztesZA, schlussAbschnitt, zwischenaufmasse]);
+  const schlussModus = art === 'schluss' && (hatAbschnitte || schlussAufmass) && !!schlussZA;
+  const schlussPos = useMemo(() => (schlussModus && schlussZA ? baueSchlussaufmassPositionen(schlussZA, zwischenaufmasse) : null), [schlussModus, schlussZA, zwischenaufmasse]);
+  // Bei Bauabschnitten gibt es ohne gewählten Abschnitt keine Schlussrechnung (eine Rechnung für den ganzen Auftrag würde die Abschnitte doppelt berechnen)
+  const abschnittFehlt = art === 'schluss' && hatAbschnitte && !schlussZA;
 
   const leistungsPositionen = useMemo(() => {
     if (!eingabe) return [];
     if (schlussModus) {
       // Gesamtleistung aus dem Schlussaufmaß; Kran, Nachträge, Statik, Rabatt usw. wie bei der Angebotsbasis (ohne deren Hauptposition)
       if (!schlussPos || schlussPos.fehler) return [];
+      // Teilschlussrechnung eines Bauabschnitts: keine Kran-/Statik-/Rabatt-/Nachtragspositionen aus dem Gesamtangebot (sie würden je Abschnitt doppelt berechnet); weitere Positionen bei Bedarf unter „Weitere Positionen“
+      if (hatAbschnitte) return [...schlussPos.positionen];
       return [...schlussPos.positionen, ...baueRechnungsPositionen({ eingabe, basis: 'angebot', nachtraege: nachtraege.filter((n) => gewaehlteNachtraege.has(n.id)) }).slice(1)];
     }
     return baueRechnungsPositionen({
       eingabe, basis, aufmassM2, aufmassPreisProM2: preisM2Zahl,
       nachtraege: nachtraege.filter((n) => gewaehlteNachtraege.has(n.id)),
     });
-  }, [eingabe, basis, aufmassM2, preisM2Zahl, nachtraege, gewaehlteNachtraege, schlussModus, schlussPos]);
+  }, [eingabe, basis, aufmassM2, preisM2Zahl, nachtraege, gewaehlteNachtraege, schlussModus, schlussPos, hatAbschnitte]);
   // Abzug bereits gestellter Abschlagsrechnungen – nur bei der Schlussrechnung
   const abzuege = useMemo(
     () => (art === 'schluss' ? abschlagKandidaten.filter((i) => gewaehlteAbschlaege.has(i.id)).map((i) => abschlagAbzug(i)) : []),
@@ -234,7 +247,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   const aufmassMoeglich = aufmassM2 > 0;
   const basisOk = basis === 'angebot' ? hatAngebotspreis : aufmassMoeglich && preisM2Zahl > 0;
   // Abschlag mit festem Betrag braucht keine Kalkulationsbasis, mit Prozent schon
-  const kannAnlegen = !laeuft && !angelegt && positionen.length > 0 && netto > 0 && !abschlagZuHoch
+  const kannAnlegen = !laeuft && !angelegt && !abschnittFehlt && positionen.length > 0 && netto > 0 && !abschlagZuHoch
     && (schlussModus ? !!schlussPos && !schlussPos.fehler : zaModus ? (zaJePosition ? teilleistungen.positionen.length > 0 : !!teilleistung.position) : art === 'abschlag' && zahl(abschlagBetrag) > 0 ? true : basisOk || (art !== 'abschlag' && extraGueltig.length > 0));
 
   async function anlegen(overrideGrund?: string) {
@@ -255,7 +268,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
           regiebericht_ids: regieIds.length && art !== 'abschlag' ? regieIds : undefined,
           override_grund: overrideGrund || undefined,
           // Die Menge wird auf dem Server noch einmal geprüft und atomar reserviert (Doppelabrechnung, geändertes Aufmaß)
-          aufmass: zaModus && zaAuswahl ? { za_id: zaAuswahl.id, stand: aufmassStand(zaAuswahl) } : schlussModus && letztesZA ? { za_id: letztesZA.id, stand: aufmassStand(letztesZA) } : undefined,
+          aufmass: zaModus && zaAuswahl ? { za_id: zaAuswahl.id, stand: aufmassStand(zaAuswahl) } : schlussModus && schlussZA ? { za_id: schlussZA.id, stand: aufmassStand(schlussZA) } : undefined,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -334,7 +347,32 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
               <p className="text-xs text-red-600">Für diesen Auftrag ist kein berechnetes Angebot gespeichert. Bitte nach Aufmaß abrechnen oder zuerst im Aufmaß (Schritt 6) berechnen.</p>
             )}
             {art === 'schluss' && hatAbschnitte && (
-              <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900" data-testid="schluss-abschnitte-hinweis">Dieser Auftrag hat Bauabschnitte (z. B. Dach, Fassade). Das gemeinsame Schlussaufmaß ist dafür nicht vorgesehen. Abschlagsrechnungen stellst du je Bauabschnitt über „Nach Zwischenaufmaß“. Die Teilschlussrechnung je Bauabschnitt folgt.</p>
+              <div className="rounded-lg bg-[#f5f5f7] p-3 space-y-2" data-testid="schluss-abschnitte">
+                <label className="block text-xs font-semibold text-[#1d1d1f]">Teilschlussrechnung für Bauabschnitt
+                  <select value={schlussAbschnitt} data-testid="schluss-abschnitt-wahl" className={inputCls + ' mt-1'} onChange={(e) => {
+                    const ab = e.target.value; setSchlussAbschnitt(ab)
+                    // Abschläge, mit denen die Zwischenaufmaße DIESES Abschnitts abgerechnet wurden, sind genau der Abzug: nur diese vorauswählen
+                    const l = ab ? nurAbschnitt(zwischenaufmasse, ab) : []
+                    const z = l.length ? l[l.length - 1] : null
+                    const ids = z ? rechnungenAusAufmass(zwischenaufmasse, z.id) : new Set<string>()
+                    setGewaehlteAbschlaege(new Set(abschlagKandidaten.filter((i) => ids.has(i.id) && abschlagAbzug(i).abziehbar).map((i) => i.id)))
+                  }}>
+                    <option value="">Bauabschnitt wählen …</option>
+                    {abschnittsListe.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
+                <p className="text-[11px] text-[#86868b]">Dieser Auftrag hat Bauabschnitte. Die Schlussrechnung wird je Bauabschnitt nach dessen letztem Zwischenaufmaß erstellt. Die anderen Abschnitte bleiben offen. Kran, Statik, Rabatt und Nachträge aus dem Angebot werden hier nicht automatisch eingetragen, damit sie nicht je Abschnitt doppelt berechnet werden; bei Bedarf unter „Weitere Positionen“ ergänzen.</p>
+              </div>
+            )}
+            {art === 'schluss' && hatAbschnitte && schlussModus && schlussPos && (
+              <div className="space-y-1" data-testid="schluss-aufmass-positionen">
+                {schlussPos.fehler && <p className="text-xs text-red-600">{schlussPos.fehler}</p>}
+                {schlussPos.positionen.map((p, i) => (
+                  <p key={i} className="text-xs text-[#1d1d1f]">{p.bezeichnung.split(' – ')[0]}: {p.menge.toLocaleString('de-DE')} {p.einheit} × {eur(p.einzelpreis)} = <b>{eur(Math.round(p.menge * p.einzelpreis * 100) / 100)}</b></p>
+                ))}
+                {schlussPos.hinweise.map((h, i) => <p key={i} className="text-xs text-red-600">⚠️ {h}</p>)}
+                {abzugAbweichung && <p className="text-xs text-red-600" data-testid="schluss-abzug-abweichung">⚠️ Nach Zwischenaufmaß sind bisher {eur(abzugAbweichung.bisher)} netto abgerechnet, als Abschläge werden {eur(abzugAbweichung.abzug)} abgezogen. Bitte die ausgewählten Abschläge prüfen.</p>}
+              </div>
             )}
             {art === 'schluss' && letztesZA && !hatAbschnitte && (
               <div className="rounded-lg bg-[#f5f5f7] p-3 space-y-2" data-testid="schluss-aufmass">
