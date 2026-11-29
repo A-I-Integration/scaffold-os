@@ -13,6 +13,7 @@ import { type UmrissPunkt, pruefeUmriss, normalisiereUmriss, umrissKanten, umris
 import { KONSOLE_BREITE_M, type CadBalkon } from '../balkon'
 import { fassadenFlaechenAusGeschossen } from '../cad/fassaden-flaechen'
 import { kantenHoehenAusGeschossen } from '../cad/kanten-hoehen-aus-geschossen'
+import { dachModellAus, dachkanteAnWand } from '../cad/dach-modell'
 import { erzeugeFassadenAbschnitte } from '../cad/fassaden-abschnitte'
 
 /** Länge der Podeste der Außentreppe an den Turmenden (m) – zugleich Breite des Durchgangs im Gerüstgeländer. */
@@ -2580,17 +2581,9 @@ function generiereUmrissModell(
   // Pultdach mit bekannter niedriger Seite: Die Kanten der niedrigen Seite enden an der Rinne, die der hohen Seite an der First-Kante,
   // Seitenkanten steigen dazwischen (Mittelwert). Außennormale: front = +z, back = −z, right = +x, left = −x.
   const pultNiedrigU = pultNeu ? gebaeude.geruestOptionen?.pultNiedrigeSeite : undefined
-  const kanteSeiteU = (idx: number): 'front' | 'back' | 'left' | 'right' => {
-    const [nx, nz] = kanten[idx].n
-    return Math.abs(nz) >= Math.abs(nx) ? (nz > 0 ? 'front' : 'back') : (nx > 0 ? 'right' : 'left')
-  }
-  /** Dachkante an der Wand der Kante: niedrige Seite = Traufe, hohe Seite = First, Seitenwände: tiefster Punkt (Traufe). Ohne bekannte Seite überall die Traufe (vorsichtig). */
-  const pultKanteZiel = (idx: number): number => {
-    const gegen: Record<string, string> = { front: 'back', back: 'front', left: 'right', right: 'left' }
-    const sd = kanteSeiteU(idx)
-    const dachkante = pultNiedrigU && sd === gegen[pultNiedrigU] ? building.heightM : building.eavesHeightM
-    return dachkante - BELAG_UNTER_DACHKANTE_PULT_M
-  }
+  // Dachkante an der Wand: tiefster Punkt der Dachebene über der Kante (Dachmodell, lib/cad/dach-modell.ts); ohne bekannte Seite überall die Traufe (vorsichtig)
+  const dachModellU = dachModellAus(building.roofForm, building.eavesHeightM, building.heightM, pultNiedrigU ?? null, umriss)
+  const pultKanteZiel = (idx: number): number => dachkanteAnWand(dachModellU, kanten[idx].von, kanten[idx].bis).tiefsteM - BELAG_UNTER_DACHKANTE_PULT_M
   const pultKanteHoehe = (idx: number): number => {
     const r = system?.rasterHoeheM ?? 2
     const n = Math.max(1, Math.floor((pultKanteZiel(idx) - rasterU) / r + 1e-6))
@@ -2786,6 +2779,20 @@ function generiereUmrissModell(
     for (const f of abtreppFuesseU) { if (f.stielM > 0) stielZahl.set(f.stielM, (stielZahl.get(f.stielM) ?? 0) + 1); if (f.spindel80) s80++ }
     const stielTxt = [...stielZahl.entries()].sort((a, b) => b[0] - a[0]).map(([mM, nn]) => `${nn}× Ausgleichsstiel ${String(mM).replace('.', ',')} m`).join(', ')
     warnings.push({ type: 'info', code: 'UMRISS_HANG_ABGETREPPT', message: `Hang im Umriss-Modus: Der Gerüstfuß treppt je Feld entlang der Kanten ab (tiefster Punkt ${hangU.toFixed(2).replace('.', ',')} m). Fußausgleich: ${stielTxt || 'nur Fußspindel'}.${s80 ? ` ${s80} Fuß(e) mit verstärkter Fußspindel 80.` : ''} Nach Layher-Standardlängen; vor Ort prüfen.` })
+  }
+
+  // Höhenübersicht je Kante (Pultdach mit bekannter Dachlinie): Dachkante, oberster Belag und Lagen – damit sich jede Wand ohne Nachmessen prüfen lässt
+  if (system && pultNeu && levels.length > 0) {
+    const zeilen: string[] = []
+    for (const k of kanten) {
+      const obenM = Math.max(...levels.filter((lv) => lv.fields.some((f) => f.kante === k.index)).map((lv) => lv.topY), -Infinity)
+      if (!Number.isFinite(obenM)) continue
+      const lagenN = levels.filter((lv) => lv.fields.some((f) => f.kante === k.index)).length
+      const dk = dachkanteAnWand(dachModellU, k.von, k.bis)
+      const f2 = (v: number) => v.toFixed(2).replace('.', ',')
+      zeilen.push(`Kante ${k.index + 1} (${f2(k.laengeM)} m): Dachkante ${f2(dk.tiefsteM)}${dk.hoechsteM - dk.tiefsteM > 0.01 ? `–${f2(dk.hoechsteM)}` : ''} m, oberster Belag ${f2(obenM)} m (${f2(dk.tiefsteM - obenM)} m darunter), ${lagenN} Lage${lagenN === 1 ? '' : 'n'}`)
+    }
+    if (zeilen.length) warnings.push({ type: 'info', code: 'HOEHEN_JE_KANTE', message: `Höhen je Kante (über ±0,00): ${zeilen.join('; ')}.` })
   }
 
   // Eckpunkte für den Eckbelag (nur wenn beide Nachbarkanten ein Gerüst haben)
