@@ -67,7 +67,7 @@ export default function BruttoVorschau() {
               <table className="w-full text-sm">
                 <thead><tr className="text-left text-[11px] uppercase text-[#86868b]">
                   <th className="font-normal">Mitarbeiter</th><th className="font-normal text-right">Stunden</th><th className="font-normal text-right">Lohn</th>
-                  <th className="font-normal text-right">Zulagen</th><th className="font-normal text-right">Summe</th><th className="font-normal text-right">Spesen (getrennt)</th><th className="font-normal">Abwesenheit</th>
+                  <th className="font-normal text-right">Zulagen</th><th className="font-normal text-right">Summe</th><th className="font-normal text-right">Spesen (getrennt)</th><th className="font-normal pl-4">Abwesenheit</th>
                 </tr></thead>
                 <tbody>
                   {daten.zeilen.map((z) => (
@@ -78,7 +78,7 @@ export default function BruttoVorschau() {
                       <td className="text-right whitespace-nowrap" title={z.zulagen.map((x) => `${x.label} ${eur(x.betrag)}`).join('\n')}>{eur(z.zulagenSumme)}</td>
                       <td className="text-right whitespace-nowrap font-semibold">{eur(z.summe)}</td>
                       <td className="text-right whitespace-nowrap">{eur(z.spesen)}</td>
-                      <td className="pl-3 whitespace-nowrap text-xs">{z.abwesenheiten.map((a) => `${a.art} ${a.tage} Tg.`).join(', ') || '–'}</td>
+                      <td className="pl-4 whitespace-nowrap text-xs">{z.abwesenheiten.map((a) => `${a.art} ${a.tage} Tg.`).join(', ') || '–'}</td>
                     </tr>
                   ))}
                 </tbody>
