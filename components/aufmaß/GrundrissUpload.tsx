@@ -9,6 +9,8 @@ import {
 } from '@/lib/media-client';
 import KiHinweis from '@/components/KiHinweis';
 import { planLesen, ruecksprunge, type PlanImport } from '@/lib/cad/plan-import';
+import { useSchwaerzung } from '@/components/cad/SchwaerzDialog';
+import { schwaerzbar } from '@/lib/cad/plan-schwaerzen-render';
 
 // ============================================================
 // SCAFFOLD OS – Grundriss-Upload + KI-Analyse
@@ -37,6 +39,8 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
   // Maße direkt aus den Zeichenlinien eines Vektor-Plans (genauer als die KI) – siehe lib/cad/plan-import.ts
   const [plan, setPlan] = useState<PlanImport | null>(null);
   const [planLiest, setPlanLiest] = useState(false);
+  // Hochgeladen wird nur die geschwärzte Bildfassung (ohne Personendaten); das Original wird nur lokal gelesen
+  const { schwaerzen, dialog: schwaerzDialog } = useSchwaerzung();
 
   // Gespeicherte Ergebnisse wiederherstellen (z. B. nach Zurück-Navigation)
   useEffect(() => {
@@ -88,8 +92,16 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
       if (file.size > 15 * 1024 * 1024) { alert(`${file.name} zu groß (max. 15MB).`); continue; }
 
       try {
-        const media = await uploadGrundrissClient(file, sessionId, projectId);
-        setFiles((prev) => [media, ...prev]);
+        let zuLaden: File[] = [file];
+        if (schwaerzbar(file)) {
+          const geschwaerzt = await schwaerzen(file);
+          if (!geschwaerzt) continue; // abgebrochen: nichts hochladen
+          zuLaden = geschwaerzt;
+        }
+        for (const f of zuLaden) {
+          const media = await uploadGrundrissClient(f, sessionId, projectId);
+          setFiles((prev) => [media, ...prev]);
+        }
         if (file.type === 'application/pdf') {
           setPlanLiest(true);
           try {
@@ -104,7 +116,7 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
     }
     setUploading(false);
     e.target.value = '';
-  }, [sessionId, projectId, planUebernehmen]);
+  }, [sessionId, projectId, planUebernehmen, schwaerzen]);
 
   const handleDelete = useCallback(async (media: ProjectMedia) => {
     if (!confirm(`"${media.file_name}" löschen?`)) return;
@@ -189,6 +201,7 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
 
   return (
     <div className="space-y-4">
+      {schwaerzDialog}
       {/* ─── Upload ─── */}
       <div className="relative">
         <input

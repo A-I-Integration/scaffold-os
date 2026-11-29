@@ -85,7 +85,12 @@ export async function ladePlanQuelle(datei: File): Promise<PlanQuelle> {
       for (const it of tc.items) {
         if (!('str' in it) || !it.str.trim()) continue
         const [x, y] = vp.convertToViewportPoint(it.transform[4], it.transform[5])
-        out.push({ s: it.str, x, y, h: it.height })
+        // Gedrehter Text (z. B. senkrechter Dateipfad am Blattrand): Endpunkt der Zeile merken, damit Rechtecke richtig liegen
+        const [a, b] = [it.transform[0], it.transform[1]]
+        const len = Math.hypot(a, b) || 1
+        const gedreht = Math.abs(b) > Math.abs(a) * 0.2
+        const [x2, y2] = gedreht ? vp.convertToViewportPoint(it.transform[4] + (a / len) * it.width, it.transform[5] + (b / len) * it.width) : [0, 0]
+        out.push({ s: it.str, x, y, h: it.height, w: it.width, ...(gedreht ? { x2, y2 } : {}) })
       }
       return out
     },
