@@ -16,6 +16,8 @@ import { vereinigeGeschosse } from '@/lib/cad/geschoss-umriss'
 import { figurenZuDxf, type ZPunkt } from '@/lib/cad/dxf-zeichnen'
 import { GERUEST_SYSTEME } from '@/lib/calculations/geruest-systeme'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
+import { useSchwaerzung } from '@/components/cad/SchwaerzDialog'
+import { schwaerzbar } from '@/lib/cad/plan-schwaerzen-render'
 import { KIRCHE_STANDARD, kircheUebernehmen, pruefeKircheMasse, type KircheMasse } from '@/lib/cad/kirche-vorlage'
 import { quaderAusObj, quaderAusStl, masseAusQuader, dreieckeAusObj, dreieckeAusStl, draufsichtDreiecke, obenAusObjKopf, type Quader, type Einheit, type Achse, EINHEIT_FAKTOR } from '@/lib/cad/modell-import'
 import { merkeModell, ladeGemerktesModell, vergissModell, nwdZwischenspeicher } from '@/lib/cad/modell-speicher'
@@ -82,6 +84,8 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     return () => clearTimeout(t)
   }, [reiterWunsch?.n, reiterWunsch?.ziel])
   const [analyseLaeuft, setAnalyseLaeuft] = useState(false)
+  // Pläne und Fotos gehen nur geschwärzt (ohne Personendaten) hoch; das Original wird nur lokal gelesen
+  const { schwaerzen, dialog: schwaerzDialog } = useSchwaerzung()
   const [profilFehler, setProfilFehler] = useState<Partial<Record<'front' | 'back' | 'left' | 'right', boolean>>>({})
   const [analyseHinweis, setAnalyseHinweis] = useState<string | null>(null)
   // Aus dem Plan gelesenes Gebäude wartet auf Bestätigung; das Gerüst ändert sich erst nach „Übernehmen“
@@ -369,7 +373,15 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     setAnalyseLaeuft(true)
     try {
       const hochgeladenListe = []
-      for (const d of alleDateien) hochgeladenListe.push(await uploadVertragsdokument(d, 'cad-uploads', 'plaene'))
+      for (const d of alleDateien) {
+        let zuLaden: File[] = [d]
+        if (schwaerzbar(d)) {
+          const geschwaerzt = await schwaerzen(d)
+          if (!geschwaerzt) { setAnalyseHinweis('Abgebrochen: Es wurde nichts hochgeladen. Pläne gehen nur nach dem Schwärzen der Personendaten an die KI.'); return }
+          zuLaden = geschwaerzt
+        }
+        for (const f of zuLaden) hochgeladenListe.push(await uploadVertragsdokument(f, 'cad-uploads', 'plaene'))
+      }
       const res = await fetch('/api/cad/analyze-plan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ files: hochgeladenListe.map((h) => ({ storage_path: h.storage_path, file_type: h.file_type })) }),
@@ -689,6 +701,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   }, [registriereZeichner])
   return (
     <div className='h-full flex flex-col bg-white border-r border-black/5'>
+      {schwaerzDialog}
       <div className='p-4 border-b border-black/5'>
         <h2 className='font-semibold text-[#1d1d1f]'>CAD Planung</h2>
         <p className='text-xs text-[#86868b] mt-0.5'>Gebäude & Gerüst definieren</p>

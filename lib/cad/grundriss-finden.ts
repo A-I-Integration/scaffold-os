@@ -10,7 +10,7 @@
 import type { VektorFlaeche } from './pdf-vektoren'
 import { aussenkonturMeter, type Pt } from './wand-kontur'
 
-export interface PlanText { s: string; x: number; y: number; h?: number }
+export interface PlanText { s: string; x: number; y: number; h?: number; /** Textbreite in Seiten-Punkten (falls bekannt) */ w?: number; /** Endpunkt der Textzeile, nur bei gedrehtem Text (Seiten-Punkte); sonst fehlt er */ x2?: number; y2?: number }
 
 export interface GefundenerGrundriss {
   /** Überschrift wie im Plan, z. B. "1. OBERGESCHOSS" */
