@@ -47,6 +47,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/aufmass/schritt1', label: 'Aufmaß', icon: Ruler, roles: ['admin', 'bauleiter', 'mitarbeiter'], neuAufmass: true, stichwoerter: 'aufmass messen gebäude' },
       { href: '/aufmass/ki-angebot', label: 'KI-Angebot', icon: Sparkles, roles: BUERO, stichwoerter: 'ki angebot anfrage sprache chat' },
       { href: '/cad', label: 'CAD Gerüstplanung', icon: Box, roles: BAU, stichwoerter: '3d plan gerüst dxf' },
+      { href: '/cad/maker', label: 'Gerüst-Maker', icon: Box, roles: BAU, stichwoerter: 'maker einfach schnell gerüst 3d anleitung aufbau' },
       { href: '/cad/bruecke', label: 'Brücke', icon: Box, roles: BAU },
       { href: '/cad/traggeruest', label: 'Traggerüst-Anfrage', icon: Box, roles: BAU },
       { href: '/cad/pylon', label: 'Geneigter Körper', icon: Triangle, roles: BAU, stichwoerter: 'pylon schräg' },
