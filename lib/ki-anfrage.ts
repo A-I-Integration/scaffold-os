@@ -124,9 +124,18 @@ export function lesePreisangaben(original: string): PreisAngaben {
   const BETRAG = '(\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,(\\d{1,2}))?'
   let festpreis: number | null = null
   const f = t.match(new RegExp(`${BETRAG}\\s*(?:€|euro|eur)\\s*(?:fest(?:preis)?|pauschal\\w*)`)) || t.match(new RegExp(`(?:festpreis|pauschal\\w*)\\s*(?:von|über|:)?\\s*${BETRAG}\\s*(?:€|euro|eur)`))
-  if (f) {
-    const n = deutscheZahl(f[1], f[2])
-    if (n >= 1 && n <= 10_000_000) { festpreis = n; hinweise.push(`Festpreis ${n.toLocaleString('de-DE', { minimumFractionDigits: 2 })} € aus dem Text gelesen. Ob netto oder brutto, steht nicht im Text, das Angebot rechnet netto zuzüglich USt`) }
+  let schwach = false
+  let fp = f
+  if (!fp) {
+    // „Preis 3500 €“, „Preis auf 3500“ (nur das eigenständige Wort „Preis“, nicht Quadratmeterpreis/Fahrpreis) und „mit/für 3500 €“ (ab 100 €, nicht je km/m²/Tag/Woche)
+    const EINHEIT_NACH = '(?!\\s*(?:pro|je|/)\\s*(?:km|kilometer|m2|m²|qm|quadratmeter|tag|woche|stunde|std)\\b)'
+    fp = t.match(new RegExp(`(?<![a-zäöüß])preis(?:\\s+(?:ändern|ändere|setzen|setze|auf|von|ist|soll|sein|wäre|bei))*\\s*:?\\s*${BETRAG}\\s*(?:€|euro|eur)?${EINHEIT_NACH}`))
+      || t.match(new RegExp(`(?<![a-zäöüß])(?:mit|für|zu|um)\\s+${BETRAG}\\s*(?:€|euro|eur)${EINHEIT_NACH}`))
+    if (fp) { schwach = true; if (deutscheZahl(fp[1], fp[2]) < 100) fp = null }
+  }
+  if (fp) {
+    const n = deutscheZahl(fp[1], fp[2])
+    if (n >= 1 && n <= 10_000_000) { festpreis = n; if (schwach) hinweise.push(`Der Betrag ${n.toLocaleString('de-DE', { minimumFractionDigits: 2 })} € wurde als Festpreis gelesen, weil er als Preis genannt ist. Bitte prüfen`); hinweise.push(`Festpreis ${n.toLocaleString('de-DE', { minimumFractionDigits: 2 })} € aus dem Text gelesen. Ob netto oder brutto, steht nicht im Text, das Angebot rechnet netto zuzüglich USt`) }
   }
   let satz: number | null = null
   const k = t.match(new RegExp(`${BETRAG}\\s*(?:(€|euro|eur|cent|ct)\\s*(?:pro|je|/)?\\s*|(?:pro|je|/)\\s*)(?:km|kilometer)\\b`))
@@ -319,4 +328,16 @@ export function fuehreEntwurfZusammen(vorherAuswertung: AnfrageEntwurf | null, n
     if (JSON.stringify(neueAuswertung[k]) !== JSON.stringify(vorherAuswertung[k])) r[k] = neueAuswertung[k]
   }
   return r as unknown as AnfrageEntwurf
+}
+
+const WERT = (v: unknown): string => v === null || v === undefined || v === '' ? 'leer' : typeof v === 'boolean' ? (v ? 'ja' : 'nein') : Array.isArray(v) ? `${v.length} Eintrag/Einträge` : typeof v === 'number' ? v.toLocaleString('de-DE') : String(v)
+/** Was hat sich zwischen zwei Ständen geändert? Für die Rückmeldung im Chat („Fläche (m²): 15 → 25“). */
+export function beschreibeAenderungen(vorher: AnfrageEntwurf | null, nachher: AnfrageEntwurf): string[] {
+  if (!vorher) return []
+  const out: string[] = []
+  for (const k of Object.keys(nachher) as (keyof AnfrageEntwurf)[]) {
+    if (k === 'flaeche_vorlaeufig' || k === 'standzeit_text') continue
+    if (JSON.stringify(nachher[k]) !== JSON.stringify(vorher[k])) out.push(`${FELD_LABEL[k] ?? k}: ${WERT(vorher[k])} → ${WERT(nachher[k])}`)
+  }
+  return out
 }

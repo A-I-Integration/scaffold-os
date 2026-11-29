@@ -276,3 +276,33 @@ describe('fuehreEntwurfZusammen', () => {
     expect(fuehreEntwurfZusammen(null, basis, null)).toBe(basis)
   })
 })
+
+import { beschreibeAenderungen } from '../ki-anfrage'
+describe('Preis im Chat ohne das Wort „fest“', () => {
+  it('„nur 25 m² mit 3500€“ → Festpreis 3500, mit Prüfhinweis', () => {
+    const r = lesePreisangaben('ändere unten einfach nur 25 m² mit 3500€')
+    expect(r.festpreis_eur).toBe(3500); expect(r.hinweise.join(' ')).toContain('als Festpreis gelesen')
+  })
+  it('„Preis auf 4.200 €“ und „Preis 3500“', () => {
+    expect(lesePreisangaben('ändere den Preis auf 4.200 €').festpreis_eur).toBe(4200)
+    expect(lesePreisangaben('preis 3500').festpreis_eur).toBe(3500)
+  })
+  it('Quadratmeterpreis, Fahrtgeld, kleine Beträge und Einheiten werden NICHT als Festpreis gelesen', () => {
+    expect(lesePreisangaben('Quadratmeterpreis 12 €').festpreis_eur).toBeNull()
+    expect(lesePreisangaben('mit 0,80 € pro km').festpreis_eur).toBeNull()
+    expect(lesePreisangaben('mit 50 € Anfahrt').festpreis_eur).toBeNull()
+    expect(lesePreisangaben('für 120 € pro Tag').festpreis_eur).toBeNull()
+    expect(lesePreisangaben('Preis 12 € pro m²').festpreis_eur).toBeNull()
+  })
+  it('eindeutige Angabe behält Vorrang und ohne Prüfhinweis', () => {
+    const r = lesePreisangaben('5.000 € fest, Kran mit 800 €')
+    expect(r.festpreis_eur).toBe(5000); expect(r.hinweise.join(' ')).not.toContain('als Festpreis gelesen')
+  })
+})
+describe('beschreibeAenderungen', () => {
+  const a: any = { kunde: 'X', flaeche_m2: 15, festpreis_eur: null, flaeche_vorlaeufig: false, standzeit_text: null }
+  it('nennt geänderte Felder mit alt → neu', () => {
+    expect(beschreibeAenderungen(a, { ...a, flaeche_m2: 25, festpreis_eur: 3500 })).toEqual(['Fläche (m²): 15 → 25', 'Festpreis (€): leer → 3.500'])
+  })
+  it('nichts geändert → leer', () => { expect(beschreibeAenderungen(a, { ...a })).toEqual([]) })
+})
