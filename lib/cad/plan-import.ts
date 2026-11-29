@@ -8,6 +8,7 @@ import type { VektorFlaeche } from './pdf-vektoren'
 import { oeffnungenFinden } from './oeffnungen-aus-plan'
 import { terrassenFinden, type PlanTerrasse } from './terrassen-aus-plan'
 import { lesMassketten, type MasskettenErgebnis } from './masse-lesen'
+import { grundgrenzeAusPlan, type GrundgrenzeAusPlan } from './grundgrenze-aus-plan'
 import type { GelaendeLinieAnsicht } from './gelaende-aus-ansichten'
 import { gelaendeAusPlan, gelaendeJeKante, gelaendeEckenAusPlan, type GelaendeAusPlan, type GelaendeJeKante } from './gelaende-aus-plan'
 import { hauptkoerperAusKontur, type Vorbau } from './hauptkoerper'
@@ -65,6 +66,8 @@ export interface PlanImport {
   gelaendeLinien?: GelaendeLinieAnsicht[]
   /** Maßzahlen der Seite gegen die gezeichneten Maßlinien geprüft (siehe masse-lesen.ts); fehlt, wenn keine Maßzahlen gelesen wurden */
   masse?: MasskettenErgebnis
+  /** Grundgrenze laut Legende des Plans und Abstand der Hauptkörper-Kanten dazu (Plan-Kanten); fehlt ohne Legende/Linien */
+  grundgrenze?: GrundgrenzeAusPlan
 }
 
 const runde = (v: number) => Math.round(v * 100) / 100
@@ -143,6 +146,7 @@ export function planImportAus(dateiname: string, massstab: number, gefunden: Gef
       dach && haupt.langeAchse ? gefaelleAchse(dachTiefeOhneVorbau(dach.tiefeM, haupt), haupt.laengeM, haupt.breiteM, haupt.langeAchse) : undefined) : null
   const gelTiefe = gelaendeTiefeJeAnsicht(ansichten)
   const masse = flaechen.length && texte.length ? lesMassketten(flaechen, texte, massstab) : null
+  const grenze = hkHaupt && flaechen.length && texte.length ? grundgrenzeAusPlan(texte, flaechen, [hkHaupt.rechteck.x0, hkHaupt.rechteck.y0, hkHaupt.rechteck.x1, hkHaupt.rechteck.y1], mpp) : null
   const terrassen = flaechen.length ? terrassenFinden(flaechen, texte, gefunden.filter((g) => g.ebene >= 0 && g.kontur.length).map((g) => ({
     ebene: g.ebene, bbox: [Math.min(...g.kontur.map((p) => p.x)), Math.min(...g.kontur.map((p) => p.y)), Math.max(...g.kontur.map((p) => p.x)), Math.max(...g.kontur.map((p) => p.y))] as [number, number, number, number],
   })), mpp, { x: mitteX, y: mitteY }).map((t) => { const v = versatzJeEbene.get(t.ebene); return v ? { ...t, x: runde(t.x + v.dx), z: runde(t.z + v.dz) } : t }) : []
@@ -158,6 +162,7 @@ export function planImportAus(dateiname: string, massstab: number, gefunden: Gef
     ...(jeKante.length ? { gelaendeJeKante: jeKante } : {}),
     ...(Object.keys(eckenPlan).length ? { gelaendeEckenPlan: eckenPlan } : {}),
     ...(masse && masse.angaben.length ? { masse } : {}),
+    ...(grenze ? { grundgrenze: grenze } : {}),
     ...(terrassen.length ? { terrassen } : {}),
   }
 }
