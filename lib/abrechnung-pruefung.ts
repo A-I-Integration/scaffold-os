@@ -19,8 +19,11 @@ export interface PruefRechnung {
   status: string
   net_amount: number
   invoice_date?: string | null
+  /** Bauabschnitt (z. B. Dach); leer = gilt für den ganzen Auftrag */
+  bauabschnitt?: string | null
 }
 
+const abs = (x: unknown): string => String(x ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 const runde = (n: number) => Math.round(n * 100) / 100
 const zahl = (x: unknown) => { const n = Number(x); return Number.isFinite(n) ? n : 0 }
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
@@ -40,6 +43,8 @@ export function pruefeAbrechnung(a: {
   /** bei „Neue Version“: die ersetzte Rechnung zählt nicht mit */
   ersetzteId?: string | null
   rechnungsdatum?: string | null
+  /** Bauabschnitt der neuen Rechnung (aus dem Zwischenaufmaß); leer = ganzer Auftrag */
+  bauabschnitt?: string | null
 }): Abweichung[] {
   if (a.art === 'gutschrift') return []
   const netto = runde(zahl(a.netto))
@@ -47,12 +52,35 @@ export function pruefeAbrechnung(a: {
   const bisher = runde(bestehende.reduce((s, r) => s + zahl(r.net_amount), 0))
   const out: Abweichung[] = []
 
-  if (a.art === 'schluss' && bestehende.some((r) => r.invoice_type === 'schluss')) {
-    const nr = bestehende.find((r) => r.invoice_type === 'schluss')?.invoice_number
-    out.push({ code: 'DOPPELTE_SCHLUSSRECHNUNG', text: `Für diese Baustelle gibt es schon eine Schlussrechnung${nr ? ` (${nr})` : ''}.` })
+  const meinAbschnitt = abs(a.bauabschnitt)
+  const schlussListe = bestehende.filter((r) => r.invoice_type === 'schluss')
+  if (a.art === 'schluss') {
+    // Teilschlussrechnung (mit Bauabschnitt): doppelt nur im selben Abschnitt oder neben einer Schlussrechnung für den ganzen Auftrag.
+    // Schlussrechnung für den ganzen Auftrag: doppelt neben jeder anderen Schlussrechnung (auch neben Teilschlussrechnungen).
+    const treffer = meinAbschnitt
+      ? schlussListe.filter((r) => !abs(r.bauabschnitt) || abs(r.bauabschnitt) === meinAbschnitt)
+      : schlussListe
+    if (treffer.length) {
+      const nr = treffer[0].invoice_number
+      const nurTeil = !meinAbschnitt && treffer.every((r) => !!abs(r.bauabschnitt))
+      out.push({
+        code: 'DOPPELTE_SCHLUSSRECHNUNG',
+        text: meinAbschnitt
+          ? `Für den Bauabschnitt „${a.bauabschnitt}“ bzw. den ganzen Auftrag gibt es schon eine Schlussrechnung${nr ? ` (${nr})` : ''}.`
+          : nurTeil
+            ? `Für diesen Auftrag gibt es schon Teilschlussrechnungen je Bauabschnitt${nr ? ` (${treffer.map((r) => r.invoice_number).join(', ')})` : ''}. Eine Schlussrechnung für den ganzen Auftrag würde diese Leistung doppelt berechnen.`
+            : `Für diese Baustelle gibt es schon eine Schlussrechnung${nr ? ` (${nr})` : ''}.`,
+      })
+    }
   }
-  if (a.art === 'abschlag' && bestehende.some((r) => r.invoice_type === 'schluss')) {
-    out.push({ code: 'ABSCHLAG_NACH_SCHLUSS', text: 'Für diese Baustelle gibt es schon eine Schlussrechnung. Eine weitere Teilrechnung kommt danach nicht mehr in Frage.' })
+  if (a.art === 'abschlag') {
+    // Abschlag mit Bauabschnitt: nach Schlussrechnung desselben Abschnitts oder des ganzen Auftrags nicht mehr. Ohne Abschnitt: nur nach einer Schlussrechnung für den ganzen Auftrag.
+    const treffer = meinAbschnitt
+      ? schlussListe.filter((r) => !abs(r.bauabschnitt) || abs(r.bauabschnitt) === meinAbschnitt)
+      : schlussListe.filter((r) => !abs(r.bauabschnitt))
+    if (treffer.length) {
+      out.push({ code: 'ABSCHLAG_NACH_SCHLUSS', text: meinAbschnitt ? `Für den Bauabschnitt „${a.bauabschnitt}“ gibt es schon eine Schlussrechnung. Eine weitere Teilrechnung kommt danach nicht mehr in Frage.` : 'Für diese Baustelle gibt es schon eine Schlussrechnung. Eine weitere Teilrechnung kommt danach nicht mehr in Frage.' })
+    }
   }
 
   if (a.auftragswert > 0) {
@@ -64,7 +92,8 @@ export function pruefeAbrechnung(a: {
         text: `Mit dieser Rechnung wären ${eur(summe)} netto abgerechnet, der Auftragswert beträgt ${eur(a.auftragswert)} (Überschreitung ${eur(summe - a.auftragswert)}).` +
           (offen > 0 ? ` Es gibt noch nicht bestätigte Nachträge über ${eur(offen)}; sie erhöhen den Auftragswert erst nach Bestätigung.` : ''),
       })
-    } else if (a.art === 'schluss' && Math.abs(summe - a.auftragswert) > TOLERANZ) {
+    } else if (a.art === 'schluss' && !meinAbschnitt && Math.abs(summe - a.auftragswert) > TOLERANZ) {
+      // (Teilschlussrechnung eines Bauabschnitts schließt nicht den ganzen Auftrag: dort entfällt diese Prüfung)
       out.push({
         code: 'SCHLUSS_SCHLIESST_NICHT', betrag: runde(a.auftragswert - summe),
         text: `Die Schlussrechnung schließt die Abrechnung nicht ab: Abgerechnet wären ${eur(summe)} netto bei einem Auftragswert von ${eur(a.auftragswert)} (Differenz ${eur(a.auftragswert - summe)}).`,
@@ -126,15 +155,23 @@ export function kontrolleBaustelle(a: { angebotNetto: number; nachtraegeBestaeti
     if (brutto > 0 && zahl(r.paid_amount) > brutto + 0.005) abw.push({ code: 'ZAHLUNG_UEBER_BETRAG', text: `Bei ${r.invoice_number || 'einer Rechnung'} ist mehr bezahlt (${eur(zahl(r.paid_amount))}) als berechnet (${eur(brutto)}).` })
   }
   const schlussListe = gueltig.filter((r) => r.invoice_type === 'schluss')
-  if (schlussListe.length > 1) abw.push({ code: 'DOPPELTE_SCHLUSSRECHNUNG', text: `Es gibt ${schlussListe.length} Schlussrechnungen (${schlussListe.map((r) => r.invoice_number).join(', ')}).` })
-  if (schlussListe.length > 0) {
-    const letzte = schlussListe.map((r) => String(r.invoice_date || '').slice(0, 10)).sort().pop() || ''
-    const spaeter = gueltig.filter((r) => r.invoice_type === 'abschlag' && String(r.invoice_date || '').slice(0, 10) > letzte)
-    if (spaeter.length) abw.push({ code: 'ABSCHLAG_NACH_SCHLUSS', text: `Teilrechnung nach der Schlussrechnung: ${spaeter.map((r) => r.invoice_number).join(', ')}.` })
+  // Gruppen: je Bauabschnitt eine eigene Folge, Rechnungen ohne Abschnitt gelten für den ganzen Auftrag
+  const nachAbschnitt = new Map<string, KontrollRechnung[]>()
+  for (const r of schlussListe) { const k = abs(r.bauabschnitt); nachAbschnitt.set(k, [...(nachAbschnitt.get(k) || []), r]) }
+  const gesamtSchluss = nachAbschnitt.get('') || []
+  const teilSchluss = schlussListe.filter((r) => !!abs(r.bauabschnitt))
+  for (const [k, liste] of nachAbschnitt) {
+    if (liste.length > 1) abw.push({ code: 'DOPPELTE_SCHLUSSRECHNUNG', text: `Es gibt ${liste.length} Schlussrechnungen${k ? ` für den Bauabschnitt „${liste[0].bauabschnitt}“` : ''} (${liste.map((r) => r.invoice_number).join(', ')}).` })
+  }
+  if (gesamtSchluss.length > 0 && teilSchluss.length > 0) abw.push({ code: 'DOPPELTE_SCHLUSSRECHNUNG', text: `Es gibt eine Schlussrechnung für den ganzen Auftrag (${gesamtSchluss.map((r) => r.invoice_number).join(', ')}) und Teilschlussrechnungen je Bauabschnitt (${teilSchluss.map((r) => r.invoice_number).join(', ')}).` })
+  for (const [k, liste] of nachAbschnitt) {
+    const letzte = liste.map((r) => String(r.invoice_date || '').slice(0, 10)).sort().pop() || ''
+    const spaeter = gueltig.filter((r) => r.invoice_type === 'abschlag' && String(r.invoice_date || '').slice(0, 10) > letzte && (k === '' || abs(r.bauabschnitt) === k))
+    if (spaeter.length) abw.push({ code: 'ABSCHLAG_NACH_SCHLUSS', text: `Teilrechnung nach der Schlussrechnung${k ? ` des Bauabschnitts „${liste[0].bauabschnitt}“` : ''}: ${spaeter.map((r) => r.invoice_number).join(', ')}.` })
   }
   if (auftragswert > 0 && abgerechnet > auftragswert + TOLERANZ) {
     abw.push({ code: 'UEBER_AUFTRAGSWERT', betrag: runde(abgerechnet - auftragswert), text: `Es ist mehr abgerechnet (${eur(abgerechnet)}) als der Auftragswert (${eur(auftragswert)}).` + (zahl(a.nachtraegeAngefragt) > 0 ? ` Angefragte Nachträge über ${eur(a.nachtraegeAngefragt)} sind noch nicht bestätigt und zählen nicht.` : '') })
-  } else if (schlussListe.length > 0 && auftragswert > 0 && Math.abs(abgerechnet - auftragswert) > TOLERANZ) {
+  } else if (gesamtSchluss.length > 0 && teilSchluss.length === 0 && auftragswert > 0 && Math.abs(abgerechnet - auftragswert) > TOLERANZ) {
     abw.push({ code: 'SCHLUSS_SCHLIESST_NICHT', betrag: runde(auftragswert - abgerechnet), text: `Die Schlussrechnung schließt nicht ab: abgerechnet ${eur(abgerechnet)}, Auftragswert ${eur(auftragswert)} (Differenz ${eur(auftragswert - abgerechnet)}).` })
   }
   return {
