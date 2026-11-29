@@ -29,6 +29,13 @@ export function SchwaerzDialog({ datei, onFertig }: Props) {
     return () => { abgebrochen = true; vorschauRef.current?.freigeben() }
   }, [datei])
 
+  // Esc schließt den Dialog (nichts wird hochgeladen)
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onFertig(null) }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onFertig])
+
   const seite = seiten[aktiv]
   const setBereiche = useCallback((f: (alt: SchwaerzRechteck[]) => SchwaerzRechteck[]) => {
     setSeiten((alt) => alt.map((s, i) => (i === aktiv ? { ...s, bereiche: f(s.bereiche) } : s)))
@@ -64,9 +71,9 @@ export function SchwaerzDialog({ datei, onFertig }: Props) {
   return (
     <div className='fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-3' role='dialog' aria-label='Personendaten schwärzen'>
       <div className='bg-white rounded-2xl shadow-xl w-full max-w-5xl max-h-[94vh] overflow-auto p-4 space-y-3' data-testid='schwaerz-dialog'>
-        <div className='flex items-center justify-between gap-2'>
+        <div className='sticky top-0 z-10 -mx-4 -mt-4 px-4 py-3 bg-white border-b flex items-center justify-between gap-2'>
           <h2 className='text-base font-semibold text-[#1d1d1f]'>🔒 Personendaten schwärzen, bevor der Plan hochgeladen wird</h2>
-          <button type='button' className='text-sm text-[#86868b]' onClick={() => onFertig(null)}>Abbrechen ✕</button>
+          <button type='button' className='text-sm px-3 py-1.5 rounded-lg border text-[#1d1d1f]' onClick={() => onFertig(null)} data-testid='schwaerz-schliessen'>Schließen ✕ (Esc)</button>
         </div>
         <p className='text-xs text-[#424245]'>Hochgeladen und an die KI gegeben wird nur diese geschwärzte Bildfassung. Das Original bleibt auf deinem Rechner. Mit der Maus ein Rechteck aufziehen, um weitere Stellen zu schwärzen.</p>
         {hinweis && <p className='text-xs text-[#424245]' data-testid='schwaerz-hinweis'>{hinweis}</p>}
@@ -82,8 +89,8 @@ export function SchwaerzDialog({ datei, onFertig }: Props) {
             )}
             {vorschau.ueberzaehligeSeiten > 0 && <p className='text-xs text-amber-800'>Es werden nur die ersten {seiten.length} Seiten übernommen; {vorschau.ueberzaehligeSeiten} weitere bleiben draußen.</p>}
             <div
-              ref={flaeche} className='relative w-full select-none touch-none cursor-crosshair border rounded-lg overflow-hidden bg-[#f5f5f7]'
-              style={{ aspectRatio: `${seite.breitePt} / ${seite.hoehePt}` }}
+              ref={flaeche} className='relative mx-auto select-none touch-none cursor-crosshair border rounded-lg overflow-hidden bg-[#f5f5f7]'
+              style={{ aspectRatio: `${seite.breitePt} / ${seite.hoehePt}`, width: `min(100%, ${(58 * seite.breitePt / seite.hoehePt).toFixed(1)}vh)` }}
               onPointerDown={ziehStart} onPointerMove={ziehBewegt} onPointerUp={ziehEnde} data-testid='schwaerz-flaeche'
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -109,8 +116,8 @@ export function SchwaerzDialog({ datei, onFertig }: Props) {
               <input type='checkbox' className='mt-1' checked={geprueft} onChange={(e) => setGeprueft(e.target.checked)} data-testid='schwaerz-bestaetigung' />
               <span>Ich habe alle Seiten geprüft: Es sind keine Namen, Anschriften und Unterschriften von Bauherr, Eigentümern, Nachbarn oder Planverfasser mehr zu sehen.</span>
             </label>
-            <div className='flex gap-2 justify-end'>
-              <button type='button' className='text-sm px-3 py-2 rounded-lg border' onClick={() => onFertig(null)}>Abbrechen</button>
+            <div className='sticky bottom-0 z-10 -mx-4 -mb-4 px-4 py-3 bg-white border-t flex gap-2 justify-end'>
+              <button type='button' className='text-sm px-3 py-2 rounded-lg border text-[#1d1d1f]' onClick={() => onFertig(null)}>Abbrechen</button>
               <button type='button' disabled={!geprueft || arbeitet} className='text-sm px-3 py-2 rounded-lg bg-[#0071e3] text-white disabled:opacity-40' onClick={hochladen} data-testid='schwaerz-hochladen'>
                 {arbeitet ? 'Wird erzeugt …' : `Geschwärzt hochladen (${gesamt} Bereiche)`}
               </button>
