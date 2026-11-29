@@ -33,9 +33,9 @@ import type { BauwerkAusPlaenen } from '@/lib/cad/bauwerk-aus-plaenen'
 import type { GeschossHoehenVorschlag } from '@/lib/cad/geschoss-hoehen-aus-plan'
 import { pruefePlanImport, formatHinweis, type Pruefbericht } from '@/lib/cad/datenqualitaet'
 import GelaendeEbenenPanel from '@/components/cad/GelaendeEbenenPanel'
-import { bestaetigungAus, darfUebernehmen, type Bestaetigung } from '@/lib/cad/gebaeude-bestaetigung'
+import { bestaetigungAus, darfUebernehmen, zeilenNachGruppe, type Bestaetigung } from '@/lib/cad/gebaeude-bestaetigung'
 import { parseGelaendeLinie, formatGelaendeLinie } from '@/lib/calculations/gelaende'
-import { oeffnungenFuerModell, vorbautenFuerModell, seiteVonKante } from '@/lib/cad/plan-oeffnungen-modell'
+import { oeffnungenFuerModell, vorbautenFuerModell, seiteVonKante, seiteVonHimmelsrichtung } from '@/lib/cad/plan-oeffnungen-modell'
 import { grenzHinweis } from '@/lib/cad/grundgrenze-aus-plan'
 import { gelaendeOptionenAusPlan } from '@/lib/cad/gelaende-optionen-aus-plan'
 import { umrissBox } from '@/lib/calculations/cad-umriss'
@@ -529,6 +529,10 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
               if (gel.geruestOptionen) patch.geruestOptionen = gel.geruestOptionen
               oeffnungenHinweis += gel.hinweis
             }
+            // Im Umriss-Modus gilt die absolute Lage der Kanten (Plan unten = vorne), nicht die gewählte Vorderseite des Rechteck-Modells
+            if (haupt?.umriss?.length && pl.pultNiedrigeRichtung && (patch.roofForm ?? building.roofForm) === 'pultdach') {
+              patch.geruestOptionen = { ...(patch.geruestOptionen ?? building.geruestOptionen ?? {}), pultNiedrigeSeite: seiteVonHimmelsrichtung(pl.pultNiedrigeRichtung, 'unten') }
+            }
             if (haupt?.umriss?.length) {
               const weitere = pl.geschosse.filter((g) => g.ebene >= 0 && g.ebene !== pl.hauptEbene && g.umriss?.length).length
               oeffnungenHinweis += ` Der vollständige Außenumriss des Hauptgeschosses wurde ins CAD übernommen. ${weitere ? `${weitere} weitere Geschosskontur(en) wurden im Import erhalten, aber noch nicht mit eigenen Höhen in das CAD-Polygon vereinigt.` : ''}`
@@ -959,18 +963,23 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
             {planWartet && (
               <div id='cad-import-wartet' className='rounded-xl border-2 border-[#0071e3]/40 bg-white p-3 space-y-2 text-[11px]' data-testid='gebaeude-bestaetigung'>
                 <div className='font-semibold text-[#1d1d1f]'>Gebäude aus dem Plan prüfen</div>
-                <table className='w-full'>
-                  <tbody>
-                    {planWartet.bestaetigung.zeilen.map((z, i) => (
-                      <tr key={i} className='border-t border-black/5'>
-                        <td className='py-0.5 pr-2'>{z.bezeichnung}</td>
-                        <td className='py-0.5 pr-2 font-medium'>{z.anzeige}</td>
-                        <td className='py-0.5 pr-2 text-[#6e6e73]'>{z.quelle}</td>
-                        <td className='py-0.5'><span className={z.ampel === 'gruen' ? 'text-green-600' : z.ampel === 'gelb' ? 'text-amber-600' : 'text-red-600'}>●</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                {zeilenNachGruppe(planWartet.bestaetigung.zeilen).map((g) => (
+                  <div key={g.titel} data-testid='plan-gruppe'>
+                    <div className='font-semibold text-[#1d1d1f] mt-1'>{g.titel}</div>
+                    <table className='w-full'>
+                      <tbody>
+                        {g.zeilen.map((z, i) => (
+                          <tr key={i} className='border-t border-black/5'>
+                            <td className='py-0.5 pr-2'>{z.bezeichnung}</td>
+                            <td className='py-0.5 pr-2 font-medium'>{z.anzeige}</td>
+                            <td className='py-0.5 pr-2 text-[#6e6e73]'>{z.quelle}</td>
+                            <td className='py-0.5'><span className={z.ampel === 'gruen' ? 'text-green-600' : z.ampel === 'gelb' ? 'text-amber-600' : 'text-red-600'}>●</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
                 {planWartet.bestaetigung.befunde.length > 0 && (
                   <ul className='list-disc pl-4 text-amber-800'>{planWartet.bestaetigung.befunde.map((b, i) => <li key={i}>{b}</li>)}</ul>
                 )}

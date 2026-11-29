@@ -17,8 +17,13 @@ export type Ampel = 'gruen' | 'gelb' | 'rot'
 export type Erkennung = 'vektor' | 'text' | 'raster' | 'ki' | 'manuell' | 'berechnet'
 export type Konfidenz = 'gemessen' | 'gelesen' | 'geschaetzt' | 'fehlt'
 
+/** Die drei Bestandteile eines Einreichplans: Grundriss (Vektor), Maße (Text/Maßlinien auf dem Blatt), Ansichten (Bilder aller Seiten). */
+export type PruefGruppe = 'grundriss' | 'masse' | 'ansichten'
+
 export interface PruefWert {
   schluessel: string
+  /** Zu welchem der drei Plan-Bestandteile der Wert gehört */
+  gruppe?: PruefGruppe
   bezeichnung: string
   /** undefined = nicht erkannt (nie 0 als Ersatz) */
   wert?: number | string
@@ -168,6 +173,25 @@ export function pruefePlanImport(pl: PlanImport | null | undefined): Pruefberich
     const tief = pl.gelaendeTiefe?.length ? Math.min(...pl.gelaendeTiefe.map((g) => g.tiefsteM)) : undefined
     if (tief !== undefined && alle.length && Math.abs(Math.min(...alle) - tief) > 0.6) b('GELAENDE_WIDERSPRUCH', 'gelb', 'Gelände', `Tiefste Linie ${de(Math.min(...alle))} m, tiefste Kote ${de(tief)} m: die Angaben weichen voneinander ab.`)
   }
+  // Maße auf dem Blatt: gelesene Maßzahlen gegen die gezeichneten Maßlinien
+  if (mk && mk.angaben.length > 0) {
+    const anteil = mk.bestaetigt / mk.angaben.length
+    werte.push({ schluessel: 'masse.ketten', bezeichnung: 'Maßzahlen auf dem Blatt', wert: `${mk.bestaetigt} von ${mk.angaben.length} durch Maßlinie bestätigt`, quelle: 'Maßketten/Text', methode: 'text', konfidenz: 'gelesen', ampel: anteil >= 0.6 ? 'gruen' : 'gelb', hinweis: mk.abweichend ? `${mk.abweichend} weichen von der gezeichneten Linie ab` : undefined })
+  } else werte.push({ schluessel: 'masse.ketten', bezeichnung: 'Maßzahlen auf dem Blatt', wert: undefined, quelle: 'Maßketten/Text', methode: 'text', konfidenz: 'fehlt', ampel: 'gelb' })
+  // Dach aus den Ansichten: Pultdach → welche Seite ist niedrig (aus den Höhenmarken der Ost-/West- bzw. Nord-/Südansichten)
+  if (pl.dachform === 'Pultdach') {
+    const RICHTUNG = { nord: 'Norden', sued: 'Süden', ost: 'Osten', west: 'Westen' } as const
+    const r = pl.pultNiedrigeRichtung
+    werte.push({ schluessel: 'dach.niedrigeSeite', bezeichnung: 'Pultdach: niedrige Seite (Traufe)', wert: r ? RICHTUNG[r] : undefined, quelle: 'Ansichten (Höhenmarken)', methode: 'text', konfidenz: r ? 'gelesen' : 'fehlt', ampel: r ? 'gruen' : 'gelb', hinweis: r ? undefined : 'Aus den Ansichten nicht eindeutig lesbar – bitte im Formular wählen' })
+  }
+  // Grundstück: Abstand des Hauses zur Grundgrenze laut Legende
+  if (pl.grundgrenze) {
+    const g = pl.grundgrenze
+    const minAbstand = Object.values(g.abstaende).map((a) => a.minM)
+    werte.push({ schluessel: 'grundstueck.grenze', bezeichnung: 'Grundgrenze', wert: minAbstand.length ? `kleinster Abstand ${de(Math.min(...minAbstand))} m` : 'Linie erkannt, kein Abstand', quelle: 'Grundriss (Legende)', methode: 'vektor', konfidenz: 'gemessen', ampel: g.umschliesst ? 'gruen' : 'gelb', hinweis: g.umschliesst ? undefined : 'Nicht auf allen vier Seiten gefunden' })
+  }
+  const GRUPPE: Record<string, PruefGruppe> = { massstab: 'masse', 'masse.ketten': 'masse', 'gebaeude.laengeM': 'grundriss', 'gebaeude.breiteM': 'grundriss', geschosse: 'grundriss', 'grundstueck.grenze': 'grundriss', 'gebaeude.firstM': 'ansichten', 'gebaeude.traufeM': 'ansichten', 'gebaeude.dachform': 'ansichten', 'dach.niedrigeSeite': 'ansichten' }
+  for (const w of werte) w.gruppe = GRUPPE[w.schluessel] ?? (w.schluessel.startsWith('gelaende.') ? 'ansichten' : undefined)
   return { ampel: gesamtAmpel(befunde), befunde, werte }
 }
 
