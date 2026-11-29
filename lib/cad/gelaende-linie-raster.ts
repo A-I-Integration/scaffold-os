@@ -81,6 +81,27 @@ export function hoehenBezug(koten: KoteMitPosition[], dreiecke: Dreieck[], ptJeM
   return { k: passend.reduce((s, v) => s + v, 0) / passend.length, paare: passend.length }
 }
 
+/**
+ * Höhenbezug für eine Ansicht mit zu wenigen Koten (z. B. Ostansicht mit nur Traufe und First): Die Ansichten einer Zeile des Blatts teilen meist dieselbe
+ * Höhe ±0,00. Der Bezug einer anderen Ansicht (`refK`) gilt nur, wenn mindestens 2 eigene Kote-Dreieck-Paare ihn auf 0,15 m bestätigen.
+ */
+export function hoehenBezugMitReferenz(koten: KoteMitPosition[], dreiecke: Dreieck[], ptJeM: number, refK: number): { k: number; paare: number } | null {
+  const ks: number[] = []
+  for (const kt of koten) {
+    let best: { d: number; t: Dreieck } | null = null
+    for (const t of dreiecke) {
+      const dx = Math.abs(t.x - kt.x), dy = t.yMin - kt.y
+      if (dx > 40 || dy < -12 || dy > 22) continue
+      const d = Math.hypot(dx, dy)
+      if (!best || d < best.d) best = { d, t }
+    }
+    if (best) ks.push(best.t.spitzeY + kt.hoeheM * ptJeM)
+  }
+  const passend = ks.filter((v) => Math.abs(v - refK) <= 0.15 * ptJeM)
+  if (passend.length < 2) return null
+  return { k: passend.reduce((a, v) => a + v, 0) / passend.length, paare: passend.length }
+}
+
 /** Gelände-Stützpunkte der Linie in Metern: posM ab xLinksPt, hoeheM aus dem Höhenbezug. Alle `schrittM` ein Punkt (Mittel der Nachbarpunkte). */
 export function profilAusLinie(linie: GelaendePunktPt[], k: number, ptJeM: number, xLinksPt: number, xRechtsPt: number, schrittM = 1): { posM: number; hoeheM: number }[] {
   const laenge = (xRechtsPt - xLinksPt) / ptJeM
@@ -186,8 +207,9 @@ export function dachLinieAusPixeln(
   }
   const imBereich = (h: number) => h >= traufeM - 0.35 && h <= firstM + 0.35
   const passend = kandidaten.filter((g) => imBereich(g.c) && imBereich(g.m * laengeM + g.c) && g.n / spalten.length >= 0.35).sort((p, q) => q.n - p.n)
-  const best = passend[0]
-  if (!best) return null
+  if (!passend.length) return null
+  // Bei fast gleich gut getragenen Geraden gilt die höchste (Dachoberkante statt Unterkante der Platte)
+  const best = passend.filter((g) => g.n >= 0.6 * passend[0].n).sort((p, q) => (q.c + q.m * laengeM / 2) - (p.c + p.m * laengeM / 2))[0]
   const anteil = best.n / spalten.length
   const r2 = (v: number) => Math.round(v * 100) / 100
   return { linksM: r2(best.c), rechtsM: r2(best.m * laengeM + best.c), anteil: r2(Math.min(1, anteil)) }

@@ -53,3 +53,18 @@ describe('niedrige Seite aus den Dachlinien', () => {
     expect(niedrigeRichtungAusDachlinien([l('nord', 6.79, 7.19)], 5.92, 6.94)).toBeNull()
   })
 })
+
+import { hoehenBezugMitReferenz } from '../gelaende-linie-raster'
+describe('Höhenbezug mit Referenz', () => {
+  // Dreieck-Spitze y = 465 für +5,92 und y = 436 für +6,94: k = spitzeY + h·ptJeM ≈ 632,8
+  const dreiecke = [{ x: 100, yMin: 455, yMax: 465, spitzeY: 465 }, { x: 400, yMin: 426, yMax: 436, spitzeY: 436 }]
+  const koten = [{ hoeheM: 5.92, x: 100, y: 450 }, { hoeheM: 6.94, x: 400, y: 421 }]
+  it('akzeptiert zwei Paare, die zur Referenz passen', () => {
+    const r = hoehenBezugMitReferenz(koten, dreiecke, ptJeM, 632.8)!
+    expect(r.paare).toBe(2); expect(r.k).toBeCloseTo(632.8, 0)
+  })
+  it('lehnt ab, wenn die Referenz nicht passt (andere Grundhöhe) oder nur ein Paar passt', () => {
+    expect(hoehenBezugMitReferenz(koten, dreiecke, ptJeM, 700)).toBeNull()
+    expect(hoehenBezugMitReferenz(koten.slice(0, 1), dreiecke, ptJeM, 632.8)).toBeNull()
+  })
+})
