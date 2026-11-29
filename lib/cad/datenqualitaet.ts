@@ -184,6 +184,17 @@ export function pruefePlanImport(pl: PlanImport | null | undefined): Pruefberich
     const r = pl.pultNiedrigeRichtung
     werte.push({ schluessel: 'dach.niedrigeSeite', bezeichnung: 'Pultdach: niedrige Seite (Traufe)', wert: r ? RICHTUNG[r] : undefined, quelle: 'Ansichten (Höhenmarken)', methode: 'text', konfidenz: r ? 'gelesen' : 'fehlt', ampel: r ? 'gruen' : 'gelb', hinweis: r ? undefined : 'Aus den Ansichten nicht eindeutig lesbar – bitte im Formular wählen' })
   }
+  // Dachkante aus den Bildern der Ansichten (Silhouette) – Gegenprobe zu den Höhenmarken
+  if (pl.dachLinien?.length) {
+    const NM = { nord: 'Nord', sued: 'Süd', ost: 'Ost', west: 'West' } as const
+    for (const l of pl.dachLinien) {
+      werte.push({ schluessel: `dach.linie.${l.art}`, bezeichnung: `Dachkante ${NM[l.art]}ansicht`, wert: `${de(l.linksM)} m links, ${de(l.rechtsM)} m rechts`, quelle: `Ansicht ${NM[l.art]} (Bild)`, methode: 'raster', konfidenz: 'gelesen', ampel: l.sicher && l.anteil >= 0.4 ? 'gruen' : 'gelb', hinweis: 'Silhouette: bei Pultdach zeigt die Nord-/Südansicht die hohe Kante' })
+    }
+    if (pl.pultRichtungBild && pl.pultNiedrigeRichtung && pl.pultRichtungBild !== pl.pultNiedrigeRichtung) {
+      const N = { nord: 'Norden', sued: 'Süden', ost: 'Osten', west: 'Westen' } as const
+      b('PULT_RICHTUNG_WIDERSPRUCH', 'gelb', 'Pultdach-Seite', `Die Höhenmarken sprechen für ${N[pl.pultNiedrigeRichtung]}, die Dachkante im Bild für ${N[pl.pultRichtungBild]} als niedrige Seite – bitte im Formular prüfen.`)
+    }
+  }
   // Grundstück: Abstand des Hauses zur Grundgrenze laut Legende
   if (pl.grundgrenze) {
     const g = pl.grundgrenze
@@ -191,7 +202,7 @@ export function pruefePlanImport(pl: PlanImport | null | undefined): Pruefberich
     werte.push({ schluessel: 'grundstueck.grenze', bezeichnung: 'Grundgrenze', wert: minAbstand.length ? `kleinster Abstand ${de(Math.min(...minAbstand))} m` : 'Linie erkannt, kein Abstand', quelle: 'Grundriss (Legende)', methode: 'vektor', konfidenz: 'gemessen', ampel: g.umschliesst ? 'gruen' : 'gelb', hinweis: g.umschliesst ? undefined : 'Nicht auf allen vier Seiten gefunden' })
   }
   const GRUPPE: Record<string, PruefGruppe> = { massstab: 'masse', 'masse.ketten': 'masse', 'gebaeude.laengeM': 'grundriss', 'gebaeude.breiteM': 'grundriss', geschosse: 'grundriss', 'grundstueck.grenze': 'grundriss', 'gebaeude.firstM': 'ansichten', 'gebaeude.traufeM': 'ansichten', 'gebaeude.dachform': 'ansichten', 'dach.niedrigeSeite': 'ansichten' }
-  for (const w of werte) w.gruppe = GRUPPE[w.schluessel] ?? (w.schluessel.startsWith('gelaende.') ? 'ansichten' : undefined)
+  for (const w of werte) w.gruppe = GRUPPE[w.schluessel] ?? (w.schluessel.startsWith('gelaende.') || w.schluessel.startsWith('dach.linie.') ? 'ansichten' : undefined)
   return { ampel: gesamtAmpel(befunde), befunde, werte }
 }
 
