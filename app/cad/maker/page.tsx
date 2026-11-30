@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { generateCADModel, generateBillOfMaterials, type CADModel } from '@/lib/calculations/cad-engine'
+import { generateCADModel, generateBillOfMaterials, calculateLogistics, type CADModel } from '@/lib/calculations/cad-engine'
+import { wendeLagerAn, type LagerZeile } from '@/lib/calculations/cad-lager'
+import MakerAngebot from '@/components/cad/MakerAngebot'
 import { GERUEST_SYSTEME, findeSystem, STANDARD_SYSTEM_ID } from '@/lib/calculations/geruest-systeme'
 import { erzeugeAufbauSchritte } from '@/lib/geruest/aufbau-schritte'
-import { makerGewicht, makerZuGebaeude, pruefeMakerEingabe, type MakerEingabe, type MakerSeite } from '@/lib/geruest/maker'
+import { makerGewicht, makerGrundriss, makerVorlage, makerZuGebaeude, pruefeMakerEingabe, MAKER_MAX_WAENDE, MAKER_VORLAGEN, type MakerEingabe, type MakerVorlageId } from '@/lib/geruest/maker'
 import { bildZuordnung, ladeBildIndex } from '@/lib/export/artikelbilder'
 
 const Scaffold3D = dynamic(() => import('@/components/cad/Scaffold3D'), { ssr: false, loading: () => <div className='w-full h-full flex items-center justify-center text-sm text-[#86868b]'>3D wird geladen…</div> })
@@ -15,22 +17,19 @@ const Scaffold3D = dynamic(() => import('@/components/cad/Scaffold3D'), { ssr: f
 // Rechnet über dieselbe CAD-Berechnung wie /cad. Schematisch, kein Standsicherheitsnachweis.
 // ============================================================
 
-const SEITEN: { id: MakerSeite; label: string }[] = [
-  { id: 'front', label: 'Vorne' }, { id: 'back', label: 'Hinten' }, { id: 'left', label: 'Links' }, { id: 'right', label: 'Rechts' },
-]
 const SICHTBAR: Record<string, boolean> = {
   frame: true, deck: true, railing: true, diagonal: true, footplate: true, coupling: true, anchor: true, console: true, stair: true,
   net: true, board: true, protection_roof: true, safety_net: true, load_plate: true, corner_brace: true, ladder: true,
 }
+interface ZeileWand { laenge: string; ecke: 'aussen' | 'innen'; geruest: boolean }
+const zeilenAus = (w: { laengeM: number; ecke: 'aussen' | 'innen'; geruest: boolean }[]): ZeileWand[] => w.map((x) => ({ laenge: String(x.laengeM).replace('.', ','), ecke: x.ecke, geruest: x.geruest }))
 const de = (n: number, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d })
 const zahl = (t: string) => { const n = Number(t.replace(',', '.')); return t.trim() === '' ? NaN : n }
 
 export default function GeruestMakerSeite() {
   const [systemId, setSystemId] = useState(STANDARD_SYSTEM_ID)
-  const [laenge, setLaenge] = useState('10')
-  const [tiefe, setTiefe] = useState('8')
+  const [waende, setWaende] = useState<ZeileWand[]>(() => zeilenAus(makerVorlage('rechteck')))
   const [hoehe, setHoehe] = useState('6')
-  const [seiten, setSeiten] = useState<MakerSeite[]>(['front'])
   const [breite, setBreite] = useState<number>(findeSystem(STANDARD_SYSTEM_ID)?.rahmenBreitenM[0] ?? 0.73)
   const [treppe, setTreppe] = useState(true)
   const [reiter, setReiter] = useState<'teile' | 'anleitung'>('teile')
@@ -46,8 +45,8 @@ export default function GeruestMakerSeite() {
   const breiteGueltig = breiten.some((b) => Math.abs(b - breite) < 1e-6) ? breite : (breiten[0] ?? breite)
 
   const eingabe: MakerEingabe = useMemo(() => ({
-    systemId, laengeM: zahl(laenge), tiefeM: zahl(tiefe), hoeheM: zahl(hoehe), seiten, breiteM: breiteGueltig, treppe,
-  }), [systemId, laenge, tiefe, hoehe, seiten, breiteGueltig, treppe])
+    systemId, waende: waende.map((x) => ({ laengeM: zahl(x.laenge), ecke: x.ecke, geruest: x.geruest })), hoeheM: zahl(hoehe), breiteM: breiteGueltig, treppe,
+  }), [systemId, waende, hoehe, breiteGueltig, treppe])
   const meldungen = useMemo(() => pruefeMakerEingabe(eingabe), [eingabe])
 
   const { model, fehler } = useMemo((): { model: CADModel | null; fehler: string | null } => {
@@ -56,7 +55,20 @@ export default function GeruestMakerSeite() {
     catch (e) { return { model: null, fehler: e instanceof Error ? e.message : 'Die Berechnung ist fehlgeschlagen.' } }
   }, [eingabe, meldungen])
 
-  const materials = useMemo(() => (model ? generateBillOfMaterials(model) : []), [model])
+  const [lager, setLager] = useState<LagerZeile[] | null>(null)
+  const [firma, setFirma] = useState<any>(null)
+  useEffect(() => {
+    fetch('/api/inventory').then((r) => r.json()).then((j) => { if (j.success && Array.isArray(j.items)) setLager(j.items) }).catch(() => undefined)
+    fetch('/api/company').then((r) => r.json()).then((j) => setFirma(j.company || null)).catch(() => undefined)
+  }, [])
+  // Preise, Gewichte und Namen der Firma aus dem Lager (wie im CAD)
+  const materials = useMemo(() => wendeLagerAn(model ? generateBillOfMaterials(model) : [], lager).materials, [model, lager])
+  const gebaeude = useMemo(() => (model ? makerZuGebaeude(eingabe) : null), [model, eingabe])
+  const aufbauStunden = useMemo(() => {
+    if (!model) return 0
+    const h = Number(firma?.calc_hours_per_sqm)
+    return calculateLogistics(model, materials, h > 0 ? h : 2.0, null).aufbauStunden
+  }, [model, materials, firma])
   const gewicht = useMemo(() => makerGewicht(materials), [materials])
   const schritte = useMemo(() => (model ? erzeugeAufbauSchritte(model) : []), [model])
   const zuordnung = useMemo(() => bildZuordnung(materials, systemId, bildIndex), [materials, systemId, bildIndex])
@@ -72,7 +84,11 @@ export default function GeruestMakerSeite() {
   }, [aufbauNr, schritte])
 
   const waehleSystem = (id: string) => { setSystemId(id); const b = findeSystem(id)?.rahmenBreitenM ?? []; if (b.length) setBreite(b[0]) }
-  const schalteSeite = (s: MakerSeite) => setSeiten((cur) => cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s])
+  const aendereWand = (i: number, teil: Partial<ZeileWand>) => setWaende((cur) => cur.map((x, j) => (j === i ? { ...x, ...teil } : x)))
+  const neueWand = () => setWaende((cur) => (cur.length >= MAKER_MAX_WAENDE ? cur : [...cur, { laenge: '3', ecke: 'aussen', geruest: true }]))
+  const entferneWand = (i: number) => setWaende((cur) => (cur.length <= 4 ? cur : cur.filter((_, j) => j !== i)))
+  const nimmVorlage = (id: MakerVorlageId) => setWaende(zeilenAus(makerVorlage(id)))
+  const grundriss = useMemo(() => makerGrundriss(eingabe.waende.map((x) => ({ ...x, laengeM: Number.isFinite(x.laengeM) ? x.laengeM : 0 }))), [eingabe])
 
   const [laeuft, setLaeuft] = useState(false)
   const erzeugeAnleitung = useCallback(async () => {
@@ -95,7 +111,7 @@ export default function GeruestMakerSeite() {
   const pdf = useCallback(async () => {
     if (!erzeugt) return
     const { erzeugeAufbauplanPdf } = await import('@/lib/export/aufbauplan-pdf')
-    const daten = erzeugeAufbauplanPdf(schritte, bilder, { projektName: `Gerüst ${de(eingabe.laengeM, 1)} × ${de(eingabe.tiefeM, 1)} × ${de(eingabe.hoeheM, 1)} m`, datum: new Date().toLocaleDateString('de-DE') })
+    const daten = erzeugeAufbauplanPdf(schritte, bilder, { projektName: `Gerüst ${eingabe.waende.length} Seiten, ${de(eingabe.hoeheM, 1)} m hoch`, datum: new Date().toLocaleDateString('de-DE') })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([daten as BlobPart], { type: 'application/pdf' }))
     a.download = `Aufbauanleitung-${new Date().toISOString().split('T')[0]}.pdf`
@@ -138,23 +154,31 @@ export default function GeruestMakerSeite() {
             </div>
           </div>
           <div>
-            <h2 className='text-xs font-semibold uppercase tracking-wide text-[#424245]'>2 · Seiten</h2>
-            <div className='mt-2 grid grid-cols-2 gap-2'>
-              {SEITEN.map((s) => (
-                <label key={s.id} className={`flex items-center gap-2 border rounded-lg px-3 py-2 text-sm cursor-pointer ${seiten.includes(s.id) ? 'bg-slate-800 text-white border-slate-800' : 'bg-white'}`}>
-                  <input type='checkbox' className='sr-only' checked={seiten.includes(s.id)} onChange={() => schalteSeite(s.id)} />{s.label}
-                </label>
-              ))}
+            <h2 className='text-xs font-semibold uppercase tracking-wide text-[#424245]'>2 · Grundriss und Seiten</h2>
+            <div className='mt-2 flex flex-wrap gap-1.5' role='group' aria-label='Grundriss-Vorlage'>
+              {MAKER_VORLAGEN.map((v) => <button key={v.id} type='button' onClick={() => nimmVorlage(v.id)} className='px-2.5 py-1 rounded-lg border text-xs hover:bg-slate-50'>{v.label}</button>)}
             </div>
+            <Skizze punkte={grundriss.punkte} ende={grundriss.ende} waende={eingabe.waende} />
+            <ul className='mt-2 space-y-1.5' aria-label='Seiten'>
+              {waende.map((x, i) => (
+                <li key={i} className='grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-1.5 text-xs'>
+                  <span className='w-12 text-[#424245]'>Seite {i + 1}</span>
+                  <input inputMode='decimal' aria-label={`Länge Seite ${i + 1} in Metern`} className='w-full border rounded-lg px-2 py-1.5 bg-white text-sm' value={x.laenge} onChange={(e) => aendereWand(i, { laenge: e.target.value })} />
+                  <select aria-label={`Ecke nach Seite ${i + 1}`} className='border rounded-lg px-1.5 py-1.5 bg-white' value={x.ecke} onChange={(e) => aendereWand(i, { ecke: e.target.value as 'aussen' | 'innen' })}>
+                    <option value='aussen'>Ecke außen</option><option value='innen'>Ecke innen</option>
+                  </select>
+                  <label className='flex items-center gap-1 cursor-pointer'><input type='checkbox' checked={x.geruest} onChange={(e) => aendereWand(i, { geruest: e.target.checked })} />Gerüst</label>
+                  <button type='button' aria-label={`Seite ${i + 1} entfernen`} disabled={waende.length <= 4} onClick={() => entferneWand(i)} className='px-1.5 py-1 rounded border disabled:opacity-30'>✕</button>
+                </li>
+              ))}
+            </ul>
+            <button type='button' onClick={neueWand} disabled={waende.length >= MAKER_MAX_WAENDE} className='mt-2 px-3 py-1.5 rounded-lg border text-sm disabled:opacity-40'>+ Seite hinzufügen</button>
+            <p className='text-[11px] text-[#86868b] mt-1'>Jede Seite biegt am Ende rechtwinklig ab. „Ecke innen“ ist eine einspringende Ecke (L-, U-, T-Form). Der Grundriss muss sich schließen; sonst nennt die Meldung unten, welche Länge passt.</p>
           </div>
           <div>
-            <h2 className='text-xs font-semibold uppercase tracking-wide text-[#424245]'>3 · Länge und Höhe</h2>
-            <div className='mt-2 grid grid-cols-3 gap-2'>
-              <label className='text-xs text-[#6e6e73]'>Länge (m)<input inputMode='decimal' aria-label='Länge in Metern' className={feld} value={laenge} onChange={(e) => setLaenge(e.target.value)} /></label>
-              <label className='text-xs text-[#6e6e73]'>Tiefe (m)<input inputMode='decimal' aria-label='Tiefe in Metern' className={feld} value={tiefe} onChange={(e) => setTiefe(e.target.value)} /></label>
-              <label className='text-xs text-[#6e6e73]'>Höhe (m)<input inputMode='decimal' aria-label='Höhe in Metern' className={feld} value={hoehe} onChange={(e) => setHoehe(e.target.value)} /></label>
-            </div>
-            <p className='text-[11px] text-[#86868b] mt-1'>Das Gebäude ist ein einfacher Quader mit Flachdach. Die Tiefe wird für die Seiten links und rechts gebraucht.</p>
+            <h2 className='text-xs font-semibold uppercase tracking-wide text-[#424245]'>3 · Höhe</h2>
+            <label className='mt-2 block text-xs text-[#6e6e73]'>Höhe (m)<input inputMode='decimal' aria-label='Höhe in Metern' className={feld} value={hoehe} onChange={(e) => setHoehe(e.target.value)} /></label>
+            <p className='text-[11px] text-[#86868b] mt-1'>Das Gebäude hat ein Flachdach.</p>
           </div>
           <div>
             <h2 className='text-xs font-semibold uppercase tracking-wide text-[#424245]'>4 · Breite und Treppe</h2>
@@ -195,7 +219,7 @@ export default function GeruestMakerSeite() {
                       {b ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={b.url} alt={m.name} className='w-14 h-14 object-contain rounded border bg-white shrink-0' loading='lazy' /> : hatFotos ? <div className='w-14 h-14 rounded border bg-slate-50 shrink-0' aria-hidden /> : null}
                       <div className='min-w-0 flex-1'>
                         <div className='text-sm font-medium text-[#1d1d1f] truncate'>{m.name}</div>
-                        <div className='text-[11px] text-[#86868b]'>{m.articleNumber}{b?.symbol ? ' · Symbolbild' : ''}{m.weightKg > 0 ? ` · ${de(m.weightKg, 1)} kg/Stk` : ' · Gewicht fehlt'}</div>
+                        <div className='text-[11px] text-[#86868b]'>{m.articleNumber}{b?.symbol ? ' · Symbolbild' : ''}{m.weightKg > 0 ? ` · ${de(m.weightKg, 1)} kg/Stk` : ' · Gewicht fehlt'}{m.unitPrice > 0 ? ` · ${de(m.unitPrice, 2)} €/Stk` : ' · Preis fehlt'}</div>
                       </div>
                       <div className='text-sm tabular-nums'>{de(m.quantity)} {m.unit}</div>
                     </li>
@@ -238,6 +262,36 @@ export default function GeruestMakerSeite() {
           )}
         </section>
       </div>
+      {model && gebaeude && (
+        <div className='mt-4'>
+          <MakerAngebot materials={materials} flaecheM2={model.totalAreaM2} aufbauStunden={aufbauStunden} building={gebaeude} systemId={systemId} systemName={`${system?.hersteller ?? ''} ${system?.systemName ?? ''}`.trim()} firma={firma} />
+        </div>
+      )}
     </main>
+  )
+}
+
+/** Kleine Grundrissskizze: dicke Linie = Seite mit Gerüst, graue Linie = Seite ohne Gerüst. Zeigt auch einen noch offenen Grundriss. */
+function Skizze({ punkte, ende, waende }: { punkte: { x: number; z: number }[]; ende: { x: number; z: number }; waende: { geruest: boolean }[] }) {
+  if (punkte.length < 2) return null
+  const alle = [...punkte, ende]
+  const xs = alle.map((p) => p.x), zs = alle.map((p) => p.z)
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs)
+  const B = 300, H = 150, rand = 14
+  const f = Math.min((B - 2 * rand) / Math.max(x1 - x0, 0.1), (H - 2 * rand) / Math.max(z1 - z0, 0.1))
+  const P = (p: { x: number; z: number }) => ({ x: rand + (p.x - x0) * f, y: rand + (p.z - z0) * f })
+  return (
+    <svg viewBox={`0 0 ${B} ${H}`} className='mt-2 w-full border rounded-lg bg-slate-50' role='img' aria-label='Grundrissskizze'>
+      {punkte.map((p, i) => {
+        const a = P(p), q = P(i + 1 < punkte.length ? punkte[i + 1] : ende)
+        const mx = (a.x + q.x) / 2, my = (a.y + q.y) / 2
+        return (
+          <g key={i}>
+            <line x1={a.x} y1={a.y} x2={q.x} y2={q.y} stroke={waende[i]?.geruest ? '#1e293b' : '#cbd5e1'} strokeWidth={waende[i]?.geruest ? 3 : 2} strokeLinecap='round' />
+            <text x={mx} y={my - 4} fontSize='9' fill='#475569' textAnchor='middle'>{i + 1}</text>
+          </g>
+        )
+      })}
+    </svg>
   )
 }
