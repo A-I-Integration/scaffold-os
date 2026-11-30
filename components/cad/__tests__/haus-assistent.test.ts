@@ -23,6 +23,17 @@ describe('Haus-Assistent', () => {
     const r = hausAusEingabe({ ...START_EINGABE, form: 'rund', durchmesser: 10, kanten: 12 }, basis)
     expect(r.umriss?.length).toBe(12)
   })
+  it('vorn rund: Umriss mit Bogen, Maße aus Breite und gerader Tiefe, Modell mit Feldern im Bogen', () => {
+    const e = { ...START_EINGABE, form: 'vornrund' as const, breite: 8, laenge: 6, kanten: 8, dach: 'flachdach' as const, traufe: 6 }
+    const { building, umriss } = hausAusEingabe(e, basis)
+    expect(umriss?.length).toBe(11)
+    expect([building.lengthM, building.widthM]).toEqual([8, 10])
+    expect(pruefeSchritt(2, e)).toEqual([])
+    expect(pruefeSchritt(2, { ...e, kanten: 2 }).length).toBe(1)
+    const m = generateCADModel(building, 'mj-uniconnect')
+    expect(m.fieldCount).toBeGreaterThan(8)
+    expect(m.totalHeightM).toBe(6)
+  })
   it('das Modell nimmt die Gebäudedaten an (Gesamthöhe, Länge)', () => {
     const { building } = hausAusEingabe({ ...START_EINGABE, laenge: 14, breite: 6, traufe: 8, dach: 'flachdach' }, basis)
     const m = generateCADModel(building, 'mj-uniconnect')

@@ -7,7 +7,7 @@
 
 import type { BuildingParams } from '@/lib/calculations/cad-engine'
 import { findeSystem } from '@/lib/calculations/geruest-systeme'
-import { pruefeUmriss, umrissBox, umrissFlaecheSigned, type UmrissPunkt } from '@/lib/calculations/cad-umriss'
+import { pruefeUmriss, umrissBox, umrissFlaecheSigned, rundUmriss, vornRundUmriss, VORNRUND_MIN_KANTEN, VORNRUND_MAX_KANTEN, type UmrissPunkt } from '@/lib/calculations/cad-umriss'
 
 export interface MakerWand {
   /** Länge der Wand in m */
@@ -18,8 +18,19 @@ export interface MakerWand {
   geruest: boolean
 }
 
+export type MakerForm = 'eckig' | 'rund' | 'vornrund'
+
+export interface MakerRund { durchmesserM: number; kanten: number }
+export interface MakerVornRund { breiteM: number; geradeM: number; kanten: number; geruest: { bogen: boolean; rueck: boolean; links: boolean; rechts: boolean } }
+export const MAKER_RUND_START: MakerRund = { durchmesserM: 10, kanten: 12 }
+export const MAKER_VORNRUND_START: MakerVornRund = { breiteM: 8, geradeM: 6, kanten: 8, geruest: { bogen: true, rueck: true, links: true, rechts: true } }
+
 export interface MakerEingabe {
   systemId: string
+  /** Grundform; ohne Angabe eckig (Seite für Seite) */
+  form?: MakerForm
+  rund?: MakerRund
+  vornrund?: MakerVornRund
   waende: MakerWand[]
   hoeheM: number
   breiteM: number
@@ -91,21 +102,65 @@ export function makerGrundriss(waende: MakerWand[]): MakerGrundriss {
 
 const de = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 2 })
 
+/** Eckpunkte (so, wie die Engine sie führt) und Gerüst-Flag je Kante für Rund und Vorn rund; null bei eckig. */
+export function makerFormGrundriss(e: MakerEingabe): { punkte: UmrissPunkt[]; geruest: boolean[]; gruppen: string[] } | null {
+  if (e.form === 'rund') {
+    const r = e.rund ?? MAKER_RUND_START
+    const punkte = rundUmriss(r.durchmesserM, r.kanten)
+    return { punkte, geruest: punkte.map(() => true), gruppen: punkte.map(() => 'Bogen') }
+  }
+  if (e.form === 'vornrund') {
+    const v = e.vornrund ?? MAKER_VORNRUND_START
+    const punkte = vornRundUmriss(v.breiteM, v.geradeM, v.kanten)
+    const eps = 0.02
+    const gruppen = punkte.map((p, i) => {
+      const q = punkte[(i + 1) % punkte.length]
+      if (Math.abs(p.z - q.z) < eps && Math.abs(p.z) < eps) return 'rueck'
+      if (Math.abs(p.x - q.x) < eps && Math.abs(p.x) < eps) return 'links'
+      if (Math.abs(p.x - q.x) < eps && Math.abs(p.x - v.breiteM) < eps) return 'rechts'
+      return 'bogen'
+    })
+    return { punkte, geruest: gruppen.map((g) => v.geruest[g as keyof MakerVornRund['geruest']]), gruppen }
+  }
+  return null
+}
+
 /** Meldungen zu unbrauchbaren Eingaben; leer = berechenbar. */
 export function pruefeMakerEingabe(e: MakerEingabe): string[] {
   const m: string[] = []
   const bereich = (wert: number, [von, bis]: readonly [number, number], name: string) => {
     if (!Number.isFinite(wert) || wert < von || wert > bis) m.push(`${name} bitte zwischen ${de(von)} und ${de(bis)} m eingeben.`)
   }
-  e.waende.forEach((wd, i) => bereich(wd.laengeM, MAKER_GRENZEN.laengeM, `Länge Seite ${i + 1}:`))
+  const form = e.form ?? 'eckig'
+  if (form === 'eckig') e.waende.forEach((wd, i) => bereich(wd.laengeM, MAKER_GRENZEN.laengeM, `Länge Seite ${i + 1}:`))
+  if (form === 'rund') {
+    const r = e.rund ?? MAKER_RUND_START
+    bereich(r.durchmesserM, [2.5, 100], 'Durchmesser')
+    if (!Number.isFinite(r.kanten) || r.kanten < 6 || r.kanten > 60) m.push('Kanten bitte zwischen 6 und 60 eingeben.')
+  }
+  if (form === 'vornrund') {
+    const v = e.vornrund ?? MAKER_VORNRUND_START
+    bereich(v.breiteM, [2.5, 100], 'Breite')
+    bereich(v.geradeM, [0.5, 100], 'Tiefe des geraden Teils')
+    if (!Number.isFinite(v.kanten) || v.kanten < VORNRUND_MIN_KANTEN || v.kanten > VORNRUND_MAX_KANTEN) m.push(`Kanten im Bogen bitte zwischen ${VORNRUND_MIN_KANTEN} und ${VORNRUND_MAX_KANTEN} eingeben.`)
+  }
   bereich(e.hoeheM, MAKER_GRENZEN.hoeheM, 'Höhe')
   const sys = findeSystem(e.systemId)
   if (!sys) m.push('Bitte ein System wählen.')
   else if (!sys.rahmenBreitenM.some((b) => Math.abs(b - e.breiteM) < 1e-6)) m.push('Diese Breite gibt es im gewählten System nicht.')
-  if (e.waende.length < 4) m.push('Ein Grundriss braucht mindestens 4 Seiten.')
-  if (e.waende.length > MAKER_MAX_WAENDE) m.push(`Höchstens ${MAKER_MAX_WAENDE} Seiten möglich.`)
-  if (!e.waende.some((wd) => wd.geruest)) m.push('Bitte mindestens eine Seite mit Gerüst wählen.')
+  if (form === 'eckig') {
+    if (e.waende.length < 4) m.push('Ein Grundriss braucht mindestens 4 Seiten.')
+    if (e.waende.length > MAKER_MAX_WAENDE) m.push(`Höchstens ${MAKER_MAX_WAENDE} Seiten möglich.`)
+    if (!e.waende.some((wd) => wd.geruest)) m.push('Bitte mindestens eine Seite mit Gerüst wählen.')
+  } else if (m.length === 0) {
+    const fg = makerFormGrundriss(e)
+    if (fg && !fg.geruest.some(Boolean)) m.push('Bitte mindestens eine Seite mit Gerüst wählen.')
+  }
   if (m.length > 0) return m
+  if (form !== 'eckig') {
+    // Kantennummern der Fehlertexte entsprechen der Reihenfolge im Grundriss
+    return pruefeUmriss(makerFormGrundriss(e)!.punkte)
+  }
   const g = makerGrundriss(e.waende)
   if (g.schlussLuecke) {
     const tipps = g.vorschlaege.slice(0, 2).map((v) => `Seite ${v.seite} ${de(v.laengeM)} m`)
@@ -129,14 +184,23 @@ export function makerKantenIndex(punkte: UmrissPunkt[]): (i: number) => number {
 
 /** Eingabe → Gebäude für die CAD-Berechnung. */
 export function makerZuGebaeude(e: MakerEingabe): BuildingParams {
-  const g = makerGrundriss(e.waende)
-  // Plan-z wächst nach unten; die Engine hat die Vorderseite bei größtem z → Spiegelung, damit Seite 1 vorne liegt
-  const punkte = g.punkte.map((p) => ({ x: p.x, z: -p.z }))
+  const fg = makerFormGrundriss(e)
+  let punkte: UmrissPunkt[]
+  let nurKanten: number[] | undefined
+  if (fg) {
+    // Rund / vorn rund: Punkte liegen schon so, wie die Engine sie führt (Vorderseite = größtes z)
+    punkte = fg.punkte
+    nurKanten = fg.geruest.every(Boolean) ? undefined : fg.geruest.map((g, i) => (g ? i : -1)).filter((i) => i >= 0)
+  } else {
+    const g = makerGrundriss(e.waende)
+    // Plan-z wächst nach unten; die Engine hat die Vorderseite bei größtem z → Spiegelung, damit Seite 1 vorne liegt
+    punkte = g.punkte.map((p) => ({ x: p.x, z: -p.z }))
+    nurKanten = e.waende.every((wd) => wd.geruest) ? undefined : (() => {
+      const idx = makerKantenIndex(punkte)
+      return e.waende.map((wd, i) => (wd.geruest ? idx(i) : -1)).filter((i) => i >= 0)
+    })()
+  }
   const box = umrissBox(punkte)
-  const nurKanten = e.waende.every((wd) => wd.geruest) ? undefined : (() => {
-    const idx = makerKantenIndex(punkte)
-    return e.waende.map((wd, i) => (wd.geruest ? idx(i) : -1)).filter((i) => i >= 0)
-  })()
   return {
     lengthM: box.lengthM, widthM: box.widthM, heightM: e.hoeheM, eavesHeightM: e.hoeheM, roofHeightM: 0,
     roofForm: 'flachdach', floors: Math.max(1, Math.round(e.hoeheM / 3)), floorHeightsM: [],
