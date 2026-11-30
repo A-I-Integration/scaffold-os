@@ -8,6 +8,7 @@ import {
   type Zwischenaufmass, normalisiereZwischenaufmasse, neuesZwischenaufmass, loescheZwischenaufmass,
   neuesZwischenaufmassJePosition, positionsTitel, zaZeilen, aktuellerStandJePosition, type ZaPositionEingabe,
   zwischenaufmassNr, neueMengeM2, aktuellerStandM2, restmengeM2, ueberabgerechnetM2, istRueckgang, bisherAbgerechneteM2,
+  nurAbschnitt, abschnittsNamen, abschnittVon, normAbschnitt,
 } from '@/lib/zwischenaufmass';
 import { erzeugeZwischenaufmassPdf, zwischenaufmassPdfDateiname, type AufmassAnsicht } from '@/lib/zwischenaufmass-pdf';
 
@@ -31,7 +32,7 @@ const inputCls = 'w-full px-3 py-2 bg-white border border-black/10 rounded-lg te
 export default function ZwischenaufmassBlock({ project }: Props) {
   const [liste, setListe] = useState<Zwischenaufmass[]>(() => normalisiereZwischenaufmasse(project.data?.zwischenaufmasse));
   const [offen, setOffen] = useState(false);
-  const [form, setForm] = useState({ stichtag: heute(), flaeche: '', notiz: '' });
+  const [form, setForm] = useState({ stichtag: heute(), flaeche: '', notiz: '', abschnitt: '' });
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -43,8 +44,8 @@ export default function ZwischenaufmassBlock({ project }: Props) {
   const leereZeile = (): Zeile => ({ posNr: '', bezeichnung: '', einheit: 'm²', einzelpreis: '', menge: '', vertrag: '', nachtragMenge: '', nachtragId: '' });
   const bestaetigteNachtraege = useMemo(() => normalisiereNachtraege(project.data?.nachtraege).filter((n) => n.status === 'bestaetigt'), [project.data]);
   /** Vorbelegung: Positionen des letzten Zwischenaufmaßes (mit dem letzten Stand), sonst die Abschnitte des Aufmaßblatts. */
-  function vorbelegen() {
-    const stand = [...aktuellerStandJePosition(liste).values()];
+  function vorbelegen(abschnitt: string = form.abschnitt) {
+    const stand = [...aktuellerStandJePosition(nurAbschnitt(liste, abschnitt)).values()];
     if (stand.length) return stand.filter((p) => p.menge > 0).map((p): Zeile => ({ key: p.key, posNr: p.posNr || '', bezeichnung: p.bezeichnung, einheit: p.einheit, einzelpreis: String(p.einzelpreis).replace('.', ','), menge: String(p.menge).replace('.', ','), vertrag: p.vertragsmenge ? String(p.vertragsmenge).replace('.', ',') : '', nachtragMenge: p.nachtragMenge ? String(p.nachtragMenge).replace('.', ',') : '', nachtragId: p.nachtragId || '' }));
     const fp = String(project.data?.festpreisProM2 ?? '').replace('.', ',');
     const z = aufmassZeilen.map((a): Zeile => ({ posNr: '', bezeichnung: `Gerüst ${a.bezeichnung}`, einheit: 'm²', einzelpreis: project.data?.preisModus === 'festpreis' ? fp : '', menge: '', vertrag: '', nachtragMenge: '', nachtragId: '' }));
@@ -52,10 +53,18 @@ export default function ZwischenaufmassBlock({ project }: Props) {
   }
   function aufPositionen() { setModus('positionen'); setZeilen(vorbelegen()); setOffen(true); }
   const setZeile = (i: number, f: keyof Zeile, v: string) => setZeilen((l) => l.map((z, k) => (k === i ? { ...z, [f]: v } : z)));
-  const letzte = aktuellerStandM2(liste);
-  const abgerechnet = bisherAbgerechneteM2(liste);
-  const rest = restmengeM2(liste);
-  const ueber = ueberabgerechnetM2(liste);
+  // Zahlen und Vorbelegung gelten für den gewählten Bauabschnitt (leer = ganzer Auftrag ohne Abschnitt)
+  const listeAbschnitt = nurAbschnitt(liste, form.abschnitt);
+  const abschnitte = abschnittsNamen(liste);
+  const letzte = aktuellerStandM2(listeAbschnitt);
+  const abgerechnet = bisherAbgerechneteM2(listeAbschnitt);
+  const rest = restmengeM2(listeAbschnitt);
+  const ueber = ueberabgerechnetM2(listeAbschnitt);
+  /** Wechsel des Bauabschnitts: unberührte Positionsliste neu vorbelegen (bereits eingetippte Mengen bleiben unangetastet). */
+  function setzeAbschnitt(a: string) {
+    setForm((f) => ({ ...f, abschnitt: a }));
+    if (modus === 'positionen' && zeilen.every((z) => !z.menge.trim())) setZeilen(vorbelegen(a));
+  }
 
   /** Frischen Stand lesen, ändern, zurückschreiben (ein veralteter Stand überschreibt nichts). */
   async function speichere(aendere: (aktuell: Zwischenaufmass[]) => Zwischenaufmass[]): Promise<Zwischenaufmass[]> {
@@ -79,12 +88,12 @@ export default function ZwischenaufmassBlock({ project }: Props) {
     try {
       let fehler: string | null = null;
       await speichere((aktuell) => {
-        const r = neuesZwischenaufmass(aktuell, { stichtag: form.stichtag, flaecheM2: flaeche, notiz: form.notiz }, crypto.randomUUID());
+        const r = neuesZwischenaufmass(aktuell, { stichtag: form.stichtag, flaecheM2: flaeche, notiz: form.notiz, abschnitt: form.abschnitt }, crypto.randomUUID());
         if (!r.ok) { fehler = r.fehler; return aktuell; }
         return [...aktuell, r.eintrag];
       });
       if (fehler) { setMeldung({ ok: false, text: fehler }); return; }
-      setForm({ stichtag: heute(), flaeche: '', notiz: '' });
+      setForm((f) => ({ stichtag: heute(), flaeche: '', notiz: '', abschnitt: f.abschnitt }));
       setOffen(false);
       setMeldung({ ok: true, text: 'Zwischenaufmaß gespeichert.' });
     } catch (e: any) {
@@ -100,12 +109,12 @@ export default function ZwischenaufmassBlock({ project }: Props) {
       let fehler: string | null = null;
       const eingabe: ZaPositionEingabe[] = zeilen.map((z) => ({ key: z.key, posNr: z.posNr.trim() || undefined, bezeichnung: z.bezeichnung, einheit: z.einheit, einzelpreis: parseBetrag(z.einzelpreis), menge: parseBetrag(z.menge), vertragsmenge: z.vertrag.trim() ? parseBetrag(z.vertrag) : undefined, nachtragMenge: z.nachtragMenge.trim() ? parseBetrag(z.nachtragMenge) : 0, nachtragId: z.nachtragId || undefined }));
       await speichere((aktuell) => {
-        const r = neuesZwischenaufmassJePosition(aktuell, { stichtag: form.stichtag, positionen: eingabe, notiz: form.notiz }, crypto.randomUUID());
+        const r = neuesZwischenaufmassJePosition(aktuell, { stichtag: form.stichtag, positionen: eingabe, notiz: form.notiz, abschnitt: form.abschnitt }, crypto.randomUUID());
         if (!r.ok) { fehler = r.fehler; return aktuell; }
         return [...aktuell, r.eintrag];
       });
       if (fehler) { setMeldung({ ok: false, text: fehler }); return; }
-      setForm({ stichtag: heute(), flaeche: '', notiz: '' }); setOffen(false); setModus('flaeche');
+      setForm((f) => ({ stichtag: heute(), flaeche: '', notiz: '', abschnitt: f.abschnitt })); setOffen(false); setModus('flaeche');
       setMeldung({ ok: true, text: 'Zwischenaufmaß gespeichert.' });
     } catch (e: any) { setMeldung({ ok: false, text: e?.message || 'Fehler beim Speichern' }); }
     finally { setLaeuft(false); }
@@ -167,7 +176,7 @@ export default function ZwischenaufmassBlock({ project }: Props) {
           {liste.map((z) => (
             <li key={z.id} className="flex items-start gap-2 px-3 py-2">
               <div className="flex-1">
-                <p className="font-medium text-[#1d1d1f]">{zwischenaufmassNr(z)} · Stichtag {datumDe(z.stichtag)} · kumuliert {fmt(z.flaecheM2)} m²{istRueckgang(z, liste) ? <span className="ml-1 text-amber-700">(Rückgang)</span> : null}</p>
+                <p className="font-medium text-[#1d1d1f]">{zwischenaufmassNr(z)} · Stichtag {datumDe(z.stichtag)} · kumuliert {fmt(z.flaecheM2)} m²{abschnittVon(z) ? <span className="ml-1 rounded bg-[#e8590c]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#e8590c]" data-testid="za-abschnitt-badge">{abschnittVon(z)}</span> : null}{istRueckgang(z, liste) ? <span className="ml-1 text-amber-700">(Rückgang)</span> : null}</p>
                 <p className="text-[11px] text-[#86868b]">
                   {z.rechnungId
                     ? `Abgerechnet mit ${z.rechnungNr || 'Rechnung'}${z.abgerechnetAm ? ` am ${datumDe(z.abgerechnetAm)}` : ''}`
@@ -205,7 +214,13 @@ export default function ZwischenaufmassBlock({ project }: Props) {
       {offen && modus === 'positionen' && (
         <div className="rounded-lg bg-white border border-black/10 p-3 space-y-2" data-testid="za-form-positionen">
           <div className="grid grid-cols-2 gap-2">
-            <div><label className="block text-[11px] text-[#86868b] mb-1">Stichtag</label><input type="date" value={form.stichtag} onChange={(e) => setForm({ ...form, stichtag: e.target.value })} className={inputCls} /></div>
+            <div className="col-span-2">
+              <label className="block text-[11px] text-[#86868b] mb-1">Bauabschnitt (z. B. Dach oder Fassade, leer = ganzer Auftrag)</label>
+              <input value={form.abschnitt} onChange={(e) => setzeAbschnitt(e.target.value)} list="za-abschnitte" maxLength={40} placeholder="z. B. Dach" className={inputCls} data-testid="za-abschnitt" />
+              <datalist id="za-abschnitte">{abschnitte.map((a) => <option key={a} value={a} />)}</datalist>
+              <p className="mt-1 text-[11px] text-[#86868b]">Jeder Bauabschnitt hat seine eigene Folge: Mengen, „bisher abgerechnet“ und der letzte Stand werden nur innerhalb desselben Abschnitts verglichen.</p>
+            </div>
+<div><label className="block text-[11px] text-[#86868b] mb-1">Stichtag</label><input type="date" value={form.stichtag} onChange={(e) => setForm({ ...form, stichtag: e.target.value })} className={inputCls} /></div>
           </div>
           <p className="text-[11px] text-[#86868b]">Kommt dieselbe Leistung (z. B. „Gerüst LK3“) mehrfach mit unterschiedlichen Preisen vor, vergib je Zeile eine eigene <b>Pos.-Nr.</b> aus der Ausschreibung. Trage je Position die <b>gesamte</b> Menge bis zum Stichtag ein (kumuliert). Berechnet wird später nur die Differenz zur bereits abgerechneten Menge. Die <b>Vertragsmenge</b> ist die vereinbarte Menge der Position; wird sie überschritten, erscheint eine Mehrmengen-Warnung. Eine <b>Nachtragsmenge</b> (nur zu einem vom Kunden bestätigten Nachtrag) erweitert die Vertragsmenge und löst keine Mehrmengen-Warnung aus. Eine spätere Änderung von Vertrags- oder Nachtragsmenge braucht eine Notiz. <b>Wichtig:</b> Wird die Menge hier abgerechnet, den zugehörigen Nachtrag nicht zusätzlich als Pauschale in die Schlussrechnung übernehmen.</p>
           <div className="space-y-1">
@@ -239,6 +254,12 @@ export default function ZwischenaufmassBlock({ project }: Props) {
       {offen && modus === 'flaeche' && (
         <div className="rounded-lg bg-white border border-black/10 p-3 space-y-2">
           <div className="grid grid-cols-2 gap-2">
+<div className="col-span-2">
+              <label className="block text-[11px] text-[#86868b] mb-1">Bauabschnitt (z. B. Dach oder Fassade, leer = ganzer Auftrag)</label>
+              <input value={form.abschnitt} onChange={(e) => setzeAbschnitt(e.target.value)} list="za-abschnitte" maxLength={40} placeholder="z. B. Dach" className={inputCls} data-testid="za-abschnitt" />
+              <datalist id="za-abschnitte">{abschnitte.map((a) => <option key={a} value={a} />)}</datalist>
+              <p className="mt-1 text-[11px] text-[#86868b]">Jeder Bauabschnitt hat seine eigene Folge: Mengen, „bisher abgerechnet“ und der letzte Stand werden nur innerhalb desselben Abschnitts verglichen.</p>
+            </div>
             <div>
               <label className="block text-[11px] text-[#86868b] mb-1">Stichtag</label>
               <input type="date" value={form.stichtag} onChange={(e) => setForm({ ...form, stichtag: e.target.value })} className={inputCls} />

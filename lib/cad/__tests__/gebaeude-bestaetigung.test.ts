@@ -34,3 +34,13 @@ describe('Gebäude-Bestätigung', () => {
     expect(zeileAus({ schluessel: 'm', bezeichnung: 'Maßstab', wert: '1:100', quelle: 'Plankopf', methode: 'text', konfidenz: 'gelesen', ampel: 'gruen' }).anzeige).toBe('1:100')
   })
 })
+
+describe('Gruppierung nach Grundriss, Maßen und Ansichten', () => {
+  it('ordnet Zeilen den drei Plan-Bestandteilen zu, Rest unter „Weitere“', async () => {
+    const { zeilenNachGruppe } = await import('../gebaeude-bestaetigung')
+    const z = (gruppe: 'grundriss' | 'masse' | 'ansichten' | undefined, n: string) => ({ bezeichnung: n, anzeige: '1', quelle: 'q', ampel: 'gruen' as const, gruppe })
+    const g = zeilenNachGruppe([z('ansichten', 'D'), z(undefined, 'X'), z('grundriss', 'L'), z('masse', 'M')])
+    expect(g.map((x) => x.zeilen[0].bezeichnung)).toEqual(['L', 'M', 'D', 'X'])
+    expect(g[0].titel).toContain('Grundriss')
+  })
+})

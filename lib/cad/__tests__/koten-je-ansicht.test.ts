@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { kotenJeAnsicht, koteWert, pultNiedrigeRichtung, gelaendeTiefeJeAnsicht } from '../koten-je-ansicht'
+import { kotenJeAnsicht, koteWert, pultNiedrigeRichtung, gefaelleAchse, gelaendeTiefeJeAnsicht } from '../koten-je-ansicht'
 
 const t = (s: string, x: number, y: number) => ({ s, x, y })
 
@@ -48,6 +48,24 @@ describe('pultNiedrigeRichtung', () => {
     const no = { titel: 'NORDANSICHT', art: 'nord' as const, x: 198, y: 401, koten: [{ hoeheM: 5.92, x: 700, y: 458 }, { hoeheM: 6.94, x: 300, y: 430 }] }
     expect(pultNiedrigeRichtung([su, no], 5.92, 6.94)).toBeNull()
     expect(pultNiedrigeRichtung([], 5.92, 6.94)).toBeNull()
+  })
+})
+
+describe('Pultdach fällt quer (Einreichplan EFH): Profil in Ost-/Westansicht', () => {
+  // Westansicht (Blick nach Osten, rechts = Süden): +6,94 links, +5,92 rechts. Ostansicht (rechts = Norden): +5,92 links, +6,94 rechts.
+  const we = { titel: 'WESTANSICHT', art: 'west' as const, x: 1578, y: 233, koten: [{ hoeheM: 6.94, x: 1645, y: 250 }, { hoeheM: 5.92, x: 1920, y: 300 }] }
+  const os = { titel: 'OSTANSICHT', art: 'ost' as const, x: 725, y: 233, koten: [{ hoeheM: 5.92, x: 820, y: 300 }, { hoeheM: 6.94, x: 1000, y: 250 }] }
+  const su = { titel: 'SÜDANSICHT', art: 'sued' as const, x: 1060, y: 233, koten: [{ hoeheM: 6.94, x: 1160, y: 250 }, { hoeheM: 5.92, x: 1360, y: 300 }] }
+  it('Westansicht: Traufe rechts = Süden', () => { expect(pultNiedrigeRichtung([we], 5.92, 6.94, 'ns')).toBe('sued') })
+  it('Ostansicht: Traufe links = Süden', () => { expect(pultNiedrigeRichtung([os], 5.92, 6.94, 'ns')).toBe('sued') })
+  it('mit Achse nord–süd zählt die Südansicht nicht (dort ist die Kante waagerecht)', () => {
+    expect(pultNiedrigeRichtung([su, we, os], 5.92, 6.94, 'ns')).toBe('sued')
+    expect(pultNiedrigeRichtung([su], 5.92, 6.94, 'ns')).toBeNull()
+  })
+  it('Achse aus Dachtiefe: 8,85 m quer zur 13,8 m langen x-Achse = Nord–Süd', () => {
+    expect(gefaelleAchse(8.85, 13.8, 8.85, 'x')).toBe('ns')
+    expect(gefaelleAchse(13.8, 13.8, 8.85, 'x')).toBe('ow')
+    expect(gefaelleAchse(8.85, 13.8, 8.85, 'y')).toBe('ow')
   })
 })
 

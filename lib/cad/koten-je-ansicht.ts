@@ -59,24 +59,45 @@ export function kotenJeAnsicht(texte: PlanText[]): AnsichtKoten[] {
 
 export type Himmelsrichtung = 'nord' | 'ost' | 'sued' | 'west'
 
+/** Achse, entlang der das Pultdach fällt: 'ns' = von Nord nach Süd (Profil in Ost-/Westansicht), 'ow' = von Ost nach West (Profil in Nord-/Südansicht). */
+export type GefaelleAchse = 'ns' | 'ow'
+
 /**
- * Pultdach: Himmelsrichtung der niedrigen Seite (Traufe) aus einer Nord- oder Südansicht.
- * Blick von außen: Südansicht schaut nach Norden (rechts = Osten), Nordansicht nach Süden (rechts = Westen).
- * Steht die Traufkote weiter rechts als die Firstkote, fällt das Dach nach rechts. In Ost-/Westansichten ist die Neigung nicht zu sehen.
- * Null, wenn beide Koten in keiner Nord-/Südansicht stehen oder gleich weit rechts liegen (< 20 Punkte Unterschied).
+ * Pultdach: Himmelsrichtung der niedrigen Seite (Traufe).
+ * Das Gefälle sieht man nur in den Ansichten, die das Dach im Profil zeigen: Fällt das Dach von Nord nach Süd, sind das Ost- und
+ * Westansicht (in Nord-/Südansicht ist die Dachkante waagerecht, die Koten stehen dort nur zufällig verteilt). Deshalb zählt bei
+ * bekannter Achse nur das Profil; ohne Achse werden alle vier Ansichten befragt, und widersprechen sie sich, ist das Ergebnis null.
+ * Blick von außen: Südansicht schaut nach Norden (rechts = Osten), Nordansicht nach Süden (rechts = Westen),
+ * Ostansicht nach Westen (rechts = Norden), Westansicht nach Osten (rechts = Süden).
+ * Steht die Traufkote weiter rechts als die Firstkote, fällt das Dach nach rechts (< 20 Punkte Unterschied: keine Aussage).
  */
-export function pultNiedrigeRichtung(ansichten: AnsichtKoten[], traufeM: number, firstM: number): Himmelsrichtung | null {
+export function pultNiedrigeRichtung(ansichten: AnsichtKoten[], traufeM: number, firstM: number, achse?: GefaelleAchse): Himmelsrichtung | null {
   const mittel = (a: AnsichtKoten, h: number) => { const v = a.koten.filter((k) => Math.abs(k.hoeheM - h) < 0.005).map((k) => k.x); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null }
   const stimmen: Himmelsrichtung[] = []
   for (const a of ansichten) {
-    if (a.art !== 'nord' && a.art !== 'sued') continue
+    if (a.art === 'schnitt') continue
+    const imProfil = a.art === 'ost' || a.art === 'west' ? 'ns' : 'ow'
+    if (achse && imProfil !== achse) continue
     const tx = mittel(a, traufeM), fx = mittel(a, firstM)
     if (tx === null || fx === null || Math.abs(tx - fx) < 20) continue
     const rechts = tx > fx
-    stimmen.push(a.art === 'sued' ? (rechts ? 'ost' : 'west') : (rechts ? 'west' : 'ost'))
+    stimmen.push(
+      a.art === 'sued' ? (rechts ? 'ost' : 'west')
+        : a.art === 'nord' ? (rechts ? 'west' : 'ost')
+        : a.art === 'ost' ? (rechts ? 'nord' : 'sued')
+        : (rechts ? 'sued' : 'nord'),
+    )
   }
   if (!stimmen.length || new Set(stimmen).size > 1) return null
   return stimmen[0]
+}
+
+/** Gefälle-Achse aus Dachtiefe (quer zum First) und Lage der langen Achse im Plan: Die Dachtiefe liegt in Fallrichtung. */
+export function gefaelleAchse(dachTiefeM: number, laengeM: number, breiteM: number, langeAchse: 'x' | 'y'): GefaelleAchse {
+  const querZurLangen = Math.abs(dachTiefeM - breiteM) <= Math.abs(dachTiefeM - laengeM)
+  // Plan oben = Norden: lange Achse x (waagerecht) → Querrichtung ist Nord–Süd
+  const nsWennQuer = langeAchse === 'x'
+  return querZurLangen === nsWennQuer ? 'ns' : 'ow'
 }
 
 export interface GelaendeTiefe { art: AnsichtArt; titel: string; tiefsteM: number; hoechsteM: number }

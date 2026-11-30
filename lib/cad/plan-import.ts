@@ -8,12 +8,13 @@ import type { VektorFlaeche } from './pdf-vektoren'
 import { oeffnungenFinden } from './oeffnungen-aus-plan'
 import { terrassenFinden, type PlanTerrasse } from './terrassen-aus-plan'
 import { lesMassketten, type MasskettenErgebnis } from './masse-lesen'
+import { grundgrenzeAusPlan, type GrundgrenzeAusPlan } from './grundgrenze-aus-plan'
 import type { GelaendeLinieAnsicht } from './gelaende-aus-ansichten'
 import { gelaendeAusPlan, gelaendeJeKante, gelaendeEckenAusPlan, type GelaendeAusPlan, type GelaendeJeKante } from './gelaende-aus-plan'
 import { hauptkoerperAusKontur, type Vorbau } from './hauptkoerper'
 import type { UmrissPunkt } from '@/lib/calculations/cad-umriss'
 import { oeffnungenAnKanten, vorbautenAnKanten, type PlanOeffnungAnKante, type PlanVorbauAnKante } from './plan-oeffnungen-modell'
-import { kotenJeAnsicht, pultNiedrigeRichtung, gelaendeTiefeJeAnsicht, type Himmelsrichtung, type GelaendeTiefe } from './koten-je-ansicht'
+import { kotenJeAnsicht, pultNiedrigeRichtung, gefaelleAchse, gelaendeTiefeJeAnsicht, type Himmelsrichtung, type GelaendeTiefe } from './koten-je-ansicht'
 import { dachAusPlan, dachKotenAusPlan, pultdachNeigung, type PlanDachform } from './dachform-aus-plan'
 import { geschossHoehenAusPlan, geschossHoehenAusKotenVorschlag, type GeschossHoehenVorschlag } from './geschoss-hoehen-aus-plan'
 
@@ -49,8 +50,12 @@ export interface PlanImport {
   traufKoteM?: number
   /** Nur bei Pultdach mit beiden Koten: atan(Höhenunterschied / Tiefe), ohne Dachüberstand */
   dachneigungGrad?: number
-  /** Pultdach: Himmelsrichtung der niedrigen Seite (Traufe), aus den Nord-/Südansichten; fehlt, wenn nicht eindeutig lesbar */
+  /** Pultdach: Himmelsrichtung der niedrigen Seite (Traufe), aus den Ost-/Westansichten bzw. Nord-/Südansichten; fehlt, wenn nicht eindeutig lesbar */
   pultNiedrigeRichtung?: Himmelsrichtung
+  /** Dachkante je Ansicht, aus dem Bild gelesen (Silhouette, Höhenbezug über die Koten-Dreiecke); Vorschlag */
+  dachLinien?: import('./dachlinie-aus-ansichten').DachLinieAnsicht[]
+  /** Niedrige Seite laut Dachlinien im Bild; weicht sie von `pultNiedrigeRichtung` (Höhenmarken) ab, widersprechen sich die Quellen */
+  pultRichtungBild?: Himmelsrichtung
   /** Terrassen/Balkone, die an ein Geschoss grenzen (Lage in Metern in der Basis von `umriss`) */
   terrassen?: PlanTerrasse[]
   /** Hanglage: tiefste Geländekote je Ansicht (freiliegendes Untergeschoss auf der Talseite), aus den Ansichten; leer ohne nennenswerten Abfall */
@@ -65,6 +70,10 @@ export interface PlanImport {
   gelaendeLinien?: GelaendeLinieAnsicht[]
   /** Maßzahlen der Seite gegen die gezeichneten Maßlinien geprüft (siehe masse-lesen.ts); fehlt, wenn keine Maßzahlen gelesen wurden */
   masse?: MasskettenErgebnis
+  /** Grundgrenze laut Legende des Plans und Abstand der Hauptkörper-Kanten dazu (Plan-Kanten); fehlt ohne Legende/Linien */
+  grundgrenze?: GrundgrenzeAusPlan
+  /** Grenzlinie in Metern in der Basis von `umriss` (Mitte aller Geschosse = 0, z nach unten im Plan); für die Darstellung im 3D-Modell */
+  grundgrenzeLinienM?: { x1: number; z1: number; x2: number; z2: number }[]
 }
 
 const runde = (v: number) => Math.round(v * 100) / 100
@@ -139,9 +148,11 @@ export function planImportAus(dateiname: string, massstab: number, gefunden: Gef
     ? pultdachNeigung(koten.firstM, koten.traufeM, dachTiefeOhneVorbau(dach.tiefeM, haupt)) : null
   const ansichten = kotenJeAnsicht(texte)
   const pultRichtung = dach?.dachform === 'Pultdach' && koten.firstM !== undefined && koten.traufeM !== undefined
-    ? pultNiedrigeRichtung(ansichten, koten.traufeM, koten.firstM) : null
+    ? pultNiedrigeRichtung(ansichten, koten.traufeM, koten.firstM,
+      dach && haupt.langeAchse ? gefaelleAchse(dachTiefeOhneVorbau(dach.tiefeM, haupt), haupt.laengeM, haupt.breiteM, haupt.langeAchse) : undefined) : null
   const gelTiefe = gelaendeTiefeJeAnsicht(ansichten)
   const masse = flaechen.length && texte.length ? lesMassketten(flaechen, texte, massstab) : null
+  const grenze = hkHaupt && flaechen.length && texte.length ? grundgrenzeAusPlan(texte, flaechen, [hkHaupt.rechteck.x0, hkHaupt.rechteck.y0, hkHaupt.rechteck.x1, hkHaupt.rechteck.y1], mpp) : null
   const terrassen = flaechen.length ? terrassenFinden(flaechen, texte, gefunden.filter((g) => g.ebene >= 0 && g.kontur.length).map((g) => ({
     ebene: g.ebene, bbox: [Math.min(...g.kontur.map((p) => p.x)), Math.min(...g.kontur.map((p) => p.y)), Math.max(...g.kontur.map((p) => p.x)), Math.max(...g.kontur.map((p) => p.y))] as [number, number, number, number],
   })), mpp, { x: mitteX, y: mitteY }).map((t) => { const v = versatzJeEbene.get(t.ebene); return v ? { ...t, x: runde(t.x + v.dx), z: runde(t.z + v.dz) } : t }) : []
@@ -157,6 +168,8 @@ export function planImportAus(dateiname: string, massstab: number, gefunden: Gef
     ...(jeKante.length ? { gelaendeJeKante: jeKante } : {}),
     ...(Object.keys(eckenPlan).length ? { gelaendeEckenPlan: eckenPlan } : {}),
     ...(masse && masse.angaben.length ? { masse } : {}),
+    ...(grenze ? { grundgrenze: grenze } : {}),
+    ...(grenze?.linienPt?.length ? { grundgrenzeLinienM: grenze.linienPt.map((q) => ({ x1: runde((q.x1 - mitteX) * mpp), z1: runde((q.y1 - mitteY) * mpp), x2: runde((q.x2 - mitteX) * mpp), z2: runde((q.y2 - mitteY) * mpp) })) } : {}),
     ...(terrassen.length ? { terrassen } : {}),
   }
 }
@@ -224,6 +237,18 @@ export async function planLesen(datei: File): Promise<PlanImport | null> {
           const linien = await gelaendeLinienAusAnsichten(q, nr, texte, fl, ms, (() => { const hg = r.geschosse.find((g) => g.ebene === r.hauptEbene) ?? r.geschosse[0]; return [hg.laengeM, hg.breiteM] })())
           if (linien.length) r.gelaendeLinien = linien
         } catch { /* Geländelinie ist ein Vorschlag: ohne sie bleibt der Import wie bisher */ }
+        try {
+          // Dachkante aus dem Bild der Ansichten (nur bei Pultdach mit Traufe und First): Gegenprobe zu den Höhenmarken
+          if (r.dachform === 'Pultdach' && r.traufKoteM !== undefined && r.firstKoteM !== undefined) {
+            const { dachLinienAusAnsichten, niedrigeRichtungAusDachlinien } = await import('./dachlinie-aus-ansichten')
+            const dl = await dachLinienAusAnsichten(q, nr, texte, fl, ms, (() => { const hg = r.geschosse.find((g) => g.ebene === r.hauptEbene) ?? r.geschosse[0]; return [hg.laengeM, hg.breiteM] })(), r.traufKoteM, r.firstKoteM)
+            if (dl.length) {
+              r.dachLinien = dl
+              const rb = niedrigeRichtungAusDachlinien(dl, r.traufKoteM, r.firstKoteM)
+              if (rb) { r.pultRichtungBild = rb; if (!r.pultNiedrigeRichtung) r.pultNiedrigeRichtung = rb }
+            }
+          }
+        } catch { /* Dachlinie ist ein Vorschlag: ohne sie bleibt der Import wie bisher */ }
         return r
       }
     }

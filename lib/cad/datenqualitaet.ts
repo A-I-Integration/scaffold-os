@@ -17,8 +17,13 @@ export type Ampel = 'gruen' | 'gelb' | 'rot'
 export type Erkennung = 'vektor' | 'text' | 'raster' | 'ki' | 'manuell' | 'berechnet'
 export type Konfidenz = 'gemessen' | 'gelesen' | 'geschaetzt' | 'fehlt'
 
+/** Die drei Bestandteile eines Einreichplans: Grundriss (Vektor), Maße (Text/Maßlinien auf dem Blatt), Ansichten (Bilder aller Seiten). */
+export type PruefGruppe = 'grundriss' | 'masse' | 'ansichten'
+
 export interface PruefWert {
   schluessel: string
+  /** Zu welchem der drei Plan-Bestandteile der Wert gehört */
+  gruppe?: PruefGruppe
   bezeichnung: string
   /** undefined = nicht erkannt (nie 0 als Ersatz) */
   wert?: number | string
@@ -168,6 +173,36 @@ export function pruefePlanImport(pl: PlanImport | null | undefined): Pruefberich
     const tief = pl.gelaendeTiefe?.length ? Math.min(...pl.gelaendeTiefe.map((g) => g.tiefsteM)) : undefined
     if (tief !== undefined && alle.length && Math.abs(Math.min(...alle) - tief) > 0.6) b('GELAENDE_WIDERSPRUCH', 'gelb', 'Gelände', `Tiefste Linie ${de(Math.min(...alle))} m, tiefste Kote ${de(tief)} m: die Angaben weichen voneinander ab.`)
   }
+  // Maße auf dem Blatt: gelesene Maßzahlen gegen die gezeichneten Maßlinien
+  if (mk && mk.angaben.length > 0) {
+    const anteil = mk.bestaetigt / mk.angaben.length
+    werte.push({ schluessel: 'masse.ketten', bezeichnung: 'Maßzahlen auf dem Blatt', wert: `${mk.bestaetigt} von ${mk.angaben.length} durch Maßlinie bestätigt`, quelle: 'Maßketten/Text', methode: 'text', konfidenz: 'gelesen', ampel: anteil >= 0.6 ? 'gruen' : 'gelb', hinweis: mk.abweichend ? `${mk.abweichend} weichen von der gezeichneten Linie ab` : undefined })
+  } else werte.push({ schluessel: 'masse.ketten', bezeichnung: 'Maßzahlen auf dem Blatt', wert: undefined, quelle: 'Maßketten/Text', methode: 'text', konfidenz: 'fehlt', ampel: 'gelb' })
+  // Dach aus den Ansichten: Pultdach → welche Seite ist niedrig (aus den Höhenmarken der Ost-/West- bzw. Nord-/Südansichten)
+  if (pl.dachform === 'Pultdach') {
+    const RICHTUNG = { nord: 'Norden', sued: 'Süden', ost: 'Osten', west: 'Westen' } as const
+    const r = pl.pultNiedrigeRichtung
+    werte.push({ schluessel: 'dach.niedrigeSeite', bezeichnung: 'Pultdach: niedrige Seite (Traufe)', wert: r ? RICHTUNG[r] : undefined, quelle: 'Ansichten (Höhenmarken)', methode: 'text', konfidenz: r ? 'gelesen' : 'fehlt', ampel: r ? 'gruen' : 'gelb', hinweis: r ? undefined : 'Aus den Ansichten nicht eindeutig lesbar – bitte im Formular wählen' })
+  }
+  // Dachkante aus den Bildern der Ansichten (Silhouette) – Gegenprobe zu den Höhenmarken
+  if (pl.dachLinien?.length) {
+    const NM = { nord: 'Nord', sued: 'Süd', ost: 'Ost', west: 'West' } as const
+    for (const l of pl.dachLinien) {
+      werte.push({ schluessel: `dach.linie.${l.art}`, bezeichnung: `Dachkante ${NM[l.art]}ansicht`, wert: `${de(l.linksM)} m links, ${de(l.rechtsM)} m rechts`, quelle: `Ansicht ${NM[l.art]} (Bild)`, methode: 'raster', konfidenz: 'gelesen', ampel: l.sicher && l.anteil >= 0.4 ? 'gruen' : 'gelb', hinweis: 'Silhouette: bei Pultdach zeigt die Nord-/Südansicht die hohe Kante' })
+    }
+    if (pl.pultRichtungBild && pl.pultNiedrigeRichtung && pl.pultRichtungBild !== pl.pultNiedrigeRichtung) {
+      const N = { nord: 'Norden', sued: 'Süden', ost: 'Osten', west: 'Westen' } as const
+      b('PULT_RICHTUNG_WIDERSPRUCH', 'gelb', 'Pultdach-Seite', `Die Höhenmarken sprechen für ${N[pl.pultNiedrigeRichtung]}, die Dachkante im Bild für ${N[pl.pultRichtungBild]} als niedrige Seite – bitte im Formular prüfen.`)
+    }
+  }
+  // Grundstück: Abstand des Hauses zur Grundgrenze laut Legende
+  if (pl.grundgrenze) {
+    const g = pl.grundgrenze
+    const minAbstand = Object.values(g.abstaende).map((a) => a.minM)
+    werte.push({ schluessel: 'grundstueck.grenze', bezeichnung: 'Grundgrenze', wert: minAbstand.length ? `kleinster Abstand ${de(Math.min(...minAbstand))} m` : 'Linie erkannt, kein Abstand', quelle: 'Grundriss (Legende)', methode: 'vektor', konfidenz: 'gemessen', ampel: g.umschliesst ? 'gruen' : 'gelb', hinweis: g.umschliesst ? undefined : 'Nicht auf allen vier Seiten gefunden' })
+  }
+  const GRUPPE: Record<string, PruefGruppe> = { massstab: 'masse', 'masse.ketten': 'masse', 'gebaeude.laengeM': 'grundriss', 'gebaeude.breiteM': 'grundriss', geschosse: 'grundriss', 'grundstueck.grenze': 'grundriss', 'gebaeude.firstM': 'ansichten', 'gebaeude.traufeM': 'ansichten', 'gebaeude.dachform': 'ansichten', 'dach.niedrigeSeite': 'ansichten' }
+  for (const w of werte) w.gruppe = GRUPPE[w.schluessel] ?? (w.schluessel.startsWith('gelaende.') || w.schluessel.startsWith('dach.linie.') ? 'ansichten' : undefined)
   return { ampel: gesamtAmpel(befunde), befunde, werte }
 }
 
@@ -225,11 +260,24 @@ export interface FussAbweichung { id: string; x: number; z: number; gelaendeY: n
 /** Je Fußplatte: Gelände-Y (selbe Fläche wie die Darstellung), Plattenunterseite und Abweichung. Leer, wenn die Fläche nicht definiert ist. */
 export function fussAbweichungen(model: CADModel): FussAbweichung[] | null {
   const b = model.building
-  if ((b.sections && b.sections.length >= 2) || (b.umriss && b.umriss.length >= 3)) return null
-  const gf = gelaendeHoeheFn(b)
+  if (b.sections && b.sections.length >= 2) return null
+  const umrissModus = !!(b.umriss && b.umriss.length >= 3)
+  // Umriss-Gebäude: dieselbe Geländefläche wie die Berechnung (über das umschließende Rechteck); wo das Untergeschoss über das Erdgeschoss hinausragt, gilt dessen Dach (±0,00) als Aufstandsfläche
+  const gf = gelaendeHoeheFn(umrissModus ? { ...b, umriss: undefined, sections: undefined } : b)
+  const ug = umrissModus && b.untergeschossKoerper && b.untergeschossKoerper.length >= 3 ? b.untergeschossKoerper : null
+  const imUg = (x: number, z: number): boolean => {
+    if (!ug) return false
+    let drin = false
+    for (let i = 0, j = ug.length - 1; i < ug.length; j = i++) {
+      const a = ug[i], c = ug[j]
+      if ((a.z > z) !== (c.z > z) && x < ((c.x - a.x) * (z - a.z)) / (c.z - a.z) + a.x) drin = !drin
+    }
+    return drin
+  }
   const W = b.widthM || 0
   return model.components3D.filter((c) => c.type === 'footplate').map((c) => {
-    const gelaendeY = gf(c.position[0], c.position[2] + W / 2 + 0.5)
+    const roh = gf(c.position[0], c.position[2] + W / 2 + 0.5)
+    const gelaendeY = imUg(c.position[0], c.position[2]) ? Math.max(roh, 0) : roh
     const plattenY = c.position[1] + FUSSPLATTE_UNTERKANTE_REL_M
     return { id: c.id, x: c.position[0], z: c.position[2], gelaendeY, plattenY, abweichungM: plattenY - gelaendeY }
   })
@@ -250,8 +298,11 @@ export function pruefeModell3D(model: CADModel, opt: Pruef3DOptionen = {}): Prue
   else {
     if (bg.eavesHeightM > bg.heightM + 1e-6) b('HOEHE_TRAUFE', 'rot', 'Höhen', `Traufhöhe ${de(bg.eavesHeightM)} m liegt über der Gebäudehöhe ${de(bg.heightM)} m.`)
     if (bg.heightM > 60 || bg.lengthM > 120 || bg.widthM > 80) b('MASSE_GROSS', 'gelb', 'Höhen und Abstände', `Maße ${de(bg.lengthM, 1)} × ${de(bg.widthM, 1)} × ${de(bg.heightM, 1)} m sind ungewöhnlich groß – Einheit prüfen.`)
-    const proGeschoss = bg.floors > 0 ? bg.eavesHeightM / bg.floors : NaN
-    if (Number.isFinite(proGeschoss) && (proGeschoss < 2.0 || proGeschoss > 4.8)) b('GESCHOSSHOEHE', 'gelb', 'Geschosshöhen', `${de(proGeschoss)} m je Geschoss (${bg.floors} Geschosse bis Traufe ${de(bg.eavesHeightM)} m) – unplausibel.`)
+    // Die Traufe misst von ±0,00 (Erdgeschoss-Fußboden) aufwärts: ein Untergeschoss im Plan zählt in „Geschosse“ mit, liegt aber unter ±0,00 und gehört nicht in die Rechnung.
+    const hatUntergeschoss = (bg.untergeschoss?.length ?? 0) >= 3 || (bg.untergeschossKoerper?.length ?? 0) >= 3
+    const geschosseOben = bg.floors > 0 ? Math.max(1, bg.floors - (hatUntergeschoss ? 1 : 0)) : 0
+    const proGeschoss = geschosseOben > 0 ? bg.eavesHeightM / geschosseOben : NaN
+    if (Number.isFinite(proGeschoss) && (proGeschoss < 2.0 || proGeschoss > 4.8)) b('GESCHOSSHOEHE', 'gelb', 'Geschosshöhen', `${de(proGeschoss)} m je Geschoss (${geschosseOben} Geschosse über ±0,00 bis Traufe ${de(bg.eavesHeightM)} m) – unplausibel.`)
   }
 
   // 2: alle Gerüstseiten vorhanden
@@ -267,14 +318,16 @@ export function pruefeModell3D(model: CADModel, opt: Pruef3DOptionen = {}): Prue
   const fuesse = fussAbweichungen(model)
   const plattenAnzahl = comps.filter((c) => c.type === 'footplate').length
   if (fields.length > 0 && plattenAnzahl === 0) b('KEINE_FUESSE', 'rot', 'Fußpunkte', 'Es gibt Felder, aber keine Fußplatten.')
-  else if (fuesse === null) b('FUESSE_NICHT_PRUEFBAR', 'gelb', 'Fußpunkte', 'Bei mehrteiligen Gebäuden oder Umriss-Gebäuden ist keine Geländefläche definiert; die Höhe der Füße konnte nicht gegen das Gelände geprüft werden.')
+  else if (fuesse === null) b('FUESSE_NICHT_PRUEFBAR', 'gelb', 'Fußpunkte', 'Bei mehrteiligen Gebäuden ist keine Geländefläche definiert; die Höhe der Füße konnte nicht gegen das Gelände geprüft werden.')
   else if (fuesse.length > 0) {
     const bad = fuesse.filter((f) => !(Math.abs(f.abweichungM) <= tol))
     const schwebend = bad.filter((f) => f.abweichungM > tol), imBoden = bad.filter((f) => f.abweichungM < -tol)
     const maxAbw = Math.max(...fuesse.map((f) => Math.abs(f.abweichungM)))
     if (bad.length) {
-      const stark = bad.some((f) => Math.abs(f.abweichungM) > 0.05)
-      b('FUESSE_GELAENDE', stark ? 'rot' : 'gelb', 'Fußpunkte', `${schwebend.length} Ständer schweben über dem Gelände, ${imBoden.length} stehen im Boden (größte Abweichung ${de(maxAbw * 100, 1)} cm, Toleranz ${de(tol * 100, 0)} cm). Beispiel: ${bad[0].id} bei x=${de(bad[0].x)}, z=${de(bad[0].z)}.`)
+      // Bei Umriss-Gebäuden ist das Gelände aus dem umschließenden Rechteck abgeleitet (Näherung): Abweichungen sind dort höchstens gelb
+      const umrissModus = !!(model.building.umriss && model.building.umriss.length >= 3)
+      const stark = !umrissModus && bad.some((f) => Math.abs(f.abweichungM) > 0.05)
+      b('FUESSE_GELAENDE', stark ? 'rot' : 'gelb', 'Fußpunkte', `${schwebend.length} Ständer schweben über dem Gelände, ${imBoden.length} stehen im Boden (größte Abweichung ${de(maxAbw * 100, 1)} cm, Toleranz ${de(tol * 100, 0)} cm). Beispiel: ${bad[0].id} bei x=${de(bad[0].x)}, z=${de(bad[0].z)}.${umrissModus ? ' Das Gelände ist hier aus dem umschließenden Rechteck des Gebäudes abgeleitet (Näherung).' : ''}`)
     }
   }
 
@@ -298,7 +351,11 @@ export function pruefeModell3D(model: CADModel, opt: Pruef3DOptionen = {}): Prue
       const gebaut = model.gebauteFlaecheM2
       if (gebaut !== undefined && gebaut + 0.5 < model.totalAreaM2) b('FLAECHE_GEBAUT', 'gelb', 'Gerüstfläche', `Gebaute Fläche ${de(gebaut, 1)} m² ist kleiner als die Fassadenfläche ${de(model.totalAreaM2, 1)} m².`)
       const aus = fields.reduce((s, f) => s + f.lengthM * (model.levels.find((l) => l.index === f.levelIndex)?.heightM ?? 2), 0)
-      if (aus > 0 && (model.totalAreaM2 > aus * 1.35 || model.totalAreaM2 < aus * 0.45)) b('FLAECHE_FELDER', 'gelb', 'Gerüstfläche', `Fläche ${de(model.totalAreaM2, 1)} m² passt nicht zu den Feldern (${de(aus, 1)} m² aus ${fields.length} Feldern).`)
+      // Die Fassadenfläche reicht bis zur Dachkante, die Felder enden mindestens 1 m darunter (Raster: bis zu eine Lage tiefer) und beginnen bei Ausgleich am Fuß über dem Gelände.
+      // Dieser Unterschied ist gewollt und kein Fehler: erlaubt ist je Meter Gerüstlänge Dachabstand + eine Lage + Fußausgleich (höchstens 2 m).
+      const lageH = model.levels[0]?.heightM ?? 2
+      const erlaubterUnterschied = model.totalLengthM * (1 + lageH + 2)
+      if (aus > 0 && (model.totalAreaM2 > aus * 1.35 + erlaubterUnterschied || model.totalAreaM2 < aus * 0.45)) b('FLAECHE_FELDER', 'gelb', 'Gerüstfläche', `Fläche ${de(model.totalAreaM2, 1)} m² passt nicht zu den Feldern (${de(aus, 1)} m² aus ${fields.length} Feldern).`)
     }
   }
   return { ampel: gesamtAmpel(befunde), befunde, werte: [] }

@@ -81,6 +81,27 @@ export function hoehenBezug(koten: KoteMitPosition[], dreiecke: Dreieck[], ptJeM
   return { k: passend.reduce((s, v) => s + v, 0) / passend.length, paare: passend.length }
 }
 
+/**
+ * Höhenbezug für eine Ansicht mit zu wenigen Koten (z. B. Ostansicht mit nur Traufe und First): Die Ansichten einer Zeile des Blatts teilen meist dieselbe
+ * Höhe ±0,00. Der Bezug einer anderen Ansicht (`refK`) gilt nur, wenn mindestens 2 eigene Kote-Dreieck-Paare ihn auf 0,15 m bestätigen.
+ */
+export function hoehenBezugMitReferenz(koten: KoteMitPosition[], dreiecke: Dreieck[], ptJeM: number, refK: number): { k: number; paare: number } | null {
+  const ks: number[] = []
+  for (const kt of koten) {
+    let best: { d: number; t: Dreieck } | null = null
+    for (const t of dreiecke) {
+      const dx = Math.abs(t.x - kt.x), dy = t.yMin - kt.y
+      if (dx > 40 || dy < -12 || dy > 22) continue
+      const d = Math.hypot(dx, dy)
+      if (!best || d < best.d) best = { d, t }
+    }
+    if (best) ks.push(best.t.spitzeY + kt.hoeheM * ptJeM)
+  }
+  const passend = ks.filter((v) => Math.abs(v - refK) <= 0.15 * ptJeM)
+  if (passend.length < 2) return null
+  return { k: passend.reduce((a, v) => a + v, 0) / passend.length, paare: passend.length }
+}
+
 /** Gelände-Stützpunkte der Linie in Metern: posM ab xLinksPt, hoeheM aus dem Höhenbezug. Alle `schrittM` ein Punkt (Mittel der Nachbarpunkte). */
 export function profilAusLinie(linie: GelaendePunktPt[], k: number, ptJeM: number, xLinksPt: number, xRechtsPt: number, schrittM = 1): { posM: number; hoeheM: number }[] {
   const laenge = (xRechtsPt - xLinksPt) / ptJeM
@@ -121,4 +142,75 @@ export function fassadenAusdehnung(bild: PixelBild, a: Bildausschnitt, ptJeM: nu
   if (Math.abs(breiteM - naechste) <= 0.06 * naechste) return { xLinksPt: min, xRechtsPt: max, sicher: true }
   const mitte = (min + max) / 2, halb = (naechste * ptJeM) / 2
   return { xLinksPt: mitte - halb, xRechtsPt: mitte + halb, sicher: false }
+}
+
+// ------------------------------------------------------------
+// Dachlinie (obere Kante des Daches) aus der Ansicht: Vorschlag, im Bild gegen die Koten geprüft.
+// Je Bildspalte werden die obersten dunklen Linien-Treffer zwischen Traufe − 0,8 m und First + 1,0 m gesammelt. Photovoltaik, Schornstein,
+// Beschriftung und das alte Dach (gelb gestrichelt, nicht dunkel) stören dabei; deshalb wird KEINE Hüllkurve genommen, sondern die Gerade
+// mit den meisten Treffern (RANSAC, Toleranz 0,12 m). Die Gerade ist die Dachlinie, wenn sie über der Fassadenbreite ≥ 60 % der Spalten trägt.
+// ------------------------------------------------------------
+export interface DachLinieErgebnis {
+  /** Höhe der Dachlinie an der linken bzw. rechten Fassadenkante (m, Höhenbezug der Ansicht) */
+  linksM: number
+  rechtsM: number
+  /** Anteil der Bildspalten (0–1), die auf der Geraden liegen */
+  anteil: number
+}
+
+const istDunkel = (r: number, g: number, b: number): boolean => Math.max(r, g, b) < 100
+
+export function dachLinieAusPixeln(
+  bild: PixelBild, a: Bildausschnitt, k: number, ptJeM: number, xLinksPt: number, xRechtsPt: number, traufeM: number, firstM: number,
+): DachLinieErgebnis | null {
+  const laengeM = (xRechtsPt - xLinksPt) / ptJeM
+  if (!(laengeM > 2)) return null
+  const yVon = Math.max(0, Math.floor((k - (firstM + 1.0) * ptJeM - a.y0Pt) * a.pxProPt))
+  const yBis = Math.min(bild.height - 1, Math.ceil((k - (traufeM - 0.8) * ptJeM - a.y0Pt) * a.pxProPt))
+  if (yBis <= yVon) return null
+  const pkt: { x: number; h: number }[] = []
+  const spalten: number[] = []
+  for (let px = Math.floor((xLinksPt - a.x0Pt) * a.pxProPt); px <= Math.ceil((xRechtsPt - a.x0Pt) * a.pxProPt); px += 2) {
+    if (px < 0 || px >= bild.width) continue
+    const xM = (a.x0Pt + (px + 0.5) / a.pxProPt - xLinksPt) / ptJeM
+    spalten.push(xM)
+    let treffer = 0, vorher = false
+    for (let y = yVon; y <= yBis && treffer < 3; y++) {
+      const i = (y * bild.width + px) * 4
+      const d = istDunkel(bild.data[i], bild.data[i + 1], bild.data[i + 2])
+      if (d && !vorher) { pkt.push({ x: xM, h: (k - (a.y0Pt + (y + 0.5) / a.pxProPt)) / ptJeM }); treffer++ }
+      vorher = d
+    }
+  }
+  if (pkt.length < 20 || spalten.length < 20) return null
+  // Mehrere Geraden nacheinander suchen (jeweils ohne die Treffer der vorigen): Dachoberkante, Dachunterkante, Solarmodule …
+  // Die Dachlinie ist die Gerade, die an BEIDEN Fassadenkanten in [Traufe − 0,35 m, First + 0,35 m] liegt (Koten als Gegenprobe) und die meisten Spalten trägt.
+  type Gerade = { m: number; c: number; n: number }
+  const kandidaten: Gerade[] = []
+  let rest = pkt
+  for (let runde = 0; runde < 4 && rest.length >= 20; runde++) {
+    let best: Gerade | null = null
+    const schritt = Math.max(1, Math.floor(rest.length / 60))
+    for (let i = 0; i < rest.length; i += schritt) for (let j = i + schritt; j < rest.length; j += schritt) {
+      const dx = rest[j].x - rest[i].x
+      if (dx < laengeM * 0.3) continue
+      const m = (rest[j].h - rest[i].h) / dx, c = rest[i].h - m * rest[i].x
+      if (Math.abs(m) > 0.6) continue // flacher als ~30°
+      const in_ = new Set<number>()
+      for (const p of rest) if (Math.abs(p.h - (m * p.x + c)) <= 0.12) in_.add(Math.round(p.x * 50))
+      if (!best || in_.size > best.n) best = { m, c, n: in_.size }
+    }
+    if (!best) break
+    kandidaten.push(best)
+    const g = best
+    rest = rest.filter((p) => Math.abs(p.h - (g.m * p.x + g.c)) > 0.12)
+  }
+  const imBereich = (h: number) => h >= traufeM - 0.35 && h <= firstM + 0.35
+  const passend = kandidaten.filter((g) => imBereich(g.c) && imBereich(g.m * laengeM + g.c) && g.n / spalten.length >= 0.35).sort((p, q) => q.n - p.n)
+  if (!passend.length) return null
+  // Bei fast gleich gut getragenen Geraden gilt die höchste (Dachoberkante statt Unterkante der Platte)
+  const best = passend.filter((g) => g.n >= 0.6 * passend[0].n).sort((p, q) => (q.c + q.m * laengeM / 2) - (p.c + p.m * laengeM / 2))[0]
+  const anteil = best.n / spalten.length
+  const r2 = (v: number) => Math.round(v * 100) / 100
+  return { linksM: r2(best.c), rechtsM: r2(best.m * laengeM + best.c), anteil: r2(Math.min(1, anteil)) }
 }

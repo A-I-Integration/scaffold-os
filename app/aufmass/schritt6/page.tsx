@@ -2,7 +2,8 @@
 
 import { adresseMitLand } from '@/lib/land';
 import { zahlAusEingabe } from '@/lib/zahl-eingabe';
-import { berechneAngebot } from '@/lib/schlussrechnung';
+import { berechneAngebot, gueltigeZusatzpositionen, type ZusatzPosition } from '@/lib/schlussrechnung';
+import { dauerTage, dauerText } from '@/lib/projektdauer';
 import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
 import { angebotsVorbelegung, fahrtSatz, fahrtBetrag, fahrtText, type KundenPreis } from '@/lib/kunden-preis';
 import { merkeBefehl } from '@/lib/offline/nachsenden';
@@ -15,6 +16,7 @@ import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { jsPDF } from 'jspdf';
+import { erzeugeAngebotPdf, gewerkeAnzeige, systemUebersicht } from '@/lib/angebot-pdf';
 import WizardKopf from '@/components/aufmaß/WizardKopf';
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad';
 import type { PlanImport } from '@/lib/cad/plan-import';
@@ -140,6 +142,8 @@ function Schritt6Content() {
     fahrt: { aktiv: false, km: '', satzProKm: '' },
     // Gerüstergänzungen fürs Aufmaßblatt (Stück/lfm) – fließen NICHT in den Angebotspreis
     zulagen: [] as { bezeichnung: string; einheit: 'Stk' | 'lfm'; menge: string }[],
+    // Freie Zusatzpositionen (Schutzgitter, Material, Werkzeug, Baustellentoilette …): gehen in den Angebotspreis, ins PDF und in die Rechnung
+    zusatz: [] as ZusatzPosition[],
   });
 
   // NEU (Phase 30): Preisbasis wählbar – KI-Kalkulation oder Festpreis pro m².
@@ -190,7 +194,7 @@ function Schritt6Content() {
       kiResult: kiResult ?? null, preisModus, festpreisProM2, pauschale, anpassungen: anpassungen as any,
       kranAktiv, kranTage, kranTagessatz,
     });
-    return { basis: r.basis, mieteBetrag: r.mieteBetrag, nachtragBetrag: r.nachtragBetrag, statikBetrag: r.statikBetrag, kranBetrag: r.kranBetrag, kranTage, kranTagessatz, kranAktiv, fahrtBetrag: r.fahrtBetrag, rabattBetrag: r.rabattBetrag, endpreis: r.endpreis, skontoBetrag: r.skontoBetrag };
+    return { basis: r.basis, mieteBetrag: r.mieteBetrag, nachtragBetrag: r.nachtragBetrag, statikBetrag: r.statikBetrag, kranBetrag: r.kranBetrag, kranTage, kranTagessatz, kranAktiv, fahrtBetrag: r.fahrtBetrag, rabattBetrag: r.rabattBetrag, zusatzBetrag: r.zusatzBetrag, endpreis: r.endpreis, skontoBetrag: r.skontoBetrag };
   }
   const eur = (n: number) => n.toFixed(2) + ' €';
 
@@ -444,10 +448,6 @@ function Schritt6Content() {
   // – bei mehreren Gewerken – dasselbe Prioritäts-Mapping verwendet, das
   // schon in Schritt 1 (getLastklasse) für die dortige Lastklassen-
   // Einschätzung gilt, keine neue Regel.
-  function gewerkeAnzeige(step1: any): string {
-    const g = gewerkeVonStep1(step1);
-    return g.length > 0 ? g.join(', ') : '–';
-  }
   function mapGewerkeZuTrade(gewerke: string[]): string {
     const g = gewerke || [];
     if (g.includes('WDVS/Fassade') || g.includes('Putz')) return 'fassade';
@@ -462,18 +462,6 @@ function Schritt6Content() {
   // (a.system gesetzt und ungleich Hauptsystem) – eine Aufschlüsselung je
   // Abschnitt. Rein informativ: Material-/Feldlängen-Berechnung bleibt wie
   // bisher an die Standard-Feldlänge in Schritt 3 gekoppelt.
-  function systemUebersicht(s3: any, s2: any): { haupt: string; gemischt: boolean; abschnitte: { bezeichnung: string; system: string }[] } {
-    const haupt = systemAnzeigename(s3.system, s3.customSystem) || 'Hersteller-neutral';
-    const zusatzAbschnitte = Array.isArray(s2.abschnitte) ? s2.abschnitte : [];
-    const eigeneAbschnitte = zusatzAbschnitte
-      .filter((a: any) => a.system)
-      .map((a: any, i: number) => ({
-        bezeichnung: a.bezeichnung || `Abschnitt ${i + 2}`,
-        system: systemAnzeigename(a.system, a.customSystem) || haupt,
-      }));
-    const gemischt = eigeneAbschnitte.some((a: { system: string }) => a.system !== haupt);
-    return { haupt, gemischt, abschnitte: eigeneAbschnitte };
-  }
   function mapGefahren(step4: any): string[] {
     const hazards: string[] = [];
     if (step4.hochspannung) hazards.push('hochspannung');
@@ -495,7 +483,7 @@ function Schritt6Content() {
       const sections = spannweiten.map((sp: any, i: number) => ({ bezeichnung: sp.bezeichnung || `Feld ${i + 1}`, lengthM: parseFloat(sp.spannweiteM), heightM: hoehe }))
       return {
         customer: s1.name || '', address: s1.adresse || '', trade: 'bruecke',
-        projectDurationDays: parseInt(s1.dauer) || 30, lengthM: sections.reduce((s: number, x: any) => s + x.lengthM, 0), heightM: hoehe,
+        projectDurationDays: dauerTage(s1) ?? 30, lengthM: sections.reduce((s: number, x: any) => s + x.lengthM, 0), heightM: hoehe,
         widthM: breite, eavesHeightM: hoehe, roofForm: 'kein' as const,
         roofOverhangM: 0, facadeType: 'putz' as const, obstacles: [],
         sections,
@@ -530,7 +518,7 @@ function Schritt6Content() {
 
     return {
       customer: s1.name || '', address: s1.adresse || '', trade: mapGewerkeZuTrade(gewerkeVonStep1(s1)),
-      projectDurationDays: parseInt(s1.dauer) || 30, lengthM: parseFloat(s2.laenge) || 0, heightM: parseFloat(s2.hoehe) || 0,
+      projectDurationDays: dauerTage(s1) ?? 30, lengthM: parseFloat(s2.laenge) || 0, heightM: parseFloat(s2.hoehe) || 0,
       widthM: parseFloat(s2.breite) || 0, eavesHeightM: parseFloat(s2.traufhoehe) || 0, roofForm: mapDachform(s2.dachform),
       roofOverhangM: parseFloat(s2.dachueberstand) || 0, facadeType: mapFassade(s2.fassade), obstacles: mapHindernisse(s2),
       sections,
@@ -856,123 +844,7 @@ function Schritt6Content() {
 
   // PDF generieren UND als Base64 speichern (für E-Mail)
   function generatePDFBase64(): string | null {
-    if (!kiResult) return null;
-    const doc = new jsPDF();
-    const pageWidth = doc.internal.pageSize.getWidth();
-    doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
-    doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
-    doc.setFontSize(22); doc.text('ANGEBOT', pageWidth - 14, 18, { align: 'right' });
-    doc.setFontSize(9); doc.text('KI-gestützte Gerüstbau-Kalkulation', pageWidth - 14, 26, { align: 'right' });
-    zeichneProjektnummer(doc, projektnummer);
-    // Phase 87: Absender in der Kopfleiste (gleiche Daten wie Rechnung)
-    if (companyProfile) {
-      doc.setFontSize(8); doc.setFont('helvetica', 'normal');
-      doc.text(String(companyProfile.company_name || ''), 14, 24.5);
-      doc.text(String(companyProfile.street || ''), 14, 29);
-      doc.text([companyProfile.zip, companyProfile.city].filter(Boolean).join(' '), 14, 33.5);
-    }
-    let y = 45;
-    const sysUebersicht = systemUebersicht(s3, s2);
-    const sysName = sysUebersicht.gemischt ? 'Gemischt (siehe Zusammenfassung)' : systemAnzeigename(s3.system, s3.customSystem);
-    const projBoxH = sysName ? 38 : 30;
-    doc.setFillColor(248, 250, 252); doc.rect(14, y, 90, projBoxH, 'F');
-    doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('PROJEKT', 18, y + 6);
-    doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9);
-    doc.text(`Kunde: ${s1.name || '-'}`, 18, y + 14); doc.text(`Adresse: ${adresseMitLand(s1.adresse || '', s1.land) || '-'}`, 18, y + 20);
-    doc.text(`Gewerk: ${gewerkeAnzeige(s1)}`, 18, y + 26);
-    if (sysName) doc.text(`System: ${sysName}`, 18, y + 32);
-    doc.setFillColor(248, 250, 252); doc.rect(108, y, 88, 30, 'F');
-    doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('ANGEBOTSDATEN', 112, y + 6);
-    doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9);
-    doc.text(`Datum: ${new Date().toLocaleDateString('de-DE')}`, 112, y + 14); doc.text(`Gültig bis: ${new Date(Date.now() + 30 * 86400000).toLocaleDateString('de-DE')}`, 112, y + 20); doc.text(`Gerüstklasse: ${kiResult.scaffoldClass || '-'}`, 112, y + 26);
-    y = 82 + (projBoxH - 30);
-    const riskColor = kiResult.riskLevel === 'red' ? [239, 68, 68] : kiResult.riskLevel === 'yellow' ? [245, 158, 11] : [16, 185, 129];
-    doc.setTextColor(riskColor[0], riskColor[1], riskColor[2]); doc.setFontSize(9); doc.setFont('helvetica', 'bold');
-    const riskText = kiResult.riskLevel === 'red' ? 'HOCHES RISIKO' : kiResult.riskLevel === 'yellow' ? 'MITTLERES RISIKO' : 'NIEDRIGES RISIKO';
-    // Punkt links neben dem Text (vorher lag er über dem Text)
-    doc.setFillColor(riskColor[0], riskColor[1], riskColor[2]); doc.circle(pageWidth - 14 - doc.getTextWidth(riskText) - 4, y - 0.5, 2, 'F');
-    doc.text(riskText, pageWidth - 14, y + 1, { align: 'right' });
-    y = 95; doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('Materialliste (KI-berechnet)', 14, y);
-    // Bei Festpreis oder Pauschale stehen die Kalkulationspreise je Artikel nicht im Angebot (die Summe passt nicht zum Angebotspreis)
-    const mitArtikelpreisen = preisModus === 'ki';
-    const tableBody = kiResult.materialList.map((item, i) => [(i + 1).toString(), item.articleNumber, item.name, item.quantity.toString(), item.unit, ...(mitArtikelpreisen ? [item.unitPrice.toFixed(2) + ' €', item.totalPrice.toFixed(2) + ' €'] : [])]);
-    autoTable(doc, { startY: y + 5, head: [['Pos.', 'Art.-Nr.', 'Bezeichnung', 'Menge', 'Einh.', ...(mitArtikelpreisen ? ['Einzel', 'Gesamt'] : [])]], body: tableBody, theme: 'grid', headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8, fontStyle: 'bold' }, bodyStyles: { fontSize: 8, textColor: 15 }, alternateRowStyles: { fillColor: [248, 250, 252] }, columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 25 }, 2: { cellWidth: 'auto' }, 3: { cellWidth: 18, halign: 'right' }, 4: { cellWidth: 18, halign: 'center' }, 5: { cellWidth: 25, halign: 'right' }, 6: { cellWidth: 28, halign: 'right' } }, margin: { left: 14, right: 14 } });
-    const finalY = (doc as any).lastAutoTable.finalY + 15;
-    // Die interne Kalkulation (Material-, Lohn-, Transport- und Gesamtkosten, empfohlener Verkaufspreis, Marge) steht nicht im
-    // Kunden-PDF – sie bleibt auf dem Bildschirm. Im PDF gilt nur der Angebotspreis laut gewählter Preisbasis.
-    let cy = finalY - 14;
-    // NEU: Angebot-Anpassungen (Skonto, Mietverlängerung, Nachtrag, Sonderrabatt)
-    const ang = calcAngebot();
-    const hatAnpassungen = anpassungen.skonto || anpassungen.miete.aktiv || anpassungen.nachtrag.aktiv || anpassungen.statik?.aktiv || anpassungen.rabatt.aktiv || ang.fahrtBetrag > 0 || preisModus !== 'ki';
-    {
-      cy += 22;
-      if (cy > 235) { doc.addPage(); cy = 30; } // Platz-Sicherung bei langen Materiallisten
-      doc.setTextColor(30, 58, 138); doc.setFontSize(10); doc.setFont('helvetica', 'bold');
-      doc.text(hatAnpassungen ? 'Angebots-Anpassungen' : 'Angebotspreis', 110, cy); cy += 8;
-      doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105);
-      doc.text(preisModus === 'pauschale' ? 'Pauschale' : preisModus === 'festpreis' ? 'Festpreis (m² × Preis)' : 'Gerüstbau gemäß Angebot', 116, cy); doc.text(ang.basis.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
-      if (ang.kranBetrag > 0) {
-        doc.text(`Kran (${ang.kranTage} T. à ${ang.kranTagessatz} €)`, 116, cy); doc.text(ang.kranBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
-      }
-      if (ang.fahrtBetrag > 0) {
-        doc.text(fahrtText(anpassungen.fahrt), 116, cy); doc.text('+' + ang.fahrtBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
-      }
-      if (anpassungen.miete.aktiv && ang.mieteBetrag > 0) {
-        doc.text(`Mietverlängerung (${anpassungen.miete.wochen} Wo.)`, 116, cy);
-        doc.text('+' + ang.mieteBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
-      }
-      if (anpassungen.nachtrag.aktiv && ang.nachtragBetrag > 0) {
-        doc.text(`Nachtrag: ${(anpassungen.nachtrag.text || 'gem. Vereinbarung').slice(0, 30)}`, 116, cy);
-        doc.text('+' + ang.nachtragBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
-      }
-      if (anpassungen.statik?.aktiv && ang.statikBetrag > 0) {
-        doc.text(`${(anpassungen.statik.text || 'Statik (Fremdleistung)').slice(0, 34)}`, 116, cy);
-        doc.text('+' + ang.statikBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
-      }
-      if (anpassungen.rabatt.aktiv && ang.rabattBetrag > 0) {
-        doc.text('Sonderrabatt', 116, cy);
-        doc.text('-' + ang.rabattBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
-      }
-      doc.setDrawColor(203, 213, 225); doc.line(116, cy - 4, 190, cy - 4);
-      doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
-      doc.text('ENDPREIS', 116, cy + 4); doc.text(ang.endpreis.toFixed(2) + ' €', 190, cy + 4, { align: 'right' }); cy += 14;
-      if (anpassungen.skonto) {
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(4, 120, 87);
-        doc.text('Bei Zahlung innerhalb von 14 Tagen: 2 % Skonto', 116, cy);
-        doc.text('-' + ang.skontoBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 6;
-        doc.setFont('helvetica', 'bold');
-        doc.text('Skonto-Preis', 116, cy); doc.text((ang.endpreis - ang.skontoBetrag).toFixed(2) + ' €', 190, cy, { align: 'right' });
-      }
-    }
-    if (kiResult.warnings.length > 0 || kiResult.tips.length > 0) { let wy = finalY + 8; doc.setTextColor(30, 58, 138); doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.text('Hinweise & Risiken', 14, wy); wy += 10; kiResult.warnings.forEach((w) => { doc.setTextColor(180, 83, 9); doc.setFontSize(8); doc.text('! ' + w, 14, wy, { maxWidth: 90 }); wy += 14; }); kiResult.tips.forEach((t) => { doc.setTextColor(3, 105, 161); doc.setFontSize(8); doc.text('> ' + t, 14, wy, { maxWidth: 90 }); wy += 14; }); }
-    // 3D-Ansicht des Objekts mit Gerüst (aus dem CAD), eigene Seite vor den AGB
-    if (cadAnsicht) {
-      const f = passeBildEin(cadAnsicht.breite, cadAnsicht.hoehe, pageWidth - 28, 170);
-      if (f.w > 0) {
-        doc.addPage(); doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('3D-Ansicht des Objekts mit Gerüst', 14, 30);
-        doc.addImage(cadAnsicht.dataUrl, 'PNG', 14, 38, f.w, f.h);
-        doc.setTextColor(100, 116, 139); doc.setFontSize(8); doc.setFont('helvetica', 'normal');
-        doc.text('Schematische Darstellung auf Grundlage des Aufmaßes. Maßgeblich sind die Angaben im Angebot.', 14, 38 + f.h + 8, { maxWidth: pageWidth - 28 });
-      }
-    }
-    doc.addPage(); doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('Allgemeine Geschäftsbedingungen', 14, 30); doc.setTextColor(71, 85, 105); doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-    const agbText = '1. Das Angebot ist 30 Tage ab Ausstellungsdatum gültig.\n2. Preise verstehen sich zuzüglich der gesetzlichen Mehrwertsteuer.\n3. Liefer- und Leistungszeitpunkt wird individuell vereinbart.\n4. Zahlungsziel: 14 Tage nach Rechnungsstellung.\n5. Gerüstbau erfolgt nach aktuellen Sicherheitsvorschriften (DGUV).\n6. Bei Änderungen der Baustellenverhältnisse behalten wir uns Preisanpassungen vor.'
-      + (anpassungen.skonto ? '\n7. Bei Zahlung innerhalb von 14 Tagen ab Rechnungsdatum gewähren wir 2 % Skonto auf den Endpreis.' : '');
-    doc.text(agbText, 14, 45, { maxWidth: 180, lineHeightFactor: 1.5 });
-    doc.setDrawColor(15, 23, 42); doc.line(14, 230, 100, 230); doc.line(110, 230, 196, 230); doc.setTextColor(15, 23, 42); doc.setFontSize(9); doc.text('Ort, Datum', 14, 236); doc.text('Unterschrift Auftraggeber', 14, 242); doc.text('Ort, Datum', 110, 236); doc.text('Unterschrift Auftragnehmer', 110, 242);
-    // Phase 87: Firmen-Fußzeile (Kontakt, Steuer, Bank) wie auf der Rechnung
-    if (companyProfile) {
-      doc.setDrawColor(226, 232, 240); doc.line(14, 266, pageWidth - 14, 266);
-      doc.setTextColor(100, 116, 139); doc.setFontSize(7); doc.setFont('helvetica', 'normal');
-      const fk1 = [companyProfile.phone ? 'Tel. ' + companyProfile.phone : '', companyProfile.email || '', companyProfile.website || ''].filter(Boolean).join('  •  ');
-      const fk2 = [companyProfile.steuer_nr ? 'Steuer-Nr. ' + companyProfile.steuer_nr : '', companyProfile.ust_id ? 'USt-IdNr. ' + companyProfile.ust_id : ''].filter(Boolean).join('  •  ');
-      const fk3 = [companyProfile.bank_name || '', companyProfile.iban ? 'IBAN ' + companyProfile.iban : '', companyProfile.bic ? 'BIC ' + companyProfile.bic : ''].filter(Boolean).join('  •  ');
-      if (fk1) doc.text(fk1, pageWidth / 2, 271, { align: 'center' });
-      if (fk2) doc.text(fk2, pageWidth / 2, 275.5, { align: 'center' });
-      if (fk3) doc.text(fk3, pageWidth / 2, 280, { align: 'center' });
-    }
-    doc.setTextColor(148, 163, 184); doc.setFontSize(7); doc.text('SCAFFOLD OS • KI-gestützte Gerüstbau-Software • Automatisch generiert', pageWidth / 2, 288, { align: 'center' });
-    return doc.output('datauristring');
+    return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassungen, ang: calcAngebot(), cadAnsicht });
   }
 
   // Angebot vor dem Versand ansehen: PDF frisch aus dem aktuellen Stand erzeugen und im Dialog zeigen
@@ -1120,6 +992,7 @@ function Schritt6Content() {
     if (anpassungen.statik?.aktiv && ang.statikBetrag > 0) {
       positions.push({ bezeichnung: anpassungen.statik.text?.trim() || 'Statik (Fremdleistung)', menge: 1, einheit: 'Pauschale', einzelpreis: ang.statikBetrag });
     }
+    for (const z of gueltigeZusatzpositionen(anpassungen.zusatz)) positions.push(z);
     if (anpassungen.rabatt.aktiv && ang.rabattBetrag > 0) {
       positions.push({ bezeichnung: 'Sonderrabatt', menge: 1, einheit: 'Pauschale', einzelpreis: -ang.rabattBetrag });
     }
@@ -1192,7 +1065,7 @@ function Schritt6Content() {
             <div><span className="text-[#86868b]">Kunde:</span> <span className="text-[#1d1d1f]">{s1.name || '–'}</span></div>
             <div><span className="text-[#86868b]">Adresse:</span> <span className="text-[#1d1d1f]">{adresseMitLand(s1.adresse || '', s1.land) || '–'}</span></div>
             <div><span className="text-[#86868b]">Gewerk:</span> <span className="text-[#1d1d1f]">{gewerkeAnzeige(s1)}</span></div>
-            <div><span className="text-[#86868b]">Dauer:</span> <span className="text-[#1d1d1f]">{s1.dauer || '–'} Tage</span></div>
+            <div><span className="text-[#86868b]">Dauer:</span> <span className="text-[#1d1d1f]">{dauerText(s1)}</span></div>
             {s1.ansprechpartnerName && <div className="col-span-2"><span className="text-[#86868b]">Ansprechpartner:</span> <span className="text-[#1d1d1f]">{s1.ansprechpartnerName} {s1.ansprechpartnerTelefon} {s1.ansprechpartnerEmail}</span></div>}
             {s1.bauleiterName && <div className="col-span-2"><span className="text-[#86868b]">Bauleiter:</span> <span className="text-[#1d1d1f]">{s1.bauleiterName} {s1.bauleiterTelefon} {s1.bauleiterEmail}</span></div>}
             {s1.projektbeginn && <div><span className="text-[#86868b]">Beginn:</span> <span className="text-[#1d1d1f]">{s1.projektbeginn}</span></div>}
@@ -1837,6 +1710,35 @@ function Schritt6Content() {
                     )}
                   </div>
 
+                  {/* ─── Zusätzliche Positionen (Schutzgitter, Material, Werkzeug, Baustellentoilette …) ─── */}
+                  <div className="bg-black/10/40 rounded-xl p-3 mb-4" data-testid="zusatz-positionen">
+                    <p className="text-sm font-semibold text-[#1d1d1f]">Zusätzliche Positionen</p>
+                    <p className="text-xs text-[#86868b] mb-2">z. B. Schutzgitter, Material, Werkzeug, Baustellentoilette. Jede Zeile steht einzeln im Angebot und auf der Rechnung (netto).</p>
+                    {leistungskatalog.length > 0 && (
+                      <select value="" aria-label="Zusatzposition aus Leistungskatalog" onChange={(e) => { const k = leistungskatalog.find((x) => x.id === e.target.value); if (k) setAnpassungen((p) => ({ ...p, zusatz: [...(p.zusatz ?? []), { bezeichnung: k.bezeichnung, einheit: k.einheit, menge: '1', einzelpreis: k.preis === null ? '' : String(k.preis).replace('.', ',') }] })); }} className="mb-2 w-full px-3 py-2 border rounded-xl text-sm bg-white">
+                        <option value="">Aus Leistungskatalog hinzufügen …</option>
+                        {leistungskatalog.map((k) => <option key={k.id} value={k.id}>{k.bezeichnung} ({k.einheit}{k.preis !== null ? `, ${k.preis.toFixed(2).replace('.', ',')} €` : ', Preis eintragen'})</option>)}
+                      </select>
+                    )}
+                    {(anpassungen.zusatz ?? []).map((z, i) => {
+                      const set = (feld: keyof ZusatzPosition, wert: string) => setAnpassungen((p) => ({ ...p, zusatz: (p.zusatz ?? []).map((x, j) => (j === i ? { ...x, [feld]: wert } : x)) }));
+                      const vollstaendig = gueltigeZusatzpositionen([z]).length === 1;
+                      return (
+                        <div key={i} className="mb-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <input value={z.bezeichnung} onChange={(e) => set('bezeichnung', e.target.value)} placeholder="Bezeichnung" aria-label="Bezeichnung" className="min-w-0 flex-1 rounded-md border border-black/10 bg-white px-2 py-1.5 text-xs" />
+                            <input value={z.menge} onChange={(e) => set('menge', e.target.value)} placeholder="Menge" aria-label="Menge" inputMode="decimal" className="w-14 rounded-md border border-black/10 bg-white px-2 py-1.5 text-xs" />
+                            <input value={z.einheit} onChange={(e) => set('einheit', e.target.value)} placeholder="Einheit" aria-label="Einheit" className="w-16 rounded-md border border-black/10 bg-white px-2 py-1.5 text-xs" />
+                            <input value={z.einzelpreis} onChange={(e) => set('einzelpreis', e.target.value)} placeholder="€ netto" aria-label="Einzelpreis netto" inputMode="decimal" className="w-20 rounded-md border border-black/10 bg-white px-2 py-1.5 text-xs" />
+                            <button type="button" aria-label="Position entfernen" onClick={() => setAnpassungen((p) => ({ ...p, zusatz: (p.zusatz ?? []).filter((_, j) => j !== i) }))} className="px-1.5 text-sm text-[#86868b] hover:text-red-600">✕</button>
+                          </div>
+                          {!vollstaendig && (z.bezeichnung || z.menge || z.einzelpreis) && <p className="text-[11px] text-amber-700">Wird erst berücksichtigt, wenn Bezeichnung, Menge und Preis ausgefüllt sind.</p>}
+                        </div>
+                      );
+                    })}
+                    <button type="button" onClick={() => setAnpassungen((p) => ({ ...p, zusatz: [...(p.zusatz ?? []), { bezeichnung: '', einheit: 'Stk', menge: '1', einzelpreis: '' }] }))} className="text-xs font-semibold text-[#e8590c] hover:underline">+ Position hinzufügen</button>
+                  </div>
+
                   {/* ─── Sonderrabatt ─── */}
                   <div className="bg-black/10/40 rounded-xl p-3 mb-4">
                     <div className="flex items-center justify-between">
@@ -1866,6 +1768,7 @@ function Schritt6Content() {
                     {a.mieteBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>+ Mietverlängerung</span><span className="text-[#1d1d1f]">{eur(a.mieteBetrag)}</span></div>}
                     {a.nachtragBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>+ Nachtrag</span><span className="text-[#1d1d1f]">{eur(a.nachtragBetrag)}</span></div>}
                     {a.statikBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>+ Statik (Fremdleistung)</span><span className="text-[#1d1d1f]">{eur(a.statikBetrag)}</span></div>}
+                    {gueltigeZusatzpositionen(anpassungen.zusatz).map((z, i) => <div key={'zs' + i} className="flex justify-between text-[#86868b]"><span>+ {z.bezeichnung} ({z.menge.toLocaleString('de-DE')} {z.einheit})</span><span className="text-[#1d1d1f]">{eur(z.menge * z.einzelpreis)}</span></div>)}
                     {a.rabattBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>− Sonderrabatt</span><span className="text-red-600">−{eur(a.rabattBetrag)}</span></div>}
                     <div className="border-t border-black/10 pt-2 flex justify-between font-bold text-base">
                       <span className="text-[#e8590c]">Endpreis</span>

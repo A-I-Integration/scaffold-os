@@ -5,9 +5,9 @@
 
 import { useState } from 'react'
 import type { BuildingParams } from '@/lib/calculations/cad-engine'
-import { rechteckUmriss, lFormUmriss, rundUmriss, type UmrissPunkt } from '@/lib/calculations/cad-umriss'
+import { rechteckUmriss, lFormUmriss, rundUmriss, vornRundUmriss, vornRundKantenLaengeM, VORNRUND_MIN_KANTEN, VORNRUND_MAX_KANTEN, type UmrissPunkt } from '@/lib/calculations/cad-umriss'
 
-export type HausForm = 'rechteck' | 'lform' | 'rund' | 'zeichnen'
+export type HausForm = 'rechteck' | 'lform' | 'rund' | 'vornrund' | 'zeichnen'
 export type Dach = BuildingParams['roofForm']
 
 export interface HausEingabe {
@@ -36,6 +36,11 @@ export function pruefeSchritt(schritt: number, e: HausEingabe): string[] {
     else if (e.schenkelLaenge >= e.laenge || e.schenkelBreite >= e.breite) f.push('Der Anbau muss kleiner sein als das Gesamtmaß.')
   }
   if (schritt === 2 && e.form === 'rund' && !pos(e.durchmesser)) f.push('Durchmesser fehlt.')
+  if (schritt === 2 && e.form === 'vornrund') {
+    if (!pos(e.breite)) f.push('Breite fehlt.')
+    if (!pos(e.laenge)) f.push('Tiefe des geraden Teils fehlt.')
+    if (!(Number.isFinite(e.kanten) && e.kanten >= VORNRUND_MIN_KANTEN && e.kanten <= VORNRUND_MAX_KANTEN)) f.push(`Kanten im Bogen: ${VORNRUND_MIN_KANTEN} bis ${VORNRUND_MAX_KANTEN}.`)
+  }
   if (schritt === 3) {
     if (!pos(e.traufe)) f.push('Traufhöhe fehlt.')
     if (e.dach !== 'flachdach' && e.dach !== 'kein' && !pos(e.dachHoehe)) f.push('Dachhöhe fehlt.')
@@ -49,9 +54,11 @@ export function hausAusEingabe(e: HausEingabe, basis: BuildingParams): { buildin
   const flach = e.dach === 'flachdach' || e.dach === 'kein'
   const dachH = flach ? 0 : e.dachHoehe
   const umriss = e.form === 'lform' ? lFormUmriss(e.laenge, e.breite, e.schenkelLaenge, e.schenkelBreite)
-    : e.form === 'rund' ? rundUmriss(e.durchmesser, e.kanten) : undefined
-  const laenge = e.form === 'rund' ? e.durchmesser : e.laenge
-  const breite = e.form === 'rund' ? e.durchmesser : e.breite
+    : e.form === 'rund' ? rundUmriss(e.durchmesser, e.kanten)
+    : e.form === 'vornrund' ? vornRundUmriss(e.breite, e.laenge, e.kanten) : undefined
+  // Vorn rund: Breite = Durchmesser des Bogens (x), Tiefe = gerader Teil + Radius (z)
+  const laenge = e.form === 'rund' ? e.durchmesser : e.form === 'vornrund' ? e.breite : e.laenge
+  const breite = e.form === 'rund' ? e.durchmesser : e.form === 'vornrund' ? e.laenge + e.breite / 2 : e.breite
   const rechteck = e.form === 'rechteck'
   return {
     umriss,
@@ -85,6 +92,7 @@ const FORMEN: { id: HausForm; name: string; text: string }[] = [
   { id: 'rechteck', name: 'Rechteck', text: 'Einfaches Haus mit vier Wänden.' },
   { id: 'lform', name: 'L-Form', text: 'Haus mit Anbau an einer Ecke.' },
   { id: 'rund', name: 'Rund / Vieleck', text: 'Turm, Silo oder rundes Gebäude.' },
+  { id: 'vornrund', name: 'Vorn rund', text: 'Gerade Seiten, Vorderseite als Halbkreis.' },
   { id: 'zeichnen', name: 'Eigener Umriss', text: 'Ecke für Ecke im Grundriss zeichnen.' },
 ]
 const DACH: { id: Dach; name: string }[] = [
@@ -146,7 +154,7 @@ export default function HausAssistent({ basis, onFertig, onZeichnen, onZurueck }
             <h2 className='text-base font-semibold'>Welche Form hat das Gebäude?</h2>
             <div className='grid grid-cols-2 gap-2'>
               {FORMEN.map((f) => (
-                <button key={f.id} type='button' onClick={() => set({ form: f.id })} aria-pressed={e.form === f.id}
+                <button key={f.id} type='button' onClick={() => set({ form: f.id, ...(f.id === 'vornrund' ? { kanten: 8 } : f.id === 'rund' ? { kanten: 12 } : {}) })} aria-pressed={e.form === f.id}
                   className={`rounded-xl border p-3 text-left text-sm ${e.form === f.id ? 'border-[#e8590c] ring-1 ring-[#e8590c]' : 'border-black/15 hover:bg-black/5'}`}>
                   <span className='block font-medium'>{f.name}</span><span className='text-xs text-[#6e6e73]'>{f.text}</span>
                 </button>
@@ -171,6 +179,16 @@ export default function HausAssistent({ basis, onFertig, onZeichnen, onZurueck }
                   <Zahl label='Länge des Hauptbaus' wert={e.schenkelLaenge} onChange={(n) => set({ schenkelLaenge: n })} />
                   <Zahl label='Breite des Hauptbaus' wert={e.schenkelBreite} onChange={(n) => set({ schenkelBreite: n })} />
                 </div>
+              </>
+            )}
+            {e.form === 'vornrund' && (
+              <>
+                <div className='grid grid-cols-2 gap-3'>
+                  <Zahl label='Breite (Durchmesser des Bogens)' wert={e.breite} onChange={(n) => set({ breite: n })} />
+                  <Zahl label='Tiefe des geraden Teils' wert={e.laenge} onChange={(n) => set({ laenge: n })} />
+                  <Zahl label='Kanten im Bogen' wert={e.kanten} einheit={`${VORNRUND_MIN_KANTEN}–${VORNRUND_MAX_KANTEN}`} ganz onChange={(n) => set({ kanten: n })} />
+                </div>
+                <p className='text-xs text-[#6e6e73]'>Die Vorderseite ist ein Halbkreis aus geraden Kanten{Number.isFinite(e.breite) && e.breite > 0 && Number.isFinite(e.kanten) ? ` (Kantenlänge ca. ${vornRundKantenLaengeM(e.breite, e.kanten).toFixed(2).replace('.', ',')} m)` : ''}. Das Gerüst läuft in geraden Feldern von Kante zu Kante, eine Näherung der Rundung. Bogen-/Winkelverbindungen und Feldlängen nach der Aufbauanleitung deines Systems prüfen.</p>
               </>
             )}
             {e.form === 'rund' && (
@@ -218,7 +236,7 @@ export default function HausAssistent({ basis, onFertig, onZeichnen, onZurueck }
           <div className='space-y-3'>
             <h2 className='text-base font-semibold'>Haus anlegen</h2>
             <ul className='space-y-1 text-sm'>
-              <li>Form: <b>{FORMEN.find((f) => f.id === e.form)?.name}</b>{e.form === 'rund' ? `, Ø ${e.durchmesser} m` : `, ${e.laenge} × ${e.breite} m`}</li>
+              <li>Form: <b>{FORMEN.find((f) => f.id === e.form)?.name}</b>{e.form === 'rund' ? `, Ø ${e.durchmesser} m` : e.form === 'vornrund' ? `, ${e.breite} m breit, ${e.laenge} m gerade, Bogen vorn` : `, ${e.laenge} × ${e.breite} m`}</li>
               <li>Traufe <b>{e.traufe} m</b>, {e.geschosse} Geschosse, {DACH.find((d) => d.id === e.dach)?.name}{e.dach !== 'flachdach' && e.dach !== 'kein' ? ` (${e.dachHoehe} m hoch)` : ''}</li>
               <li>{e.fenster} Fenster, {e.tueren} Türen{rechteck ? `, ${e.balkone} Balkone` : ''}</li>
             </ul>

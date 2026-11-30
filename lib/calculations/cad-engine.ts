@@ -13,6 +13,7 @@ import { type UmrissPunkt, pruefeUmriss, normalisiereUmriss, umrissKanten, umris
 import { KONSOLE_BREITE_M, type CadBalkon } from '../balkon'
 import { fassadenFlaechenAusGeschossen } from '../cad/fassaden-flaechen'
 import { kantenHoehenAusGeschossen } from '../cad/kanten-hoehen-aus-geschossen'
+import { dachModellAus, dachkanteAnWand, dachHoeheAn } from '../cad/dach-modell'
 import { erzeugeFassadenAbschnitte } from '../cad/fassaden-abschnitte'
 
 /** Länge der Podeste der Außentreppe an den Turmenden (m) – zugleich Breite des Durchgangs im Gerüstgeländer. */
@@ -247,10 +248,18 @@ export interface BuildingParams {
   /** Terrassen/Balkone aus dem Plan (Lage in Metern in der Plan-Basis des Umrisses); im Umriss-Modus als Platte mit Geländer dargestellt */
   /** Intern (Oberbau): nur diese Kanten des Umrisses werden eingerüstet */
   geruestNurKanten?: number[]
+  /** Intern (Unterbau am Keller-Block): Geländehöhe in den Szenen-Koordinaten dieses Umrisses statt der Fläche aus geruestOptionen */
+  gelaendeUeberschreibung?: (x: number, z: number) => number
+  /** Intern (Unterbau am Keller-Block): Lagenraster so legen, dass der oberste Belag genau auf dieser Höhe liegt (statt am tiefsten Geländepunkt zu beginnen) */
+  belagObergrenzeM?: number
   /** Umriss des Untergeschosses aus dem Plan (Plan-Basis, wie `umriss`); im Umriss-Modus als Holzfassade unter dem Erdgeschoss gezeichnet */
   untergeschoss?: UmrissPunkt[]
   /** Szenen-Koordinaten des Untergeschosses (vom Umriss-Modus berechnet) */
   untergeschossKoerper?: UmrissPunkt[]
+  /** Grundgrenze aus dem Plan (Linienstücke in Metern in der Plan-Basis des Umrisses); nur Darstellung im 3D-Modell, getrennt von den Gerüstlagen */
+  planGrundgrenze?: { x1: number; z1: number; x2: number; z2: number }[]
+  /** Szenen-Koordinaten der Grundgrenze (vom Umriss-Modus berechnet) */
+  grundgrenzeLinien?: { x1: number; z1: number; x2: number; z2: number }[]
   planTerrassen?: { ebene: number; titel: string; x: number; z: number; laengeM: number; tiefeM: number }[]
   /** Szenen-Koordinaten der Terrassen (vom Umriss-Modus berechnet) */
   terrassen?: { ebene: number; x0: number; z0: number; x1: number; z1: number; bottomY: number }[]
@@ -544,6 +553,8 @@ export function calculateFieldDivision(
 
 /** Der oberste Belag liegt höchstens so weit ÜBER der Rinne (Traufe) bzw. der Dachkante, in m (Vorgabe: Oberkante Belag = Traufe + 1,00 m; alle Beläge waagerecht). */
 export const BELAG_UEBER_RINNE_M = 1.0
+/** Pultdach: Der oberste Belag liegt an jeder Wand mindestens so viel unter der Dachkante (Traufe bzw. First) – die höchste Lage im Raster, die das einhält. */
+export const BELAG_UNTER_DACHKANTE_PULT_M = 1.0
 /** Flachdach: Der oberste Belag liegt mindestens so weit UNTER der Dachkante/Attika (Gebäudehöhe). Vorgabe aus dem Betrieb (Michelle Merola);
  *  fachlich noch mit Gerüstbauer und Herstellerunterlagen abzugleichen. Keine sicherheitstechnische Freigabe. Mindestens eine Lage. */
 export const BELAG_UNTER_FLACHDACHKANTE_M = 1.0
@@ -2518,6 +2529,9 @@ function generiereUmrissModell(
     untergeschossKoerper: gebaeude.untergeschoss && gebaeude.untergeschoss.length >= 3
       ? gebaeude.untergeschoss.map((q) => ({ x: Math.round((q.x + versatz.x) * 100) / 100, z: Math.round((q.z + versatz.z) * 100) / 100 }))
       : undefined,
+    grundgrenzeLinien: gebaeude.planGrundgrenze && gebaeude.planGrundgrenze.length
+      ? gebaeude.planGrundgrenze.map((q) => ({ x1: Math.round((q.x1 + versatz.x) * 100) / 100, z1: Math.round((q.z1 + versatz.z) * 100) / 100, x2: Math.round((q.x2 + versatz.x) * 100) / 100, z2: Math.round((q.z2 + versatz.z) * 100) / 100 }))
+      : undefined,
     terrassen: (gebaeude.planTerrassen ?? []).map((t) => {
       const floors = Math.max(1, gebaeude.floors || 1)
       const hs = gebaeude.floorHeightsM?.length === floors ? gebaeude.floorHeightsM : Array(floors).fill(gebaeude.heightM / floors)
@@ -2554,9 +2568,9 @@ function generiereUmrissModell(
   // Geneigtes Dach (Pult-, Walm-, Mansardendach) mit bekannter Traufe: wie im Rechteck-Modus endet das Gerüst an der Rinne – der oberste Belag liegt
   // höchstens BELAG_UEBER_RINNE_M über der Traufe, nicht erst an der First-Höhe. Eigene Höhen je Kante (Eingabe) gelten unverändert.
   const rinneRegelUmriss = !kHoeheNorm && !!system && (building.roofForm === 'walmdach' || building.roofForm === 'mansardendach' || building.roofForm === 'pultdach') && building.eavesHeightM > 0 && building.eavesHeightM < building.heightM - 0.3
-  // Pultdach: Die hohe Seite endet an der höchsten Dachkante (Gebäudehöhe). Der oberste Belag liegt dort mindestens auf dieser Kante, damit das Geländer
-  // (1 m) sie um 1 m überragt; sonst gilt Traufe + BELAG_UEBER_RINNE_M.
-  const obererBelagZielU = building.roofForm === 'pultdach' ? Math.max(building.eavesHeightM + BELAG_UEBER_RINNE_M, building.heightM) : building.eavesHeightM + BELAG_UEBER_RINNE_M
+  // Pultdach (bekannte oder unbekannte niedrige Seite): Belag mindestens BELAG_UNTER_DACHKANTE_PULT_M unter der Dachkante; höchste Wand = First. Alle anderen geneigten Dächer: wie bisher.
+  const pultNeu = rinneRegelUmriss && building.roofForm === 'pultdach'
+  const obererBelagZielU = pultNeu ? building.heightM - BELAG_UNTER_DACHKANTE_PULT_M : building.eavesHeightM + BELAG_UEBER_RINNE_M
   const hoeheBisRinne = (h: number): number => {
     if (!rinneRegelUmriss || !system) return h
     const r = system.rasterHoeheM
@@ -2568,7 +2582,43 @@ function generiereUmrissModell(
     const r = system?.rasterHoeheM ?? 2
     return rasterU + Math.max(1, Math.floor((building.eavesHeightM + BELAG_UEBER_RINNE_M - rasterU) / r + 1e-6)) * r
   }
-  const kanteHoehe = (idx: number): number => kHoehe
+  // Pultdach mit bekannter niedriger Seite: Die Kanten der niedrigen Seite enden an der Rinne, die der hohen Seite an der First-Kante,
+  // Seitenkanten steigen dazwischen (Mittelwert). Außennormale: front = +z, back = −z, right = +x, left = −x.
+  const pultNiedrigU = pultNeu ? gebaeude.geruestOptionen?.pultNiedrigeSeite : undefined
+  // Dachkante an der Wand: tiefster Punkt der Dachebene über der Kante (Dachmodell, lib/cad/dach-modell.ts); ohne bekannte Seite überall die Traufe (vorsichtig)
+  const dachModellU = dachModellAus(building.roofForm, building.eavesHeightM, building.heightM, pultNiedrigU ?? null, umriss)
+  const pultKanteZiel = (idx: number): number => dachkanteAnWand(dachModellU, kanten[idx].von, kanten[idx].bis).tiefsteM - BELAG_UNTER_DACHKANTE_PULT_M
+  const pultKanteHoehe = (idx: number): number => {
+    const r = system?.rasterHoeheM ?? 2
+    const n = Math.max(1, Math.floor((pultKanteZiel(idx) - rasterU) / r + 1e-6))
+    return Math.min(building.heightM, rasterU + n * r)
+  }
+  // Seitenwände eines Pultdachs, über denen die Dachkante steigt: das Gerüst steigt in Stufen mit (jedes Feld höchstens bis 1 m unter seine niedrigste Dachkante)
+  const pultSteigt = (idx: number): boolean => {
+    if (!pultNeu || !pultNiedrigU || (kHoehe && kHoehe[idx] < building.heightM - 1e-6)) return false
+    const d = dachkanteAnWand(dachModellU, kanten[idx].von, kanten[idx].bis)
+    return d.hoechsteM - d.tiefsteM > 0.3
+  }
+  const pultKanteHoeheMax = (idx: number): number => {
+    const r = system?.rasterHoeheM ?? 2
+    const d = dachkanteAnWand(dachModellU, kanten[idx].von, kanten[idx].bis)
+    const n = Math.max(1, Math.floor((d.hoechsteM - BELAG_UNTER_DACHKANTE_PULT_M - rasterU) / r + 1e-6))
+    return Math.min(building.heightM, rasterU + n * r)
+  }
+  /** Lagen eines Feldes auf einer steigenden Pultwand: oberster Belag höchstens bis 1 m unter die niedrigste Dachkante im Feld, nie unter die Lagen der niedrigen Dachkante */
+  const pultFeldLagen = (k: (typeof kanten)[number], von: number, bis: number): number => {
+    const r = system?.rasterHoeheM ?? 2
+    let tiefste = Infinity
+    for (let q = 0; q <= 6; q++) {
+      const sm = Math.max(0, Math.min(k.laengeM, von + ((bis - von) * q) / 6))
+      tiefste = Math.min(tiefste, dachHoeheAn(dachModellU, k.von.x + k.u[0] * sm, k.von.z + k.u[1] * sm))
+    }
+    const nDach = Math.floor((tiefste - BELAG_UNTER_DACHKANTE_PULT_M - rasterU) / r + 1e-6)
+    const nBasis = Math.max(1, Math.floor((pultKanteZiel(k.index) - rasterU) / r + 1e-6))
+    return Math.min(kanteLagen(k.index), Math.max(nBasis, nDach))
+  }
+  // Pultdach: Kanten ohne eigene Höhe – auch die, die nach den bestätigten Geschossen bis zur Gebäudehöhe reichen – folgen der Dachkante ihrer Seite; Rücksprünge (niedrigere Kanten) behalten ihre Geschosshöhe
+  const kanteHoehe = (idx: number): number => pultNeu && (!kHoehe || kHoehe[idx] >= building.heightM - 1e-6) ? (pultSteigt(idx) ? pultKanteHoeheMax(idx) : pultKanteHoehe(idx)) : kHoehe
     ? (kHoeheAusGiebel
       ? (kHoehe[idx] >= building.heightM - 1e-6 ? building.heightM : Math.min(building.heightM, traufeBisRinne()))
       : (kHoehe[idx] >= building.heightM - 1e-6 ? hoeheBisRinne(kHoehe[idx]) : kHoehe[idx]))
@@ -2636,7 +2686,8 @@ function generiereUmrissModell(
 
   const bAussenU = scaffoldWidthM - 0.075
   // Der zentrierte Umriss liegt in Szenen-Koordinaten (Rückseite bei z = −0,5): die Geländefläche steht über der Boxmitte in Gebäude-Koordinaten
-  const gfRoh = system ? gelaendeHoeheFn({ ...gebaeude, lengthM: building.lengthM, widthM: building.widthM, umriss: undefined, sections: undefined } as BuildingParams) : null
+  const gfRoh = system ? (gebaeude.gelaendeUeberschreibung ?? gelaendeHoeheFn({ ...gebaeude, lengthM: building.lengthM, widthM: building.widthM, umriss: undefined, sections: undefined } as BuildingParams)) : null
+  const gfVersatzZ = gebaeude.gelaendeUeberschreibung ? 0 : building.widthM / 2 + GEBAEUDE_SZENEN_VERSATZ_M
   // Ragt das Untergeschoss (Garage) über das Erdgeschoss hinaus, steht das Gerüst dort auf dessen Dach (±0,00), nicht auf dem Gelände darunter
   const ugFlaeche = building.untergeschossKoerper && building.untergeschossKoerper.length >= 3 ? building.untergeschossKoerper : null
   const imUg = (x: number, z: number): boolean => {
@@ -2648,7 +2699,7 @@ function generiereUmrissModell(
     }
     return drin
   }
-  const gfU: ((x: number, z: number) => number) | null = gfRoh ? (x, z) => { const h = gfRoh(x, z + building.widthM / 2 + GEBAEUDE_SZENEN_VERSATZ_M); return imUg(x, z) ? Math.max(h, 0) : h } : null
+  const gfU: ((x: number, z: number) => number) | null = gfRoh ? (x, z) => { const h = gfRoh(x, z + gfVersatzZ); return imUg(x, z) ? Math.max(h, 0) : h } : null
   if (gfU) {
     let mn = Infinity
     kanten.forEach((k, ki) => {
@@ -2663,15 +2714,16 @@ function generiereUmrissModell(
   }
   if (!hangU) { const h = hangIgnoriert(gebaeude.geruestOptionen); if (h) warnings.push(h) }
   rasterU = hangU
-  if (hangU && system && rinneRegelUmriss) {
-    const ok = obererBelagZielU
+  if (hangU && system && (rinneRegelUmriss || gebaeude.belagObergrenzeM !== undefined)) {
+    // Pultdach: das Raster richtet sich nach der niedrigen Dachkante (Traufe): dort endet der oberste Belag genau 1 m darunter; die hohe Seite steigt nicht über dieses Raster hinaus
+    const ok = gebaeude.belagObergrenzeM !== undefined ? gebaeude.belagObergrenzeM : pultNeu ? building.eavesHeightM - BELAG_UNTER_DACHKANTE_PULT_M : obererBelagZielU
     const n0 = Math.max(1, Math.ceil((ok - hangU) / system.rasterHoeheM - 1e-6))
     rasterU = Math.round((ok - n0 * system.rasterHoeheM) * 100) / 100
   }
 
   const levelCalc = system ? calculateLevels((giebelAktiv ? building.heightM : hoeheBisRinne(building.heightM)) - rasterU, system, rasterU, giebelAktiv ? giebelD : 0) : { levels: 1, levelHeightM: 2.0, levelsData: [{ index: 0, bottomY: 0, topY: 2.0 }] }
   if (giebelAktiv && system) warnings.push({ type: 'info', code: 'OBERSTER_BELAG_RINNE', message: `Satteldach: An den Traufseiten endet das Gerüst an der Rinne (Traufe ${building.eavesHeightM.toFixed(2).replace('.', ',')} m), an den Giebelseiten treppt das Gerüst Feld für Feld mit dem Dach ab: der oberste Belag bleibt je Feld mindestens ${giebelD.toFixed(2).replace('.', ',')} m unter der Dachlinie, höchstens bis unter den First (${building.heightM.toFixed(2).replace('.', ',')} m).` })
-  if (rinneRegelUmriss && system && hoeheBisRinne(building.heightM) < building.heightM - 0.01) warnings.push({ type: 'info', code: 'OBERSTER_BELAG_RINNE', message: `Geneigtes Dach: Das Gerüst endet an der Rinne (Traufe ${building.eavesHeightM.toFixed(2).replace('.', ',')} m), der oberste Belag liegt ${building.roofForm === 'pultdach' ? 'mindestens auf der höchsten Dachkante' : `höchstens ${BELAG_UEBER_RINNE_M.toFixed(2).replace('.', ',')} m über der Traufe`}.` })
+  if (rinneRegelUmriss && system && hoeheBisRinne(building.heightM) < building.heightM - 0.01) warnings.push({ type: 'info', code: 'OBERSTER_BELAG_RINNE', message: `Geneigtes Dach: Das Gerüst endet an der Rinne (Traufe ${building.eavesHeightM.toFixed(2).replace('.', ',')} m), der oberste Belag liegt ${building.roofForm === 'pultdach' ? `mindestens ${BELAG_UNTER_DACHKANTE_PULT_M.toFixed(2).replace('.', ',')} m unter der jeweiligen Dachkante (Traufe bzw. First)` : `höchstens ${BELAG_UEBER_RINNE_M.toFixed(2).replace('.', ',')} m über der Traufe`}.` })
 
   // Feldstränge je Kante (Länge = Abstand der beiden Gerüst-Eckpunkte entlang der Kante)
   const straenge = kanten.map((k, i) => {
@@ -2698,10 +2750,15 @@ function generiereUmrissModell(
     aktive.forEach((s) => {
       const div = divs.get(s.k.index)!
       let cum = 0
-      if (kHoehe && ld.index >= kanteLagen(s.k.index)) return
+      if ((kHoehe || pultNeu) && ld.index >= kanteLagen(s.k.index)) return
       div.distribution.forEach((fl, fi) => {
         const t = cum + fl / 2
         cum += fl
+        // Pultdach (steigende Seitenwand): Lagen je Feld folgen der Dachkante in Stufen; Lage 0 bleibt immer
+        if (pultSteigt(s.k.index)) {
+          const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1]
+          if (ld.index >= pultFeldLagen(s.k, off + cum - fl, off + cum)) return
+        }
         // Giebel: Lagen je Feld folgen der Dachlinie (Abtreppung); Lage 0 bleibt immer
         if (giebelAktiv && giebelKanteIdx(s.k.index)) {
           const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1] // Lage des Strangbeginns auf der Kante (negativ = vor der Wand)
@@ -2759,6 +2816,31 @@ function generiereUmrissModell(
     warnings.push({ type: 'info', code: 'UMRISS_HANG_ABGETREPPT', message: `Hang im Umriss-Modus: Der Gerüstfuß treppt je Feld entlang der Kanten ab (tiefster Punkt ${hangU.toFixed(2).replace('.', ',')} m). Fußausgleich: ${stielTxt || 'nur Fußspindel'}.${s80 ? ` ${s80} Fuß(e) mit verstärkter Fußspindel 80.` : ''} Nach Layher-Standardlängen; vor Ort prüfen.` })
   }
 
+  // Höhenübersicht je Kante (Pultdach mit bekannter Dachlinie): Dachkante, oberster Belag und Lagen – damit sich jede Wand ohne Nachmessen prüfen lässt
+  if (system && pultNeu && levels.length > 0) {
+    const zeilen: string[] = []
+    for (const k of kanten) {
+      const obenM = Math.max(...levels.filter((lv) => lv.fields.some((f) => f.kante === k.index)).map((lv) => lv.topY), -Infinity)
+      if (!Number.isFinite(obenM)) continue
+      const lagenN = levels.filter((lv) => lv.fields.some((f) => f.kante === k.index)).length
+      const dk = dachkanteAnWand(dachModellU, k.von, k.bis)
+      const f2 = (v: number) => v.toFixed(2).replace('.', ',')
+      let belagTxt = `oberster Belag ${f2(obenM)} m (${f2(dk.tiefsteM - obenM)} m darunter)`
+      if (pultSteigt(k.index)) {
+        const jeFeld = new Map<string, number>()
+        for (const lv of levels) for (const f of lv.fields) if (f.kante === k.index) { const key = `${f.positionX}:${f.positionZ}`; jeFeld.set(key, Math.max(jeFeld.get(key) ?? -Infinity, lv.topY)) }
+        const tops = [...jeFeld.values()]
+        const tMin = Math.min(...tops), tMax = Math.max(...tops)
+        // Steigt das Dach über die Wand weniger als eine Lage, bleibt der Belag überall gleich hoch: kein Stufentext, sondern der Abstand am tiefen und am hohen Ende
+        belagTxt = tMax - tMin < 0.01
+          ? `oberster Belag ${f2(tMax)} m (${f2(dk.tiefsteM - tMax)} m unter dem tiefen, ${f2(dk.hoechsteM - tMax)} m unter dem hohen Ende der Dachkante)`
+          : `oberster Belag in Stufen von ${f2(tMin)} bis ${f2(tMax)} m`
+      }
+      zeilen.push(`Kante ${k.index + 1} (${f2(k.laengeM)} m): Dachkante ${f2(dk.tiefsteM)}${dk.hoechsteM - dk.tiefsteM > 0.01 ? `–${f2(dk.hoechsteM)}` : ''} m, ${belagTxt}, ${lagenN} Lage${lagenN === 1 ? '' : 'n'}`)
+    }
+    if (zeilen.length) warnings.push({ type: 'info', code: 'HOEHEN_JE_KANTE', message: `Höhen je Kante (über ±0,00): ${zeilen.join('; ')}.` })
+  }
+
   // Eckpunkte für den Eckbelag (nur wenn beide Nachbarkanten ein Gerüst haben)
   const aktiveIdx = new Set(aktive.map((s) => s.k.index))
   const umrissEckenModell: UmrissGeruestEcke[] = ecken
@@ -2783,6 +2865,10 @@ function generiereUmrissModell(
           const t = cum + fl / 2
           cum += fl
           if (f % 2 !== 0) return
+          if (pultSteigt(s.k.index)) {
+            const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1]
+            if (yAnchor > rasterU + pultFeldLagen(s.k, off + cum - fl, off + cum) * levelCalc.levelHeightM + 1e-6) return
+          }
           if (giebelAktiv && giebelKanteIdx(s.k.index)) {
             const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1]
             if (yAnchor > rasterU + giebelFeldLagen(s.k, off + cum - fl, off + cum) * levelCalc.levelHeightM + 1e-6) return
@@ -2814,6 +2900,15 @@ function generiereUmrissModell(
     for (const fl of divs.get(idx)!.distribution) { sum += fl * giebelFeldLagen(sg.k, off + cum, off + cum + fl) * levelCalc.levelHeightM; cum += fl }
     return sum / Math.max(0.01, sg.laenge) * sg.k.laengeM
   }
+  // Gebaute Fläche an steigenden Pultwänden: Summe der Felder × ihre gestuften Lagen
+  const pultGebaut = (idx: number): number => {
+    const sg = aktive.find((x) => x.k.index === idx)
+    if (!sg || !system) return 0
+    const off = (sg.start.x - sg.k.von.x) * sg.k.u[0] + (sg.start.z - sg.k.von.z) * sg.k.u[1]
+    let cum = 0, sum = 0
+    for (const fl of divs.get(idx)!.distribution) { sum += fl * pultFeldLagen(sg.k, off + cum, off + cum + fl) * levelCalc.levelHeightM; cum += fl }
+    return sum / Math.max(0.01, sg.laenge) * sg.k.laengeM
+  }
   const modell: CADModel = {
     building,
     system,
@@ -2825,7 +2920,7 @@ function generiereUmrissModell(
     totalHeightM: building.heightM,
     // Fläche je Kante: Länge × Höhe dieser Kante (Traufseite bis Traufe, Giebel bis First, Anbau bis eigene Höhe); ohne Höhen je Kante überall die Gebäudehöhe
     totalAreaM2: kanten.filter((k) => aktiveIdx.has(k.index)).reduce((sum, k) => sum + k.laengeM * flaechenHoehe(k.index), 0),
-    gebauteFlaecheM2: kanten.filter((k) => aktiveIdx.has(k.index)).reduce((sum, k) => sum + (giebelAktiv && giebelKanteIdx(k.index) ? Math.max(k.laengeM * flaechenHoehe(k.index), giebelGebaut(k.index)) : k.laengeM * Math.max(flaechenHoehe(k.index), kHoehe ? kanteLagen(k.index) * levelCalc.levelHeightM : levelCalc.levels * levelCalc.levelHeightM)), 0),
+    gebauteFlaecheM2: kanten.filter((k) => aktiveIdx.has(k.index)).reduce((sum, k) => sum + (pultSteigt(k.index) ? pultGebaut(k.index) : giebelAktiv && giebelKanteIdx(k.index) ? Math.max(k.laengeM * flaechenHoehe(k.index), giebelGebaut(k.index)) : k.laengeM * Math.max(flaechenHoehe(k.index), kHoehe ? kanteLagen(k.index) * levelCalc.levelHeightM : levelCalc.levels * levelCalc.levelHeightM)), 0),
     fieldCount: unten.length,
     levelCount: hangU ? jeLage.size : levelCalc.levels,
     warnings,
@@ -2834,7 +2929,104 @@ function generiereUmrissModell(
     fassadenAbschnitte,
   }
   const mitKomponenten: CADModel = { ...modell, components3D: generateScaffoldComponents(modell) }
-  return fuegeOberbauHinzu(mitKomponenten, geschossKoerper, gebaeude, system, scaffoldWidthM, abstandM, teile)
+  const mitOberbau = fuegeOberbauHinzu(mitKomponenten, geschossKoerper, gebaeude, system, scaffoldWidthM, abstandM, teile)
+  return fuegeKellerRingHinzu(mitOberbau, building.untergeschossKoerper ?? null, gfRoh ? (x, z) => gfRoh(x, z + gfVersatzZ) : null, gebaeude, system, scaffoldWidthM, abstandM, teile)
+}
+
+/**
+ * Zweiter Ring um den Keller-/Garagenblock, der über das Erdgeschoss hinausragt: Das Hauptgerüst steht dort auf dem Dach des Blocks (±0,00);
+ * der Ring führt von dem Gelände neben dem Block bis zu dessen Oberkante (Annahme: ±0,00, wie die Aufstandsfläche des Hauptgerüsts). Nur die Außenkanten des Blocks,
+ * die nicht an der Wand des Erdgeschosses liegen. Wände des Blocks unter dem Erdgeschoss erreicht schon das Hauptgerüst.
+ */
+function fuegeKellerRingHinzu(
+  modell: CADModel,
+  ugSzene: { x: number; z: number }[] | null,
+  gelaendeSzene: ((x: number, z: number) => number) | null,
+  gebaeude: BuildingParams,
+  system: GeruestSystem | null,
+  scaffoldWidthM: number,
+  abstandM: number,
+  teile: (laengeM: number) => { distribution: number[]; fields: number; fieldLengthM: number }
+): CADModel {
+  if (!system || !ugSzene || ugSzene.length < 3 || !gelaendeSzene || !modell.building.umriss || modell.building.umriss.length < 3) return modell
+  const haupt = modell.building.umriss
+  // Kanten des Blocks, die ein Stück an der Wand des Erdgeschosses entlanglaufen und dann darüber hinaus, werden an der Stelle geteilt, an der sie die Wand verlassen
+  // „Außerhalb“ = nicht im Erdgeschoss-Grundriss und mehr als 0,3 m von dessen Wand entfernt. Kanten des Blocks, die innerhalb des Grundrisses liegen (Innenhöfe, zurückgesetzte Wände), sind nicht außen zugänglich.
+  const imGrundriss = (x: number, z: number): boolean => {
+    let drin = false
+    for (let i = 0, j = haupt.length - 1; i < haupt.length; j = i++) {
+      const a = haupt[i], b = haupt[j]
+      if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) drin = !drin
+    }
+    return drin
+  }
+  const ausserhalbHaupt = (x: number, z: number): boolean => !imGrundriss(x, z) && abstandZumUmrissM(x, z, haupt) > 0.3
+  const roh = normalisiereUmriss(ugSzene)
+  const geteilt: { x: number; z: number }[] = []
+  for (let i = 0; i < roh.length; i++) {
+    const a = roh[i], b = roh[(i + 1) % roh.length]
+    geteilt.push(a)
+    const len = Math.hypot(b.x - a.x, b.z - a.z)
+    const schritte = Math.max(1, Math.ceil(len / 0.05))
+    let vorher = ausserhalbHaupt(a.x, a.z)
+    for (let q = 1; q < schritte; q++) {
+      const px = a.x + ((b.x - a.x) * q) / schritte, pz = a.z + ((b.z - a.z) * q) / schritte
+      const jetzt = ausserhalbHaupt(px, pz)
+      if (jetzt !== vorher) geteilt.push({ x: Math.round(px * 100) / 100, z: Math.round(pz * 100) / 100 })
+      vorher = jetzt
+    }
+  }
+  const uNorm = normalisiereUmriss(geteilt)
+  const uKanten = umrissKanten(uNorm)
+  const aussen = uKanten.filter((k) => ausserhalbHaupt((k.von.x + k.bis.x) / 2, (k.von.z + k.bis.z) / 2))
+  if (aussen.length === 0 || aussen.length === uKanten.length) return modell
+  // Der Block steht nur dort über dem Gelände, wo das Gelände unter seiner Oberkante (±0,00) liegt
+  const tb = zentriereUmriss(uNorm)[0]
+  const dx = -(tb.x - uNorm[0].x), dz = -(tb.z - uNorm[0].z)
+  const mitte = aussen.map((k) => gelaendeSzene((k.von.x + k.bis.x) / 2, (k.von.z + k.bis.z) / 2))
+  if (!mitte.some((h) => Number.isFinite(h) && h < -0.3)) return modell
+  const sub: BuildingParams = {
+    ...gebaeude,
+    umriss: uNorm,
+    roofForm: 'flachdach',
+    fassadenGeschosse: undefined,
+    geschossKoerper: undefined,
+    untergeschoss: undefined,
+    untergeschossKoerper: undefined,
+    planTerrassen: undefined,
+    terrassen: undefined,
+    planOeffnungen: undefined,
+    geruestOptionen: { treppe: false },
+    umrissKantenHoeheM: undefined,
+    geruestNurKanten: aussen.map((k) => k.index),
+    // Oberkante des Blocks ist ±0,00: der oberste Belag des Rings liegt wie bei der Rinne höchstens BELAG_UEBER_RINNE_M darüber (Geländer des Belags schützt an der Dachkante)
+    heightM: BELAG_UEBER_RINNE_M,
+    eavesHeightM: BELAG_UEBER_RINNE_M,
+    roofHeightM: 0,
+    belagObergrenzeM: BELAG_UEBER_RINNE_M,
+    // Gelände in den Szenen-Koordinaten des Hauptmodells: Werte der Hauptmodell-Fläche, hier ohne die Dachfläche des Blocks
+    gelaendeUeberschreibung: (x, z) => gelaendeSzene(x + dx, z + dz),
+  }
+  const teil = generiereUmrissModell(sub, system, scaffoldWidthM, abstandM, [], teile)
+  if (teil.components3D.length === 0) return modell
+  const nL = modell.levels.length
+  const pf = (id?: string) => (id ? `ub-${id}` : id)
+  const comps = teil.components3D.map((c) => ({ ...c, id: `ub-${c.id}`, fieldId: pf(c.fieldId), levelId: pf(c.levelId), position: [c.position[0] + dx, c.position[1], c.position[2] + dz] as [number, number, number] }))
+  const felder = teil.fields.map((f) => ({ ...f, id: `ub-${f.id}`, positionX: f.positionX + dx, positionZ: f.positionZ + dz, levelIndex: f.levelIndex + nL, kante: f.kante !== undefined ? f.kante + 2000 : f.kante }))
+  const lagen = teil.levels.map((l) => ({ ...l, id: `ub-${l.id}`, index: l.index + nL, fields: felder.filter((f) => f.levelIndex === l.index + nL) }))
+  const warnings = [...modell.warnings, ...teil.warnings.filter((w) => w.code === 'HANG_AUSGLEICH_FEHLT'), { type: 'info' as const, code: 'KELLER_RING', message: `Keller-/Garagenblock: Das Hauptgerüst steht auf dem Dach des Blocks. Zusätzlich läuft ein zweiter Ring um ${aussen.length} Außenwand/Außenwände des Blocks vom Gelände bis zur Oberkante des Blocks (Annahme ±0,00, wie die Aufstandsfläche des Hauptgerüsts). Verbindung, Verankerung und Absturzsicherung an der Dachkante bitte vor Ort und in der Statik prüfen.` }]
+  return {
+    ...modell,
+    fields: [...modell.fields, ...felder],
+    levels: [...modell.levels, ...lagen],
+    anchors: [...modell.anchors, ...teil.anchors.map((a) => ({ ...a, id: `ub-${a.id}`, positionX: a.positionX + dx, positionZ: a.positionZ + dz }))],
+    components3D: [...modell.components3D, ...comps],
+    totalAreaM2: modell.totalAreaM2 + teil.totalAreaM2,
+    gebauteFlaecheM2: (modell.gebauteFlaecheM2 ?? modell.totalAreaM2) + (teil.gebauteFlaecheM2 ?? teil.totalAreaM2),
+    fieldCount: modell.fieldCount + teil.fieldCount,
+    levelCount: modell.levelCount + lagen.filter((l) => l.fields.length > 0).length,
+    warnings,
+  }
 }
 
 /** Abstand eines Punktes zum Linienzug des Umrisses (m). */

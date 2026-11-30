@@ -16,6 +16,8 @@ import { vereinigeGeschosse } from '@/lib/cad/geschoss-umriss'
 import { figurenZuDxf, type ZPunkt } from '@/lib/cad/dxf-zeichnen'
 import { GERUEST_SYSTEME } from '@/lib/calculations/geruest-systeme'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
+import { useSchwaerzung } from '@/components/cad/SchwaerzDialog'
+import { schwaerzbar } from '@/lib/cad/plan-schwaerzen-render'
 import { KIRCHE_STANDARD, kircheUebernehmen, pruefeKircheMasse, type KircheMasse } from '@/lib/cad/kirche-vorlage'
 import { quaderAusObj, quaderAusStl, masseAusQuader, dreieckeAusObj, dreieckeAusStl, draufsichtDreiecke, obenAusObjKopf, type Quader, type Einheit, type Achse, EINHEIT_FAKTOR } from '@/lib/cad/modell-import'
 import { merkeModell, ladeGemerktesModell, vergissModell, nwdZwischenspeicher } from '@/lib/cad/modell-speicher'
@@ -31,9 +33,10 @@ import type { BauwerkAusPlaenen } from '@/lib/cad/bauwerk-aus-plaenen'
 import type { GeschossHoehenVorschlag } from '@/lib/cad/geschoss-hoehen-aus-plan'
 import { pruefePlanImport, formatHinweis, type Pruefbericht } from '@/lib/cad/datenqualitaet'
 import GelaendeEbenenPanel from '@/components/cad/GelaendeEbenenPanel'
-import { bestaetigungAus, darfUebernehmen, type Bestaetigung } from '@/lib/cad/gebaeude-bestaetigung'
+import { bestaetigungAus, darfUebernehmen, zeilenNachGruppe, type Bestaetigung } from '@/lib/cad/gebaeude-bestaetigung'
 import { parseGelaendeLinie, formatGelaendeLinie } from '@/lib/calculations/gelaende'
-import { oeffnungenFuerModell, vorbautenFuerModell } from '@/lib/cad/plan-oeffnungen-modell'
+import { oeffnungenFuerModell, vorbautenFuerModell, seiteVonKante, seiteVonHimmelsrichtung } from '@/lib/cad/plan-oeffnungen-modell'
+import { grenzHinweis } from '@/lib/cad/grundgrenze-aus-plan'
 import { gelaendeOptionenAusPlan } from '@/lib/cad/gelaende-optionen-aus-plan'
 import { umrissBox } from '@/lib/calculations/cad-umriss'
 import { leseDxfUmriss, mitHoehen, DXF_FORM_NAME, type DxfUmrissErgebnis } from '@/lib/cad/dxf-umriss'
@@ -82,6 +85,8 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     return () => clearTimeout(t)
   }, [reiterWunsch?.n, reiterWunsch?.ziel])
   const [analyseLaeuft, setAnalyseLaeuft] = useState(false)
+  // Pläne und Fotos gehen nur geschwärzt (ohne Personendaten) hoch; das Original wird nur lokal gelesen
+  const { schwaerzen, dialog: schwaerzDialog } = useSchwaerzung()
   const [profilFehler, setProfilFehler] = useState<Partial<Record<'front' | 'back' | 'left' | 'right', boolean>>>({})
   const [analyseHinweis, setAnalyseHinweis] = useState<string | null>(null)
   // Aus dem Plan gelesenes Gebäude wartet auf Bestätigung; das Gerüst ändert sich erst nach „Übernehmen“
@@ -369,7 +374,15 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     setAnalyseLaeuft(true)
     try {
       const hochgeladenListe = []
-      for (const d of alleDateien) hochgeladenListe.push(await uploadVertragsdokument(d, 'cad-uploads', 'plaene'))
+      for (const d of alleDateien) {
+        let zuLaden: File[] = [d]
+        if (schwaerzbar(d)) {
+          const geschwaerzt = await schwaerzen(d)
+          if (!geschwaerzt) { setAnalyseHinweis('Abgebrochen: Es wurde nichts hochgeladen. Pläne gehen nur nach dem Schwärzen der Personendaten an die KI.'); return }
+          zuLaden = geschwaerzt
+        }
+        for (const f of zuLaden) hochgeladenListe.push(await uploadVertragsdokument(f, 'cad-uploads', 'plaene'))
+      }
       const res = await fetch('/api/cad/analyze-plan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ files: hochgeladenListe.map((h) => ({ storage_path: h.storage_path, file_type: h.file_type })) }),
@@ -483,6 +496,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
               const planOe = ueber.flatMap((g) => (g.oeffnungenPlan ?? []).map((q) => ({ ebene: g.ebene, ...q })))
               if (planOe.length) patch.planOeffnungen = planOe
               if (pl.terrassen?.length) { patch.planTerrassen = pl.terrassen; aus.push('Terrassen') }
+              if (pl.grundgrenzeLinienM?.length) { patch.planGrundgrenze = pl.grundgrenzeLinienM; aus.push('Grundgrenze') }
               const kg = pl.geschosse.filter((g) => g.ebene < 0 && g.umriss && g.umriss.length >= 3).sort((a, b) => b.ebene - a.ebene)[0]
               if (kg?.umriss) { patch.untergeschoss = kg.umriss; aus.push('Untergeschoss') }
               aus.push('Fenster/Türen')
@@ -510,9 +524,15 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                 }
               }
               // Gelände (Eckkoten, Geländelinien je Ansicht, Pultdach-Traufseite) → Gerüst-Optionen; Regeln und Vorrang siehe gelaende-optionen-aus-plan.ts
+              // Grundgrenze laut Legende des Plans: Abstand jeder Fassade zur Grenze, Warnung wo das Gerüst auf dem Nachbargrund stünde
+              if (pl.grundgrenze && vorne) oeffnungenHinweis += grenzHinweis(pl.grundgrenze, (k) => seiteVonKante(k, vorne))
               const gel = gelaendeOptionenAusPlan(pl, vorne, building.geruestOptionen, patch.roofForm ?? building.roofForm)
               if (gel.geruestOptionen) patch.geruestOptionen = gel.geruestOptionen
               oeffnungenHinweis += gel.hinweis
+            }
+            // Im Umriss-Modus gilt die absolute Lage der Kanten (Plan unten = vorne), nicht die gewählte Vorderseite des Rechteck-Modells
+            if (haupt?.umriss?.length && pl.pultNiedrigeRichtung && (patch.roofForm ?? building.roofForm) === 'pultdach') {
+              patch.geruestOptionen = { ...(patch.geruestOptionen ?? building.geruestOptionen ?? {}), pultNiedrigeSeite: seiteVonHimmelsrichtung(pl.pultNiedrigeRichtung, 'unten') }
             }
             if (haupt?.umriss?.length) {
               const weitere = pl.geschosse.filter((g) => g.ebene >= 0 && g.ebene !== pl.hauptEbene && g.umriss?.length).length
@@ -556,7 +576,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
           delete neuesGebaeude.umrissKantenHoeheM
         }
         // Fenster/Türen aus einem früheren Plan nicht an den neuen hängen
-        for (const f of ['tueren', 'fensterFest', 'vorbauten', 'planOeffnungen', 'planTerrassen', 'untergeschoss'] as const) if (vorherigeAutoFelder.includes(f) && !(f in patch)) delete neuesGebaeude[f]
+        for (const f of ['tueren', 'fensterFest', 'vorbauten', 'planOeffnungen', 'planTerrassen', 'planGrundgrenze', 'untergeschoss'] as const) if (vorherigeAutoFelder.includes(f) && !(f in patch)) delete neuesGebaeude[f]
         if (planBericht) {
           // Erst zeigen, dann übernehmen: nichts am Gerüst ändern, bis die Person bestätigt
           setPlanWartet({ gebaeude: neuesGebaeude, bestaetigung: bestaetigungAus(planBericht), haken: false, vorherFelder: vorherFelderMerken })
@@ -689,6 +709,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   }, [registriereZeichner])
   return (
     <div className='h-full flex flex-col bg-white border-r border-black/5'>
+      {schwaerzDialog}
       <div className='p-4 border-b border-black/5'>
         <h2 className='font-semibold text-[#1d1d1f]'>CAD Planung</h2>
         <p className='text-xs text-[#86868b] mt-0.5'>Gebäude & Gerüst definieren</p>
@@ -943,18 +964,23 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
             {planWartet && (
               <div id='cad-import-wartet' className='rounded-xl border-2 border-[#0071e3]/40 bg-white p-3 space-y-2 text-[11px]' data-testid='gebaeude-bestaetigung'>
                 <div className='font-semibold text-[#1d1d1f]'>Gebäude aus dem Plan prüfen</div>
-                <table className='w-full'>
-                  <tbody>
-                    {planWartet.bestaetigung.zeilen.map((z, i) => (
-                      <tr key={i} className='border-t border-black/5'>
-                        <td className='py-0.5 pr-2'>{z.bezeichnung}</td>
-                        <td className='py-0.5 pr-2 font-medium'>{z.anzeige}</td>
-                        <td className='py-0.5 pr-2 text-[#6e6e73]'>{z.quelle}</td>
-                        <td className='py-0.5'><span className={z.ampel === 'gruen' ? 'text-green-600' : z.ampel === 'gelb' ? 'text-amber-600' : 'text-red-600'}>●</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                {zeilenNachGruppe(planWartet.bestaetigung.zeilen).map((g) => (
+                  <div key={g.titel} data-testid='plan-gruppe'>
+                    <div className='font-semibold text-[#1d1d1f] mt-1'>{g.titel}</div>
+                    <table className='w-full'>
+                      <tbody>
+                        {g.zeilen.map((z, i) => (
+                          <tr key={i} className='border-t border-black/5'>
+                            <td className='py-0.5 pr-2'>{z.bezeichnung}</td>
+                            <td className='py-0.5 pr-2 font-medium'>{z.anzeige}</td>
+                            <td className='py-0.5 pr-2 text-[#6e6e73]'>{z.quelle}</td>
+                            <td className='py-0.5'><span className={z.ampel === 'gruen' ? 'text-green-600' : z.ampel === 'gelb' ? 'text-amber-600' : 'text-red-600'}>●</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
                 {planWartet.bestaetigung.befunde.length > 0 && (
                   <ul className='list-disc pl-4 text-amber-800'>{planWartet.bestaetigung.befunde.map((b, i) => <li key={i}>{b}</li>)}</ul>
                 )}
@@ -1169,7 +1195,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
             <div><label className='block text-xs font-medium text-[#424245] mb-1'>Traufenhöhe (m)</label><input type='number' step='0.01' value={building.eavesHeightM} onChange={(e) => update('eavesHeightM', parseFloat(e.target.value))} className='w-full px-3 py-2 border rounded-xl text-sm' /></div>
             <div><label className='block text-xs font-medium text-[#424245] mb-1'>Dachhöhe (m)</label><input type='number' step='0.01' value={building.roofHeightM} onChange={(e) => update('roofHeightM', parseFloat(e.target.value))} className='w-full px-3 py-2 border rounded-xl text-sm' /></div>
             <div><label className='block text-xs font-medium text-[#424245] mb-1'>Dachform</label><select value={building.roofForm} onChange={(e) => update('roofForm', e.target.value)} className='w-full px-3 py-2 border rounded-xl text-sm'><option value='flachdach'>Flachdach</option><option value='satteldach'>Satteldach</option><option value='walmdach'>Walmdach</option><option value='pultdach'>Pultdach</option><option value='mansardendach'>Mansardendach</option><option value='kein'>Kein Dach</option></select></div>
-            {building.roofForm === 'pultdach' && !(building.sections && building.sections.length >= 1) && !building.umriss && (
+            {building.roofForm === 'pultdach' && !(building.sections && building.sections.length >= 1) && (
               <div className='col-span-2'>
                 <label className='block text-xs font-medium text-[#424245] mb-1'>Pultdach: Seite mit der niedrigen Traufe</label>
                 <select

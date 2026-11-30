@@ -186,6 +186,30 @@ export function rundUmriss(durchmesserM: number, kanten: number): UmrissPunkt[] 
   return normalisiereUmriss(Array.from({ length: n }, (_, i) => ({ x: r + r * Math.cos((2 * Math.PI * i) / n), z: r + r * Math.sin((2 * Math.PI * i) / n) })))
 }
 
+export const VORNRUND_MIN_KANTEN = 3
+export const VORNRUND_MAX_KANTEN = 30
+
+const vornRundKanten = (kanten: number) => Math.min(VORNRUND_MAX_KANTEN, Math.max(VORNRUND_MIN_KANTEN, Math.round(Number.isFinite(kanten) ? kanten : 8)))
+
+/**
+ * Gebäude mit halbrunder Vorderseite (größtes z = vorn): Rechteck `breiteM` × `geradeTiefeM`, davor ein Halbkreis mit dem Durchmesser `breiteM`,
+ * als Kantenzug aus `kanten` Sehnen. Wie bei `rundUmriss` eine Näherung: Das Gerüst läuft in geraden Feldern von Kante zu Kante.
+ * Reihenfolge der Kanten: Rückseite, rechte Seite, Bogen, linke Seite (danach normalisiert).
+ */
+export function vornRundUmriss(breiteM: number, geradeTiefeM: number, kanten: number): UmrissPunkt[] {
+  const b = Number.isFinite(breiteM) && breiteM > 0 ? breiteM : 8
+  const g = Number.isFinite(geradeTiefeM) && geradeTiefeM > 0 ? geradeTiefeM : 6
+  const n = vornRundKanten(kanten)
+  const r = b / 2
+  const bogen = Array.from({ length: n - 1 }, (_, i) => ({ x: r + r * Math.cos(((i + 1) * Math.PI) / n), z: g + r * Math.sin(((i + 1) * Math.PI) / n) }))
+  return normalisiereUmriss([{ x: 0, z: 0 }, { x: b, z: 0 }, { x: b, z: g }, ...bogen, { x: 0, z: g }])
+}
+
+/** Länge einer Sehne im Bogen von `vornRundUmriss` in m. */
+export function vornRundKantenLaengeM(breiteM: number, kanten: number): number {
+  return breiteM * Math.sin(Math.PI / (2 * vornRundKanten(kanten)))
+}
+
 /** Länge einer Kante des Näherungs-Vielecks aus `rundUmriss` in m. */
 export function rundKantenLaengeM(durchmesserM: number, kanten: number): number {
   const n = Math.min(UMRISS_MAX_PUNKTE, Math.max(6, Math.round(kanten)))

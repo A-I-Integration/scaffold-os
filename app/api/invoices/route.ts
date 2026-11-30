@@ -1,5 +1,5 @@
 import { bereinigeIds, pruefeRegieAuswahl, ordneRegieZu, gibRegieFrei, uebertrageRegie } from '@/lib/regiebericht-abrechnung';
-import { normalisiereZwischenaufmasse } from '@/lib/zwischenaufmass';
+import { normalisiereZwischenaufmasse, abschnittVon } from '@/lib/zwischenaufmass';
 import { vorhaltungZuordnen, vorhaltungFehlerText } from '@/lib/vorhaltung-zuordnung-server';
 import { pruefeVorhaltungBezug, istVorhaltungsRechnung } from '@/lib/vorhaltung';
 import { aufmassStand, pruefeAufmassBezug, freiePositionenMitAufmassName } from '@/lib/aufmass-integritaet';
@@ -232,6 +232,8 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
     // body.aufmass = { za_id, stand }: die Rechnungspositionen müssen genau der noch offenen Differenz entsprechen.
     // Freie Positionen ohne Bezug, die wie aufgemessene Positionen heißen, brauchen eine dokumentierte Begründung (siehe Abweichungen).
     let aufmassPlan: { zaId: string; roh: unknown } | null = null;
+    // Bauabschnitt kommt NUR aus dem Zwischenaufmaß (nie aus dem Browser): so kann keine Rechnung einem fremden Abschnitt zugeordnet werden
+    let bauabschnitt = '';
     let aufmassRes: { zaId: string; token: string } | null = null;
     let aufmassNr: string | null = null;
     let projektZaRoh: unknown = undefined;
@@ -255,6 +257,13 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
       const pr = pruefeAufmassBezug({ rohListe: projektZaRoh, zaId, stand, positionen: positionen as any, rechnungsart: String(invoice_type) });
       if (!pr.ok) return NextResponse.json({ success: false, code: pr.fehler.code, error: pr.fehler.text }, { status: 409 });
       aufmassPlan = { zaId, roh: pr.roh };
+      bauabschnitt = abschnittVon(pr.za);
+      if (bauabschnitt) {
+        // Ohne die Datenbank-Spalte würde die Teilschlussrechnung wie eine Schlussrechnung für den ganzen Auftrag zählen: lieber nichts anlegen
+        let spalteDa = false;
+        try { spalteDa = (await fetch(`${url}/rest/v1/invoices?select=bauabschnitt&limit=1`, { headers })).ok; } catch { spalteDa = false; }
+        if (!spalteDa) return NextResponse.json({ success: false, code: 'BAUABSCHNITT_MIGRATION', error: 'Für Bauabschnitte fehlt eine Datenbank-Migration (supabase/phase-bauabschnitt-rechnung.sql). Die Rechnung wurde NICHT angelegt.' }, { status: 503 });
+      }
       aufmassNr = 'ZA-' + String(pr.za.nr).padStart(2, '0');
     }
 
@@ -280,7 +289,7 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
       try {
         const [pRes, iRes, cRes2] = await Promise.all([
           fetch(`${url}/rest/v1/projects?id=eq.${project_id}&select=data`, { headers }),
-          fetch(`${url}/rest/v1/invoices?project_id=eq.${project_id}&select=id,invoice_number,invoice_type,status,net_amount,invoice_date,positions`, { headers }),
+          fetch(`${url}/rest/v1/invoices?project_id=eq.${project_id}&select=*`, { headers }),
           fetch(`${url}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=calc_crane_day`, { headers }),
         ]);
         if (pRes.ok && iRes.ok) {
@@ -294,6 +303,7 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
           abweichungen = pruefeAbrechnung({
             art: resolvedArtFuerPruefung(invoice_type), netto: netRounded, auftragswert: positionen.length > 0 && positionen.every((p: any) => p.art === 'miete') ? 0 : angebot > 0 || bestaetigt > 0 ? Math.round((angebot + bestaetigt) * 100) / 100 : 0,
             nachtraegeOffen: offen, bestehende, ersetzteId: replace_invoice_id || null, rechnungsdatum: invoice_date || new Date().toISOString().slice(0, 10),
+            bauabschnitt,
           });
         }
         if (!body.vorhaltung && projektDatenRoh?.vorhaltung?.aktiv === true && positionen.some((p: any) => p?.art === 'miete')) {
@@ -532,6 +542,14 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
           }
         }
       } catch { kopfWarnung = 'Gerüstnummer, Leistungsdatum oder Steuerangaben konnten nicht gespeichert werden.'; }
+    }
+
+    // Bauabschnitt an der Rechnung vermerken (Teilschlussrechnung bzw. Abschlag je Abschnitt). Ohne den Vermerk würde die Prüfung sie falsch einordnen.
+    if (bauabschnitt && rows[0]?.id) {
+      try {
+        const br = await fetch(`${url}/rest/v1/invoices?id=eq.${rows[0].id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ bauabschnitt }) });
+        if (br.ok) { const bj = await br.json(); if (bj?.[0]) rows[0] = bj[0]; } else kopfWarnung = (kopfWarnung ? kopfWarnung + ' ' : '') + `Der Bauabschnitt „${bauabschnitt}“ konnte an der Rechnung nicht vermerkt werden. Bitte beim Support melden, bevor weitere Rechnungen zu diesem Auftrag erstellt werden.`;
+      } catch { kopfWarnung = (kopfWarnung ? kopfWarnung + ' ' : '') + `Der Bauabschnitt „${bauabschnitt}“ konnte an der Rechnung nicht vermerkt werden.`; }
     }
 
     // Die Zuordnung ist bereits atomar mit der Rechnung erfolgt (siehe oben); hier nur noch der Verlauf.
