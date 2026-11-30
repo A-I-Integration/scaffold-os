@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pruefeZaehlAntwort, bauePositionsVorschlaege, addiereVorschlaege } from '../ki-zaehlen'
+import { pruefeZaehlAntwort, bauePositionsVorschlaege, addiereVorschlaege, baueKatalogZeilen } from '../ki-zaehlen'
 
 const P = [{ id: 'a', mengeVorOrt: 40 }, { id: 'b', mengeVorOrt: 10 }, { id: 'c', mengeVorOrt: 5 }]
 describe('Zählantwort bereinigen', () => {
@@ -27,4 +27,15 @@ describe('Vorschläge je Position', () => {
     expect(s1).toEqual({ a: 30, b: 0, c: 0 })
     expect(addiereVorschlaege(s1, e2, P)).toEqual({ a: 40, b: 0, c: 2 })
   })
+})
+
+describe('baueKatalogZeilen', () => {
+  const e = { zaehlung: [{ nr: 1, anzahl: 10, sicherheit: 'hoch' as const }, { nr: 2, anzahl: 4, sicherheit: 'niedrig' as const }, { nr: 3, anzahl: null, sicherheit: 'niedrig' as const }, { nr: 4, anzahl: 0, sicherheit: 'hoch' as const }, { nr: 9, anzahl: 3, sicherheit: 'hoch' as const }], hinweis: null }
+  it('nur erkannte Artikel mit Anzahl ≥ 1 und gültiger Nummer; niedrige Sicherheit nicht vorausgewählt', () => {
+    expect(baueKatalogZeilen(e, ['a', 'b', 'c', 'd'])).toEqual([
+      { inventory_id: 'a', menge: 10, sicherheit: 'hoch', einbuchen: true },
+      { inventory_id: 'b', menge: 4, sicherheit: 'niedrig', einbuchen: false },
+    ])
+  })
+  it('nichts erkannt → leer', () => expect(baueKatalogZeilen({ zaehlung: [], hinweis: null }, ['a'])).toEqual([]))
 })

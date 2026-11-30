@@ -49,3 +49,16 @@ export function addiereVorschlaege(bisher: Record<string, number>, neu: Vorschla
   }
   return aus
 }
+
+export interface KatalogZeile { inventory_id: string; menge: number; sicherheit: Sicherheit; einbuchen: boolean }
+
+/** Freies Foto gegen den Artikelstamm: nur erkannte Artikel (Anzahl ≥ 1). Vorausgewählt wird nur, was die KI mit „hoch“ oder „mittel“ sieht; „niedrig“ muss der Mitarbeiter selbst anhaken. */
+export function baueKatalogZeilen(e: ZaehlErgebnis, artikelIds: string[]): KatalogZeile[] {
+  const aus: KatalogZeile[] = []
+  for (const z of e.zaehlung) {
+    const id = artikelIds[z.nr - 1]
+    if (!id || z.anzahl === null || z.anzahl < 1) continue
+    aus.push({ inventory_id: id, menge: z.anzahl, sicherheit: z.sicherheit, einbuchen: z.sicherheit !== 'niedrig' })
+  }
+  return aus
+}

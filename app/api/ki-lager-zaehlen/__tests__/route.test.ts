@@ -36,4 +36,12 @@ describe('ki-lager-zaehlen', () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 }))
     expect((await call({ bild: BILD, artikel: ART })).status).toBe(502)
   })
+  it('Katalog-Modus: erlaubt mehr als 60 Artikel und fragt nach erkannten Artikeln', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ zaehlung: [{ nr: 70, anzahl: 10, sicherheit: 'hoch' }], hinweis: null }) } }] }), { status: 200 }))
+    const viele = Array.from({ length: 100 }, (_, i) => ({ name: `Artikel ${i + 1}` }))
+    const r = await call({ bild: BILD, artikel: viele, modus: 'katalog' })
+    const j = await r.json()
+    expect(j.zaehlung).toEqual([{ nr: 70, anzahl: 10, sicherheit: 'hoch' }])
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content[0].text).toContain('Erkenne, welche Artikel')
+  })
 })

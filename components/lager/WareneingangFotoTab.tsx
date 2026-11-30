@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { verkleinereBild } from '@/lib/bild-verkleinern';
 import KameraAufnahme from '@/components/lager/KameraAufnahme';
+import RuecklaufFotoPanel from '@/components/lager/RuecklaufFotoPanel';
 import type { RuecklaufBaustelle } from '@/lib/lager-baustellen';
 import { baueWareneingang, type ArtikelKurz, type ArtikelTreffer, type GelesenePosition } from '@/lib/ki-lager';
 
@@ -82,18 +83,21 @@ export default function WareneingangFotoTab({ onGebucht, baustellen = [], onRuec
       </div>
 
       {modus === 'rueck' && (
-        <div className="bg-white border rounded-2xl p-4 space-y-3" data-testid="rueck-modus">
-          <h3 className="text-base font-semibold text-gray-900">Material von der Baustelle zurück ins Lager</h3>
-          <p className="text-sm text-gray-600">1. Baustelle wählen. 2. Foto aufnehmen oder hochladen. 3. Die KI zählt, was sie sieht. 4. Du prüfst die Zahlen und bestätigst. Erst dann geht das Material zurück ins Lager. Die KI bucht nie selbst.</p>
-          {baustellen.length === 0 ? <p className="text-sm text-gray-500">Auf keiner Baustelle ist Material gebucht, es gibt nichts zurückzunehmen.</p> : (
-            <ul className="space-y-2">
-              {baustellen.map((b) => (
-                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 p-3">
-                  <span className="text-sm"><strong>{b.name}</strong> <span className="text-gray-500">· {b.positionen} Artikel, {b.stueck} Stück vor Ort</span></span>
-                  <button type="button" onClick={() => onRuecklauf?.(b.id, b.name)} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-[#0071e3] text-white hover:bg-[#0077ed]" data-testid={`rueck-${b.id}`}>📷 Foto machen und prüfen</button>
-                </li>
-              ))}
-            </ul>
+        <div className="space-y-4" data-testid="rueck-modus">
+          <RuecklaufFotoPanel artikel={artikel} orte={orte} onGebucht={onGebucht} />
+          {baustellen.length > 0 && (
+            <div className="bg-white border rounded-2xl p-4 space-y-3">
+              <h3 className="text-base font-semibold text-gray-900">Oder von einer bestimmten Baustelle abbuchen</h3>
+              <p className="text-sm text-gray-600">Wenn das Material auf einer Baustelle gebucht ist, wählst du sie hier. Dann sinkt auch der Baustellenbestand, und die KI zählt nur die Artikel dieser Baustelle.</p>
+              <ul className="space-y-2">
+                {baustellen.map((b) => (
+                  <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 p-3">
+                    <span className="text-sm"><strong>{b.name}</strong> <span className="text-gray-500">· {b.positionen} Artikel, {b.stueck} Stück vor Ort</span></span>
+                    <button type="button" onClick={() => onRuecklauf?.(b.id, b.name)} className="px-3 py-1.5 rounded-lg text-sm font-medium border border-gray-300 hover:bg-gray-50" data-testid={`rueck-${b.id}`}>📷 Foto machen und prüfen</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
       )}
