@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { makerZuGebaeude, pruefeMakerEingabe, makerGewicht, makerGrundriss, makerVorlage, makerKantenIndex, MAKER_VORLAGEN, type MakerEingabe } from '../maker'
+import { makerZuGebaeude, pruefeMakerEingabe, makerGewicht, makerGrundriss, makerVorlage, makerKantenIndex, makerFormGrundriss, MAKER_VORLAGEN, MAKER_RUND_START, MAKER_VORNRUND_START, type MakerEingabe } from '../maker'
 import { generateCADModel } from '@/lib/calculations/cad-engine'
 import { STANDARD_SYSTEM_ID, findeSystem } from '@/lib/calculations/geruest-systeme'
 import { normalisiereUmriss, umrissKanten, umrissFlaecheSigned } from '@/lib/calculations/cad-umriss'
@@ -118,5 +118,49 @@ describe('Gerüst-Maker: Prüfung', () => {
   })
   it('Gewicht: Positionen ohne Gewicht zählen nicht mit', () => {
     expect(makerGewicht([{ quantity: 2, weightKg: 10 }, { quantity: 5, weightKg: 0 }])).toEqual({ kg: 20, ohneGewicht: 1 })
+  })
+})
+
+describe('Gerüst-Maker: rund und vorn rund', () => {
+  const rund: MakerEingabe = { ...basis, form: 'rund', rund: { ...MAKER_RUND_START } }
+  const vorn: MakerEingabe = { ...basis, form: 'vornrund', vornrund: { ...MAKER_VORNRUND_START, geruest: { ...MAKER_VORNRUND_START.geruest } } }
+  it('Rund: gültig, Modell mit Feldern rundum, Gebäudemaße = Durchmesser', () => {
+    expect(pruefeMakerEingabe(rund)).toEqual([])
+    const g = makerZuGebaeude(rund)
+    expect(g.lengthM).toBeCloseTo(10, 5); expect(g.widthM).toBeCloseTo(10, 5)
+    expect(modell(rund).fieldCount).toBeGreaterThanOrEqual(12)
+  })
+  it('Rund: mehr Kanten → mehr Felder; Durchmesser und Kanten werden geprüft', () => {
+    const wenig = modell({ ...rund, rund: { durchmesserM: 10, kanten: 8 } }).fieldCount
+    const viel = modell({ ...rund, rund: { durchmesserM: 10, kanten: 24 } }).fieldCount
+    expect(viel).toBeGreaterThan(wenig)
+    expect(pruefeMakerEingabe({ ...rund, rund: { durchmesserM: 1, kanten: 12 } }).length).toBe(1)
+    expect(pruefeMakerEingabe({ ...rund, rund: { durchmesserM: 10, kanten: 4 } }).length).toBe(1)
+  })
+  it('Vorn rund: gültig; Kanten sind Rückseite, rechts, Bogen, links; Maße Breite × (gerade + Radius)', () => {
+    expect(pruefeMakerEingabe(vorn)).toEqual([])
+    const fg = makerFormGrundriss(vorn)!
+    expect(fg.punkte.length).toBe(11)
+    const zaehl = (g: string) => fg.gruppen.filter((x) => x === g).length
+    expect([zaehl('rueck'), zaehl('rechts'), zaehl('links'), zaehl('bogen')]).toEqual([1, 1, 1, 8])
+    const g = makerZuGebaeude(vorn)
+    expect(g.lengthM).toBeCloseTo(8, 5); expect(g.widthM).toBeCloseTo(10, 5)
+  })
+  it('Vorn rund: nur Bogen eingerüstet → weniger Felder als rundum; keine Seite → Meldung', () => {
+    const nurBogen: MakerEingabe = { ...vorn, vornrund: { ...vorn.vornrund!, geruest: { bogen: true, rueck: false, links: false, rechts: false } } }
+    expect(modell(nurBogen).fieldCount).toBeGreaterThan(0)
+    expect(modell(nurBogen).fieldCount).toBeLessThan(modell(vorn).fieldCount)
+    expect(pruefeMakerEingabe({ ...vorn, vornrund: { ...vorn.vornrund!, geruest: { bogen: false, rueck: false, links: false, rechts: false } } }).length).toBe(1)
+  })
+  it('Vorn rund: Gerüst nur am Bogen steht vorn (größtes z), nicht hinten', () => {
+    const nurBogen: MakerEingabe = { ...vorn, vornrund: { ...vorn.vornrund!, geruest: { bogen: true, rueck: false, links: false, rechts: false } } }
+    const m = modell(nurBogen)
+    const zs = m.components3D.filter((c) => c.type === 'frame').map((c) => c.position[2])
+    const alle = modell(vorn).components3D.filter((c) => c.type === 'frame').map((c) => c.position[2])
+    expect(Math.min(...zs)).toBeGreaterThan(Math.min(...alle) + 3)
+  })
+  it('Vorn rund: Treppe und Höhe wie beim eckigen Gebäude', () => {
+    expect(modell({ ...vorn, hoeheM: 8 }).levelCount).toBe(4)
+    expect(modell(vorn).components3D.some((c) => c.type === 'stair')).toBe(true)
   })
 })

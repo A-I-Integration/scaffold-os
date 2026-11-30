@@ -284,3 +284,22 @@ describe('rundUmriss (rundes Gebäude als Vieleck)', () => {
     expect(m.warnings.some((w) => w.code === 'UMRISS_KANTE_ZU_KURZ')).toBe(false)
   })
 })
+
+describe('vornRundUmriss (Vorderseite halbrund)', () => {
+  it('Eckpunkte, Fläche (Rechteck + Halbkreis-Vieleck), Vorderseite bei größtem z, gültig', async () => {
+    const { vornRundUmriss, vornRundKantenLaengeM, pruefeUmriss, umrissFlaecheSigned, umrissBox } = await import('../cad-umriss')
+    const u = vornRundUmriss(8, 6, 8)
+    expect(u.length).toBe(11) // 4 Rechteckpunkte + 7 Bogenpunkte
+    expect(pruefeUmriss(u)).toEqual([])
+    expect(umrissBox(u).widthM).toBeCloseTo(10, 5)
+    expect(umrissBox(u).lengthM).toBeCloseTo(8, 5)
+    // Fläche: Rechteck 48 + Halbkreis-Vieleck (n/2·r²·sin(π/n)·… = r²·n·sin(π/n)/2 mit r=4, n=8)
+    expect(Math.abs(umrissFlaecheSigned(u))).toBeCloseTo(48 + (16 * 8 * Math.sin(Math.PI / 8)) / 2, 1)
+    expect(vornRundKantenLaengeM(8, 8)).toBeCloseTo(2 * 4 * Math.sin(Math.PI / 16), 8)
+  })
+  it('Kantenzahl wird begrenzt (3 bis 30)', async () => {
+    const { vornRundUmriss } = await import('../cad-umriss')
+    expect(vornRundUmriss(8, 6, 1).length).toBe(3 + 3)
+    expect(vornRundUmriss(8, 6, 99).length).toBe(3 + 30)
+  })
+})

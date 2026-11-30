@@ -7,7 +7,8 @@ import { wendeLagerAn, type LagerZeile } from '@/lib/calculations/cad-lager'
 import MakerAngebot from '@/components/cad/MakerAngebot'
 import { GERUEST_SYSTEME, findeSystem, STANDARD_SYSTEM_ID } from '@/lib/calculations/geruest-systeme'
 import { erzeugeAufbauSchritte } from '@/lib/geruest/aufbau-schritte'
-import { makerGewicht, makerGrundriss, makerVorlage, makerZuGebaeude, pruefeMakerEingabe, MAKER_MAX_WAENDE, MAKER_VORLAGEN, type MakerEingabe, type MakerVorlageId } from '@/lib/geruest/maker'
+import { makerFormGrundriss, makerGewicht, makerGrundriss, makerVorlage, makerZuGebaeude, pruefeMakerEingabe, MAKER_MAX_WAENDE, MAKER_VORLAGEN, type MakerEingabe, type MakerForm, type MakerVorlageId } from '@/lib/geruest/maker'
+import { rundKantenLaengeM, vornRundKantenLaengeM } from '@/lib/calculations/cad-umriss'
 import { bildZuordnung, ladeBildIndex } from '@/lib/export/artikelbilder'
 
 const Scaffold3D = dynamic(() => import('@/components/cad/Scaffold3D'), { ssr: false, loading: () => <div className='w-full h-full flex items-center justify-center text-sm text-[#86868b]'>3D wird geladen…</div> })
@@ -29,6 +30,13 @@ const zahl = (t: string) => { const n = Number(t.replace(',', '.')); return t.tr
 export default function GeruestMakerSeite() {
   const [systemId, setSystemId] = useState(STANDARD_SYSTEM_ID)
   const [waende, setWaende] = useState<ZeileWand[]>(() => zeilenAus(makerVorlage('rechteck')))
+  const [form, setForm] = useState<MakerForm>('eckig')
+  const [rundD, setRundD] = useState('10')
+  const [rundK, setRundK] = useState('12')
+  const [vornB, setVornB] = useState('8')
+  const [vornG, setVornG] = useState('6')
+  const [vornK, setVornK] = useState('8')
+  const [vornGeruest, setVornGeruest] = useState({ bogen: true, rueck: true, links: true, rechts: true })
   const [hoehe, setHoehe] = useState('6')
   const [breite, setBreite] = useState<number>(findeSystem(STANDARD_SYSTEM_ID)?.rahmenBreitenM[0] ?? 0.73)
   const [treppe, setTreppe] = useState(true)
@@ -45,8 +53,10 @@ export default function GeruestMakerSeite() {
   const breiteGueltig = breiten.some((b) => Math.abs(b - breite) < 1e-6) ? breite : (breiten[0] ?? breite)
 
   const eingabe: MakerEingabe = useMemo(() => ({
-    systemId, waende: waende.map((x) => ({ laengeM: zahl(x.laenge), ecke: x.ecke, geruest: x.geruest })), hoeheM: zahl(hoehe), breiteM: breiteGueltig, treppe,
-  }), [systemId, waende, hoehe, breiteGueltig, treppe])
+    systemId, form, waende: waende.map((x) => ({ laengeM: zahl(x.laenge), ecke: x.ecke, geruest: x.geruest })), hoeheM: zahl(hoehe), breiteM: breiteGueltig, treppe,
+    rund: { durchmesserM: zahl(rundD), kanten: zahl(rundK) },
+    vornrund: { breiteM: zahl(vornB), geradeM: zahl(vornG), kanten: zahl(vornK), geruest: vornGeruest },
+  }), [systemId, form, waende, rundD, rundK, vornB, vornG, vornK, vornGeruest, hoehe, breiteGueltig, treppe])
   const meldungen = useMemo(() => pruefeMakerEingabe(eingabe), [eingabe])
 
   const { model, fehler } = useMemo((): { model: CADModel | null; fehler: string | null } => {
@@ -88,7 +98,14 @@ export default function GeruestMakerSeite() {
   const neueWand = () => setWaende((cur) => (cur.length >= MAKER_MAX_WAENDE ? cur : [...cur, { laenge: '3', ecke: 'aussen', geruest: true }]))
   const entferneWand = (i: number) => setWaende((cur) => (cur.length <= 4 ? cur : cur.filter((_, j) => j !== i)))
   const nimmVorlage = (id: MakerVorlageId) => setWaende(zeilenAus(makerVorlage(id)))
-  const grundriss = useMemo(() => makerGrundriss(eingabe.waende.map((x) => ({ ...x, laengeM: Number.isFinite(x.laengeM) ? x.laengeM : 0 }))), [eingabe])
+  const grundriss = useMemo(() => {
+    if (form !== 'eckig') {
+      const fg = meldungen.length === 0 ? makerFormGrundriss(eingabe) : null
+      return { punkte: fg?.punkte ?? [], ende: fg?.punkte[0] ?? { x: 0, z: 0 }, flags: fg?.geruest ?? [] }
+    }
+    const g = makerGrundriss(eingabe.waende.map((x) => ({ ...x, laengeM: Number.isFinite(x.laengeM) ? x.laengeM : 0 })))
+    return { punkte: g.punkte, ende: g.ende, flags: eingabe.waende.map((x) => x.geruest) }
+  }, [eingabe, form, meldungen])
 
   const [laeuft, setLaeuft] = useState(false)
   const erzeugeAnleitung = useCallback(async () => {
@@ -111,7 +128,7 @@ export default function GeruestMakerSeite() {
   const pdf = useCallback(async () => {
     if (!erzeugt) return
     const { erzeugeAufbauplanPdf } = await import('@/lib/export/aufbauplan-pdf')
-    const daten = erzeugeAufbauplanPdf(schritte, bilder, { projektName: `Gerüst ${eingabe.waende.length} Seiten, ${de(eingabe.hoeheM, 1)} m hoch`, datum: new Date().toLocaleDateString('de-DE') })
+    const daten = erzeugeAufbauplanPdf(schritte, bilder, { projektName: `Gerüst ${form === 'rund' ? 'rund' : form === 'vornrund' ? 'vorn rund' : `${eingabe.waende.length} Seiten`}, ${de(eingabe.hoeheM, 1)} m hoch`, datum: new Date().toLocaleDateString('de-DE') })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([daten as BlobPart], { type: 'application/pdf' }))
     a.download = `Aufbauanleitung-${new Date().toISOString().split('T')[0]}.pdf`
@@ -155,10 +172,17 @@ export default function GeruestMakerSeite() {
           </div>
           <div>
             <h2 className='text-xs font-semibold uppercase tracking-wide text-[#424245]'>2 · Grundriss und Seiten</h2>
+            <div className='mt-2 flex gap-1' role='group' aria-label='Grundform'>
+              {([['eckig', 'Eckig'], ['rund', 'Rund'], ['vornrund', 'Vorn rund']] as [MakerForm, string][]).map(([id, l]) => (
+                <button key={id} type='button' aria-pressed={form === id} onClick={() => setForm(id)} className={`px-3 py-1.5 rounded-lg text-sm ${form === id ? 'bg-slate-800 text-white' : 'border'}`}>{l}</button>
+              ))}
+            </div>
+            <Skizze punkte={grundriss.punkte} ende={grundriss.ende} waende={grundriss.flags.map((geruest) => ({ geruest }))} />
+            {form === 'eckig' && (
+              <>
             <div className='mt-2 flex flex-wrap gap-1.5' role='group' aria-label='Grundriss-Vorlage'>
               {MAKER_VORLAGEN.map((v) => <button key={v.id} type='button' onClick={() => nimmVorlage(v.id)} className='px-2.5 py-1 rounded-lg border text-xs hover:bg-slate-50'>{v.label}</button>)}
             </div>
-            <Skizze punkte={grundriss.punkte} ende={grundriss.ende} waende={eingabe.waende} />
             <ul className='mt-2 space-y-1.5' aria-label='Seiten'>
               {waende.map((x, i) => (
                 <li key={i} className='grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-1.5 text-xs'>
@@ -174,6 +198,34 @@ export default function GeruestMakerSeite() {
             </ul>
             <button type='button' onClick={neueWand} disabled={waende.length >= MAKER_MAX_WAENDE} className='mt-2 px-3 py-1.5 rounded-lg border text-sm disabled:opacity-40'>+ Seite hinzufügen</button>
             <p className='text-[11px] text-[#86868b] mt-1'>Jede Seite biegt am Ende rechtwinklig ab. „Ecke innen“ ist eine einspringende Ecke (L-, U-, T-Form). Der Grundriss muss sich schließen; sonst nennt die Meldung unten, welche Länge passt.</p>
+                        </>
+            )}
+            {form === 'rund' && (
+              <div className='mt-2 space-y-2'>
+                <div className='grid grid-cols-2 gap-2'>
+                  <label className='text-xs text-[#6e6e73]'>Durchmesser (m)<input inputMode='decimal' aria-label='Durchmesser in Metern' className={feld} value={rundD} onChange={(e) => setRundD(e.target.value)} /></label>
+                  <label className='text-xs text-[#6e6e73]'>Kanten (6–60)<input inputMode='numeric' aria-label='Anzahl Kanten' className={feld} value={rundK} onChange={(e) => setRundK(e.target.value)} /></label>
+                </div>
+                <p className='text-[11px] text-[#86868b]'>Das runde Gebäude wird als Vieleck gerechnet{Number.isFinite(zahl(rundD)) && Number.isFinite(zahl(rundK)) && zahl(rundD) > 0 ? ` (Kantenlänge ca. ${de(rundKantenLaengeM(zahl(rundD), zahl(rundK)), 2)} m)` : ''}. Das Gerüst läuft in geraden Feldern von Kante zu Kante, eine Näherung der Rundung. Bogen-/Winkelverbindungen und Feldlängen nach der Aufbauanleitung deines Systems prüfen.</p>
+              </div>
+            )}
+            {form === 'vornrund' && (
+              <div className='mt-2 space-y-2'>
+                <div className='grid grid-cols-3 gap-2'>
+                  <label className='text-xs text-[#6e6e73]'>Breite (m)<input inputMode='decimal' aria-label='Breite in Metern' className={feld} value={vornB} onChange={(e) => setVornB(e.target.value)} /></label>
+                  <label className='text-xs text-[#6e6e73]'>Tiefe gerade (m)<input inputMode='decimal' aria-label='Tiefe des geraden Teils in Metern' className={feld} value={vornG} onChange={(e) => setVornG(e.target.value)} /></label>
+                  <label className='text-xs text-[#6e6e73]'>Kanten im Bogen<input inputMode='numeric' aria-label='Kanten im Bogen' className={feld} value={vornK} onChange={(e) => setVornK(e.target.value)} /></label>
+                </div>
+                <div className='grid grid-cols-2 gap-2 text-sm'>
+                  {([['bogen', 'Bogen vorn'], ['rueck', 'Rückseite'], ['links', 'Links'], ['rechts', 'Rechts']] as ['bogen' | 'rueck' | 'links' | 'rechts', string][]).map(([k, l]) => (
+                    <label key={k} className={`flex items-center gap-2 border rounded-lg px-3 py-1.5 cursor-pointer ${vornGeruest[k] ? 'bg-slate-800 text-white border-slate-800' : 'bg-white'}`}>
+                      <input type='checkbox' className='sr-only' checked={vornGeruest[k]} onChange={() => setVornGeruest((g) => ({ ...g, [k]: !g[k] }))} />{l}
+                    </label>
+                  ))}
+                </div>
+                <p className='text-[11px] text-[#86868b]'>Die Vorderseite ist ein Halbkreis aus geraden Kanten{Number.isFinite(zahl(vornB)) && Number.isFinite(zahl(vornK)) && zahl(vornB) > 0 ? ` (Kantenlänge ca. ${de(vornRundKantenLaengeM(zahl(vornB), zahl(vornK)), 2)} m)` : ''}. Das Gerüst läuft in geraden Feldern von Kante zu Kante, eine Näherung der Rundung. Bogen-/Winkelverbindungen und Feldlängen nach der Aufbauanleitung deines Systems prüfen.</p>
+              </div>
+            )}
           </div>
           <div>
             <h2 className='text-xs font-semibold uppercase tracking-wide text-[#424245]'>3 · Höhe</h2>
