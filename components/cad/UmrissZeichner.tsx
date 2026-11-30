@@ -13,6 +13,7 @@ import { oeffnungenFinden } from '@/lib/cad/oeffnungen-aus-plan'
 import { dachAusPlan, dachKotenAusPlan, pultdachNeigung } from '@/lib/cad/dachform-aus-plan'
 import { ladePlanQuelle, type PlanQuelle, type PlanSeite } from '@/lib/cad/plan-rendern'
 import { gelaendeAusPlan } from '@/lib/cad/gelaende-aus-plan'
+import { rundFigur, pruefeRundFigur, RUND_FIGUR_START, type RundFigurEingabe } from '@/lib/cad/rund-figur'
 import { aussenkonturMeter } from '@/lib/cad/wand-kontur'
 import type { VektorFlaeche } from '@/lib/cad/pdf-vektoren'
 
@@ -33,6 +34,7 @@ export default function UmrissZeichner({ planDatei, onUebernehmen, onGeschosse, 
   const [oberkanten, setOberkanten] = useState<Record<number, string>>({})
   const svgRef = useRef<SVGSVGElement>(null)
   const [figuren, setFiguren] = useState<ZPunkt[][]>([])
+  const [rund, setRund] = useState<{ art: RundFigurEingabe['art']; b: string; g: string; k: string }>({ art: 'rund', b: '10', g: '6', k: '12' })
   const [aktuell, setAktuell] = useState<ZPunkt[]>([])
   const [maus, setMaus] = useState<{ punkt: ZPunkt; art: FangArt } | null>(null)
   const [rasterM, setRasterM] = useState(0.5)
@@ -207,6 +209,14 @@ export default function UmrissZeichner({ planDatei, onUebernehmen, onGeschosse, 
     if (e) { setFehler(e); return }
     setFiguren((alt) => [...alt, f]); setAktuell([]); setFehler(null); setLaengeText('')
   }, [])
+
+  const rundEinfuegen = () => {
+    const num = (t: string) => Number(t.replace(',', '.'))
+    const e: RundFigurEingabe = { ...RUND_FIGUR_START, art: rund.art, breiteM: num(rund.b), geradeM: num(rund.g), kanten: Math.round(num(rund.k)) }
+    const f = pruefeRundFigur(e) ? null : rundFigur({ ...e, versatzX: figuren.length ? Math.max(...figuren.flat().map((q) => q.x)) + 2 : 0 })
+    if (!f) { setFehler(pruefeRundFigur(e)); return }
+    schliesse(f)
+  }
 
   const setzePunkt = (p: ZPunkt) => {
     setFehler(null)
@@ -422,6 +432,20 @@ export default function UmrissZeichner({ planDatei, onUebernehmen, onGeschosse, 
           )}
         </svg>
 
+        <div className='flex flex-wrap items-center gap-2 text-[11px]' aria-label='Rundform-Vorlage'>
+          <span className='text-[#86868b]'>Rundform:</span>
+          {(['rund', 'vornrund'] as const).map((a) => (
+            <button key={a} type='button' onClick={() => setRund({ ...rund, art: a, k: a === 'rund' ? '12' : '8' })}
+              className={`rounded-lg border px-2 py-1 ${rund.art === a ? 'border-[#0071e3] text-[#0071e3]' : 'border-black/10'}`}>{a === 'rund' ? 'Kreis' : 'Vorn rund'}</button>
+          ))}
+          <label className='flex items-center gap-1'>{rund.art === 'rund' ? 'Durchmesser (m)' : 'Breite (m)'}
+            <input inputMode='decimal' value={rund.b} onChange={(e) => setRund({ ...rund, b: e.target.value })} className='w-16 rounded-lg border border-black/10 px-2 py-1' /></label>
+          {rund.art === 'vornrund' && <label className='flex items-center gap-1'>Tiefe gerade (m)
+            <input inputMode='decimal' value={rund.g} onChange={(e) => setRund({ ...rund, g: e.target.value })} className='w-16 rounded-lg border border-black/10 px-2 py-1' /></label>}
+          <label className='flex items-center gap-1'>Kanten im Bogen
+            <input inputMode='numeric' value={rund.k} onChange={(e) => setRund({ ...rund, k: e.target.value })} className='w-14 rounded-lg border border-black/10 px-2 py-1' /></label>
+          <button type='button' onClick={rundEinfuegen} className='rounded-lg border border-black/10 px-2 py-1'>Einfügen</button>
+        </div>
         <div className='flex flex-wrap items-center gap-2 text-[11px]'>
           {aktuell.length > 0 && (
             <label className='flex items-center gap-1'>Nächste Kante (m){' '}
