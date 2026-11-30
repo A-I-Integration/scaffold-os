@@ -5,6 +5,7 @@ import type { BuildingParams } from '@/lib/calculations/cad-engine'
 import { baueMakerKalkulation, baueMakerProjektDaten } from '@/lib/geruest/maker-angebot'
 import { baueDirektAngebot } from '@/lib/ki-angebot-direkt'
 import { erzeugeAngebotPdf } from '@/lib/angebot-pdf'
+import type { GeladenesBild } from '@/lib/angebot-3d-ansicht'
 import { unterdeckung } from '@/lib/preis-pruefung'
 import type { KundenPreis } from '@/lib/kunden-preis'
 import type { MaterialItem } from '@/types/scaffold'
@@ -25,8 +26,10 @@ export default function MakerAngebot(props: {
   systemId: string
   systemName: string
   firma: any
+  /** liefert die aktuelle 3D-Ansicht für das Angebots-PDF (null, wenn nicht verfügbar) */
+  holeAnsicht?: () => GeladenesBild | null
 }) {
-  const { materials, flaecheM2, aufbauStunden, building, systemId, systemName, firma } = props
+  const { materials, flaecheM2, aufbauStunden, building, systemId, systemName, firma, holeAnsicht } = props
   const [kunden, setKunden] = useState<Kunde[]>([])
   const [ladeFehler, setLadeFehler] = useState(false)
   const [neu, setNeu] = useState(false)
@@ -94,7 +97,7 @@ export default function MakerAngebot(props: {
   }
 
   const baueAngebotPdf = (daten: any): string => {
-    const pdf = erzeugeAngebotPdf({ kiResult: kalk.ergebnis, s1: daten.step1, s2: daten.step2, s3: daten.step3, projektnummer: null, companyProfile: firma, preisModus: direkt.preisModus, anpassungen: direkt.anpassungen, ang: direkt.ang, cadAnsicht: null })
+    const pdf = erzeugeAngebotPdf({ kiResult: kalk.ergebnis, s1: daten.step1, s2: daten.step2, s3: daten.step3, projektnummer: null, companyProfile: firma, preisModus: direkt.preisModus, anpassungen: direkt.anpassungen, ang: direkt.ang, cadAnsicht: holeAnsicht?.() ?? null })
     if (!pdf) throw new Error('Das PDF konnte nicht erstellt werden.')
     return pdf
   }
