@@ -5,6 +5,8 @@ import dynamic from 'next/dynamic'
 import { generateCADModel, generateBillOfMaterials, calculateLogistics, type CADModel } from '@/lib/calculations/cad-engine'
 import { wendeLagerAn, type LagerZeile } from '@/lib/calculations/cad-lager'
 import MakerAngebot from '@/components/cad/MakerAngebot'
+import { ansichtVerkleinern } from '@/lib/cad/ansicht-verkleinern'
+import type { GeladenesBild } from '@/lib/angebot-3d-ansicht'
 import { GERUEST_SYSTEME, findeSystem, STANDARD_SYSTEM_ID } from '@/lib/calculations/geruest-systeme'
 import { erzeugeAufbauSchritte } from '@/lib/geruest/aufbau-schritte'
 import { makerFormGrundriss, makerGewicht, makerGrundriss, makerVorlage, makerZuGebaeude, pruefeMakerEingabe, MAKER_MAX_WAENDE, MAKER_VORLAGEN, type MakerEingabe, type MakerForm, type MakerVorlageId } from '@/lib/geruest/maker'
@@ -106,6 +108,13 @@ export default function GeruestMakerSeite() {
     const g = makerGrundriss(eingabe.waende.map((x) => ({ ...x, laengeM: Number.isFinite(x.laengeM) ? x.laengeM : 0 })))
     return { punkte: g.punkte, ende: g.ende, flags: eingabe.waende.map((x) => x.geruest) }
   }, [eingabe, form, meldungen])
+
+  // 3D-Ansicht (ganzes Gerüst) für das Angebots-PDF, verkleinert auf höchstens 1400 px Breite
+  const holeAnsicht = useCallback((): GeladenesBild | null => {
+    const c = canvasRef.current
+    if (!c || c.width < 10 || c.height < 10) return null
+    try { return ansichtVerkleinern(c, 1400) } catch { return null }
+  }, [])
 
   const [laeuft, setLaeuft] = useState(false)
   const erzeugeAnleitung = useCallback(async () => {
@@ -316,7 +325,7 @@ export default function GeruestMakerSeite() {
       </div>
       {model && gebaeude && (
         <div className='mt-4'>
-          <MakerAngebot materials={materials} flaecheM2={model.totalAreaM2} aufbauStunden={aufbauStunden} building={gebaeude} systemId={systemId} systemName={`${system?.hersteller ?? ''} ${system?.systemName ?? ''}`.trim()} firma={firma} />
+          <MakerAngebot materials={materials} flaecheM2={model.totalAreaM2} aufbauStunden={aufbauStunden} building={gebaeude} systemId={systemId} systemName={`${system?.hersteller ?? ''} ${system?.systemName ?? ''}`.trim()} firma={firma} holeAnsicht={holeAnsicht} />
         </div>
       )}
     </main>
