@@ -40,10 +40,10 @@ export async function POST(req: NextRequest) {
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
     const model = process.env.KI_VISION_MODEL || 'mistral-small-2506'
 
-    const prompt = `Auf dem Foto liegt zurückgebrachtes Gerüstmaterial (Stangen, Rahmen, Beläge, Diagonalen, Geländer usw.). ${katalog ? 'Erkenne, welche Artikel der folgenden nummerierten Artikelliste auf dem Foto zu sehen sind, und zähle die Stück je Artikel' : 'Zähle, wie viele Stück von jedem Artikel der folgenden nummerierten Liste du auf dem Foto SIEHST'}:
+    const prompt = `Auf dem Foto liegt zurückgebrachtes Gerüstmaterial (Stangen, Rahmen, Beläge, Diagonalen, Geländer usw.). ${katalog ? 'Erkenne, welche Arten (ohne Längenangabe) der folgenden nummerierten Liste auf dem Foto zu sehen sind, und zähle die Stück je Art. Längen und Maße kannst du auf dem Foto nicht zuverlässig unterscheiden, nenne sie nicht' : 'Zähle, wie viele Stück von jedem Artikel der folgenden nummerierten Liste du auf dem Foto SIEHST'}:
 ${namen.map((n, i) => `${i + 1}. ${n}`).join('\n')}
 Antworte AUSSCHLIESSLICH als JSON: {"zaehlung": [{"nr": <Nummer>, "anzahl": <ganze Zahl oder null>, "sicherheit": "hoch" | "mittel" | "niedrig"}], "hinweis": "<kurz, z. B. Foto unscharf oder Stapel verdeckt, sonst null>"}
-Regeln: Nur Artikel aus der Liste, kein anderer Artikel. Zähle nur, was sichtbar ist, schätze nichts Verdecktes dazu. Ist ein Artikel nicht zu sehen oder nicht sicher zu unterscheiden: anzahl null. Stapel, bei denen du nicht einzeln zählen kannst: sicherheit "niedrig". Kein Text außerhalb des JSON.`
+Regeln: Nur Artikel aus der Liste, kein anderer Artikel. Zähle nur, was sichtbar ist, schätze nichts Verdecktes dazu. Ist ein Artikel nicht zu sehen oder nicht sicher zu unterscheiden: anzahl null. Stapel, bei denen du nicht einzeln zählen kannst: sicherheit "niedrig". Rate nicht: Nenne eine Art nur, wenn du sie eindeutig erkennst, und nicht „je 1 Stück“ von vielen Arten. Gestapelte oder gebündelte Teile: sicherheit "niedrig". Kein Text außerhalb des JSON.`
 
     const kiRes = await kiFetchMitRetry(`${baseUrl}/chat/completions`, {
       method: 'POST',

@@ -1,13 +1,14 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { verkleinereBild } from '@/lib/bild-verkleinern';
 import KameraAufnahme from '@/components/lager/KameraAufnahme';
-import { baueKatalogZeilen, type KatalogZeile } from '@/lib/ki-zaehlen';
+import { baueTypZeilen, gruppiereTypen } from '@/lib/ki-zaehlen';
 import { baueWareneingang, type ArtikelKurz } from '@/lib/ki-lager';
 
 interface Ort { id: string; schluessel: string; name: string }
-interface Zeile extends KatalogZeile { menge_text: string }
+// typ: von der KI erkannte Art (ohne Länge); ids: passende Artikel. inventory_id bleibt leer, bis der Mitarbeiter die Länge wählt.
+interface Zeile { typ: string | null; ids: string[]; inventory_id: string; menge_text: string; sicherheit: 'hoch' | 'mittel' | 'niedrig'; einbuchen: boolean }
 const inputCls = 'w-full px-2 py-1.5 border rounded-lg text-sm';
 
 // Foto machen → KI erkennt Artikel und Stückzahl aus dem Artikelstamm → Mitarbeiter prüft und bestätigt → Buchung ins Lager.
@@ -21,7 +22,7 @@ export default function RuecklaufFotoPanel({ artikel, orte, onGebucht }: { artik
   const [bucht, setBucht] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const datei = useRef<HTMLInputElement>(null);
-  const name = (id: string) => artikel.find((a) => a.id === id)?.name ?? 'Artikel';
+  const gruppen = useMemo(() => gruppiereTypen(artikel), [artikel]);
 
   const waehle = async (f: File | undefined) => {
     if (!f) return;
@@ -30,12 +31,13 @@ export default function RuecklaufFotoPanel({ artikel, orte, onGebucht }: { artik
       if (artikel.length === 0) throw new Error('Der Artikelstamm ist noch nicht geladen oder leer.');
       const b = await verkleinereBild(f);
       setBild(b);
-      const r = await fetch('/api/ki-lager-zaehlen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bild: b, modus: 'katalog', artikel: artikel.map((a) => ({ name: a.sku ? `${a.name} (${a.sku})` : a.name })) }) });
+      const r = await fetch('/api/ki-lager-zaehlen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bild: b, modus: 'katalog', artikel: gruppen.map((g) => ({ name: g.typ })) }) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || 'Auswertung fehlgeschlagen.');
-      const z = baueKatalogZeilen({ zaehlung: j.zaehlung, hinweis: j.hinweis }, artikel.map((a) => a.id));
+      const z = baueTypZeilen({ zaehlung: j.zaehlung, hinweis: j.hinweis }, gruppen);
       setHinweis(j.hinweis || null);
-      setZeilen(z.map((x) => ({ ...x, menge_text: String(x.menge) })));
+      // Nichts ist vorausgewählt: Die KI rät bei Stapeln und kann Längen nicht lesen. Der Mitarbeiter wählt die Länge und hakt an. Gibt es nur eine Länge, ist sie eingetragen.
+      setZeilen(z.map((x) => ({ typ: x.typ, ids: x.ids, inventory_id: x.ids.length === 1 ? x.ids[0] : '', menge_text: String(x.menge), sicherheit: x.sicherheit, einbuchen: false })));
       if (z.length === 0) setMeldung({ ok: false, text: 'Auf dem Foto konnte ich kein Material aus dem Artikelstamm erkennen. Bitte ein näheres, schärferes Foto versuchen.' });
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message }); }
     finally { setLiest(false); if (datei.current) datei.current.value = ''; }
@@ -43,9 +45,11 @@ export default function RuecklaufFotoPanel({ artikel, orte, onGebucht }: { artik
 
   const aendere = (i: number, t: Partial<Zeile>) => setZeilen((z) => (z ? z.map((x, k) => (k === i ? { ...x, ...t } : x)) : z));
   const entferne = (i: number) => setZeilen((z) => (z ? z.filter((_, k) => k !== i) : z));
-  const ergaenze = (id: string) => { if (id) setZeilen((z) => [...(z ?? []), { inventory_id: id, menge: 1, menge_text: '1', sicherheit: 'niedrig', einbuchen: true }]); };
+  const ergaenze = (id: string) => { if (id) setZeilen((z) => [...(z ?? []), { typ: null, ids: [id], inventory_id: id, menge_text: '1', sicherheit: 'niedrig', einbuchen: true }]); };
+  const gleicheArtNochmal = (i: number) => setZeilen((z) => { if (!z) return z; const q = z[i]; return [...z.slice(0, i + 1), { ...q, inventory_id: q.ids.length === 1 ? q.ids[0] : '', menge_text: '', einbuchen: false }, ...z.slice(i + 1)]; });
+  const nameVon = (id: string) => { const a = artikel.find((x) => x.id === id); return a ? (a.sku ? `${a.name} (${a.sku})` : a.name) : 'Artikel'; };
 
-  const pruefung = zeilen ? baueWareneingang(zeilen.map((z) => ({ inventory_id: z.inventory_id, menge: z.menge_text.trim() === '' ? null : Number(z.menge_text), einbuchen: z.einbuchen })), lagerort || null) : null;
+  const pruefung = zeilen ? baueWareneingang(zeilen.map((z) => ({ inventory_id: z.inventory_id, menge: z.menge_text.trim() === '' ? null : Number(z.menge_text), einbuchen: z.einbuchen && !!z.inventory_id })), lagerort || null) : null;
   const summe = zeilen ? zeilen.filter((z) => z.einbuchen).reduce((s, z) => s + (Number(z.menge_text) || 0), 0) : 0;
 
   const verwerfen = () => { setBild(null); setZeilen(null); setHinweis(null); setMeldung(null); setLagerort(''); };
@@ -67,7 +71,7 @@ export default function RuecklaufFotoPanel({ artikel, orte, onGebucht }: { artik
   return (
     <div className="bg-white border rounded-2xl p-4 space-y-3" data-testid="rueck-foto">
       <h3 className="text-base font-semibold text-gray-900">Material per Foto zurück ins Lager</h3>
-      <p className="text-sm text-gray-600">Foto vom Material aufnehmen oder hochladen. Die KI erkennt, was es ist, und schlägt die Stückzahl vor, zum Beispiel „Stiel 2,0 m · 10 Stück“. Du prüfst und bestätigst. Erst dann wird gebucht. Die KI bucht nie selbst.</p>
+      <p className="text-sm text-gray-600">Foto vom Material aufnehmen oder hochladen. Die KI erkennt die Art, zum Beispiel „Belag“, und schätzt die Stückzahl. Die Länge wählst du selbst, weil die KI sie auf dem Foto nicht zuverlässig sieht. Du prüfst, zählst bei Stapeln nach und bestätigst. Erst dann wird gebucht. Die KI bucht nie selbst.</p>
       <label className={`flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-8 text-center cursor-pointer ${liest || bucht ? 'border-gray-200 bg-gray-50 text-gray-400' : 'border-[#0071e3] bg-blue-50 text-[#0071e3] hover:bg-blue-100'}`}>
         <span className="text-2xl">📷</span>
         <span className="text-sm font-semibold">{liest ? 'KI schaut sich das Foto an …' : 'Foto vom Material aufnehmen oder auswählen'}</span>
@@ -82,18 +86,27 @@ export default function RuecklaufFotoPanel({ artikel, orte, onGebucht }: { artik
       {zeilen && zeilen.length > 0 && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_240px]">
           <div className="space-y-3">
-            <p className="text-sm font-semibold text-gray-900">Die KI sieht folgendes Material. Bitte prüfen und bestätigen.</p>
+            <p className="text-sm font-semibold text-gray-900">Die KI erkennt folgende Arten. Bitte Länge wählen, Stückzahl prüfen und anhaken.</p>
             {hinweis && <p className="text-xs text-amber-800">Hinweis der KI: {hinweis}</p>}
             <div className="space-y-2">
               {zeilen.map((z, i) => (
-                <div key={`${z.inventory_id}-${i}`} className={`rounded-xl border p-3 flex flex-wrap items-center gap-3 ${z.einbuchen ? 'border-green-300 bg-green-50/40' : 'border-gray-200'}`}>
-                  <input type="checkbox" checked={z.einbuchen} onChange={(e) => aendere(i, { einbuchen: e.target.checked })} aria-label={`${name(z.inventory_id)} zurückbuchen`} />
-                  <div className="flex-1 min-w-[160px]">
-                    <div className="text-sm font-medium text-gray-900">{name(z.inventory_id)}</div>
-                    <div className={`text-[11px] ${z.sicherheit === 'hoch' ? 'text-green-700' : 'text-amber-700'}`}>{z.sicherheit === 'niedrig' ? 'Unsicher oder von Hand ergänzt, bitte genau prüfen' : `KI-Schätzung, Sicherheit ${z.sicherheit}`}</div>
+                <div key={`${z.typ}-${i}`} className={`rounded-xl border p-3 flex flex-wrap items-center gap-3 ${z.einbuchen && z.inventory_id ? 'border-green-300 bg-green-50/40' : 'border-gray-200'}`}>
+                  <input type="checkbox" checked={z.einbuchen && !!z.inventory_id} disabled={!z.inventory_id} onChange={(e) => aendere(i, { einbuchen: e.target.checked })} aria-label="zurückbuchen" />
+                  <div className="flex-1 min-w-[200px] space-y-1">
+                    {z.typ ? (<>
+                      <div className="text-sm font-medium text-gray-900">{z.typ}</div>
+                      {z.ids.length > 1 ? (
+                        <select className="w-full px-2 py-1 border rounded-lg text-sm" value={z.inventory_id} onChange={(e) => aendere(i, { inventory_id: e.target.value, einbuchen: !!e.target.value })} aria-label={`Länge für ${z.typ}`}>
+                          <option value="">Länge / Artikel wählen …</option>
+                          {z.ids.map((id) => <option key={id} value={id}>{nameVon(id)}</option>)}
+                        </select>
+                      ) : <div className="text-xs text-gray-500">{nameVon(z.ids[0])}</div>}
+                      <div className="text-[11px] text-amber-700">KI-Schätzung der Stückzahl (Sicherheit {z.sicherheit}). Die Länge sieht die KI nicht, bitte wählen und die Zahl nachzählen.</div>
+                    </>) : <div className="text-sm font-medium text-gray-900">{nameVon(z.inventory_id)} <span className="text-[11px] font-normal text-gray-500">(von Hand ergänzt)</span></div>}
                   </div>
                   <input className="w-24 px-2 py-1.5 border rounded-lg text-sm" inputMode="numeric" value={z.menge_text} onChange={(e) => aendere(i, { menge_text: e.target.value.replace(/[^0-9]/g, '') })} aria-label="Stück" />
                   <span className="text-xs text-gray-500">Stück</span>
+                  {z.typ && z.ids.length > 1 && <button type="button" onClick={() => gleicheArtNochmal(i)} className="text-xs text-[#0071e3] hover:underline">+ andere Länge</button>}
                   <button type="button" onClick={() => entferne(i)} className="text-xs text-gray-400 hover:text-red-600" aria-label="Zeile entfernen">✕</button>
                 </div>
               ))}
