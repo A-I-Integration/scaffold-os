@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { verkleinereBild } from '@/lib/bild-verkleinern';
+import KameraAufnahme from '@/components/lager/KameraAufnahme';
 import { addiereVorschlaege, bauePositionsVorschlaege, type Sicherheit } from '@/lib/ki-zaehlen';
 
 // ============================================================
@@ -158,6 +159,7 @@ export default function AbbauDialog({ projektId, projektName, positionen, onClos
                 {zaehlt ? 'Zählt …' : schaetzung ? '📷 Neues Foto (ersetzt die Zählung)' : '📷 Mit Foto zählen'}
                 <input ref={datei} type="file" accept="image/*" capture="environment" className="hidden" disabled={zaehlt || speichere} onChange={(e) => zaehleFoto(e.target.files?.[0], false)} />
               </label>
+              <KameraAufnahme disabled={zaehlt || speichere} onFoto={(f) => zaehleFoto(f, !!schaetzung)} label={schaetzung ? '📸 Kamera (addiert)' : '📸 Kamera öffnen'} />
               {schaetzung && (
                 <label className={`px-3 py-1.5 rounded-lg text-sm border border-gray-300 cursor-pointer hover:bg-gray-50 ${zaehlt ? 'opacity-50' : ''}`}>
                   ➕ Weiteres Foto (anderer Stapel, addieren)

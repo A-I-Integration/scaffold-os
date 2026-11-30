@@ -2,6 +2,7 @@
 
 import UmbuchenTab from '@/components/lager/UmbuchenTab';
 import WareneingangFotoTab from '@/components/lager/WareneingangFotoTab';
+import { ruecklaufBaustellen } from '@/lib/lager-baustellen';
 import BewegungenTab from '@/components/lager/BewegungenTab';
 import LagerorteTab from '@/components/lager/LagerorteTab';
 import { useState, useEffect, useCallback } from 'react';
@@ -600,7 +601,9 @@ export default function LagerPage() {
         {/* INVENTUR */}
         {activeTab === 'bewegungen' && canCount && <BewegungenTab darfStornieren={canManage} />}
         {activeTab === 'lagerorte' && canManage && <LagerorteTab />}
-        {activeTab === 'foto' && canManage && <WareneingangFotoTab onGebucht={loadInventory} />}
+        {activeTab === 'foto' && canManage && <WareneingangFotoTab onGebucht={loadInventory}
+          baustellen={ruecklaufBaustellen(siteStock)}
+          onRuecklauf={(id, name) => setAbbauProjekt({ id, name })} />}
         {activeTab === 'umbuchen' && canManage && <UmbuchenTab darfVerlust={userRole === 'admin' || userRole === 'disponent'} />}
 
         {activeTab === 'inventur' && canCount && (

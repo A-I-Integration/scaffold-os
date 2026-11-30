@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { verkleinereBild } from '@/lib/bild-verkleinern';
+import KameraAufnahme from '@/components/lager/KameraAufnahme';
+import type { RuecklaufBaustelle } from '@/lib/lager-baustellen';
 import { baueWareneingang, type ArtikelKurz, type ArtikelTreffer, type GelesenePosition } from '@/lib/ki-lager';
 
 interface Ort { id: string; schluessel: string; name: string; typ: string }
@@ -9,7 +11,8 @@ interface Zeile { gelesen: GelesenePosition; treffer: ArtikelTreffer; inventory_
 
 const inputCls = 'w-full px-2 py-1.5 border rounded-lg text-sm';
 
-export default function WareneingangFotoTab({ onGebucht }: { onGebucht?: () => void }) {
+export default function WareneingangFotoTab({ onGebucht, baustellen = [], onRuecklauf }: { onGebucht?: () => void; baustellen?: RuecklaufBaustelle[]; onRuecklauf?: (id: string, name: string) => void }) {
+  const [modus, setModus] = useState<'lieferschein' | 'rueck'>('lieferschein');
   const [artikel, setArtikel] = useState<(ArtikelKurz & { quantity?: number })[]>([]);
   const [orte, setOrte] = useState<Ort[]>([]);
   const [bild, setBild] = useState<string | null>(null);
@@ -46,7 +49,7 @@ export default function WareneingangFotoTab({ onGebucht }: { onGebucht?: () => v
         menge: p.gelesen.menge ? String(p.gelesen.menge) : '',
         einbuchen: p.treffer.sicherheit === 'sicher' && !!p.gelesen.menge, // Vorschläge und fehlende Mengen nie vorausgewählt
       })));
-      if (!j.positionen.length) setMeldung({ ok: false, text: 'Auf dem Foto konnte ich keine Lieferschein-Positionen erkennen. Dieser Reiter liest nur Lieferscheine. Für Stangen, Rahmen usw. von der Baustelle: Baustellen → Abbau / Rücklauf → Mit Foto zählen. Sonst bitte ein schärferes, gerades Foto versuchen.' });
+      if (!j.positionen.length) setMeldung({ ok: false, text: 'Auf dem Foto konnte ich keine Lieferschein-Positionen erkennen. Das sieht nicht nach einem Lieferschein aus. Kommt das Material von einer Baustelle zurück, oben „Material von der Baustelle“ wählen. Sonst bitte ein schärferes, gerades Foto versuchen.' });
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message }); }
     finally { setLiest(false); }
   };
@@ -71,6 +74,31 @@ export default function WareneingangFotoTab({ onGebucht }: { onGebucht?: () => v
 
   return (
     <div className="space-y-4" data-testid="wareneingang-foto">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Art des Fotos">
+        {([['lieferschein', '🧾 Lieferschein (neue Ware)'], ['rueck', '🏗️ Material von der Baustelle (Rücklauf)']] as const).map(([k, t]) => (
+          <button key={k} type="button" role="tab" aria-selected={modus === k} onClick={() => { setModus(k); setMeldung(null); }}
+            className={`px-4 py-2 rounded-xl text-sm font-medium border ${modus === k ? 'bg-[#0071e3] text-white border-[#0071e3]' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'}`} data-testid={`modus-${k}`}>{t}</button>
+        ))}
+      </div>
+
+      {modus === 'rueck' && (
+        <div className="bg-white border rounded-2xl p-4 space-y-3" data-testid="rueck-modus">
+          <h3 className="text-base font-semibold text-gray-900">Material von der Baustelle zurück ins Lager</h3>
+          <p className="text-sm text-gray-600">1. Baustelle wählen. 2. Foto aufnehmen oder hochladen. 3. Die KI zählt, was sie sieht. 4. Du prüfst die Zahlen und bestätigst. Erst dann geht das Material zurück ins Lager. Die KI bucht nie selbst.</p>
+          {baustellen.length === 0 ? <p className="text-sm text-gray-500">Auf keiner Baustelle ist Material gebucht, es gibt nichts zurückzunehmen.</p> : (
+            <ul className="space-y-2">
+              {baustellen.map((b) => (
+                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 p-3">
+                  <span className="text-sm"><strong>{b.name}</strong> <span className="text-gray-500">· {b.positionen} Artikel, {b.stueck} Stück vor Ort</span></span>
+                  <button type="button" onClick={() => onRuecklauf?.(b.id, b.name)} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-[#0071e3] text-white hover:bg-[#0077ed]" data-testid={`rueck-${b.id}`}>📷 Foto machen und prüfen</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {modus === 'lieferschein' && (<>
       <div className="bg-white border rounded-2xl p-4 space-y-2">
         <h3 className="text-base font-semibold text-gray-900">Wareneingang per Foto</h3>
         <p className="text-sm text-gray-600">Fotografiere den Lieferschein. Die KI liest die Zeilen heraus und schlägt Artikel vor. Gebucht wird erst, wenn du unten bestätigst. Die KI bucht nie selbst.</p>
@@ -80,7 +108,8 @@ export default function WareneingangFotoTab({ onGebucht }: { onGebucht?: () => v
           <span className="text-xs text-gray-500">Hier tippen. JPEG, PNG oder WebP.</span>
           <input ref={datei} type="file" accept="image/*" capture="environment" onChange={(e) => waehle(e.target.files?.[0])} disabled={liest || bucht} className="hidden" data-testid="foto-datei" />
         </label>
-        <p className="text-xs text-gray-500">Dieser Reiter liest nur <strong>Lieferscheine</strong> (Wareneingang). Material, das von der Baustelle zurückkommt, zählst du unter „Baustellen" → „Abbau / Rücklauf" → „📷 Mit Foto zählen".</p>
+        <div><KameraAufnahme disabled={liest || bucht} onFoto={(f) => waehle(f)} /></div>
+        <p className="text-xs text-gray-500">Dieser Bereich liest nur <strong>Lieferscheine</strong> (Wareneingang). Material, das von der Baustelle zurückkommt, wählst du oben unter „Material von der Baustelle“.</p>
         <p className="text-[11px] text-gray-500">Das Foto geht zur Auswertung an die KI und wird nicht gespeichert. Bitte nur Lieferscheine ohne Personendaten fotografieren.</p>
       </div>
 
@@ -131,6 +160,7 @@ export default function WareneingangFotoTab({ onGebucht }: { onGebucht?: () => v
           {bild && <div className="bg-white border rounded-2xl p-2 h-fit"><img src={bild} alt="Lieferschein" className="w-full rounded-lg" /></div>}
         </div>
       )}
+      </>)}
     </div>
   );
 }
