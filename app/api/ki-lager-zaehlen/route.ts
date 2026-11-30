@@ -26,7 +26,9 @@ export async function POST(req: NextRequest) {
     const bild = typeof body?.bild === 'string' ? body.bild : ''
     if (!BILD_RE.test(bild)) return NextResponse.json({ success: false, error: 'Bitte ein Foto (JPEG, PNG oder WebP) hochladen.' }, { status: 400 })
     if (bild.length > MAX_ZEICHEN) return NextResponse.json({ success: false, error: 'Das Foto ist zu groß.' }, { status: 413 })
-    const liste = Array.isArray(body?.artikel) ? body.artikel.slice(0, 60) : []
+    // modus 'katalog': freies Foto gegen den ganzen Artikelstamm (Rücklauf ohne Baustellen-Buchung); sonst nur die Artikel der Baustelle
+    const katalog = body?.modus === 'katalog'
+    const liste = Array.isArray(body?.artikel) ? body.artikel.slice(0, katalog ? 300 : 60) : []
     const namen: string[] = liste.map((a: unknown) => {
       const o = (a && typeof a === 'object' ? a : {}) as Record<string, unknown>
       return typeof o.name === 'string' ? o.name.trim().slice(0, 100) : ''
@@ -38,7 +40,7 @@ export async function POST(req: NextRequest) {
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
     const model = process.env.KI_VISION_MODEL || 'mistral-small-2506'
 
-    const prompt = `Auf dem Foto liegt zurückgebrachtes Gerüstmaterial (Stangen, Rahmen, Beläge, Diagonalen, Geländer usw.). Zähle, wie viele Stück von jedem Artikel der folgenden nummerierten Liste du auf dem Foto SIEHST:
+    const prompt = `Auf dem Foto liegt zurückgebrachtes Gerüstmaterial (Stangen, Rahmen, Beläge, Diagonalen, Geländer usw.). ${katalog ? 'Erkenne, welche Artikel der folgenden nummerierten Artikelliste auf dem Foto zu sehen sind, und zähle die Stück je Artikel' : 'Zähle, wie viele Stück von jedem Artikel der folgenden nummerierten Liste du auf dem Foto SIEHST'}:
 ${namen.map((n, i) => `${i + 1}. ${n}`).join('\n')}
 Antworte AUSSCHLIESSLICH als JSON: {"zaehlung": [{"nr": <Nummer>, "anzahl": <ganze Zahl oder null>, "sicherheit": "hoch" | "mittel" | "niedrig"}], "hinweis": "<kurz, z. B. Foto unscharf oder Stapel verdeckt, sonst null>"}
 Regeln: Nur Artikel aus der Liste, kein anderer Artikel. Zähle nur, was sichtbar ist, schätze nichts Verdecktes dazu. Ist ein Artikel nicht zu sehen oder nicht sicher zu unterscheiden: anzahl null. Stapel, bei denen du nicht einzeln zählen kannst: sicherheit "niedrig". Kein Text außerhalb des JSON.`
