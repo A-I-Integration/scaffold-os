@@ -50,15 +50,36 @@ export function addiereVorschlaege(bisher: Record<string, number>, neu: Vorschla
   return aus
 }
 
-export interface KatalogZeile { inventory_id: string; menge: number; sicherheit: Sicherheit; einbuchen: boolean }
+/** Artbezeichnung ohne Maß: alles vor dem ersten Wort mit Ziffer. „Belag 3,07 m“ → „Belag“, „Standard-Gerüstrahmen 2m“ → „Standard-Gerüstrahmen“. Beginnt der Name mit einer Ziffer, bleibt er ganz. */
+export function artikelTyp(name: string): string {
+  const teile = name.trim().split(/\s+/)
+  const i = teile.findIndex((t) => /\d/.test(t))
+  const typ = (i > 0 ? teile.slice(0, i) : teile).join(' ').replace(/[\s,;:(\-–]+$/, '')
+  return typ || name.trim()
+}
 
-/** Freies Foto gegen den Artikelstamm: nur erkannte Artikel (Anzahl ≥ 1). Vorausgewählt wird nur, was die KI mit „hoch“ oder „mittel“ sieht; „niedrig“ muss der Mitarbeiter selbst anhaken. */
-export function baueKatalogZeilen(e: ZaehlErgebnis, artikelIds: string[]): KatalogZeile[] {
-  const aus: KatalogZeile[] = []
+export interface TypGruppe { typ: string; ids: string[] }
+
+/** Artikel nach Art gruppieren (Groß/Kleinschreibung egal), in der Reihenfolge des ersten Auftretens. */
+export function gruppiereTypen(artikel: { id: string; name: string }[]): TypGruppe[] {
+  const map = new Map<string, TypGruppe>()
+  for (const a of artikel) {
+    const typ = artikelTyp(a.name), k = typ.toLowerCase()
+    const g = map.get(k) || { typ, ids: [] }
+    g.ids.push(a.id); map.set(k, g)
+  }
+  return [...map.values()]
+}
+
+export interface TypZeile { typ: string; ids: string[]; menge: number; sicherheit: Sicherheit }
+
+/** Freies Foto: die KI nennt nur Arten (ohne Länge) mit ungefährer Stückzahl. Nur Arten mit Anzahl ≥ 1 und gültiger Nummer. Die Länge wählt der Mitarbeiter. */
+export function baueTypZeilen(e: ZaehlErgebnis, gruppen: TypGruppe[]): TypZeile[] {
+  const aus: TypZeile[] = []
   for (const z of e.zaehlung) {
-    const id = artikelIds[z.nr - 1]
-    if (!id || z.anzahl === null || z.anzahl < 1) continue
-    aus.push({ inventory_id: id, menge: z.anzahl, sicherheit: z.sicherheit, einbuchen: z.sicherheit !== 'niedrig' })
+    const g = gruppen[z.nr - 1]
+    if (!g || z.anzahl === null || z.anzahl < 1) continue
+    aus.push({ typ: g.typ, ids: g.ids, menge: z.anzahl, sicherheit: z.sicherheit })
   }
   return aus
 }

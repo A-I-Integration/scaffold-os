@@ -42,6 +42,6 @@ describe('ki-lager-zaehlen', () => {
     const r = await call({ bild: BILD, artikel: viele, modus: 'katalog' })
     const j = await r.json()
     expect(j.zaehlung).toEqual([{ nr: 70, anzahl: 10, sicherheit: 'hoch' }])
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content[0].text).toContain('Erkenne, welche Artikel')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content[0].text).toContain('Erkenne, welche Arten')
   })
 })

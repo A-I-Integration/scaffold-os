@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pruefeZaehlAntwort, bauePositionsVorschlaege, addiereVorschlaege, baueKatalogZeilen } from '../ki-zaehlen'
+import { pruefeZaehlAntwort, bauePositionsVorschlaege, addiereVorschlaege, artikelTyp, gruppiereTypen, baueTypZeilen } from '../ki-zaehlen'
 
 const P = [{ id: 'a', mengeVorOrt: 40 }, { id: 'b', mengeVorOrt: 10 }, { id: 'c', mengeVorOrt: 5 }]
 describe('Zählantwort bereinigen', () => {
@@ -29,13 +29,21 @@ describe('Vorschläge je Position', () => {
   })
 })
 
-describe('baueKatalogZeilen', () => {
-  const e = { zaehlung: [{ nr: 1, anzahl: 10, sicherheit: 'hoch' as const }, { nr: 2, anzahl: 4, sicherheit: 'niedrig' as const }, { nr: 3, anzahl: null, sicherheit: 'niedrig' as const }, { nr: 4, anzahl: 0, sicherheit: 'hoch' as const }, { nr: 9, anzahl: 3, sicherheit: 'hoch' as const }], hinweis: null }
-  it('nur erkannte Artikel mit Anzahl ≥ 1 und gültiger Nummer; niedrige Sicherheit nicht vorausgewählt', () => {
-    expect(baueKatalogZeilen(e, ['a', 'b', 'c', 'd'])).toEqual([
-      { inventory_id: 'a', menge: 10, sicherheit: 'hoch', einbuchen: true },
-      { inventory_id: 'b', menge: 4, sicherheit: 'niedrig', einbuchen: false },
-    ])
+describe('Arten statt Längen', () => {
+  it('artikelTyp schneidet das Maß ab', () => {
+    expect(artikelTyp('Belag 3,07 m')).toBe('Belag')
+    expect(artikelTyp('Standard-Gerüstrahmen 2m')).toBe('Standard-Gerüstrahmen')
+    expect(artikelTyp('Querriegel')).toBe('Querriegel')
+    expect(artikelTyp('Stahlbelag 0,32 x 3,07 m')).toBe('Stahlbelag')
+    expect(artikelTyp('2m Rohr')).toBe('2m Rohr')
   })
-  it('nichts erkannt → leer', () => expect(baueKatalogZeilen({ zaehlung: [], hinweis: null }, ['a'])).toEqual([]))
+  it('gruppiert nach Art in Reihenfolge des ersten Auftretens', () => {
+    const g = gruppiereTypen([{ id: 'a', name: 'Rahmen 0,73 m' }, { id: 'b', name: 'Belag 3,07 m' }, { id: 'c', name: 'rahmen 1,09 m' }])
+    expect(g).toEqual([{ typ: 'Rahmen', ids: ['a', 'c'] }, { typ: 'Belag', ids: ['b'] }])
+  })
+  it('baueTypZeilen: nur erkannte Arten mit Anzahl ≥ 1 und gültiger Nummer', () => {
+    const g = [{ typ: 'Rahmen', ids: ['a'] }, { typ: 'Belag', ids: ['b'] }, { typ: 'Stiel', ids: ['c'] }]
+    const e = { zaehlung: [{ nr: 2, anzahl: 12, sicherheit: 'niedrig' as const }, { nr: 1, anzahl: null, sicherheit: 'niedrig' as const }, { nr: 3, anzahl: 0, sicherheit: 'hoch' as const }, { nr: 9, anzahl: 4, sicherheit: 'hoch' as const }], hinweis: null }
+    expect(baueTypZeilen(e, g)).toEqual([{ typ: 'Belag', ids: ['b'], menge: 12, sicherheit: 'niedrig' }])
+  })
 })
