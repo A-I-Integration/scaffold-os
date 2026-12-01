@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
     const apiKey = process.env.KI_API_KEY
     if (!apiKey) return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 })
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
-    const model = process.env.KI_VISION_MODEL || 'mistral-small-2506'
+    const model = process.env.KI_VISION_MODEL || 'mistral-small-latest'
 
     const prompt = `Auf dem Foto liegt zurückgebrachtes Gerüstmaterial (Stangen, Rahmen, Beläge, Diagonalen, Geländer usw.). ${katalog ? 'Erkenne, welche Arten (ohne Längenangabe) der folgenden nummerierten Liste auf dem Foto zu sehen sind, und zähle die Stück je Art. Längen und Maße kannst du auf dem Foto nicht zuverlässig unterscheiden, nenne sie nicht' : 'Zähle, wie viele Stück von jedem Artikel der folgenden nummerierten Liste du auf dem Foto SIEHST'}:
 ${namen.map((n, i) => `${i + 1}. ${n}`).join('\n')}
