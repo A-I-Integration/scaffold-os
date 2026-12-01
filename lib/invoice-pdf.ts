@@ -11,7 +11,9 @@ import autoTable from 'jspdf-autotable';
 // ============================================================
 
 import type { PositionArt } from './rechnung-position';
-import { positionDetailZeilen, regieSummeText } from './rechnung-position';
+import { regieSummeText } from './rechnung-position';
+import { baueLayoutZeilen, trenneAbzuege, leistungswert } from './rechnung-layout';
+import { zeichnePositionsTabelle } from './rechnung-tabelle';
 import { leistungsdatumFuer, steuerFall, aufbewahrungsHinweis, kundenUstIdZeile } from './rechnung-steuer';
 
 export interface Position {
@@ -239,33 +241,13 @@ export function generateInvoicePDF(inv: Invoice) {
   doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold');
   doc.text('Leistungen', 14, y);
 
-  // Positions-Tabelle (wie Materialliste im Angebot)
-  const tableBody = inv.positions.map((p, i) => [
-    (i + 1).toString(),
-    [p.bezeichnung, ...positionDetailZeilen(p)].join('\n'),
-    fmtEur(Number(p.menge)),
-    p.einheit || 'Stk.',
-    fmtEur(Number(p.einzelpreis)) + ' €',
-    fmtEur(Number(p.menge) * Number(p.einzelpreis)) + ' €',
-  ]);
-  autoTable(doc, {
+  // Positionen nach LV-Gliederung (Titelsummen), Übertrag/Zwischensumme je Seite; Abzüge früherer Abschläge stehen im Block darunter
+  const { leistung, abzuege } = trenneAbzuege(inv.positions as any[]);
+  const tabellenEnde = zeichnePositionsTabelle(doc, baueLayoutZeilen(leistung), {
     startY: y + 5,
-    head: [['Pos.', 'Bezeichnung', 'Menge', 'Einh.', 'Einzel', 'Gesamt']],
-    body: tableBody,
-    theme: 'grid',
-    headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8, fontStyle: 'bold' },
-    bodyStyles: { fontSize: 8, textColor: 15 },
-    alternateRowStyles: { fillColor: [248, 250, 252] },
-    columnStyles: {
-      0: { cellWidth: 12 },
-      1: { cellWidth: 'auto' },
-      2: { cellWidth: 20, halign: 'right' },
-      3: { cellWidth: 18, halign: 'center' },
-      4: { cellWidth: 25, halign: 'right' },
-      5: { cellWidth: 28, halign: 'right' },
-    },
-    margin: { left: 14, right: 14 },
+    folgeSeitenTitel: (n) => `${n}. Seite zur Rechnung ${inv.invoice_number} vom ${fmtDate(inv.invoice_date)}`,
   });
+  (doc as any).lastAutoTable = { finalY: tabellenEnde };
 
   let cy = (doc as any).lastAutoTable.finalY + 12;
 
@@ -297,6 +279,39 @@ export function generateInvoicePDF(inv: Invoice) {
     cy += 6;
   }
   if (cy > 220) { doc.addPage(); cy = 30; }
+
+  // Leistungswert und vorangegangene Rechnungen (Abschläge), wenn welche abgezogen wurden
+  if (abzuege.length > 0) {
+    const satz = Number(inv.tax_rate) || 0;
+    const lw = leistungswert(leistung, satz);
+    const zeilen: string[][] = [
+      ['Leistungswert netto', '', '', fmtEur(lw.netto) + ' €'],
+      [`MwSt ${satz} %`, '', '', fmtEur(lw.ust) + ' €'],
+      ['Gesamtleistung brutto', '', '', fmtEur(lw.brutto) + ' €'],
+      ...abzuege.map((a) => {
+        const m = String(a.datum).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        const datum = m ? `${m[3]}.${m[2]}.${m[1]}` : a.datum;
+        const zusatz = a.teilweise ? ' (anteilig bezahlt)' : a.gezahlt === false ? ' (noch nicht bezahlt)' : '';
+        return [`abzgl. Abschlagsrechnung ${a.nummer} vom ${datum}${zusatz}`, `Netto ${fmtEur(a.netto)}`, `MwSt ${fmtEur(a.ust)}`, `Brutto -${fmtEur(a.brutto)} €`];
+      }),
+    ];
+    if (cy + 14 + zeilen.length * 7 > 262) { doc.addPage(); cy = 30; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(15, 23, 42);
+    doc.text('Vorangegangene Rechnungen', 14, cy);
+    autoTable(doc, {
+      startY: cy + 3,
+      body: zeilen,
+      theme: 'plain',
+      styles: { fontSize: 8, cellPadding: { top: 1.6, bottom: 1.6, left: 1.5, right: 1.5 }, textColor: [15, 23, 42] },
+      columnStyles: { 0: { cellWidth: 'auto' }, 1: { cellWidth: 36, halign: 'right' }, 2: { cellWidth: 34, halign: 'right' }, 3: { cellWidth: 36, halign: 'right' } },
+      didParseCell: (d: any) => { if (d.row.index < 3) d.cell.styles.fontStyle = 'bold'; },
+      margin: { left: 14, right: 14 },
+    });
+    cy = (doc as any).lastAutoTable.finalY + 12;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(15, 23, 42);
+    doc.text('Restbetrag dieser Rechnung', 14, cy - 5);
+    cy += 3;
+  }
 
   // Summen-Block (§ 14 Abs. 4: Netto, Steuersatz, Steuerbetrag, Brutto)
   doc.setFillColor(248, 250, 252); doc.rect(110, cy - 6, 86, 42, 'F');
