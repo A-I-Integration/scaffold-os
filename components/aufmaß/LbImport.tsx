@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { LbErgebnis, LbFund } from '@/lib/lb-einlesen';
+import { bereinigeLvPositionen, type LvPosition } from '@/lib/lv-preise';
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad';
 
 // ============================================================
@@ -18,7 +19,7 @@ function lies(key: string): Record<string, unknown> {
   try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { return {}; }
 }
 
-export default function LbImport({ onKlassen }: { onKlassen?: (k: { lastklasse?: number; breitenklasse?: string }) => void }) {
+export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k: { lastklasse?: number; breitenklasse?: string }) => void; onLvPositionen?: (p: LvPosition[]) => void }) {
   const router = useRouter();
   const [laedt, setLaedt] = useState(false);
   const [fehler, setFehler] = useState<string | null>(null);
@@ -81,6 +82,16 @@ export default function LbImport({ onKlassen }: { onKlassen?: (k: { lastklasse?:
       ...(typeof s1.breitenklasse === 'string' && g.some((f) => f.feld === 'breitenklasse') ? { breitenklasse: s1.breitenklasse } : {}),
     });
     return { ...daten, lastklasse: s1.lastklasse, breitenklasse: s1.breitenklasse };
+  }
+
+  function lvPreiseUebernehmen() {
+    const pos = bereinigeLvPositionen(erg?.positionen.map((p) => ({ nr: p.nr, text: p.text, menge: p.menge, einheit: p.einheit, einzelpreis: p.einzelpreis ?? null })));
+    const s1 = lies('scaffold_step1');
+    s1.lvPositionen = pos;
+    try { localStorage.setItem('scaffold_step1', JSON.stringify(s1)); } catch { /* ignore */ }
+    onLvPositionen?.(pos);
+    const mitPreis = pos.filter((p) => p.einzelpreis != null).length;
+    setHinweis(`${pos.length} LV-Position(en) fürs Angebot übernommen, ${mitPreis} mit LV-Preis. Im Angebot (Schritt 6) gelten diese Preise; Positionen ohne Preis werden dort aus dem Lager kalkuliert und markiert.`);
   }
 
   function uebernehmen() {
@@ -151,10 +162,10 @@ export default function LbImport({ onKlassen }: { onKlassen?: (k: { lastklasse?:
 
           {erg.positionen.length > 0 && (
             <details className="text-sm">
-              <summary className="cursor-pointer">{erg.positionen.length} Position(en) mit Menge im LV (nur zur Kontrolle)</summary>
+              <summary className="cursor-pointer">{erg.positionen.length} Position(en) mit Menge im LV, {erg.positionen.filter((p) => (p.einzelpreis ?? 0) > 0).length} davon mit Preis</summary>
               <ul className="mt-2 space-y-1">
                 {erg.positionen.slice(0, 40).map((p, i) => (
-                  <li key={i}>{p.nr} · {p.text} · {p.menge.toLocaleString('de-DE')} {p.einheit}</li>
+                  <li key={i}>{p.nr} · {p.text} · {p.menge.toLocaleString('de-DE')} {p.einheit}{(p.einzelpreis ?? 0) > 0 ? ` · EP ${p.einzelpreis!.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €` : ' · kein LV-Preis'}</li>
                 ))}
               </ul>
             </details>
@@ -162,6 +173,7 @@ export default function LbImport({ onKlassen }: { onKlassen?: (k: { lastklasse?:
 
           <div className="flex flex-wrap gap-3">
             <button type="button" onClick={uebernehmen} className="px-4 py-2 rounded-lg bg-[#0071e3] text-white text-sm font-semibold">Ins Aufmaß übernehmen</button>
+            {erg.positionen.length > 0 && <button type="button" onClick={lvPreiseUebernehmen} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold">LV-Positionen und Preise fürs Angebot übernehmen</button>}
             <button type="button" onClick={imCadOeffnen} className="px-4 py-2 rounded-lg border border-black/20 bg-white text-sm font-semibold">Übernehmen und im CAD öffnen</button>
           </div>
           {hinweis && <p className="text-sm">{hinweis}</p>}

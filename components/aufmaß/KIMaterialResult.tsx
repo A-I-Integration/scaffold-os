@@ -14,7 +14,7 @@ interface Props {
   loading?: boolean;
   onGeneratePDF?: () => void;
   /** Gewählte Preisbasis im Angebot; bei Festpreis/Pauschale ist der KI-Preis nur eine interne Kalkulation. */
-  preisModus?: 'ki' | 'festpreis' | 'pauschale';
+  preisModus?: 'ki' | 'festpreis' | 'pauschale' | 'lv';
   /** Angebotspreis netto an den Kunden laut gewählter Preisbasis (inkl. Anpassungen) */
   angebotspreis?: number | null;
   onManualEdit?: () => void;
@@ -329,7 +329,7 @@ export default function KIMaterialResult({ result, loading, onGeneratePDF, onMan
             )}
             {preisModus !== 'ki' && angebotspreis != null && (
               <div className="mt-3 flex justify-between border-t border-emerald-600/20 pt-3 text-emerald-800">
-                <span className="font-semibold">Angebotspreis an den Kunden ({preisModus === 'festpreis' ? 'Festpreis je m²' : 'Pauschale'})</span>
+                <span className="font-semibold">Angebotspreis an den Kunden ({preisModus === 'festpreis' ? 'Festpreis je m²' : preisModus === 'lv' ? 'LV-Preise' : 'Pauschale'})</span>
                 <span className="font-mono text-xl font-bold">
                   {angebotspreis.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })}
                 </span>

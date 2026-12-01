@@ -1,3 +1,4 @@
+import { lvUebersicht, type LvPosition } from '@/lib/lv-preise';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { adresseMitLand } from '@/lib/land';
@@ -38,7 +39,9 @@ export interface AngebotPdfEingabe {
   s1: any; s2: any; s3: any;
   projektnummer: string | null;
   companyProfile: any;
-  preisModus: 'ki' | 'festpreis' | 'pauschale';
+  preisModus: 'ki' | 'festpreis' | 'pauschale' | 'lv';
+  /** Nur im Modus 'lv': Positionen aus dem eingelesenen Leistungsverzeichnis */
+  lvPositionen?: LvPosition[];
   anpassungen: any;
   /** Ergebnis von berechneAngebot (lib/schlussrechnung) plus kranTage/kranTagessatz */
   ang: any;
@@ -47,6 +50,7 @@ export interface AngebotPdfEingabe {
 
 export function erzeugeAngebotPdf(e: AngebotPdfEingabe): string | null {
 const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassungen, ang, cadAnsicht } = e;
+  const lvUeb = preisModus === 'lv' ? lvUebersicht(e.lvPositionen, kiResult) : null;
   if (!kiResult) return null;
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -83,11 +87,16 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   // Punkt links neben dem Text (vorher lag er über dem Text)
   doc.setFillColor(riskColor[0], riskColor[1], riskColor[2]); doc.circle(pageWidth - 14 - doc.getTextWidth(riskText) - 4, y - 0.5, 2, 'F');
   doc.text(riskText, pageWidth - 14, y + 1, { align: 'right' });
-  y = 95; doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('Materialliste (KI-berechnet)', 14, y);
+  y = 95; doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text(lvUeb ? 'Leistungsverzeichnis' : 'Materialliste (KI-berechnet)', 14, y);
   // Bei Festpreis oder Pauschale stehen die Kalkulationspreise je Artikel nicht im Angebot (die Summe passt nicht zum Angebotspreis)
   const mitArtikelpreisen = preisModus === 'ki';
-  const tableBody = kiResult.materialList.map((item, i) => [(i + 1).toString(), item.articleNumber, item.name, item.quantity.toString(), item.unit, ...(mitArtikelpreisen ? [item.unitPrice.toFixed(2) + ' €', item.totalPrice.toFixed(2) + ' €'] : [])]);
-  autoTable(doc, { startY: y + 5, head: [['Pos.', 'Art.-Nr.', 'Bezeichnung', 'Menge', 'Einh.', ...(mitArtikelpreisen ? ['Einzel', 'Gesamt'] : [])]], body: tableBody, theme: 'grid', headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8, fontStyle: 'bold' }, bodyStyles: { fontSize: 8, textColor: 15 }, alternateRowStyles: { fillColor: [248, 250, 252] }, columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 25 }, 2: { cellWidth: 'auto' }, 3: { cellWidth: 18, halign: 'right' }, 4: { cellWidth: 18, halign: 'center' }, 5: { cellWidth: 25, halign: 'right' }, 6: { cellWidth: 28, halign: 'right' } }, margin: { left: 14, right: 14 } });
+  const fmtEuro = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+  const lvBody = lvUeb ? lvUeb.zeilen.map((z, i) => { const p = (e.lvPositionen ?? [])[i]; return [p?.nr || String(i + 1), p?.text ?? '', (p?.menge ?? 0).toLocaleString('de-DE'), p?.einheit ?? '', z.ep != null ? fmtEuro(z.ep) : 'nach Aufwand', z.quelle === 'offen' ? '–' : fmtEuro(z.gesamt)]; }) : [];
+  if (lvUeb) {
+    autoTable(doc, { startY: y + 5, head: [['Pos.', 'Leistung', 'Menge', 'Einh.', 'EP', 'GP']], body: lvBody, theme: 'grid', headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8, fontStyle: 'bold' }, bodyStyles: { fontSize: 8, textColor: 15 }, alternateRowStyles: { fillColor: [248, 250, 252] }, columnStyles: { 0: { cellWidth: 24 }, 2: { cellWidth: 18, halign: 'right' }, 3: { cellWidth: 14, halign: 'center' }, 4: { cellWidth: 26, halign: 'right' }, 5: { cellWidth: 28, halign: 'right' } }, margin: { left: 14, right: 14 } });
+  }
+  const tableBody = lvUeb ? [] : kiResult.materialList.map((item, i) => [(i + 1).toString(), item.articleNumber, item.name, item.quantity.toString(), item.unit, ...(mitArtikelpreisen ? [item.unitPrice.toFixed(2) + ' €', item.totalPrice.toFixed(2) + ' €'] : [])]);
+  if (!lvUeb) autoTable(doc, { startY: y + 5, head: [['Pos.', 'Art.-Nr.', 'Bezeichnung', 'Menge', 'Einh.', ...(mitArtikelpreisen ? ['Einzel', 'Gesamt'] : [])]], body: tableBody, theme: 'grid', headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8, fontStyle: 'bold' }, bodyStyles: { fontSize: 8, textColor: 15 }, alternateRowStyles: { fillColor: [248, 250, 252] }, columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 25 }, 2: { cellWidth: 'auto' }, 3: { cellWidth: 18, halign: 'right' }, 4: { cellWidth: 18, halign: 'center' }, 5: { cellWidth: 25, halign: 'right' }, 6: { cellWidth: 28, halign: 'right' } }, margin: { left: 14, right: 14 } });
   const finalY = (doc as any).lastAutoTable.finalY + 15;
   // Die interne Kalkulation (Material-, Lohn-, Transport- und Gesamtkosten, empfohlener Verkaufspreis, Marge) steht nicht im
   // Kunden-PDF – sie bleibt auf dem Bildschirm. Im PDF gilt nur der Angebotspreis laut gewählter Preisbasis.
@@ -100,7 +109,7 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
     doc.setTextColor(30, 58, 138); doc.setFontSize(10); doc.setFont('helvetica', 'bold');
     doc.text(hatAnpassungen ? 'Angebots-Anpassungen' : 'Angebotspreis', 110, cy); cy += 8;
     doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105);
-    doc.text(preisModus === 'pauschale' ? 'Pauschale' : preisModus === 'festpreis' ? 'Festpreis (m² × Preis)' : 'Gerüstbau gemäß Angebot', 116, cy); doc.text(ang.basis.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
+    doc.text(preisModus === 'lv' ? 'Leistungsverzeichnis (LV-Preise)' : preisModus === 'pauschale' ? 'Pauschale' : preisModus === 'festpreis' ? 'Festpreis (m² × Preis)' : 'Gerüstbau gemäß Angebot', 116, cy); doc.text(ang.basis.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
     if (ang.kranBetrag > 0) {
       doc.text(`Kran (${ang.kranTage} T. à ${ang.kranTagessatz} €)`, 116, cy); doc.text(ang.kranBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
     }

@@ -16,6 +16,7 @@ import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { jsPDF } from 'jspdf';
+import { bereinigeLvPositionen, hatLvPreise, lvUebersicht } from '@/lib/lv-preise';
 import { erzeugeAngebotPdf, gewerkeAnzeige, systemUebersicht } from '@/lib/angebot-pdf';
 import WizardKopf from '@/components/aufmaß/WizardKopf';
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad';
@@ -147,7 +148,7 @@ function Schritt6Content() {
   });
 
   // NEU (Phase 30): Preisbasis wählbar – KI-Kalkulation oder Festpreis pro m².
-  const [preisModus, setPreisModus] = useState<'ki' | 'festpreis' | 'pauschale'>('ki');
+  const [preisModus, setPreisModus] = useState<'ki' | 'festpreis' | 'pauschale' | 'lv'>('ki');
   const [festpreisProM2, setFestpreisProM2] = useState('');
   const [pauschale, setPauschale] = useState('');
   // Kunde mit festem Preis: Vorbelegung (Preisart, Preis, Fahrt nach km) – nur für Angebote, die noch nie gespeichert wurden
@@ -184,6 +185,15 @@ function Schritt6Content() {
   const [schlussDaten, setSchlussDaten] = useState<any | null>(null);
 
   // Live-Kalkulation: Basis = KI-Verkaufspreis ODER Festpreis/m² × Fläche, dann Zu-/Abschläge
+  const lvPositionen = bereinigeLvPositionen((stepData as any)?.step1?.lvPositionen);
+  const lvVorhanden = hatLvPreise(lvPositionen);
+  // LV-Preise gelten als Standard, sobald das LV Preise enthält und weder ein gespeichertes Angebot noch eine Kundenvereinbarung eine Preisart vorgibt
+  const lvStandardGesetzt = useRef(false);
+  useEffect(() => {
+    if (lvStandardGesetzt.current || !lvVorhanden || preisAusProjekt || vorbelegtVonKunde || preisModus !== 'ki') return;
+    lvStandardGesetzt.current = true;
+    setPreisModus('lv');
+  }, [lvVorhanden, preisAusProjekt, vorbelegtVonKunde, preisModus]);
   function calcAngebot() {
     // Eine gemeinsame Rechnung (lib/schlussrechnung): Anzeige, PDF, Rechnung und Dashboard dürfen nie auseinanderlaufen
     // (früher: parseFloat ohne Komma-Behandlung → „1,5 Wochen“ wurde als 1 gerechnet, die Rechnung aber mit 1,5).
@@ -191,7 +201,7 @@ function Schritt6Content() {
     const kranTagessatz = Number(companyProfile?.calc_crane_day) || 850;
     const kranAktiv = !!((stepData as any)?.step4?.kranErforderlich);
     const r = berechneAngebot({
-      kiResult: kiResult ?? null, preisModus, festpreisProM2, pauschale, anpassungen: anpassungen as any,
+      kiResult: kiResult ?? null, preisModus, festpreisProM2, pauschale, lvPositionen, anpassungen: anpassungen as any,
       kranAktiv, kranTage, kranTagessatz,
     });
     return { basis: r.basis, mieteBetrag: r.mieteBetrag, nachtragBetrag: r.nachtragBetrag, statikBetrag: r.statikBetrag, kranBetrag: r.kranBetrag, kranTage, kranTagessatz, kranAktiv, fahrtBetrag: r.fahrtBetrag, rabattBetrag: r.rabattBetrag, zusatzBetrag: r.zusatzBetrag, endpreis: r.endpreis, skontoBetrag: r.skontoBetrag };
@@ -844,7 +854,7 @@ function Schritt6Content() {
 
   // PDF generieren UND als Base64 speichern (für E-Mail)
   function generatePDFBase64(): string | null {
-    return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassungen, ang: calcAngebot(), cadAnsicht });
+    return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, lvPositionen, anpassungen, ang: calcAngebot(), cadAnsicht });
   }
 
   // Angebot vor dem Versand ansehen: PDF frisch aus dem aktuellen Stand erzeugen und im Dialog zeigen
@@ -1555,7 +1565,8 @@ function Schritt6Content() {
                       </div>
                     )}
                     {vorbelegtVonKunde && <p className="text-[11px] text-[#e8590c] mb-2" data-testid="kunden-festpreis-hinweis">Preisart laut Kundenvereinbarung vorbelegt – für dieses Angebot änderbar.</p>}
-                    <div className="grid grid-cols-3 gap-2 mb-2">
+                    <div className={`grid ${lvVorhanden ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2 mb-2`}>
+                      {lvVorhanden && <button onClick={() => setPreisModus('lv')} data-testid="modus-lv" className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${preisModus === 'lv' ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-[#f5f5f7] border-black/10 text-[#86868b]'}`}>📋 LV-Preise</button>}
                       <button onClick={() => setPreisModus('ki')} className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${preisModus === 'ki' ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-[#f5f5f7] border-black/10 text-[#86868b]'}`}>
                         🧮 KI-Kalkulation
                       </button>
@@ -1566,6 +1577,33 @@ function Schritt6Content() {
                         💶 Pauschale
                       </button>
                     </div>
+                    {preisModus === 'lv' && (() => {
+                      const u = lvUebersicht(lvPositionen, kiResult);
+                      return (
+                        <div className="rounded-lg border border-black/10 bg-white p-2 mb-2 text-xs" data-testid="lv-tabelle">
+                          <p className="font-semibold text-[#1d1d1f] mb-1">Preise aus dem Leistungsverzeichnis ({u.nLv} von {lvPositionen.length} Positionen)</p>
+                          <table className="w-full">
+                            <tbody>
+                              {u.zeilen.map((z, i) => {
+                                const p = lvPositionen[i];
+                                return (
+                                  <tr key={i} className={z.quelle === 'lager' ? 'bg-amber-50' : z.quelle === 'offen' ? 'bg-red-50' : ''}>
+                                    <td className="py-0.5 pr-2 align-top">{p.nr} {p.text}</td>
+                                    <td className="py-0.5 pr-2 text-right whitespace-nowrap">{p.menge.toLocaleString('de-DE')} {p.einheit}</td>
+                                    <td className="py-0.5 pr-2 text-right whitespace-nowrap">{z.ep != null ? eur(z.ep) : '–'}</td>
+                                    <td className="py-0.5 pr-2 text-right whitespace-nowrap font-semibold">{z.quelle === 'offen' ? '–' : eur(z.gesamt)}</td>
+                                    <td className="py-0.5 text-[10px] whitespace-nowrap">{z.quelle === 'lv' ? 'LV-Preis' : z.quelle === 'lager' ? 'aus Lager kalkuliert' : 'kein Preis'}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                          {u.nLager > 0 && <p className="mt-1 text-amber-700">{u.nLager} Position(en) ohne LV-Preis sind aus der Lager-Kalkulation (€/m²) gerechnet – bitte prüfen.</p>}
+                          {u.nOffen > 0 && <p className="mt-1 text-red-700">{u.nOffen} Position(en) ohne Preis sind nicht in der Summe. {kiResult ? 'Preis bitte als Zusatzposition ergänzen.' : 'Die Lager-Kalkulation (KI-Materialberechnung) liefert nur für m²-Positionen einen Preis.'}</p>}
+                          <p className="mt-1 text-[#86868b]">LV-Preise werden von der KI-Materialberechnung nie überschrieben.</p>
+                        </div>
+                      );
+                    })()}
                     {preisModus === 'pauschale' && (
                       <div className="flex items-center gap-2 mb-2">
                         <input value={pauschale} onChange={(e) => setPauschale(e.target.value)} placeholder="z.B. 2.500,00" aria-label="Pauschalbetrag" className={inputCls + ' w-36'} />

@@ -37,6 +37,7 @@ export async function POST(req: NextRequest) {
     const puffer = Buffer.from(await datei.arrayBuffer());
     let bloecke: LbTextBlock[] = [];
     let quelle = '';
+    let gaebPositionen: { oz: string; menge: number; einheit: string; text: string; lvPreis: number | null }[] | undefined;
 
     if (typ === 'pdf') {
       const text = await versucheDirektenPdfText(puffer);
@@ -74,6 +75,7 @@ export async function POST(req: NextRequest) {
       const pos = parseGaebPositions(xml);
       if (!pos.length) return NextResponse.json({ success: false, error: 'In der GAEB-Datei wurden keine Positionen gefunden.' }, { status: 422 });
       bloecke = bloeckeAusGaebPositionen(pos, datei.name);
+      gaebPositionen = pos;
       quelle = `GAEB-Datei, ${pos.length} Positionen`;
     } else {
       const XLSX = await import('xlsx');
@@ -87,7 +89,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!bloecke.length) return NextResponse.json({ success: false, error: 'Es wurde kein lesbarer Text gefunden.' }, { status: 422 });
-    return NextResponse.json({ success: true, typ, quelle, ergebnis: leseLb(bloecke) });
+    return NextResponse.json({ success: true, typ, quelle, ergebnis: leseLb(bloecke, { gaebPositionen, dateiname: datei.name }) });
   } catch (e) {
     return serverErrorResponse(e);
   }

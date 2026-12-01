@@ -2,6 +2,7 @@ import type { Nachtrag } from './nachtrag';
 import { zahlAusEingabe } from '@/lib/zahl-eingabe';
 import { nachtragPositionen } from './nachtrag';
 import { fahrtBetrag, fahrtText, type FahrtEingabe } from '@/lib/kunden-preis';
+import { bereinigeLvPositionen, lvUebersicht, type LvPosition } from '@/lib/lv-preise';
 
 // ============================================================
 // SCAFFOLD OS – Schlussrechnung aus Auftrag (reine Logik)
@@ -46,7 +47,10 @@ export function gueltigeZusatzpositionen(z: ZusatzPosition[] | undefined): Rechn
 
 export interface RechnungsEingabe {
   kiResult: { totalAreaM2?: number; suggestedPrice?: number } | null;
-  preisModus: 'ki' | 'festpreis' | 'pauschale';
+  /** 'lv' = Preise aus dem Leistungsverzeichnis (siehe lib/lv-preise.ts) */
+  preisModus: 'ki' | 'festpreis' | 'pauschale' | 'lv';
+  /** LV-Positionen mit Preisen (nur preisModus 'lv') */
+  lvPositionen?: LvPosition[];
   festpreisProM2: string;
   /** Pauschalbetrag (nur preisModus 'pauschale'), Eingabetext */
   pauschale?: string;
@@ -69,7 +73,9 @@ export function berechneAngebotBetraege(e: RechnungsEingabe) {
     ? zahlAusEingabe(e.pauschale ?? '')
     : e.preisModus === 'festpreis'
       ? zahlAusEingabe(e.festpreisProM2) * flaeche
-      : (e.kiResult?.suggestedPrice ?? 0);
+      : e.preisModus === 'lv'
+        ? lvUebersicht(e.lvPositionen, e.kiResult).summe
+        : (e.kiResult?.suggestedPrice ?? 0);
   const mieteBetrag = a.miete?.aktiv ? zahlAusEingabe(a.miete.wochen) * zahlAusEingabe(a.miete.preisProWoche) : 0;
   const nachtragBetrag = a.nachtrag?.aktiv ? zahlAusEingabe(a.nachtrag.betrag) : 0;
   const statikBetrag = a.statik?.aktiv ? zahlAusEingabe(a.statik.betrag) : 0;
@@ -114,6 +120,12 @@ export function baueRechnungsPositionen(args: {
       bezeichnung: `Gerüstbau nach Aufmaß (${m2.toLocaleString('de-DE')} m² × ${preis.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €/m²)`,
       menge: m2, einheit: 'm²', einzelpreis: preis,
     });
+  } else if (e.preisModus === 'lv') {
+    // Jede LV-Position mit Preis wird eine eigene Rechnungsposition (Menge × EP aus dem LV); Positionen ohne Preis fehlen bewusst.
+    for (const z of lvUebersicht(e.lvPositionen, e.kiResult).zeilen) {
+      if (z.ep == null || z.gesamt <= 0) continue;
+      pos.push({ bezeichnung: [z.nr, z.text].filter(Boolean).join(' ').slice(0, 200), menge: z.menge, einheit: z.einheit, einzelpreis: z.ep });
+    }
   } else {
     pos.push({
       bezeichnung: e.preisModus === 'pauschale'
@@ -158,7 +170,8 @@ export function eingabeAusProjektData(data: any, kranTagessatz: number): Rechnun
   const d = data || {};
   return {
     kiResult: d.kiResult ?? null,
-    preisModus: d.preisModus === 'festpreis' ? 'festpreis' : d.preisModus === 'pauschale' ? 'pauschale' : 'ki',
+    preisModus: d.preisModus === 'festpreis' ? 'festpreis' : d.preisModus === 'pauschale' ? 'pauschale' : d.preisModus === 'lv' ? 'lv' : 'ki',
+    lvPositionen: bereinigeLvPositionen(d.step1?.lvPositionen),
     festpreisProM2: String(d.festpreisProM2 ?? ''),
     pauschale: String(d.pauschale ?? ''),
     anpassungen: d.angebotAnpassungen || {},

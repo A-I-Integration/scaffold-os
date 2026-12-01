@@ -26,8 +26,21 @@ export interface GaebPosition {
   menge: number;
   einheit: string;
   text: string;
+  /** Preis, mit dem weitergerechnet wird: der Einheitspreis aus der Datei (UP), sonst der Muster-Vorschlag, sonst null */
   einzelpreis: number | null;
-  vorschlagQuelle: 'muster' | null;
+  /** Einheitspreis, der ausdrücklich in der Datei steht (Element <UP>, z. B. in X84/X86), sonst null */
+  lvPreis: number | null;
+  /** 'lv' = Preis steht in der Datei, 'muster' = Vorschlag aus der Kalkulations-Engine (nur wo kein LV-Preis steht) */
+  vorschlagQuelle: 'lv' | 'muster' | null;
+}
+
+/** Zahl aus GAEB-XML: normal mit Punkt („97.80“); tolerant auch „97,80“ und „1.234,56“. Kein gültiger Wert → null. */
+export function xmlZahl(roh: string | null | undefined): number | null {
+  if (roh == null) return null;
+  const t = String(roh).trim();
+  if (!t) return null;
+  const n = /^\d{1,3}(\.\d{3})+,\d+$/.test(t) || /,\d{1,3}$/.test(t) ? parseFloat(t.replace(/\./g, '').replace(',', '.')) : parseFloat(t);
+  return Number.isFinite(n) ? n : null;
 }
 
 // FIX (hands-on an einer verschachtelten Teststruktur gefunden): Die alte
@@ -150,8 +163,12 @@ export function parseGaebPositions(xml: string, costs?: CostSettings): GaebPosit
     const menge = parseFloat(deepText(item, 'Qty') || '0') || 0;
     const einheit = deepText(item, 'QU') || '';
     const text = beschreibungsText(item.Description);
+    // Steht ein Einheitspreis in der Datei, gilt dieser. Der Muster-Vorschlag aus der Kalkulations-Engine kommt nur dort, wo kein Preis steht.
+    const up = xmlZahl(deepText(item, 'UP'));
+    const lvPreis = up != null && up > 0 ? Math.round(up * 100) / 100 : null;
+    if (lvPreis != null) return { oz, menge, einheit, text, einzelpreis: lvPreis, lvPreis, vorschlagQuelle: 'lv' };
     const vorschlag = schaetzePreis(text, menge, einheit, costs);
-    return { oz, menge, einheit, text, einzelpreis: vorschlag, vorschlagQuelle: vorschlag != null ? 'muster' : null };
+    return { oz, menge, einheit, text, einzelpreis: vorschlag, lvPreis: null, vorschlagQuelle: vorschlag != null ? 'muster' : null };
   });
 }
 
