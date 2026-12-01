@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'KI_API_KEY nicht hinterlegt.' }, { status: 400 });
   }
   const baseUrl = process.env.KI_BASE_URL || 'https://api.mistral.ai/v1';
-  const model = process.env.KI_MODEL || 'mistral-small-2506';
+  const model = process.env.KI_MODEL || 'mistral-small-latest';
 
   try {
     const { projekt_id } = await req.json();

@@ -57,7 +57,7 @@ Regeln: Nur erkennbare Dinge eintragen, im Zweifel null bzw. leere Liste. Keine 
 
 export async function POST(req: NextRequest) {
   try {
-    const model = process.env.KI_VISION_MODEL || 'mistral-small-2506';
+    const model = process.env.KI_VISION_MODEL || 'mistral-small-latest';
 
     // FIX (Bug-Report): bei bereits gespeichertem Projekt (projectId
     // mitgeschickt) werden die Fotos über project_id gesucht – sonst

@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     const apiKey = process.env.KI_API_KEY
     if (!apiKey) return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 })
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
-    const model = process.env.KI_VISION_MODEL || 'mistral-small-2506'
+    const model = process.env.KI_VISION_MODEL || 'mistral-small-latest'
 
     const kiRes = await kiFetchMitRetry(`${baseUrl}/chat/completions`, {
       method: 'POST',

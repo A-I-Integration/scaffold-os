@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
       }, { status: 400 });
     }
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1';
-    const model = process.env.KI_VISION_MODEL || 'mistral-small-2506';
+    const model = process.env.KI_VISION_MODEL || 'mistral-small-latest';
     const ocrModel = process.env.KI_OCR_MODEL || 'mistral-ocr-latest';
 
     // FIX (Bug-Report): bei bereits gespeichertem Projekt (projectId
