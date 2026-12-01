@@ -8,6 +8,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   // Schritt 6 (Angebot, Stückliste mit Preisen): Mitarbeiter sehen keine Preise. MUSS vor '/aufmass' stehen.
   // KI-Angebot (Anfrage erfassen, Kunde zuordnen): Büro. MUSS vor '/aufmass' stehen.
   '/aufmass/ki-angebot': ['admin', 'disponent'],
+  '/aufmass/massenermittlung': ['admin', 'disponent'],
   '/aufmass/schritt6': ['admin', 'bauleiter'],
   '/aufmass':      ['admin', 'bauleiter', 'mitarbeiter'],  // Mitarbeiter messen auf: wie im Menü und in /api/projects (AUFMASS_ROLES)
   '/stueckliste':  ['admin', 'bauleiter'],
@@ -35,6 +36,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/rechnungen':       ['admin', 'disponent'],
   '/zahlungsabgleich': ['admin', 'disponent'],
   '/mietabrechnung':   ['admin', 'disponent'],
+  '/auftragsliste':    ['admin', 'disponent'],
   // Bisher nur im Menü versteckt, per Adresse für jeden Eingeloggten offen (Prüfung 4): gleiche Rollen wie im Menü
   // (components/shell/nav-config.ts); der Test __tests__/pruefung/seiten-rollen.test.ts hält beides in Einklang.
   '/wochenplanung':    ['admin', 'disponent', 'bauleiter'],

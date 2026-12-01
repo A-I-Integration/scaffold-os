@@ -1,0 +1,36 @@
+import { NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
+import { serverErrorResponse } from '@/lib/auth'
+import { ladeAlleRechnungen, ListeZuGross } from '@/lib/forderung-server'
+import { baueAuftragsZeilen } from '@/lib/auftragsliste'
+
+// Auftragsliste: alle Projekte mit Status-Haken, Vorhaltungsdaten und Beträgen. Nur Büro (Beträge).
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
+const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` }
+
+export async function GET() {
+  try {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ success: false, error: 'Nicht angemeldet.' }, { status: 401 })
+    const { data: profil } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+    if (!['admin', 'disponent'].includes(profil?.role || '')) return NextResponse.json({ success: false, error: 'Dafür hast du keine Berechtigung.' }, { status: 403 })
+
+    const rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,data,created_at,updated_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
+    if (!rp.ok) throw new Error(await rp.text())
+    const projekte = await rp.json()
+
+    let rechnungen: Record<string, any>[] = []
+    try { rechnungen = await ladeAlleRechnungen({ url, headers }, '') }
+    catch (e) { if (e instanceof ListeZuGross) return NextResponse.json({ success: false, code: 'LISTE_ZU_GROSS', error: e.message }, { status: 413 }); throw e }
+
+    const rf = await fetch(`${url}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=calc_crane_day`, { headers, cache: 'no-store' })
+    const firma = rf.ok ? await rf.json() : []
+    const kranSatz = Number(firma?.[0]?.calc_crane_day) || 850
+
+    return NextResponse.json({ success: true, zeilen: baueAuftragsZeilen(projekte, rechnungen, kranSatz) })
+  } catch (err) {
+    return serverErrorResponse(err)
+  }
+}
