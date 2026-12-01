@@ -16,7 +16,7 @@ import { bereinigeLvPositionen, lvUebersicht, type LvPosition } from '@/lib/lv-p
 // Beträge netto. Die Positionsform entspricht /api/invoices.
 // ============================================================
 
-export interface RechnungsPosition { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }
+export interface RechnungsPosition { bezeichnung: string; menge: number; einheit: string; einzelpreis: number; abzug?: { nummer: string; datum: string; netto: number; ust: number; brutto: number; teilweise?: boolean; gezahlt?: boolean } }
 
 export interface AnpassungenLike {
   miete?: { aktiv?: boolean; wochen?: string; preisProWoche?: string };
@@ -253,6 +253,7 @@ export function baueAbzugsPositionen(abzuege: AbschlagAbzug[]): RechnungsPositio
     return {
       bezeichnung: `abzüglich Abschlagsrechnung ${a.nummer} vom ${datum} (netto ${fmtZahl(a.netto)} €, USt ${fmtZahl(a.ust)} €, brutto ${fmtZahl(a.brutto)} €${zusatz})`,
       menge: 1, einheit: 'Pauschale', einzelpreis: -a.netto,
+      abzug: { nummer: a.nummer, datum, netto: a.netto, ust: a.ust, brutto: a.brutto, ...(a.teilweise ? { teilweise: true } : {}), ...(!a.gezahlt ? { gezahlt: false } : {}) },
     };
   });
 }
