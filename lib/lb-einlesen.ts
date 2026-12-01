@@ -28,7 +28,11 @@ export interface LbFund {
 
 export interface LbUneindeutig { label: string; werte: string[] }
 
-export interface LbPosition { nr: string; text: string; menge: number; einheit: string; fundstelle: string }
+export interface LbPosition {
+  nr: string; text: string; menge: number; einheit: string; fundstelle: string
+  /** Einheitspreis netto, nur wenn er im LV ausdrücklich steht (und bei Text-Quellen durch Menge × EP = GP bestätigt ist) */
+  einzelpreis?: number | null
+}
 
 export interface LbErgebnis {
   funde: LbFund[]
@@ -42,6 +46,33 @@ const zahl = (s: string): number => {
   if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return parseFloat(t.replace(/\./g, '').replace(',', '.'))
   return parseFloat(t.replace(',', '.'))
 }
+/** Preis in deutscher Schreibweise („1.234,56“, „97,80“). */
+const PREIS = '(\\d{1,3}(?:\\.\\d{3})*,\\d{2}|\\d+,\\d{2})'
+const preisZahl = (t: string): number => parseFloat(t.replace(/\./g, '').replace(',', '.'))
+const runde2 = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * Preise hinter Menge und Einheit einer LV-Zeile. Nichts wird geraten:
+ *  – zwei Preise (EP, GP): gelten nur, wenn Menge × EP ≈ GP (in beiden Spaltenfolgen geprüft);
+ *  – ein Preis: nur, wenn „EP“ oder „Einheitspreis“ in der Zeile steht;
+ *  – sonst: kein Preis (die Position bleibt ohne Preis).
+ */
+export function preisAusZeilenRest(rest: string, menge: number, zeile: string): number | null {
+  const re = new RegExp(`${PREIS}\\s*(?:€|EUR)?`, 'g')
+  const zahlen: number[] = []
+  let m: RegExpExecArray | null
+  while ((m = re.exec(rest)) && zahlen.length < 2) zahlen.push(preisZahl(m[1]))
+  if (zahlen.length === 2) {
+    const [a, b] = zahlen
+    const passt = (ep: number, gp: number) => ep > 0 && Math.abs(menge * ep - gp) <= Math.max(0.05, gp * 0.002)
+    if (passt(a, b)) return runde2(a)
+    if (passt(b, a)) return runde2(b)
+    return null
+  }
+  if (zahlen.length === 1 && /\b(?:EP|Einheitspreis)\b/i.test(zeile) && zahlen[0] > 0) return runde2(zahlen[0])
+  return null
+}
+
 const de = (n: number): string => n.toLocaleString('de-DE', { maximumFractionDigits: 2 })
 const GERUEST = /ger(?:ü|ue)st|einr(?:ü|ue)st|fassade/i
 
@@ -87,7 +118,10 @@ function entscheide(
 
 const M = '(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*m(?![²2a-zäöü])'
 
-export function leseLb(blocks: LbTextBlock[]): LbErgebnis {
+/** Positionen, die schon strukturiert vorliegen (GAEB-XML): Einheitspreis steht dort im Element <UP>. */
+export interface LbGaebPosition { oz: string; menge: number; einheit: string; text: string; lvPreis: number | null }
+
+export function leseLb(blocks: LbTextBlock[], optionen?: { gaebPositionen?: LbGaebPosition[]; dateiname?: string }): LbErgebnis {
   const r: LbErgebnis = { funde: [], uneindeutig: [], nichtGefunden: [], positionen: [] }
   const meter = (w: number | string) => `${de(Number(w))} m`
 
@@ -137,15 +171,27 @@ export function leseLb(blocks: LbTextBlock[]): LbErgebnis {
   entscheide(r, 'dachform', 'Dachform', dach, (w) => String(w))
 
   // Positionen mit Menge (Zeile: Nummer, Text, Menge, Einheit)
-  const posRe = /^\s*(\d{1,2}(?:\.\d{1,4}){1,3})\s+(.{3,160}?)\s+(\d{1,3}(?:\.\d{3})*(?:,\d{1,3})?|\d+(?:\.\d{1,3})?)\s*(m²|m2|qm|lfm|lfdm|m|Stk\.?|St\.?|Stück|psch\.?|Psch|h|to|kg)(?![a-zäöü])/i
+  const posRe = /^\s*(\d{1,2}(?:\.\d{1,4}){1,3})\s+(.{3,160}?)\s+(\d{1,3}(?:\.\d{3})*(?:,\d{1,3})?|\d+(?:\.\d{1,3})?)\s*(m²|m2|qm|lfm|lfdm|m|Stk\.?|St\.?|Stück|psch\.?|Psch|h|to|kg)(?![a-zäöü])(.*)$/i
   for (const b of blocks) {
     b.text.split(/\r?\n/).forEach((zeile, i) => {
       const m = posRe.exec(zeile)
       if (!m) return
       const menge = zahl(m[3])
       if (!(menge > 0)) return
-      r.positionen.push({ nr: m[1], text: m[2].trim(), menge, einheit: m[4].replace('m2', 'm²').replace(/^qm$/i, 'm²'), fundstelle: `${b.fundstelle}, Zeile ${i + 1}` })
+      r.positionen.push({ nr: m[1], text: m[2].trim(), menge, einheit: m[4].replace('m2', 'm²').replace(/^qm$/i, 'm²'), fundstelle: `${b.fundstelle}, Zeile ${i + 1}`, einzelpreis: preisAusZeilenRest(m[5] ?? '', menge, zeile) })
     })
+  }
+
+  // GAEB-XML: Positionen kommen strukturiert aus der Datei (Nummer, Menge, Einheit, <UP>); das ist genauer als Zeilen-Text.
+  if (optionen?.gaebPositionen?.length) {
+    r.positionen = optionen.gaebPositionen
+      .filter((p) => p.menge > 0)
+      .map((p, i) => ({
+        nr: p.oz || String(i + 1), text: p.text.replace(/\s+/g, ' ').trim(), menge: p.menge,
+        einheit: p.einheit.replace(/^m2$/i, 'm²').replace(/^qm$/i, 'm²'),
+        fundstelle: `${optionen.dateiname ?? 'GAEB-Datei'}, Position ${p.oz || i + 1}`,
+        einzelpreis: p.lvPreis != null && p.lvPreis > 0 ? p.lvPreis : null,
+      }))
   }
 
   // Abgeleitet: Länge = Fläche ÷ Höhe – nur bei genau EINER Gerüst-Flächenposition und einheitlicher Höhe, nie vorausgewählt

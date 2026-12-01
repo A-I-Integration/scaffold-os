@@ -27,7 +27,7 @@ interface Position {
   einheit: string;
   text: string;
   einzelpreis: number | null;
-  vorschlagQuelle: 'muster' | null;
+  vorschlagQuelle: 'lv' | 'muster' | null;
 }
 
 export default function GaebPage() {
@@ -123,7 +123,7 @@ export default function GaebPage() {
         articleNumber: p.oz, name: p.text, category: 'GAEB-Position',
         quantity: p.menge, unit: p.einheit, unitPrice: p.einzelpreis || 0,
         totalPrice: Math.round((p.einzelpreis || 0) * p.menge * 100) / 100,
-        weightKg: 0, riskLevel: 'low' as const, aiRecommendation: p.vorschlagQuelle === 'muster' ? 'Preisvorschlag automatisch aus Musteranalyse – bitte geprüft.' : '',
+        weightKg: 0, riskLevel: 'low' as const, aiRecommendation: p.vorschlagQuelle === 'lv' ? 'Einheitspreis aus dem LV übernommen.' : p.vorschlagQuelle === 'muster' ? 'Preisvorschlag automatisch aus Musteranalyse – bitte geprüft.' : '',
       }));
       const gesamtflaeche = positionen.filter((p) => /m2|m²|qm/i.test(p.einheit)).reduce((s, p) => s + p.menge, 0);
 
@@ -132,7 +132,7 @@ export default function GaebPage() {
         estimatedLaborHours: 0, laborCost: 0, transportCost: 0,
         totalCost: Math.round(gesamtsumme * 100) / 100, suggestedPrice: Math.round(gesamtsumme * 100) / 100,
         margin: 0, marginPercent: 0, riskLevel: 'green' as const,
-        warnings: [`Aus GAEB-Ausschreibung „${dateiname}" importiert. Preise wurden automatisch vorgeschlagen (Musteranalyse) oder manuell eingetragen – bitte vor Versand nochmal vollständig prüfen.`],
+        warnings: [`Aus GAEB-Ausschreibung „${dateiname}" importiert. Einheitspreise aus der Datei wurden übernommen; wo keiner stand, wurde er automatisch vorgeschlagen (Musteranalyse) oder von Hand eingetragen – bitte vor Versand nochmal vollständig prüfen.`],
         tips: [], scaffoldClass: 'GAEB-Ausschreibung', requiredAnchorCount: 0, requiredLoadDistributionPlates: 0,
         totalAreaM2: gesamtflaeche || undefined,
       };
@@ -210,8 +210,9 @@ export default function GaebPage() {
                           value={p.einzelpreis ?? ''}
                           onChange={(e) => updatePreis(idx, e.target.value)}
                           placeholder="—"
-                          className={`w-24 text-right px-2 py-1 rounded-lg border text-sm ${p.vorschlagQuelle === 'muster' && p.einzelpreis != null ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-black/10'}`}
+                          className={`w-24 text-right px-2 py-1 rounded-lg border text-sm ${p.vorschlagQuelle === 'lv' && p.einzelpreis != null ? 'bg-sky-50 border-sky-300' : p.vorschlagQuelle === 'muster' && p.einzelpreis != null ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-black/10'}`}
                         />
+                        {p.vorschlagQuelle === 'lv' && <div className="text-[9px] text-sky-700 text-right">Preis aus LV</div>}
                         {p.vorschlagQuelle === 'muster' && <div className="text-[9px] text-emerald-700 text-right">Vorschlag</div>}
                       </td>
                       <td className="py-2 pr-2 text-right font-medium">{p.einzelpreis != null ? ((p.einzelpreis * p.menge).toLocaleString('de-DE', { minimumFractionDigits: 2 })) : '—'}</td>

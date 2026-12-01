@@ -15,12 +15,14 @@ import PhotoUpload from '@/components/aufmaß/PhotoUpload';
 import LiDARUpload from '@/components/aufmaß/LiDARUpload';
 import FotoAnalyse from '@/components/aufmaß/FotoAnalyse';
 import GrundrissUpload from '@/components/aufmaß/GrundrissUpload';
+import type { LvPosition } from '@/lib/lv-preise';
 import LbImport from '@/components/aufmaß/LbImport';
 import DrohnenUpload from '@/components/aufmaß/DrohnenUpload';
 import SprachNotiz from '@/components/aufmaß/SprachNotiz';
 import LandAuswahl from '@/components/LandAuswahl';
 
 const LEERES_FORM = {
+  lvPositionen: [] as LvPosition[],
   // Projekt
   name: '',
   adresse: '',
@@ -836,7 +838,7 @@ function Schritt1Content() {
           )}
 
           {/* ─── LV (Leistungsverzeichnis) einlesen ─── */}
-          <LbImport onKlassen={(k) => setForm((prev) => ({ ...prev, ...(k.lastklasse ? { lastklasse: k.lastklasse } : {}), ...(k.breitenklasse ? { breitenklasse: k.breitenklasse } : {}) }))} />
+          <LbImport onLvPositionen={(p) => setForm((prev) => ({ ...prev, lvPositionen: p }))} onKlassen={(k) => setForm((prev) => ({ ...prev, ...(k.lastklasse ? { lastklasse: k.lastklasse } : {}), ...(k.breitenklasse ? { breitenklasse: k.breitenklasse } : {}) }))} />
 
           {/* ─── WEITER ─── */}
           <div className="pt-4">

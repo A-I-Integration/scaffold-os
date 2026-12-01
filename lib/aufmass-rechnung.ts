@@ -1,3 +1,4 @@
+import { lvUebersicht } from '@/lib/lv-preise'
 // Rechnungspositionen für das Gerüst aus einem Aufmaß/Angebot: nach Abschnitten (Fassaden) mit m² aufgeschlüsselt statt als eine Pauschale.
 // Die Summe bleibt immer exakt der Angebotspreis (basis) – gibt es keine saubere Aufteilung, fällt es auf die eine Pauschale zurück.
 import type { StrukturPosition } from '@/lib/rechnung-position'
@@ -56,6 +57,12 @@ export function angebotsRechnungPositionen(data: any, kranTagessatz: number): St
   const e = eingabeAusProjektData(data, kranTagessatz)
   const b = berechneAngebotBetraege(e)
   const ki = data?.kiResult ?? null
+  // LV-Preise: jede LV-Position ist bereits eine eigene Rechnungsposition – keine zusätzliche Gerüst-Hauptposition
+  if (e.preisModus === 'lv') {
+    const alle = baueRechnungsPositionen({ eingabe: e, basis: 'angebot' })
+    const nLv = lvUebersicht(e.lvPositionen, e.kiResult).zeilen.filter((z) => z.ep != null && z.gesamt > 0).length
+    return alle.map((p, i) => (i < nLv ? { ...p, art: 'geruest' as const } : p))
+  }
   const festpreis = e.preisModus === 'festpreis' ? zahlAusEingabe(e.festpreisProM2) || undefined : undefined
   const haupt = geruestPositionen({
     basis: b.basis,
