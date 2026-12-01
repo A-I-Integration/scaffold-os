@@ -45,6 +45,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     key: 'planung', nummer: 2, label: 'Aufmaß & Planung',
     eintraege: [
       { href: '/aufmass/schritt1', label: 'Aufmaß', icon: Ruler, roles: ['admin', 'bauleiter', 'mitarbeiter'], neuAufmass: true, stichwoerter: 'aufmass messen gebäude' },
+      { href: '/aufmass/massenermittlung', label: 'Massenermittlung', icon: Ruler, roles: BUERO, stichwoerter: 'massenermittlung aufmass tabelle masse miete wochen vorhaltung' },
       { href: '/aufmass/ki-angebot', label: 'KI-Angebot', icon: Sparkles, roles: BUERO, stichwoerter: 'ki angebot anfrage sprache chat' },
       { href: '/cad', label: 'CAD Gerüstplanung', icon: Box, roles: BAU, stichwoerter: '3d plan gerüst dxf' },
       { href: '/cad/maker', label: 'Gerüst-Maker', icon: Box, roles: BAU, stichwoerter: 'maker einfach schnell gerüst 3d anleitung aufbau' },
