@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { kiRateLimitPruefen } from '@/lib/rate-limit';
+import { dateiLaden, dateiLoeschen } from '@/lib/anhang-storage';
+import { LV_MAX_BYTES, lvPfadGehoertZu } from '@/lib/lv-upload';
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch';
 import { versucheDirektenPdfText } from '@/lib/grundriss-parsing';
 import { parseGaebPositions } from '@/lib/gaeb';
@@ -11,13 +13,14 @@ import {
 
 // ============================================================
 // SCAFFOLD OS – LV hochladen und auslesen
-// POST multipart (file) → { typ, ergebnis }. Nichts wird gespeichert.
+// POST multipart (file) oder JSON { pfad, name } (große Datei, vorher direkt hochgeladen) → { typ, ergebnis }. Nichts bleibt gespeichert.
 // PDF: Text direkt (ohne KI); nur bei Scans OCR (Mistral, wie bei der Grundriss-Analyse).
 // GAEB X83/X84: Positionen aus der Datei. Excel: Zellen.
 // Gelesen wird nur, was wörtlich im Text steht (lib/lb-einlesen.ts) – die KI liest nur Text (OCR), sie entscheidet nichts.
 // ============================================================
 
-const MAX_BYTES = 15 * 1024 * 1024; // Hinweis: Der Hoster begrenzt den Upload vorher auf ca. 4,5 MB; die Oberfläche prüft deshalb schon bei 4 MB.
+export const maxDuration = 60;
+const MAX_BYTES = LV_MAX_BYTES;
 
 export async function POST(req: NextRequest) {
   try {
@@ -25,16 +28,33 @@ export async function POST(req: NextRequest) {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ success: false, error: 'Nicht eingeloggt' }, { status: 401 });
 
-    const form = await req.formData();
-    const datei = form.get('file');
-    if (!(datei instanceof File)) return NextResponse.json({ success: false, error: 'Keine Datei übergeben.' }, { status: 400 });
-    if (datei.size > MAX_BYTES) return NextResponse.json({ success: false, error: 'Datei zu groß (max. 15 MB).' }, { status: 400 });
-
-    const typ = lbTypVonName(datei.name);
+    // Kleine Dateien kommen als Formular, große (über 4 MB) lädt der Browser direkt in den Speicher und nennt hier nur den Pfad.
+    let dateiname = '';
+    let puffer: Buffer;
+    let tempPfad: string | null = null;
+    if ((req.headers.get('content-type') || '').includes('application/json')) {
+      const b = await req.json().catch(() => ({})) as { pfad?: unknown; name?: unknown };
+      const pfad = typeof b.pfad === 'string' ? b.pfad : '';
+      if (!lvPfadGehoertZu(user.id, pfad)) {
+        return NextResponse.json({ success: false, error: 'Ungültiger Dateipfad.' }, { status: 400 });
+      }
+      tempPfad = pfad;
+      dateiname = typeof b.name === 'string' && b.name ? b.name : pfad.split('/').pop() || '';
+      try { puffer = await dateiLaden(pfad, MAX_BYTES); }
+      catch { await dateiLoeschen(pfad); return NextResponse.json({ success: false, error: 'Die hochgeladene Datei wurde nicht gefunden oder ist zu groß (max. 15 MB).' }, { status: 400 }); }
+    } else {
+      const form = await req.formData();
+      const datei = form.get('file');
+      if (!(datei instanceof File)) return NextResponse.json({ success: false, error: 'Keine Datei übergeben.' }, { status: 400 });
+      if (datei.size > MAX_BYTES) return NextResponse.json({ success: false, error: 'Datei zu groß (max. 15 MB).' }, { status: 400 });
+      dateiname = datei.name;
+      puffer = Buffer.from(await datei.arrayBuffer());
+    }
+    try {
+    const typ = lbTypVonName(dateiname);
     if (typ === 'unbekannt') {
       return NextResponse.json({ success: false, error: 'Dateityp nicht unterstützt. Erlaubt: PDF, GAEB (X83/X84/XML), Excel (xlsx).' }, { status: 400 });
     }
-    const puffer = Buffer.from(await datei.arrayBuffer());
     let bloecke: LbTextBlock[] = [];
     let quelle = '';
     let gaebPositionen: { oz: string; menge: number; einheit: string; text: string; lvPreis: number | null }[] | undefined;
@@ -42,7 +62,7 @@ export async function POST(req: NextRequest) {
     if (typ === 'pdf') {
       const text = await versucheDirektenPdfText(puffer);
       if (text) {
-        bloecke = blockAusPdfText(text, datei.name);
+        bloecke = blockAusPdfText(text, dateiname);
         quelle = 'PDF-Text direkt gelesen (ohne KI)';
       } else {
         const apiKey = process.env.KI_API_KEY;
@@ -67,14 +87,14 @@ export async function POST(req: NextRequest) {
         const j = await res.json();
         const seiten: string[] = (j.pages || []).map((p: { markdown?: string }) => p.markdown || '').filter(Boolean);
         if (!seiten.length) return NextResponse.json({ success: false, error: 'Im Scan wurde kein Text erkannt.' }, { status: 422 });
-        bloecke = seiten.map((t, i) => ({ text: t, fundstelle: `${datei.name}, Seite ${i + 1} (Texterkennung)` }));
+        bloecke = seiten.map((t, i) => ({ text: t, fundstelle: `${dateiname}, Seite ${i + 1} (Texterkennung)` }));
         quelle = 'Scan per Texterkennung gelesen – bitte Werte besonders genau prüfen';
       }
     } else if (typ === 'gaeb') {
       const xml = puffer.toString('utf8');
       const pos = parseGaebPositions(xml);
       if (!pos.length) return NextResponse.json({ success: false, error: 'In der GAEB-Datei wurden keine Positionen gefunden.' }, { status: 422 });
-      bloecke = bloeckeAusGaebPositionen(pos, datei.name);
+      bloecke = bloeckeAusGaebPositionen(pos, dateiname);
       gaebPositionen = pos;
       quelle = `GAEB-Datei, ${pos.length} Positionen`;
     } else {
@@ -89,7 +109,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (!bloecke.length) return NextResponse.json({ success: false, error: 'Es wurde kein lesbarer Text gefunden.' }, { status: 422 });
-    return NextResponse.json({ success: true, typ, quelle, ergebnis: leseLb(bloecke, { gaebPositionen, dateiname: datei.name }) });
+    return NextResponse.json({ success: true, typ, quelle, ergebnis: leseLb(bloecke, { gaebPositionen, dateiname }) });
+    } finally {
+      if (tempPfad) await dateiLoeschen(tempPfad);
+    }
   } catch (e) {
     return serverErrorResponse(e);
   }
