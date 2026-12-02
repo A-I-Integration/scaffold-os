@@ -85,19 +85,26 @@ export function pruefeMakerBeschreibung(roh: unknown, aktuell: MakerEingabe): Ma
       const alle = o.seite === 'alle'
       const nr = alle ? 0 : zahl(o.seite)
       if (!alle && (nr === null || !Number.isInteger(nr) || nr < 1 || nr > neu.waende.length)) return { ok: false, grund: `Die Seite der Feldfolge ist unklar (Seite 1 bis ${neu.waende.length} oder „alle“).` }
-      const felder = Array.isArray(o.felder) ? o.felder : []
-      const folge: number[] = []
-      for (const g of felder) {
-        const go = (g && typeof g === 'object' ? g : {}) as Record<string, unknown>
-        const l = zahl(go.laenge_m); const a = gesetzt(go.anzahl) ? zahl(go.anzahl) : 1
-        if (l === null || !(l > 0.3 && l <= 6)) return { ok: false, grund: 'Eine Feldlänge in der Feldfolge fehlt oder liegt nicht zwischen 0,3 und 6 m.' }
-        if (a === null || !Number.isInteger(a) || a < 1 || a > 60) return { ok: false, grund: 'Die Anzahl der Felder muss eine ganze Zahl von 1 bis 60 sein.' }
-        for (let i = 0; i < a; i++) folge.push(Math.round(l * 100) / 100)
+      const liesGruppen = (roh: unknown): { ok: true; folge: number[] } | { ok: false; grund: string } => {
+        const folge: number[] = []
+        for (const g of Array.isArray(roh) ? roh : []) {
+          const go = (g && typeof g === 'object' ? g : {}) as Record<string, unknown>
+          const l = zahl(go.laenge_m); const a = gesetzt(go.anzahl) ? zahl(go.anzahl) : 1
+          if (l === null || !(l > 0.3 && l <= 6)) return { ok: false, grund: 'Eine Feldlänge in der Feldfolge fehlt oder liegt nicht zwischen 0,3 und 6 m.' }
+          if (a === null || !Number.isInteger(a) || a < 1 || a > 60) return { ok: false, grund: 'Die Anzahl der Felder muss eine ganze Zahl von 1 bis 60 sein.' }
+          for (let i = 0; i < a; i++) folge.push(Math.round(l * 100) / 100)
+        }
+        return { ok: true, folge }
       }
-      if (folge.length === 0 || folge.length > 80) return { ok: false, grund: 'Die Feldfolge ist leer oder zu lang.' }
-      const text = (() => { const g: string[] = []; let i = 0; while (i < folge.length) { let j = i; while (j < folge.length && folge[j] === folge[i]) j++; g.push(`${j - i} × ${de(folge[i])} m`); i = j } return g.join(' + ') })()
-      neu.waende.forEach((wd, i) => { if (alle || i === (nr as number) - 1) wd.feldfolgeM = [...folge] })
-      zeilen.push(`${alle ? 'Alle Seiten' : `Seite ${nr}`}: Felder ${text} (Summe ${de(folge.reduce((a, b) => a + b, 0))} m, Prüfung gegen die Gerüstlänge nach dem Übernehmen)`)
+      const fa = liesGruppen(o.felder); if (!fa.ok) return fa
+      const fe = liesGruppen(o.am_ende); if (!fe.ok) return fe
+      const folge = fa.folge, ende = fe.folge
+      if (folge.length + ende.length === 0 || folge.length + ende.length > 80) return { ok: false, grund: 'Die Feldfolge ist leer oder zu lang.' }
+      const gruppiert = (f: number[]) => { const g: string[] = []; let i = 0; while (i < f.length) { let j = i; while (j < f.length && f[j] === f[i]) j++; g.push(`${j - i} × ${de(f[i])} m`); i = j } return g.join(' + ') }
+      const text = [folge.length ? gruppiert(folge) : '', ende.length ? `am Ende ${gruppiert(ende)}` : ''].filter(Boolean).join(', ')
+      const summe = folge.concat(ende).reduce((a, b) => a + b, 0)
+      neu.waende.forEach((wd, i) => { if (alle || i === (nr as number) - 1) { wd.feldfolgeM = [...folge]; wd.feldfolgeEndeM = [...ende] } })
+      zeilen.push(`${alle ? 'Alle Seiten' : `Seite ${nr}`}: Felder ${text} (Summe ${de(summe)} m, Prüfung gegen die Gerüstlänge nach dem Übernehmen)`)
     }
   }
   if (r.eckanker === true) {

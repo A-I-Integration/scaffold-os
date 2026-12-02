@@ -25,10 +25,10 @@ Felder (alle optional):
   oder "seiten": [{"laenge_m": Zahl, "ecke": "aussen"|"innen", "geruest": true|false}] (Seite für Seite im Umlauf, Seite 1 = Vorderseite, mindestens 4)
   oder "rund": {"durchmesser_m": Zahl, "kanten": ganze Zahl oder null}
 WICHTIG: Feldlängen („Felder à 3 m“, „1 Feld à 1 m“, „erst … dann am Ende …“) sind KEINE Seitenlängen. Sie gehören ausschließlich in "feldfolge" und niemals in "seiten" oder "rechteck". "seiten" und "rechteck" nur, wenn der Text die Maße des Gebäudes/der Wände nennt („12 m lang“, „Haus 12 × 8“). Nennt der Text nur eine Feldfolge, setze KEINE Grundform; der vorhandene Grundriss bleibt.
-Beispiel: „Seite 1: 3 Felder à 3 m, am Ende 1 Feld à 1 m, Eckanker“ → {"feldfolge":[{"seite":1,"felder":[{"laenge_m":3,"anzahl":3},{"laenge_m":1,"anzahl":1}]}],"eckanker":true}
+Beispiel: „Seite 1: 3 Felder à 3 m, am Ende 1 Feld à 1 m, Eckanker“ → {"feldfolge":[{"seite":1,"felder":[{"laenge_m":3,"anzahl":3}],"am_ende":[{"laenge_m":1,"anzahl":1}]}],"eckanker":true}
 Beispiel: „Haus 12 × 8 m, Höhe 9 m“ → {"rechteck":{"laenge_m":12,"breite_m":8},"hoehe_m":9}
 Zusätzlich optional:
-- "feldfolge": [{"seite": ganze Zahl (Seite 1 = Vorderseite) oder "alle", "felder": [{"laenge_m": Zahl, "anzahl": ganze Zahl}]}] – Feldlängen in der Reihenfolge des Textes („erst 3 Felder à 3 m, am Ende 1 Feld à 1 m“ = [{"laenge_m":3,"anzahl":3},{"laenge_m":1,"anzahl":1}]). Beliebige Längen sind erlaubt. Ohne Anzahl gilt 1.
+- "feldfolge": [{"seite": ganze Zahl (Seite 1 = Vorderseite) oder "alle", "felder": [{"laenge_m": Zahl, "anzahl": ganze Zahl}], "am_ende": [{"laenge_m": Zahl, "anzahl": ganze Zahl}]}] – "felder" = Felder vom Anfang der Seite in der Reihenfolge des Textes; "am_ende" = Felder, die ausdrücklich am Ende/zum Schluss stehen sollen. Beliebige Längen sind erlaubt. Ohne Anzahl gilt 1. Beide Listen sind optional, mindestens eine ist nötig.
 - "eckanker": true, wenn Eckanker oder „Anker pro Ecke“ verlangt wird
 Wird etwas verlangt, das es in diesen Feldern nicht gibt, lass es weg. Ist die Beschreibung widersprüchlich oder gar nicht lesbar, antworte {"frage":"kurze Rückfrage auf Deutsch"}.
 Systeme:

@@ -25,8 +25,8 @@ const SICHTBAR: Record<string, boolean> = {
   frame: true, deck: true, railing: true, diagonal: true, footplate: true, coupling: true, anchor: true, console: true, stair: true,
   net: true, board: true, protection_roof: true, safety_net: true, load_plate: true, corner_brace: true, ladder: true,
 }
-interface ZeileWand { laenge: string; ecke: 'aussen' | 'innen'; geruest: boolean; folge?: number[] }
-const zeilenAus = (w: { laengeM: number; ecke: 'aussen' | 'innen'; geruest: boolean; feldfolgeM?: number[] }[]): ZeileWand[] => w.map((x) => ({ laenge: String(x.laengeM).replace('.', ','), ecke: x.ecke, geruest: x.geruest, ...(x.feldfolgeM && x.feldfolgeM.length ? { folge: x.feldfolgeM } : {}) }))
+interface ZeileWand { laenge: string; ecke: 'aussen' | 'innen'; geruest: boolean; folge?: number[]; folgeEnde?: number[] }
+const zeilenAus = (w: { laengeM: number; ecke: 'aussen' | 'innen'; geruest: boolean; feldfolgeM?: number[]; feldfolgeEndeM?: number[] }[]): ZeileWand[] => w.map((x) => ({ laenge: String(x.laengeM).replace('.', ','), ecke: x.ecke, geruest: x.geruest, ...(x.feldfolgeM && x.feldfolgeM.length ? { folge: x.feldfolgeM } : {}), ...(x.feldfolgeEndeM && x.feldfolgeEndeM.length ? { folgeEnde: x.feldfolgeEndeM } : {}) }))
 const de = (n: number, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d })
 const zahl = (t: string) => { const n = Number(t.replace(',', '.')); return t.trim() === '' ? NaN : n }
 
@@ -57,7 +57,7 @@ export default function GeruestMakerSeite() {
   const breiteGueltig = breiten.some((b) => Math.abs(b - breite) < 1e-6) ? breite : (breiten[0] ?? breite)
 
   const eingabe: MakerEingabe = useMemo(() => ({
-    systemId, form, waende: waende.map((x) => ({ laengeM: zahl(x.laenge), ecke: x.ecke, geruest: x.geruest, ...(x.folge && x.folge.length ? { feldfolgeM: x.folge } : {}) })), hoeheM: zahl(hoehe), breiteM: breiteGueltig, treppe, ...(eckAnker && form === 'eckig' ? { eckAnker: true } : {}),
+    systemId, form, waende: waende.map((x) => ({ laengeM: zahl(x.laenge), ecke: x.ecke, geruest: x.geruest, ...(x.folge && x.folge.length ? { feldfolgeM: x.folge } : {}), ...(x.folgeEnde && x.folgeEnde.length ? { feldfolgeEndeM: x.folgeEnde } : {}) })), hoeheM: zahl(hoehe), breiteM: breiteGueltig, treppe, ...(eckAnker && form === 'eckig' ? { eckAnker: true } : {}),
     rund: { durchmesserM: zahl(rundD), kanten: zahl(rundK) },
     vornrund: { breiteM: zahl(vornB), geradeM: zahl(vornG), kanten: zahl(vornK), geruest: vornGeruest },
   }), [systemId, form, waende, rundD, rundK, vornB, vornG, vornK, vornGeruest, hoehe, breiteGueltig, treppe, eckAnker])
@@ -259,11 +259,11 @@ export default function GeruestMakerSeite() {
                 </li>
               ))}
             </ul>
-            {waende.some((x) => x.folge && x.folge.length > 0) && (
+            {waende.some((x) => (x.folge && x.folge.length > 0) || (x.folgeEnde && x.folgeEnde.length > 0)) && (
               <ul className='mt-2 space-y-1 text-xs' aria-label='Feldfolgen'>
-                {waende.map((x, i) => (x.folge && x.folge.length > 0 ? (
-                  <li key={i} className='flex items-center gap-2'><span>Seite {i + 1}: Felder {x.folge.map((l) => de(l, 2)).join(' + ')} m</span>
-                    <button type='button' className='underline' onClick={() => aendereWand(i, { folge: undefined })}>entfernen</button></li>
+                {waende.map((x, i) => ((x.folge && x.folge.length > 0) || (x.folgeEnde && x.folgeEnde.length > 0) ? (
+                  <li key={i} className='flex items-center gap-2'><span>Seite {i + 1}: Felder {(x.folge ?? []).map((l) => de(l, 2)).join(' + ')}{x.folgeEnde && x.folgeEnde.length > 0 ? `${x.folge && x.folge.length > 0 ? ' … ' : ''}am Ende ${x.folgeEnde.map((l) => de(l, 2)).join(' + ')}` : ''} m</span>
+                    <button type='button' className='underline' onClick={() => aendereWand(i, { folge: undefined, folgeEnde: undefined })}>entfernen</button></li>
                 ) : null))}
               </ul>
             )}

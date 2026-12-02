@@ -250,6 +250,8 @@ export interface BuildingParams {
   geruestNurKanten?: number[]
   /** Umriss-Modus: Feldfolge je Kante (Schlüssel = Kantenindex wie geruestNurKanten, Werte = Feldlängen in m in Zählrichtung). Ohne Eintrag teilt die Berechnung die Kante wie bisher selbst. Beliebige Längen sind erlaubt (kein Katalogzwang); passt die Summe nicht zur Gerüstlänge der Kante, siehe Warnungen FELDFOLGE_*. */
   feldFolgeKanten?: Record<number, number[]>
+  /** Wie feldFolgeKanten, aber diese Felder stehen am Ende der Kante (der Rest wird dazwischen automatisch aufgeteilt) */
+  feldFolgeEndeKanten?: Record<number, number[]>
   /** Umriss-Modus: ein Anker an jeder Ecke (am Endfeld jeder Kante), in jeder 2. Lage, zusätzlich zur normalen Verankerung (ohne Doppelungen) */
   eckAnker?: boolean
   /** Intern (Unterbau am Keller-Block): Geländehöhe in den Szenen-Koordinaten dieses Umrisses statt der Fläche aus geruestOptionen */
@@ -2498,38 +2500,42 @@ function analysiereBestaetigteFassaden(
   return { fassadenFlaechen: analyse.flaechen, fassadenAbschnitte: abschnitte.abschnitte }
 }
 
-/** Feldfolge einer Kante prüfen. Passt sie genau (±2 cm) in die Gerüstlänge, gilt sie. Ist sie kürzer, teilt die Berechnung den Rest wie bisher selbst auf (Hinweis);
- *  ist sie länger oder unbrauchbar, gilt die automatische Teilung (Warnung mit der echten Gerüstlänge). Es wird nichts stillschweigend geändert. */
-function feldFolgeTeilung(folge: number[], laengeM: number, kante: number, warnings: CADWarning[], auto: () => { distribution: number[]; fields: number; fieldLengthM: number }): { distribution: number[]; fields: number; fieldLengthM: number } {
+/** Feldfolge einer Kante prüfen: Anfang (in Zählrichtung) und Ende (am Kantenende). Passt die Summe genau (±2 cm), gilt sie. Ist sie kürzer, teilt die Berechnung den Rest zwischen Anfang und Ende
+ *  selbst auf (Hinweis); ist sie länger oder unbrauchbar, gilt die automatische Teilung (Warnung mit der echten Gerüstlänge). Felder, die keine Katalogmaße des Systems sind, werden gemeldet.
+ *  Es wird nichts stillschweigend geändert. */
+function feldFolgeTeilung(anfang: number[], ende: number[], laengeM: number, kante: number, warnings: CADWarning[], system: GeruestSystem | null, auto: () => { distribution: number[]; fields: number; fieldLengthM: number }): { distribution: number[]; fields: number; fieldLengthM: number } {
   const m2 = (v: number) => v.toFixed(2).replace('.', ',')
   const k = `Kante ${kante + 1}`
-  if (folge.some((l) => !(l > 0.3 && l <= 6))) {
+  const alle = [...anfang, ...ende]
+  if (alle.some((l) => !(l > 0.3 && l <= 6))) {
     warnings.push({ type: 'warning', code: 'FELDFOLGE_UNGUELTIG', message: `${k}: Die Feldfolge enthält eine Länge außerhalb von 0,3 bis 6 m – es gilt die automatische Teilung.` })
     return auto()
   }
-  const summe = Math.round(folge.reduce((a, b) => a + b, 0) * 100) / 100
+  const summe = Math.round(alle.reduce((a, b) => a + b, 0) * 100) / 100
   const rest = Math.round((laengeM - summe) * 100) / 100
-  if (Math.abs(rest) <= 0.02) return { distribution: [...folge], fields: folge.length, fieldLengthM: folge[0] }
-  if (rest > 0.02) {
-    const a = rest >= 0.5 ? auto() : null
-    if (a) {
-      const restD = calculateFieldDivisionRest(rest, folge, a)
-      warnings.push({ type: 'info', code: 'FELDFOLGE_REST', message: `${k}: Gerüstlänge ${m2(laengeM)} m, die Feldfolge ergibt ${m2(summe)} m – die restlichen ${m2(rest)} m wurden automatisch aufgeteilt.` })
-      return restD
-    }
+  let distribution: number[] | null = null
+  let fieldLengthM = alle[0]
+  if (Math.abs(rest) <= 0.02) distribution = [...anfang, ...ende]
+  else if (rest >= 0.5) {
+    const a = auto()
+    const l = a.fieldLengthM
+    const teile: number[] = []
+    let r = rest
+    while (r > l + 0.005) { teile.push(l); r = Math.round((r - l) * 100) / 100 }
+    if (r > 0.02) { if (r >= 0.3 || teile.length === 0) teile.push(r); else teile[teile.length - 1] = Math.round((teile[teile.length - 1] + r) * 100) / 100 }
+    distribution = [...anfang, ...teile, ...ende]
+    fieldLengthM = anfang[0] ?? ende[0] ?? l
+    warnings.push({ type: 'info', code: 'FELDFOLGE_REST', message: `${k}: Gerüstlänge ${m2(laengeM)} m, die Feldfolge ergibt ${m2(summe)} m – die restlichen ${m2(rest)} m wurden ${ende.length > 0 && anfang.length > 0 ? 'zwischen Anfang und Ende ' : ''}automatisch aufgeteilt.` })
   }
-  warnings.push({ type: 'warning', code: 'FELDFOLGE_PASST_NICHT', message: `${k}: Gerüstlänge ${m2(laengeM)} m, die Feldfolge ergibt ${m2(summe)} m – sie passt nicht, es gilt die automatische Teilung.` })
-  return auto()
-}
-function calculateFieldDivisionRest(restM: number, folge: number[], auto: { distribution: number[]; fieldLengthM: number }): { distribution: number[]; fields: number; fieldLengthM: number } {
-  // Rest in Felder der automatisch gewählten Länge teilen; das letzte Feld nimmt das verbleibende Maß (mindestens 0,3 m, sonst geht es ins vorletzte)
-  const l = auto.fieldLengthM
-  const teile: number[] = []
-  let r = Math.round(restM * 100) / 100
-  while (r > l + 0.005) { teile.push(l); r = Math.round((r - l) * 100) / 100 }
-  if (r > 0.02) { if (r >= 0.3 || teile.length === 0) teile.push(r); else teile[teile.length - 1] = Math.round((teile[teile.length - 1] + r) * 100) / 100 }
-  const d = [...folge, ...teile]
-  return { distribution: d, fields: d.length, fieldLengthM: folge[0] }
+  if (!distribution) {
+    warnings.push({ type: 'warning', code: 'FELDFOLGE_PASST_NICHT', message: `${k}: Gerüstlänge ${m2(laengeM)} m, die Feldfolge ergibt ${m2(summe)} m – sie passt nicht, es gilt die automatische Teilung.` })
+    return auto()
+  }
+  if (system) {
+    const sonder = [...new Set(distribution.filter((l) => !system.feldlangenM.some((c) => Math.abs(c - l) < 0.005)))]
+    if (sonder.length > 0) warnings.push({ type: 'info', code: 'FELDFOLGE_SONDERFELD', message: `${k}: ${sonder.map(m2).join(' m, ')} m ${sonder.length === 1 ? 'ist' : 'sind'} kein Katalogmaß von ${system.hersteller} ${system.systemName} (${system.feldlangenM.map(m2).join(' / ')} m) – Sonderfeld, Bauteile vor dem Bestellen prüfen.` })
+  }
+  return { distribution, fields: distribution.length, fieldLengthM }
 }
 
 function generiereUmrissModell(
@@ -2775,8 +2781,9 @@ function generiereUmrissModell(
   const aktive = straenge.filter((s) => s.laenge >= 0.5 && (!building.geruestNurKanten || building.geruestNurKanten.includes(s.k.index)))
   const divs = new Map<number, { distribution: number[]; fields: number; fieldLengthM: number }>()
   aktive.forEach((s) => {
-    const folge = building.feldFolgeKanten?.[s.k.index]
-    divs.set(s.k.index, folge && folge.length > 0 ? feldFolgeTeilung(folge, s.laenge, s.k.index, warnings, () => teile(s.laenge)) : teile(s.laenge))
+    const anf = building.feldFolgeKanten?.[s.k.index] ?? []
+    const end = building.feldFolgeEndeKanten?.[s.k.index] ?? []
+    divs.set(s.k.index, anf.length + end.length > 0 ? feldFolgeTeilung(anf, end, s.laenge, s.k.index, warnings, system, () => teile(s.laenge)) : teile(s.laenge))
   })
 
   const abtreppFuesseU: { ausgleichM: number; stielM: number; spindelM: number; spindel80: boolean }[] = []
