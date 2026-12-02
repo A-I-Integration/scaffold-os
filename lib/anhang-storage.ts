@@ -30,3 +30,14 @@ export async function dateiVorhanden(storagePath: string): Promise<boolean> {
   const r = await fetch(`${url}/storage/v1/object/info/${ANHANG_BUCKET}/${pfad(storagePath)}`, { headers: kopf })
   return r.ok
 }
+
+/** Lädt eine Datei aus dem privaten Bucket in den Speicher (Server-zu-Server, ohne das 4,5-MB-Limit der Anfrage). */
+export async function dateiLaden(storagePath: string, maxBytes: number): Promise<Buffer> {
+  const r = await fetch(`${url}/storage/v1/object/${ANHANG_BUCKET}/${pfad(storagePath)}`, { headers: kopf })
+  if (!r.ok) throw new Error(`Datei nicht gefunden (${r.status})`)
+  const len = Number(r.headers.get('content-length') || 0)
+  if (len > maxBytes) throw new Error('Datei zu groß')
+  const puffer = Buffer.from(await r.arrayBuffer())
+  if (puffer.length > maxBytes) throw new Error('Datei zu groß')
+  return puffer
+}

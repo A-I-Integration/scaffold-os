@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { createClient } from '@/lib/supabase/client';
+import { LV_DIREKT_AB_BYTES, LV_MAX_BYTES } from '@/lib/lv-upload';
 import type { LbErgebnis, LbFund } from '@/lib/lb-einlesen';
 import { bereinigeLvPositionen, type LvPosition } from '@/lib/lv-preise';
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad';
 
-const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 // ============================================================
 // SCAFFOLD OS – LV (Leistungsverzeichnis) hochladen
@@ -37,14 +38,22 @@ export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k
     if (!datei) return;
     setLaedt(true); setFehler(null); setErg(null); setHinweis(null);
     try {
-      // Der Hoster lässt pro Anfrage höchstens ca. 4,5 MB zu und antwortet bei mehr mit einem Text statt JSON.
-      if (datei.size > MAX_UPLOAD_BYTES) {
-        throw new Error(`Die Datei ist ${(datei.size / 1024 / 1024).toFixed(1).replace('.', ',')} MB groß. Möglich sind höchstens 4 MB. Bitte das LV als GAEB-Datei oder Excel hochladen oder das PDF verkleinern (nur die Seiten mit dem Leistungsverzeichnis).`);
+      let res: Response;
+      if (datei.size > LV_DIREKT_AB_BYTES) {
+        // Große Datei: direkt in den privaten Speicher hochladen (der Hoster nimmt pro Anfrage nur ca. 4,5 MB), der Server liest sie dort.
+        if (datei.size > LV_MAX_BYTES) throw new Error(`Die Datei ist ${(datei.size / 1024 / 1024).toFixed(1).replace('.', ',')} MB groß. Möglich sind höchstens 15 MB. Bitte das PDF verkleinern (nur die Seiten mit dem Leistungsverzeichnis) oder als GAEB-Datei bzw. Excel hochladen.`);
+        const vor = await fetch('/api/lb-einlesen/vorbereiten', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: datei.name, size: datei.size }) });
+        const vj = await vor.json().catch(() => null);
+        if (!vj?.success) throw new Error(vj?.error || 'Der Upload konnte nicht vorbereitet werden.');
+        const { error: upErr } = await createClient().storage.from(vj.bucket).uploadToSignedUrl(vj.pfad, vj.token, datei, { contentType: vj.mime });
+        if (upErr) throw new Error('Hochladen fehlgeschlagen: ' + upErr.message);
+        res = await fetch('/api/lb-einlesen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pfad: vj.pfad, name: datei.name }) });
+      } else {
+        const fd = new FormData();
+        fd.append('file', datei);
+        res = await fetch('/api/lb-einlesen', { method: 'POST', body: fd });
       }
-      const fd = new FormData();
-      fd.append('file', datei);
-      const res = await fetch('/api/lb-einlesen', { method: 'POST', body: fd });
-      if (res.status === 413) throw new Error('Die Datei ist zu groß für den Upload (höchstens 4 MB). Bitte als GAEB-Datei oder Excel hochladen oder das PDF verkleinern.');
+      if (res.status === 413) throw new Error('Die Datei ist zu groß für den Upload. Bitte als GAEB-Datei oder Excel hochladen oder das PDF verkleinern.');
       const j = await res.json().catch(() => null);
       if (!j) throw new Error(`Der Server hat nicht lesbar geantwortet (Status ${res.status}). Bitte später erneut versuchen.`);
       if (!res.ok || !j.success) throw new Error(j.error || 'Auslesen fehlgeschlagen');
