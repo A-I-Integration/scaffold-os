@@ -926,6 +926,12 @@ export default function CADPage() {
       case 'hoehe_aendern':
         setAutoGenerate(true); setBuilding(a.gebaeude)
         return null
+      case 'geruest_bauen': {
+        if (sperre.fuer('geruest')) return 'Die Ebene Gerüst ist gesperrt. Bitte zuerst entsperren.'
+        const neu = [...a.felder, ...a.anker].map((pl, i): ManualPlacement => ({ id: `${pl.type === 'anchor' ? 'anker' : 'feld'}-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`, ...pl }))
+        setManualPlacements((prev) => [...prev, ...neu])
+        return null
+      }
     }
   }, [sperre, teileDerAuswahl, setzeUeber, setzeTreppeAufFeld, setBuilding])
 

@@ -7,6 +7,14 @@ export interface Zaehlung { nr: number; anzahl: number | null; sicherheit: Siche
 export interface ZaehlErgebnis { zaehlung: Zaehlung[]; hinweis: string | null }
 
 /** Rohantwort bereinigen: nur Nummern 1 bis n, jede höchstens einmal, Anzahl nur als ganze Zahl 0 bis 100000. */
+/** Kürzt nur bei Überlänge und dann am Wortende mit „…“, nie mitten im Wort. */
+function kuerzeAmWort(t: string, max: number): string {
+  if (t.length <= max) return t
+  const k = t.slice(0, max)
+  const i = k.lastIndexOf(' ')
+  return (i > max * 0.6 ? k.slice(0, i) : k) + ' …'
+}
+
 export function pruefeZaehlAntwort(roh: unknown, anzahlPositionen: number): ZaehlErgebnis {
   const r = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>
   const liste = Array.isArray(r.zaehlung) ? r.zaehlung : []
@@ -22,7 +30,7 @@ export function pruefeZaehlAntwort(roh: unknown, anzahlPositionen: number): Zaeh
     const s = o.sicherheit === 'hoch' || o.sicherheit === 'mittel' ? o.sicherheit : 'niedrig'
     zaehlung.push({ nr, anzahl, sicherheit: s })
   }
-  const hinweis = typeof r.hinweis === 'string' && r.hinweis.trim() ? r.hinweis.trim().slice(0, 200) : null
+  const hinweis = typeof r.hinweis === 'string' && r.hinweis.trim() ? kuerzeAmWort(r.hinweis.trim(), 400) : null
   return { zaehlung, hinweis }
 }
 
