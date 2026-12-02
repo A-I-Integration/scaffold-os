@@ -10,6 +10,7 @@ import type { GeladenesBild } from '@/lib/angebot-3d-ansicht'
 import { GERUEST_SYSTEME, findeSystem, STANDARD_SYSTEM_ID } from '@/lib/calculations/geruest-systeme'
 import { erzeugeAufbauSchritte } from '@/lib/geruest/aufbau-schritte'
 import { makerFormGrundriss, makerGewicht, makerGrundriss, makerVorlage, makerZuGebaeude, pruefeMakerEingabe, MAKER_MAX_WAENDE, MAKER_VORLAGEN, type MakerEingabe, type MakerForm, type MakerVorlageId } from '@/lib/geruest/maker'
+import { pruefeMakerBeschreibung } from '@/lib/geruest/maker-text'
 import { rundKantenLaengeM, vornRundKantenLaengeM } from '@/lib/calculations/cad-umriss'
 import { bildZuordnung, ladeBildIndex } from '@/lib/export/artikelbilder'
 
@@ -60,6 +61,35 @@ export default function GeruestMakerSeite() {
     vornrund: { breiteM: zahl(vornB), geradeM: zahl(vornG), kanten: zahl(vornK), geruest: vornGeruest },
   }), [systemId, form, waende, rundD, rundK, vornB, vornG, vornK, vornGeruest, hoehe, breiteGueltig, treppe])
   const meldungen = useMemo(() => pruefeMakerEingabe(eingabe), [eingabe])
+
+  // Beschreibung in Worten → Eingabefelder (Vorschau, dann Übernehmen)
+  const [beschr, setBeschr] = useState('')
+  const [beschrLaedt, setBeschrLaedt] = useState(false)
+  const [beschrVorschau, setBeschrVorschau] = useState<{ eingabe: MakerEingabe; zeilen: string[] } | null>(null)
+  const [beschrMeldung, setBeschrMeldung] = useState<string | null>(null)
+  const beschreibungLesen = async () => {
+    const t = beschr.trim()
+    if (t.length < 5 || beschrLaedt) return
+    setBeschrLaedt(true); setBeschrVorschau(null); setBeschrMeldung(null)
+    try {
+      const r = await fetch('/api/ki-maker-beschreibung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }) })
+      const j = await r.json().catch(() => ({}))
+      if (!j.success) { setBeschrMeldung(j.grund || j.error || 'Die Beschreibung konnte nicht gelesen werden.'); return }
+      const p = pruefeMakerBeschreibung(j.roh, eingabe)
+      if (!p.ok) { setBeschrMeldung(p.grund); return }
+      setBeschrVorschau({ eingabe: p.eingabe, zeilen: p.zeilen })
+    } catch { setBeschrMeldung('Keine Verbindung. Bitte noch einmal versuchen.') }
+    finally { setBeschrLaedt(false) }
+  }
+  const beschreibungUebernehmen = () => {
+    const e = beschrVorschau?.eingabe
+    if (!e) return
+    setSystemId(e.systemId); setBreite(e.breiteM); setHoehe(String(e.hoeheM).replace('.', ',')); setTreppe(e.treppe)
+    setForm(e.form ?? 'eckig')
+    if ((e.form ?? 'eckig') === 'eckig') setWaende(zeilenAus(e.waende))
+    if (e.form === 'rund' && e.rund) { setRundD(String(e.rund.durchmesserM).replace('.', ',')); setRundK(String(e.rund.kanten)) }
+    setBeschrVorschau(null); setBeschrMeldung('Übernommen. Die Werte stehen unten in den Eingaben und lassen sich dort noch ändern.')
+  }
 
   const { model, fehler } = useMemo((): { model: CADModel | null; fehler: string | null } => {
     if (meldungen.length > 0) return { model: null, fehler: null }
@@ -165,6 +195,28 @@ export default function GeruestMakerSeite() {
     <main className='max-w-7xl mx-auto p-4 md:p-6'>
       <h1 className='text-2xl font-semibold text-[#1d1d1f]'>Gerüst-Maker</h1>
       <p className='text-sm text-[#6e6e73] mt-1'>Maße eingeben, Seiten wählen – das einfache Gerüst wird in 3D gebaut, mit Teileliste, Gewicht und Aufbauanleitung. Schematisch, kein Standsicherheitsnachweis.</p>
+
+      <section className='mt-4 bg-white border rounded-2xl p-4 space-y-2' aria-label='Beschreibung in Worten' data-testid='maker-beschreibung'>
+        <h2 className='text-xs font-semibold uppercase tracking-wide text-[#424245]'>Beschreiben, was du brauchst</h2>
+        <div className='flex flex-wrap gap-2'>
+          <input className='min-w-[260px] flex-1 border rounded-lg px-3 py-2 bg-white text-sm' value={beschr} maxLength={600} onChange={(e) => { setBeschr(e.target.value); setBeschrVorschau(null) }}
+            onKeyDown={(e) => { if (e.key === 'Enter') void beschreibungLesen() }} aria-label='Gerüst beschreiben'
+            placeholder='z. B. „Haus 12 × 8 m, Höhe 9 m, MJ Uni-Connect, mit Treppe“' data-testid='maker-beschreibung-text' />
+          <button type='button' className='px-3 py-2 rounded-lg bg-slate-800 text-white text-sm disabled:opacity-50' disabled={beschrLaedt || beschr.trim().length < 5} onClick={() => void beschreibungLesen()}>{beschrLaedt ? 'Liest …' : 'Vorschau'}</button>
+        </div>
+        {beschrVorschau && (
+          <div className='rounded-lg border border-orange-300 bg-orange-50 p-3 text-sm' data-testid='maker-beschreibung-vorschau'>
+            <p className='font-medium'>Das würde eingetragen:</p>
+            <ul className='mt-1 list-disc pl-5'>{beschrVorschau.zeilen.map((z) => <li key={z}>{z}</li>)}</ul>
+            <div className='mt-2 flex gap-2'>
+              <button type='button' className='px-3 py-1.5 rounded-lg bg-[#e8590c] text-white' onClick={beschreibungUebernehmen} data-testid='maker-beschreibung-uebernehmen'>Übernehmen</button>
+              <button type='button' className='px-3 py-1.5 rounded-lg border' onClick={() => setBeschrVorschau(null)}>Abbrechen</button>
+            </div>
+          </div>
+        )}
+        {beschrMeldung && <p className='text-sm text-amber-900' data-testid='maker-beschreibung-meldung'>{beschrMeldung}</p>}
+        <p className='text-[11px] text-[#6e6e73]'>Die KI liest nur System, Grundriss (Rechteck, Seiten oder rund), Höhe, Breite und Treppe aus dem Text. Es wird erst nach „Übernehmen“ eingetragen; das Gerüst rechnet danach wie immer der Maker.</p>
+      </section>
 
       <div className='mt-4 grid gap-4 lg:grid-cols-[340px_1fr]'>
         <section className='bg-white border rounded-2xl p-4 space-y-4 self-start' aria-label='Eingaben'>

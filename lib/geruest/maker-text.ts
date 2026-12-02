@@ -1,0 +1,89 @@
+// ============================================================
+// SCAFFOLD OS – Gerüst-Maker: Beschreibung in Worten → ausgefüllte Eingaben
+//
+// Die KI liest den Text nur in die vorhandenen Eingabefelder (System, Grundform, Seiten, Höhe, Breite, Treppe). Hier wird die Antwort
+// lokal geprüft: nur bekannte Systeme, Grenzen wie beim Eintippen, geschlossener Grundriss. Die Geometrie rechnet danach wie immer
+// die bestehende Berechnung. Was im Text nicht steht, bleibt unverändert (nichts wird geraten).
+// ============================================================
+
+import { GERUEST_SYSTEME } from '@/lib/calculations/geruest-systeme'
+import { MAKER_GRENZEN, MAKER_MAX_WAENDE, MAKER_RUND_START, pruefeMakerEingabe, type MakerEingabe, type MakerWand } from '@/lib/geruest/maker'
+
+export type MakerBeschreibung =
+  | { ok: true; eingabe: MakerEingabe; zeilen: string[] }
+  | { ok: false; grund: string }
+
+const de = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 2 })
+const zahl = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v.replace(',', '.')) : NaN
+  return Number.isFinite(n) ? n : null
+}
+const gesetzt = (v: unknown) => v !== null && v !== undefined
+
+/** Rohantwort der KI prüfen und auf die aktuelle Eingabe anwenden. */
+export function pruefeMakerBeschreibung(roh: unknown, aktuell: MakerEingabe): MakerBeschreibung {
+  const r = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>
+  if (typeof r.frage === 'string' && r.frage.trim()) return { ok: false, grund: r.frage.trim().slice(0, 300) }
+  const neu: MakerEingabe = { ...aktuell, waende: aktuell.waende.map((x) => ({ ...x })) }
+  const zeilen: string[] = []
+
+  if (gesetzt(r.system_id)) {
+    const s = GERUEST_SYSTEME.find((x) => x.id === r.system_id)
+    if (!s) return { ok: false, grund: 'Das System aus dem Text gibt es im Maker nicht. Bitte im Feld „System“ wählen.' }
+    neu.systemId = s.id
+    neu.breiteM = s.rahmenBreitenM[0]
+    zeilen.push(`System: ${s.hersteller} – ${s.systemName}`)
+  }
+  if (gesetzt(r.breite_m)) {
+    const b = zahl(r.breite_m); const s = GERUEST_SYSTEME.find((x) => x.id === neu.systemId)
+    if (b === null || !s || !s.rahmenBreitenM.some((x) => Math.abs(x - b) < 1e-6)) {
+      return { ok: false, grund: `Diese Gerüstbreite gibt es im gewählten System nicht${s ? ` (möglich: ${s.rahmenBreitenM.map(de).join(' / ')} m)` : ''}.` }
+    }
+    neu.breiteM = b
+  }
+  if (gesetzt(r.hoehe_m)) {
+    const h = zahl(r.hoehe_m)
+    if (h === null || h < MAKER_GRENZEN.hoeheM[0] || h > MAKER_GRENZEN.hoeheM[1]) return { ok: false, grund: `Die Höhe muss zwischen ${MAKER_GRENZEN.hoeheM[0]} und ${MAKER_GRENZEN.hoeheM[1]} m liegen.` }
+    neu.hoeheM = h
+  }
+  if (typeof r.treppe === 'boolean') neu.treppe = r.treppe
+
+  const rechteck = r.rechteck && typeof r.rechteck === 'object' ? (r.rechteck as Record<string, unknown>) : null
+  const seiten = Array.isArray(r.seiten) ? r.seiten : null
+  const rund = r.rund && typeof r.rund === 'object' ? (r.rund as Record<string, unknown>) : null
+  const formen = [rechteck, seiten, rund].filter(Boolean).length
+  if (formen > 1) return { ok: false, grund: 'Der Text beschreibt mehrere Grundformen. Bitte eine Form angeben (Rechteck, Seiten oder rund).' }
+  const bereichL = MAKER_GRENZEN.laengeM
+  if (rechteck) {
+    const l = zahl(rechteck.laenge_m), b = zahl(rechteck.breite_m)
+    if (l === null || b === null || l < bereichL[0] || l > bereichL[1] || b < bereichL[0] || b > bereichL[1]) return { ok: false, grund: `Länge und Breite des Hauses müssen zwischen ${bereichL[0]} und ${bereichL[1]} m liegen.` }
+    const w = (x: number): MakerWand => ({ laengeM: x, ecke: 'aussen', geruest: true })
+    neu.form = 'eckig'; neu.waende = [w(l), w(b), w(l), w(b)]
+    zeilen.push(`Grundriss: Rechteck ${de(l)} × ${de(b)} m, Gerüst an allen 4 Seiten`)
+  } else if (seiten) {
+    if (seiten.length < 4 || seiten.length > MAKER_MAX_WAENDE) return { ok: false, grund: `Ein Grundriss braucht 4 bis ${MAKER_MAX_WAENDE} Seiten.` }
+    const waende: MakerWand[] = []
+    for (const s of seiten) {
+      const o = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>
+      const l = zahl(o.laenge_m)
+      if (l === null || l < bereichL[0] || l > bereichL[1]) return { ok: false, grund: `Jede Seitenlänge muss zwischen ${bereichL[0]} und ${bereichL[1]} m liegen.` }
+      waende.push({ laengeM: l, ecke: o.ecke === 'innen' ? 'innen' : 'aussen', geruest: o.geruest === false ? false : true })
+    }
+    neu.form = 'eckig'; neu.waende = waende
+    zeilen.push(`Grundriss: ${waende.length} Seiten (${waende.map((x) => `${de(x.laengeM)}${x.ecke === 'innen' ? ' innen' : ''}${x.geruest ? '' : ' ohne Gerüst'}`).join(' · ')} m)`)
+  } else if (rund) {
+    const d = zahl(rund.durchmesser_m); const k = gesetzt(rund.kanten) ? zahl(rund.kanten) : MAKER_RUND_START.kanten
+    if (d === null || k === null || !Number.isInteger(k)) return { ok: false, grund: 'Für rund fehlt der Durchmesser (oder die Kantenzahl ist keine ganze Zahl).' }
+    neu.form = 'rund'; neu.rund = { durchmesserM: d, kanten: k }
+    zeilen.push(`Grundriss: rund, Durchmesser ${de(d)} m, ${k} Kanten${gesetzt(rund.kanten) ? '' : ' (Standardwert des Makers)'}`)
+  }
+  if (neu.hoeheM !== aktuell.hoeheM) zeilen.push(`Höhe: ${de(neu.hoeheM)} m`)
+  if (neu.breiteM !== aktuell.breiteM && !zeilen.some((z) => z.startsWith('System'))) zeilen.push(`Gerüstbreite: ${de(neu.breiteM)} m`)
+  else if (gesetzt(r.breite_m)) zeilen.push(`Gerüstbreite: ${de(neu.breiteM)} m`)
+  if (neu.treppe !== aktuell.treppe) zeilen.push(`Treppe: ${neu.treppe ? 'ja' : 'nein'}`)
+  if (zeilen.length === 0) return { ok: false, grund: 'Aus dem Text konnte ich keine Angabe für den Maker übernehmen (System, Grundriss, Höhe, Breite oder Treppe).' }
+
+  const fehler = pruefeMakerEingabe(neu)
+  if (fehler.length > 0) return { ok: false, grund: fehler[0] }
+  return { ok: true, eingabe: neu, zeilen }
+}
