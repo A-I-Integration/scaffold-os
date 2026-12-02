@@ -17,6 +17,15 @@ describe('bereinigeHinweise', () => {
   })
 })
 
+describe('Hinweise als Liste', () => {
+  it('fügt eine Liste zu Zeilen zusammen und prüft jeden Eintrag', () => {
+    const s: Record<string, any> = { hinweise: ['Garage im Erdgeschoss', 'Keine Gauben vorhanden'] }
+    const v = pruefeUndFiltere(s, '')
+    expect(s.hinweise).toBe('Garage im Erdgeschoss')
+    expect(v.some((t) => t.includes('Keine Gauben'))).toBe(true)
+  })
+})
+
 describe('Höhenschätzung', () => {
   it('bietet keine Schätzung unterhalb der Traufhöhe an', () => {
     const s: Record<string, any> = { hoehe: null, traufhoehe: 6.5, geschosse: 2, belege: { traufhoehe: 'Traufhöhe 6,50 m' } }
