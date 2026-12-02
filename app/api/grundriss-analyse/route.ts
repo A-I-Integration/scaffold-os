@@ -125,7 +125,7 @@ Antworte AUSSCHLIESSLICH als JSON-Objekt mit genau diesen Feldern:
 {
   "laenge": <Außenmaß Gebäudelänge in Metern als Zahl – NUR das Gesamt-Außenmaß (Angabe "Hausmaß"/"Außenmaß" oder äußerste Bemaßungskette), sonst null>,
   "breite": <Außenmaß Gebäudebreite in Metern als Zahl – gleiche Regel wie laenge>,
-  "hoehe": <Gebäudehöhe in Metern als Zahl – NUR wenn vermaßt (z. B. Schnitt/Ansicht im Plan), sonst null>,
+  "hoehe": <höchste im Plan vermaßte Höhe in Metern als Zahl (Firsthöhe bzw. Gebäudehöhe, z. B. "Firsthöhe 9,20 m") – NUR wenn so beschriftet, sonst null>,
   "traufhoehe": <Traufhöhe in Metern als Zahl – NUR wenn vermaßt, sonst null>,
   "geschosse": <Anzahl Geschosse als Zahl, wenn im Plan erkennbar (z. B. "EG + OG" = 2, "3-geschossig" = 3), sonst null>,
   "dachform": "<einer dieser Werte: Satteldach, Flachdach, Pultdach, Walmdach, Mansarddach, Zeltdach — oder null wenn nicht erkennbar>",
@@ -138,7 +138,7 @@ Antworte AUSSCHLIESSLICH als JSON-Objekt mit genau diesen Feldern:
     "breite": "<ebenso>", "hoehe": "<ebenso>", "traufhoehe": "<ebenso>", "dachform": "<ebenso>"
   },
   "zusammenfassung": "<2-3 Sätze: Gebäudeform, Maße, Besonderheiten>",
-  "hinweise": "<Stichpunkte: Was der Bauleiter bei der Gerüstplanung beachten sollte>"
+  "hinweise": "<kurze Stichpunkte, je einer pro Zeile. NUR Punkte, die sich direkt aus einer Beschriftung oder Bemaßung im Plan ergeben. Sonst leerer String>"
 }
 
 STRENGE REGELN:
@@ -147,7 +147,8 @@ STRENGE REGELN:
 3. laenge/breite = Gesamt-Außenmaß ("Hausmaß"/"Außenmaß" oder äußerste Bemaßungskette). Innenraum-Maße (Zimmer, Wände) NIEMALS.
 4. Bei mehreren Geschoss-Plänen mit gleichem Außenmaß: einmal übernehmen, Geschosse zählen.
 5. Nichts erfinden: Garage/Erker/Dachform nur wenn eingezeichnet oder beschriftet. Im Zweifel null bzw. leere Liste.
-6. Kein Text außerhalb des JSON.${ocrText ? `\n\nEXTRAHIERTER PLAN-TEXT (OCR):${ocrText}` : ''}`;
+6. HINWEISE: Nur Tatsachen aus dem Plan (Beschriftung, Bemaßung, eingezeichnete Elemente). Keine Vermutungen, keine Empfehlungen, keine Aussagen über Geschosse oder Räume, die der Plan nicht zeigt, keine Aussagen über Dinge, die "nicht vorhanden" oder "nicht eingezeichnet" sind. Im Zweifel leerer String.
+7. Kein Text außerhalb des JSON.${ocrText ? `\n\nEXTRAHIERTER PLAN-TEXT (OCR):${ocrText}` : ''}`;
 
     const content: any[] = [{ type: 'text', text: prompt }];
     for (const url of imageUrls) {

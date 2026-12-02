@@ -129,7 +129,16 @@ export function pruefeUndFiltere(structured: Record<string, any>, ocrText: strin
   }
   if ((structured.hoehe === null || structured.hoehe === undefined) &&
       typeof structured.geschosse === 'number' && structured.geschosse >= 1 && structured.geschosse <= 10) {
-    structured.hoehe_geschaetzt = Math.round(structured.geschosse * 3 * 10) / 10;
+    const schaetzung = Math.round(structured.geschosse * 3 * 10) / 10;
+    // Eine Schätzung unterhalb der gelesenen Traufhöhe ist widersprüchlich – dann keine anbieten.
+    if (!(typeof structured.traufhoehe === 'number' && schaetzung <= structured.traufhoehe)) {
+      structured.hoehe_geschaetzt = schaetzung;
+    }
+  }
+  if (typeof structured.hinweise === 'string' && structured.hinweise.trim()) {
+    const r = bereinigeHinweise(structured.hinweise);
+    structured.hinweise = r.text;
+    for (const v of r.verworfen) verworfen.push(`Hinweis nicht belegbar: ${v}`);
   }
 
   return verworfen;
@@ -185,4 +194,22 @@ export async function versucheLokalenBildText(imageBuffer: Buffer): Promise<stri
   } catch {
     return ''; // z.B. sehr unruhiges Bild – Aufrufer fällt auf KI-Vision zurück
   }
+}
+
+/**
+ * Hinweise der KI sind Freitext und werden nicht gegen den Plan geprüft. Behauptungen,
+ * dass etwas FEHLT oder NICHT vorhanden ist ("keine Erker, Balkone …"), kann ein Bild nicht
+ * belegen; ebenso Aussagen über nicht dargestellte Geschosse. Solche Sätze werden entfernt.
+ */
+export function bereinigeHinweise(text: string): { text: string; verworfen: string[] } {
+  const teile = text.split(/\n|[.;](?=\s|,|$)[,\s]*/).map((t) => t.trim()).filter(Boolean);
+  const behalten: string[] = [];
+  const verworfen: string[] = [];
+  for (const t of teile) {
+    const verneinung = /\b(kein|keine|keinen|keiner|keinem|ohne|nicht vorhanden|nicht erkennbar|fehlt|fehlen)\b/i.test(t);
+    const fremdesGeschoss = /\b(obergeschoss|dachgeschoss|untergeschoss|keller)\b/i.test(t) && /\b(wohn|nutz|räume|raeume|schlaf|bad)\w*/i.test(t);
+    if (verneinung || fremdesGeschoss) verworfen.push(t);
+    else behalten.push(t);
+  }
+  return { text: behalten.join('\n'), verworfen };
 }
