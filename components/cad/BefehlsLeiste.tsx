@@ -46,9 +46,9 @@ export default function BefehlsLeiste({ plane, fuehreAus, onZu }: {
         <span className='font-semibold'>Befehl</span>
         <input
           className='min-w-[260px] flex-1 rounded border border-black/15 bg-white px-2 py-1.5 text-[13px]'
-          value={text} maxLength={300} onChange={(e) => { setText(e.target.value); setPlan(null) }}
+          value={text} maxLength={500} onChange={(e) => { setText(e.target.value); setPlan(null) }}
           onKeyDown={(e) => { if (e.key === 'Enter') senden() }}
-          placeholder='z. B. „Entferne Feld 3 vorne“, „Setze eine Treppe auf Feld 2 links“, „Höhe 12 m“, „Auswahl 0,5 m nach oben“'
+          placeholder='z. B. „Entferne Feld 3 vorne“, „Vorne 3 Felder à 3 m, dann 1 Feld à 1 m, Eckanker“, „Setze eine Treppe auf Feld 2 links“, „Höhe 12 m“, „Auswahl 0,5 m nach oben“'
           data-testid='befehl-eingabe'
         />
         <button type='button' className='rounded bg-[#e8590c] px-3 py-1.5 text-white disabled:opacity-50' disabled={laedt || text.trim().length < 3} onClick={senden}>{laedt ? 'Liest …' : 'Vorschau'}</button>
@@ -62,7 +62,7 @@ export default function BefehlsLeiste({ plane, fuehreAus, onZu }: {
         </div>
       )}
       {meldung && <p className={meldung.art === 'fehler' ? 'text-amber-900' : 'text-green-800'} data-testid='befehl-meldung'>{meldung.text}</p>}
-      <p className='text-[11px] text-[#6e6e73]'>Vier Befehle: Auswahl verschieben, Feld entfernen, Treppe setzen, Höhe ändern. Die KI liest nur den Satz; Prüfung und Ausführung laufen im CAD, erst nach deiner Bestätigung.</p>
+      <p className='text-[11px] text-[#6e6e73]'>Fünf Befehle: Auswahl verschieben, Feld entfernen, Treppe setzen, Höhe ändern, Gerüst aus Feldfolge bauen (z. B. „Vorderseite: 3 Felder à 3 m, dann 1 Feld à 1 m, Anker an Anfang und Ende“). Die KI liest nur den Satz; Prüfung und Ausführung laufen im CAD, erst nach deiner Bestätigung.</p>
     </div>
   )
 }

@@ -12,6 +12,7 @@
 import type { BuildingParams, CADModel, ScaffoldField } from '@/lib/calculations/cad-engine'
 import { treppenReihen, lagenVon } from '@/lib/cad/treppe-setzen'
 import { setzeRechteck, type Ergebnis } from '@/lib/cad/gebaeude-bearbeiten'
+import { pruefeBauBeschreibung, planeGeruestBauen, type GeruestBauBefehl, type BauAktion } from '@/lib/cad/geruest-text'
 
 export type Seite = 'front' | 'back' | 'left' | 'right'
 export type Richtung = 'hoch' | 'runter' | Seite
@@ -21,6 +22,7 @@ export type CadBefehl =
   | { befehl: 'feld_entfernen'; seite: Seite; nummer: number; lage: number | null }
   | { befehl: 'treppe_setzen'; seite: Seite; nummer: number }
   | { befehl: 'hoehe_aendern'; hoeheM: number }
+  | ({ befehl: 'geruest_bauen' } & GeruestBauBefehl)
 
 export type BefehlPruefung = { ok: true; befehl: CadBefehl } | { ok: false; grund: string }
 
@@ -70,10 +72,14 @@ export function pruefeBefehl(roh: unknown): BefehlPruefung {
       if (h === null || !(h >= 1 && h <= 60)) return { ok: false, grund: 'Die Höhe fehlt oder liegt nicht zwischen 1 und 60 m.' }
       return { ok: true, befehl: { befehl: 'hoehe_aendern', hoeheM: Math.round(h * 100) / 100 } }
     }
+    case 'geruest_bauen': {
+      const e = pruefeBauBeschreibung(r, seiteVon, zahlVon)
+      return e.ok ? { ok: true, befehl: { befehl: 'geruest_bauen', ...e.befehl } } : e
+    }
     case 'unklar':
       return { ok: false, grund: typeof r.frage === 'string' && r.frage.trim() ? r.frage.trim().slice(0, 300) : 'Das habe ich nicht als Befehl verstanden.' }
     default:
-      return { ok: false, grund: 'Das habe ich nicht als Befehl verstanden. Mögliche Befehle: Auswahl verschieben, Feld entfernen, Treppe setzen, Höhe ändern.' }
+      return { ok: false, grund: 'Das habe ich nicht als Befehl verstanden. Mögliche Befehle: Auswahl verschieben, Feld entfernen, Treppe setzen, Höhe ändern, Gerüst aus Feldfolge bauen.' }
   }
 }
 
@@ -84,6 +90,7 @@ export type CadAktion =
   | { art: 'feld_entfernen'; ids: string[] }
   | { art: 'treppe_setzen'; feldId: string }
   | { art: 'hoehe_aendern'; gebaeude: BuildingParams }
+  | ({ art: 'geruest_bauen' } & BauAktion)
 
 export type Plan = { ok: true; aktion: CadAktion; vorschau: string } | { ok: false; grund: string }
 
@@ -153,6 +160,11 @@ export function planeBefehl(b: CadBefehl, model: Modell | null, ctx: PlanKontext
       if (ids.length === 0) return { ok: false, grund: 'In diesem Feld gibt es keine Bauteile zum Entfernen.' }
       const lagenText = b.lage === null ? 'in allen Lagen' : `in Lage ${b.lage}`
       return { ok: true, aktion: { art: 'feld_entfernen', ids }, vorschau: `Feld ${b.nummer} der ${SEITEN_NAME[b.seite]} ${lagenText} entfernen (${ids.length} Bauteile). „Entferntes zurück“ holt sie wieder.` }
+    }
+    case 'geruest_bauen': {
+      if (!('building' in model)) return { ok: false, grund: 'Es gibt noch kein Gerüstmodell. Bitte zuerst das Gerüst berechnen lassen.' }
+      const p = planeGeruestBauen(b, model as unknown as CADModel)
+      return p.ok ? { ok: true, aktion: { art: 'geruest_bauen', ...p.aktion }, vorschau: p.vorschau } : p
     }
     case 'treppe_setzen': {
       const f = findeFeld(model, b.seite, b.nummer)
