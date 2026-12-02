@@ -3,6 +3,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit';
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { kiText } from '@/lib/ki-antwort'
 
 // ============================================================
 // SCAFFOLD OS – DIN EN 12811 KI-Check (Phase 18)
@@ -154,7 +155,7 @@ Regeln:
     if (kiRes.status === 429) throw new Error(KI_UEBERLASTET_MELDUNG);
     if (!kiRes.ok) throw new Error('KI-Anfrage fehlgeschlagen: ' + (await kiRes.text()));
     const kiJson = await kiRes.json();
-    const roh = kiJson.choices?.[0]?.message?.content || '{}';
+    const roh = kiText(kiJson.choices?.[0]?.message?.content) || '{}';
     const ergebnis = JSON.parse(roh);
 
     const dinCheck = {

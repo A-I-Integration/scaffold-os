@@ -45,6 +45,13 @@ const VISION_API_KEY = process.env.VISION_API_KEY || KI_API_KEY;
 const VISION_EXTERN = VISION_BASE_URL !== KI_BASE_URL; // eigener Anbieter für Bilder: nur Base64-Bilder, keine Links
 const VISION_TEMPERATURE = process.env.VISION_TEMPERATURE === '-' ? null : (process.env.VISION_TEMPERATURE ? parseFloat(process.env.VISION_TEMPERATURE) : 0.2);
 
+// Text aus message.content: ein Text oder eine Liste von Teilen [{ type: 'text', text }] (siehe lib/ki-antwort.ts).
+function kiText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.map((t) => (typeof t === 'string' ? t : (t && typeof t.text === 'string' ? t.text : ''))).join('');
+  return '';
+}
+
 // Manche Anbieter (z. B. Moonshot/Kimi) nehmen Bilder nur als Base64, nicht als Link.
 async function bildFuerVision(url) {
   if (!VISION_EXTERN || url.startsWith('data:')) return url;
@@ -713,7 +720,7 @@ async function verarbeiteCadAnalyseJob(tenant, job) {
     body: JSON.stringify({ model: VISION_MODEL, messages: [{ role: 'user', content }], ...(VISION_TEMPERATURE != null ? { temperature: VISION_TEMPERATURE } : {}), max_tokens: 1500, response_format: { type: 'json_object' } }),
   });
   const data = await res.json();
-  const raw = (data.choices?.[0]?.message?.content || '').trim();
+  const raw = kiText(data.choices?.[0]?.message?.content).trim();
   if (!raw) throw new Error('Vision-KI lieferte keine Antwort');
   let structured;
   try { structured = JSON.parse(raw); } catch { structured = { zusammenfassung: raw }; }
@@ -882,7 +889,7 @@ async function verarbeiteJob(tenant, job) {
     }),
   });
   const data = await res.json();
-  const text = data.choices?.[0]?.message?.content || '';
+  const text = kiText(data.choices?.[0]?.message?.content);
 
   const patch = await fetch(`${tenant.supabaseUrl}/rest/v1/ki_jobs?id=eq.${job.id}`, {
     method: 'PATCH',

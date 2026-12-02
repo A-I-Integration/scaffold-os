@@ -4,6 +4,7 @@ import { ROLLEN } from '@/lib/rollen'
 import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { findeArtikel, pruefeLagerAntwort, type ArtikelKurz } from '@/lib/ki-lager'
+import { kiText } from '@/lib/ki-antwort'
 
 // ============================================================
 // SCAFFOLD OS – KI-Lagererfassung, Paket 1: Lieferschein-Foto lesen (nur Admin/Disposition)
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
       if (kiRes.status === 429) return NextResponse.json({ success: false, error: KI_UEBERLASTET_MELDUNG }, { status: 429 })
       return NextResponse.json({ success: false, error: `KI-Fehler (${kiRes.status}). Ist ein Bild-Modell (KI_VISION_MODEL) eingestellt?` }, { status: 502 })
     }
-    const raw = (await kiRes.json()).choices?.[0]?.message?.content?.trim()
+    const raw = kiText((await kiRes.json()).choices?.[0]?.message?.content).trim()
     if (!raw) return NextResponse.json({ success: false, error: 'Die KI hat keine Antwort geliefert.' }, { status: 502 })
     let roh: unknown
     try { roh = JSON.parse(raw) } catch { return NextResponse.json({ success: false, error: 'Die KI-Antwort war nicht lesbar. Bitte ein schärferes Foto versuchen.' }, { status: 502 }) }
