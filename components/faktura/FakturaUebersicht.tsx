@@ -33,7 +33,7 @@ export default function FakturaUebersicht({ daten, onBereich, imKundenordner = f
 
   const zeile = (r: (typeof rechnungen)[number]) => (
     <li key={r.id}>
-      <Link href={`/rechnungen/${r.id}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] hover:bg-black/5">
+      <Link href={`/rechnungen/${r.id}`} className="flex items-center gap-2 rounded-sm px-2 py-0.5 text-[12.5px] hover:bg-black/5">
         <span className="font-medium whitespace-nowrap">{r.invoice_number}</span>
         <span className="truncate" style={{ color: WIN.textGedaempft }}>{r.customer_name}</span>
         <span className="ml-auto tabular-nums whitespace-nowrap">{eur(offenJe.get(String(r.id)) ?? 0)}</span>
@@ -43,8 +43,8 @@ export default function FakturaUebersicht({ daten, onBereich, imKundenordner = f
   );
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3" data-testid="faktura-kennzahlen">
+    <div className="space-y-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2" data-testid="faktura-kennzahlen">
         <Kachel ton="#2563eb" icon={<FileText className="h-5 w-5" />} titel="Offene Rechnungen" wert={forderungBereit ? String(kz.offenAnzahl) : '…'} unten={forderungBereit ? eur(kz.offenBetrag) + ' offen' : 'wird geladen'} />
         <Kachel ton="#d97706" icon={<AlertTriangle className="h-5 w-5" />} titel="Überfällig" wert={forderungBereit ? String(kz.ueberfaelligAnzahl) : '…'} unten={forderungBereit ? eur(kz.ueberfaelligBetrag) : 'wird geladen'} />
         <Kachel ton="#16a34a" icon={<CheckCircle2 className="h-5 w-5" />} titel="Zahlungseingänge (Monat)" wert={eur(kz.bezahltMonatBetrag)} unten={`${kz.bezahltMonatAnzahl} Rechnung${kz.bezahltMonatAnzahl === 1 ? '' : 'en'}`} />
@@ -87,7 +87,7 @@ export default function FakturaUebersicht({ daten, onBereich, imKundenordner = f
         </div>
       </Karte>
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-2">
         <Karte className="lg:col-span-3" titel="Schnell erstellen" icon={<FilePlus2 className="h-4 w-4" style={{ color: WIN.akzent }} />}>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {[
@@ -98,12 +98,11 @@ export default function FakturaUebersicht({ daten, onBereich, imKundenordner = f
             ].map((a) => {
               const inhalt = (
                 <>
-                  <span className="flex justify-center mb-1" style={{ color: WIN.akzent }}>{a.icon}</span>
-                  <span className="block text-[13px] font-semibold">{a.t}</span>
+                  <span className="block text-[12.5px] font-semibold">{a.t}</span>
                   <span className="block text-[11.5px]" style={{ color: WIN.textGedaempft }}>{a.s}</span>
                 </>
               );
-              const kl = 'rounded-lg border p-3 text-center hover:bg-black/5';
+              const kl = 'rounded-sm border px-3 py-2 text-left hover:bg-black/5';
               // Im Kundenordner öffnet sich alles an Ort und Stelle: Rechnung (Formular), Abschlag/Schluss (Dialog), Gutschrift (Aufträge abrechnen).
               if (imKundenordner && a.ziel) return <button key={a.t} type="button" onClick={() => onSchnell?.(a.ziel)} className={kl} style={{ borderColor: WIN.randHell }}>{inhalt}</button>;
               return <Link key={a.t} href={a.ziel === 'rechnung' ? a.href : '/kunden'} className={kl} style={{ borderColor: WIN.randHell }}>{inhalt}</Link>;
@@ -112,11 +111,11 @@ export default function FakturaUebersicht({ daten, onBereich, imKundenordner = f
         </Karte>
         <Karte className="lg:col-span-2" titel="Versand & E-Rechnung" icon={<Mail className="h-4 w-4" style={{ color: WIN.akzent }} />}>
           <ul className="space-y-1.5 text-[13px]" style={{ color: WIN.text }} data-testid="versand-stand">
-            <li>✅ {versand.versendet} versendet{versand.versendet > 0 ? ` (${versand.zugferd} ZUGFeRD, ${versand.xrechnung} XRechnung, ${versand.nurPdf} nur als normale PDF)` : ''}</li>
-            <li style={{ color: versand.fehlgeschlagen.length ? '#b42318' : undefined }}>{versand.fehlgeschlagen.length ? '❌' : '✓'} {versand.fehlgeschlagen.length} Versand fehlgeschlagen</li>
+            <li>{versand.versendet} versendet{versand.versendet > 0 ? ` (${versand.zugferd} ZUGFeRD, ${versand.xrechnung} XRechnung, ${versand.nurPdf} nur als normale PDF)` : ''}</li>
+            <li style={{ color: versand.fehlgeschlagen.length ? '#b42318' : undefined }}>{versand.fehlgeschlagen.length} Versand fehlgeschlagen</li>
             <li style={{ color: WIN.textGedaempft }}>{versand.keiner} ohne Eintrag im Versandprotokoll (vor dem Protokoll oder außerhalb von SCAFFOLD OS verschickt – das ist nicht erkennbar)</li>
             <li style={{ color: WIN.textGedaempft }}>Format wählst du beim Senden: ZUGFeRD, XRechnung oder nur PDF. Geht die E-Rechnung nicht, wird nichts versendet.</li>
-            {versandHinweis && <li className="text-amber-800">⚠️ {versandHinweis}</li>}
+            {versandHinweis && <li className="text-amber-800">Hinweis: {versandHinweis}</li>}
           </ul>
         </Karte>
       </div>

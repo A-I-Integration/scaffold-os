@@ -3,6 +3,7 @@
 import { useMemo, useRef } from 'react'
 import { anzeigeZeilen, fmtDatum, fmtMasse, leereZeile, pruefHinweise, summen, type MeZeile, type Massenermittlung } from '@/lib/massenermittlung'
 import { zahlAusEingabeStreng } from '@/lib/zahl-eingabe'
+import { TD, TH_L, TH_R, ZELLE_IN, Tabellenrahmen } from '@/components/fachtabelle/dicht'
 
 // Dichte Tabelle: kleine Schrift, enge Zeilen, Zahlen rechtsbündig, Tastatursteuerung.
 //   Enter / Pfeil ab / auf: Zelle darunter / darüber · Tab: nächstes Feld · Strg+Enter: neue Zeile darunter
@@ -12,9 +13,7 @@ type Feld = (typeof FELDER)[number]
 const ZAHL: Feld[] = ['stueck', 'laenge', 'tiefe', 'hoehe']
 const DATUM: Feld[] = ['aufbau', 'abbau']
 
-const TH = 'px-1.5 py-1 text-left font-semibold border-b border-r whitespace-nowrap bg-[#e9ecef] sticky top-0 z-10'
-const TD = 'border-b border-r p-0 align-middle'
-const IN = 'w-full h-[22px] px-1.5 bg-transparent text-[12.5px] leading-none outline-none focus:bg-[#fff6ee] focus:shadow-[inset_0_0_0_1.5px_#f07832]'
+const IN = ZELLE_IN
 
 const zahlText = (n: number | null) => (n == null ? '' : String(n).replace('.', ','))
 
@@ -83,28 +82,38 @@ export default function MassenTabelle({ me, onChange }: { me: Massenermittlung; 
   }
 
   return (
-    <div ref={wurzel} className="border bg-white" style={{ borderColor: '#b8b8b8' }}>
+    <Tabellenrahmen
+      leiste={<>
+        <span>Positionen: <b>{sum.positionen}</b></span>
+        <span>Aufbau: <b>{fmtMasse(sum.aufbau)}</b></span>
+        <span>Abbau: <b>{fmtMasse(sum.abbau)}</b></span>
+        <span>Gesamt: <b>{fmtMasse(sum.gesamt)}</b></span>
+        <span>Mietmassen: <b>{fmtMasse(sum.mietmassen)}</b></span>
+        {hinweise.size > 0 && <span style={{ color: '#8a4b00' }}>{hinweise.size} Zeile(n) mit Hinweis (gelb, Maus darüber)</span>}
+      </>}
+    >
+    <div ref={wurzel}>
       <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 250px)' }}>
         <table className="border-collapse text-[12.5px] w-full" style={{ borderColor: '#d0d3d6' }}>
           <thead>
             <tr>
-              <th className={TH} style={{ width: 62 }}>Nr.</th>
-              <th className={TH} style={{ width: 110 }}>Bauteil</th>
-              <th className={TH} style={{ width: 80 }}>Achsen</th>
-              <th className={TH} style={{ width: 90 }}>Baufortschritt</th>
-              <th className={TH}>Bezeichnung</th>
-              <th className={`${TH} text-right`} style={{ width: 52 }}>Stück</th>
-              <th className={`${TH} text-right`} style={{ width: 68 }}>Länge</th>
-              <th className={`${TH} text-right`} style={{ width: 68 }}>Tiefe</th>
-              <th className={`${TH} text-right`} style={{ width: 68 }}>Höhe</th>
-              <th className={`${TH} text-right`} style={{ width: 82 }}>Masse</th>
-              <th className={TH} style={{ width: 118 }}>Aufbau</th>
-              <th className={TH} style={{ width: 118 }}>Abbau</th>
-              <th className={TH} style={{ width: 82 }}>Mietbeginn</th>
-              <th className={TH} style={{ width: 82 }}>Mietende</th>
-              <th className={`${TH} text-right`} style={{ width: 58 }}>Wochen</th>
-              <th className={`${TH} text-right`} style={{ width: 96 }}>Mietmassen</th>
-              <th className={TH} style={{ width: 24 }} />
+              <th className={TH_L} style={{ width: 62 }}>Nr.</th>
+              <th className={TH_L} style={{ width: 110 }}>Bauteil</th>
+              <th className={TH_L} style={{ width: 80 }}>Achsen</th>
+              <th className={TH_L} style={{ width: 90 }}>Baufortschritt</th>
+              <th className={TH_L}>Bezeichnung</th>
+              <th className={`${TH_R}`} style={{ width: 52 }}>Stück</th>
+              <th className={`${TH_R}`} style={{ width: 68 }}>Länge</th>
+              <th className={`${TH_R}`} style={{ width: 68 }}>Tiefe</th>
+              <th className={`${TH_R}`} style={{ width: 68 }}>Höhe</th>
+              <th className={`${TH_R}`} style={{ width: 82 }}>Masse</th>
+              <th className={TH_L} style={{ width: 118 }}>Aufbau</th>
+              <th className={TH_L} style={{ width: 118 }}>Abbau</th>
+              <th className={TH_L} style={{ width: 82 }}>Mietbeginn</th>
+              <th className={TH_L} style={{ width: 82 }}>Mietende</th>
+              <th className={`${TH_R}`} style={{ width: 58 }}>Wochen</th>
+              <th className={`${TH_R}`} style={{ width: 96 }}>Mietmassen</th>
+              <th className={TH_L} style={{ width: 24 }} />
             </tr>
           </thead>
           <tbody>
@@ -167,14 +176,7 @@ export default function MassenTabelle({ me, onChange }: { me: Massenermittlung; 
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-3 py-1.5 border-t text-[12.5px] tabular-nums" style={{ background: '#e9ecef', borderColor: '#b8b8b8' }}>
-        <span>Positionen: <b>{sum.positionen}</b></span>
-        <span>Aufbau: <b>{fmtMasse(sum.aufbau)}</b></span>
-        <span>Abbau: <b>{fmtMasse(sum.abbau)}</b></span>
-        <span>Gesamt: <b>{fmtMasse(sum.gesamt)}</b></span>
-        <span>Mietmassen: <b>{fmtMasse(sum.mietmassen)}</b></span>
-        {hinweise.size > 0 && <span style={{ color: '#8a4b00' }}>{hinweise.size} Zeile(n) mit Hinweis (gelb, Maus darüber)</span>}
-      </div>
     </div>
+    </Tabellenrahmen>
   )
 }
