@@ -49,7 +49,7 @@ Regeln: Nur Artikel aus der Liste, kein anderer Artikel. Zähle nur, was sichtba
     const kiRes = await kiFetchMitRetry(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: bild } }] }], temperature: 0, max_tokens: 1500, response_format: { type: 'json_object' } }),
+      body: JSON.stringify({ model, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: bild } }] }], temperature: 0, max_tokens: 6000, response_format: { type: 'json_object' } }),
     })
     if (!kiRes.ok) {
       if (kiRes.status === 429) return NextResponse.json({ success: false, error: KI_UEBERLASTET_MELDUNG }, { status: 429 })

@@ -717,7 +717,7 @@ async function verarbeiteCadAnalyseJob(tenant, job) {
   const res = await kiFetch(`${VISION_BASE_URL}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${VISION_API_KEY}` },
-    body: JSON.stringify({ model: VISION_MODEL, messages: [{ role: 'user', content }], ...(VISION_TEMPERATURE != null ? { temperature: VISION_TEMPERATURE } : {}), max_tokens: 1500, response_format: { type: 'json_object' } }),
+    body: JSON.stringify({ model: VISION_MODEL, messages: [{ role: 'user', content }], ...(VISION_TEMPERATURE != null ? { temperature: VISION_TEMPERATURE } : {}), max_tokens: 6000, response_format: { type: 'json_object' } }),
   });
   const data = await res.json();
   const raw = kiText(data.choices?.[0]?.message?.content).trim();

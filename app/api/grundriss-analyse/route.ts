@@ -161,7 +161,7 @@ STRENGE REGELN:
         model,
         messages: [{ role: 'user', content }],
         temperature: 0.2,
-        max_tokens: 1400,
+        max_tokens: 6000,
         response_format: { type: 'json_object' },
       }),
     });
