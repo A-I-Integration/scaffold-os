@@ -37,6 +37,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/zahlungsabgleich': ['admin', 'disponent'],
   '/mietabrechnung':   ['admin', 'disponent'],
   '/auftragsliste':    ['admin', 'disponent'],
+  '/rechnung-erfassen': ['admin', 'disponent'],
   // Bisher nur im Menü versteckt, per Adresse für jeden Eingeloggten offen (Prüfung 4): gleiche Rollen wie im Menü
   // (components/shell/nav-config.ts); der Test __tests__/pruefung/seiten-rollen.test.ts hält beides in Einklang.
   '/wochenplanung':    ['admin', 'disponent', 'bauleiter'],
