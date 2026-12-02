@@ -121,7 +121,7 @@ interface Media { id: string; file_name: string; url: string; created_at: string
 interface DokEvent { id: string; type: string; text_note: string | null; photos: { url: string; file_name: string }[]; status: string; created_at: string; pruefung_details?: { freigegeben?: boolean } | null }
 
 const EMAIL_TYPE_LABEL: Record<string, string> = {
-  angebot: '📄 Angebot', rechnung: '🧾 Rechnung', mahnung: '⏰ Mahnung', frei: '✉️ Mail',
+  angebot: 'Angebot', rechnung: 'Rechnung', mahnung: 'Mahnung', frei: 'Mail',
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -137,9 +137,9 @@ const TYPE_LABEL: Record<string, string> = {
   standard: 'Rechnung', abschlag: 'Abschlag', schluss: 'Schluss', gutschrift: 'Gutschrift',
 }
 const ANGEBOT_LABEL: Record<string, string> = {
-  erstellt: '✏️ Angebot erstellt', versendet: '📧 Angebot versendet',
-  gelesen: '👁️ Angebot gelesen', angenommen: '✅ Angebot angenommen',
-  korrektur: '✍️ Korrektur gewünscht', abgelehnt: '❌ Angebot abgelehnt',
+  erstellt: 'Angebot erstellt', versendet: 'Angebot versendet',
+  gelesen: 'Angebot gelesen', angenommen: 'Angebot angenommen',
+  korrektur: 'Korrektur gewünscht', abgelehnt: 'Angebot abgelehnt',
 }
 const DOK_TYPE_LABEL: Record<string, string> = {
   pruefung_freigabe: 'Prüfung / Freigabe', ereignis: 'Außergewöhnliches Ereignis', standzeit: 'Standzeit / Nutzung',
@@ -279,7 +279,7 @@ export default function KundenDetailPage() {
       setInvoices(iJson.success ? (iJson.invoices || []) : [])
       setRechnungsLadung(iJson.success ? 'ok' : 'fehler')
 
-      // NEU: „👁 Gesehen"-Tracking wie auf der Rechnungen-Übersicht (bisher
+      // NEU: „Gesehen"-Tracking wie auf der Rechnungen-Übersicht (bisher
       // fehlte das hier komplett, obwohl die Daten längst erfasst werden).
       try {
         const tRes = await fetch('/api/track/status')
@@ -353,8 +353,8 @@ export default function KundenDetailPage() {
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
       setKunde({ ...kunde, ...kundeForm } as Kunde)
-      alert('✅ Gespeichert.')
-    } catch (err: any) { alert('❌ ' + err.message) }
+      alert('Gespeichert.')
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
 
@@ -369,7 +369,7 @@ export default function KundenDetailPage() {
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
       router.push('/kunden')
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
   }
 
   // NEU: Duplikate zusammenführen – dieser Kunde (auf dieser Seite) wird
@@ -390,9 +390,9 @@ export default function KundenDetailPage() {
       })
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
-      alert(`✅ „${json.quelle}" wurde mit „${json.ziel}" zusammengeführt.`)
+      alert(`„${json.quelle}" wurde mit „${json.ziel}" zusammengeführt.`)
       router.push(`/kunden/${mergeZiel.id}`)
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setMergeLaeuft(false)
   }
 
@@ -442,10 +442,10 @@ export default function KundenDetailPage() {
         throw new Error(json.error)
       }
 
-      alert(`✅ Neue Version ${json.invoice?.invoice_number} angelegt, ${editInvoice.invoice_number} als storniert markiert.`)
+      alert(`Neue Version ${json.invoice?.invoice_number} angelegt, ${editInvoice.invoice_number} als storniert markiert.`)
       setEditInvoice(null)
       ladeDaten()
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
 
@@ -489,7 +489,7 @@ export default function KundenDetailPage() {
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
       ladeDaten()
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
   }
 
   // Versand über den zentralen Dialog. Vorschlag: Adresse, an die diese Rechnung zuletzt gesendet wurde
@@ -507,13 +507,13 @@ export default function KundenDetailPage() {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         // NEU (Phase 38): paid_amount konsistent mit dem Status halten –
         // "als bezahlt markieren" heißt jetzt auch: voll bezahlt (für
-        // Teilzahlungen gibt es die eigene "💶 Zahlung erfassen"-Funktion.
+        // Teilzahlungen gibt es die eigene "Zahlung erfassen"-Funktion.
         body: JSON.stringify({ id: inv.id, status: neuerStatus, paid_amount: neuerStatus === 'bezahlt' ? Number(inv.gross_amount) : 0 }),
       })
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
       ladeDaten()
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
   }
 
   // NEU (Phase 38): Teilzahlung oder vollständige Zahlung erfassen
@@ -534,10 +534,10 @@ export default function KundenDetailPage() {
       })
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
-      alert(json.vollstaendig_bezahlt ? '✅ Vollständig bezahlt.' : `✅ Teilzahlung erfasst. Noch offen: ${Math.max(0, (forderungKunde.je.get(String(zahlungOffen.id)) ?? Number(zahlungOffen.gross_amount) - Number(zahlungOffen.paid_amount || 0)) - (json.paid_amount - Number(zahlungOffen.paid_amount || 0))).toFixed(2)} €`)
+      alert(json.vollstaendig_bezahlt ? 'Vollständig bezahlt.' : `Teilzahlung erfasst. Noch offen: ${Math.max(0, (forderungKunde.je.get(String(zahlungOffen.id)) ?? Number(zahlungOffen.gross_amount) - Number(zahlungOffen.paid_amount || 0)) - (json.paid_amount - Number(zahlungOffen.paid_amount || 0))).toFixed(2)} €`)
       setZahlungOffen(null); setZahlungBetrag(''); setZahlungNotiz('')
       ladeDaten()
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
 
@@ -578,9 +578,9 @@ export default function KundenDetailPage() {
         }
         throw new Error(json.error)
       }
-      alert(`✅ Rechnung ${json.invoice?.invoice_number} angelegt.`)
+      alert(`Rechnung ${json.invoice?.invoice_number} angelegt.`)
       ladeDaten()
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setRechnungAusAngebotLaeuft(null)
   }
 
@@ -613,10 +613,10 @@ export default function KundenDetailPage() {
         }
         throw new Error(json.error)
       }
-      alert(`✅ Rechnung ${json.invoice?.invoice_number} angelegt.`)
+      alert(`Rechnung ${json.invoice?.invoice_number} angelegt.`)
       setZusatzPos({ ...LEER_POSITION }); setZusatzNotiz(''); setZusatzProjectId(null)
       ladeDaten()
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
 
@@ -711,10 +711,10 @@ export default function KundenDetailPage() {
         }
         throw new Error(json.error)
       }
-      alert(`✅ Standzeit-Gutschrift ${json.invoice?.invoice_number} über ${betrag.toLocaleString('de-DE', { minimumFractionDigits: 2 })} € angelegt.`)
+      alert(`Standzeit-Gutschrift ${json.invoice?.invoice_number} über ${betrag.toLocaleString('de-DE', { minimumFractionDigits: 2 })} € angelegt.`)
       setStandzeitOffen(null); setStandzeitDatum(''); setStandzeitNeuerPreis(''); setStandzeitGrund(''); setStandzeitArt('komplett')
       ladeDaten()
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
 
@@ -736,7 +736,7 @@ export default function KundenDetailPage() {
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
       await ladeDaten()
-    } catch (err: any) { alert('❌ Upload fehlgeschlagen: ' + err.message) }
+    } catch (err: any) { alert('Upload fehlgeschlagen: ' + err.message) }
     setUploadLaeuft(null)
   }
 
@@ -765,9 +765,9 @@ export default function KundenDetailPage() {
       if (!json.success) throw new Error(json.error)
       const doc = generateLieferscheinPDF(json.delivery_note)
       doc.save(`Lieferschein_${json.delivery_note.ls_number}.pdf`)
-      alert(`✅ Lieferschein ${json.delivery_note.ls_number} erstellt und heruntergeladen.`)
+      alert(`Lieferschein ${json.delivery_note.ls_number} erstellt und heruntergeladen.`)
       setLieferscheinOffen(null); setLsUnterschriftName(''); setLsSignatur(null)
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
 
@@ -791,7 +791,7 @@ export default function KundenDetailPage() {
       a.href = 'data:application/pdf;base64,' + json.pdfBase64
       a.download = `${TYPE_LABEL[inv.invoice_type || 'standard']}_${inv.invoice_number}_ZUGFeRD.pdf`
       a.click()
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setZugferdLaeuft(null)
   }
 
@@ -825,10 +825,10 @@ export default function KundenDetailPage() {
         }
         throw new Error(json.error)
       }
-      alert(`✅ Gutschrift ${json.invoice?.invoice_number} angelegt.`)
+      alert(`Gutschrift ${json.invoice?.invoice_number} angelegt.`)
       setGutschriftGrund(''); setGutschriftBetrag(''); setGutschriftReferenz(''); setGutschriftOffen(null)
       ladeDaten()
-    } catch (err: any) { alert('❌ ' + err.message) }
+    } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
 
@@ -888,11 +888,11 @@ export default function KundenDetailPage() {
   }
   // Reiter, die nur für eine einzelne Baustelle gelten, fragen auf Kundenebene die Baustelle ab
   const baustellenWahl = (ziel: Tab) => (
-    <div className="bg-white rounded-xl border border-black/10 p-4 space-y-2">
+    <div className="bg-white border border-black/10 p-4 space-y-2">
       <p className="text-sm font-semibold text-[#1d1d1f]">Für welche Baustelle?</p>
       {projects.length === 0 ? <p className="text-xs text-[#86868b]">Dieser Kunde hat noch keine Baustelle.</p> : (
         <div className="flex flex-wrap gap-2">
-          {projects.map((p) => <button key={p.id} onClick={() => waehleBaustelle(p.id, ziel)} className="px-3 py-1.5 rounded-lg border border-black/10 text-xs text-[#1d1d1f] hover:bg-black/5">{p.name || 'Unbenannte Baustelle'}{p.adresse ? ` · ${p.adresse}` : ''}</button>)}
+          {projects.map((p) => <button key={p.id} onClick={() => waehleBaustelle(p.id, ziel)} className="px-3 py-1.5 border border-black/10 text-xs text-[#1d1d1f] hover:bg-black/5">{p.name || 'Unbenannte Baustelle'}{p.adresse ? ` · ${p.adresse}` : ''}</button>)}
         </div>
       )}
     </div>
@@ -943,9 +943,9 @@ export default function KundenDetailPage() {
   const sichtOffeneSumme = forderungBereit ? forderungSicht.offen : 0
   const sichtUeberfaelligSumme = forderungBereit ? forderungSicht.ueberfaellig : 0
 
-  const inputCls = 'w-full px-3 py-2 bg-white border border-black/10 rounded-lg text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]'
-  const btnPrimary = 'px-3 py-1.5 rounded-lg bg-[#e8590c] hover:bg-[#d9480f] text-white text-xs font-semibold transition-colors disabled:opacity-50'
-  const btnSecondary = 'px-3 py-1.5 rounded-lg bg-black/5 hover:bg-black/10 text-[#1d1d1f] text-xs font-medium transition-colors'
+  const inputCls = 'w-full h-[24px] px-1.5 bg-white border border-[#b8b8b8] text-[12.5px] text-[#1d1d1f] focus:outline-none focus:shadow-[inset_0_0_0_1.5px_#f07832]'
+  const btnPrimary = 'h-[24px] px-3 bg-[#d9622b] hover:bg-[#c4551f] text-white text-[12.5px] font-semibold disabled:opacity-50'
+  const btnSecondary = 'h-[24px] px-3 border border-[#b8b8b8] bg-white hover:bg-[#f3f5f7] text-[#1d1d1f] text-[12.5px] disabled:opacity-50'
 
   if (loading) {
     return <div className="h-screen flex items-center justify-center bg-[#fbfbfd]"><p className="text-sm text-[#86868b]">Lade Kundendaten…</p></div>
@@ -1047,7 +1047,7 @@ export default function KundenDetailPage() {
         )}
 
         {tabAktiv === 'kunde' && (
-          <div className="bg-white rounded-xl border border-black/10 p-5 space-y-3 max-w-xl">
+          <div className="bg-white border border-[#b8b8b8] p-3 space-y-3 max-w-xl">
             <h3 className="text-sm font-semibold text-[#1d1d1f] flex items-center gap-1.5"><User className="h-4 w-4 text-[#e8590c]" /> Stammdaten</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input value={kundeForm.name || ''} onChange={(e) => setKundeForm({ ...kundeForm, name: e.target.value })} placeholder="Name" className={inputCls} />
@@ -1091,12 +1091,12 @@ export default function KundenDetailPage() {
                 <input type="date" value={kundeForm.bauleister_nachweis_bis || ''} onChange={(e) => setKundeForm({ ...kundeForm, bauleister_nachweis_bis: e.target.value })} className={inputCls} />
               </div>
             </div>
-            <div className="rounded-xl border border-black/10 bg-[#f5f5f7] p-3 space-y-2" data-testid="preisvereinbarung">
+            <div className="border border-black/10 bg-[#f5f5f7] p-3 space-y-2" data-testid="preisvereinbarung">
               <h4 className="text-xs font-semibold text-[#1d1d1f]">Preisvereinbarung</h4>
               <p className="text-[11px] text-[#86868b]">Bei diesem Kunden wird der Preis im Angebot automatisch vorbelegt. Im einzelnen Angebot bleibt er änderbar. Die Fahrt wird dennoch nach Kilometern abgerechnet.</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {([['standard', 'Kalkulation wie bisher'], ['festpreis_m2', 'Fester Preis je m²'], ['festpreis_pauschale', 'Pauschale je Auftrag']] as const).map(([wert, text]) => (
-                  <label key={wert} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs cursor-pointer ${(kundeForm.preis_modus || 'standard') === wert ? 'border-[#e8590c] bg-[#e8590c]/10 text-[#e8590c] font-semibold' : 'border-black/10 bg-white text-[#424245]'}`}>
+                  <label key={wert} className={`flex items-center gap-2 border px-3 py-2 text-xs cursor-pointer ${(kundeForm.preis_modus || 'standard') === wert ? 'border-[#e8590c] bg-[#e8590c]/10 text-[#e8590c] font-semibold' : 'border-black/10 bg-white text-[#424245]'}`}>
                     <input type="radio" name="preis_modus" checked={(kundeForm.preis_modus || 'standard') === wert} onChange={() => setKundeForm({ ...kundeForm, preis_modus: wert })} />
                     {text}
                   </label>
@@ -1142,8 +1142,8 @@ export default function KundenDetailPage() {
               <h4 className="text-xs font-semibold text-[#1d1d1f] mb-1">Duplikat? Mit anderem Kunden zusammenführen</h4>
               <p className="text-[11px] text-[#86868b] mb-2">Alle Aufträge, Rechnungen, Lieferscheine und Ansprechpartner von „{kunde.name}" wandern zum ausgewählten Kunden, „{kunde.name}" wird danach gelöscht.</p>
               {alleKundenFehler && (
-                <div className="mb-2 flex items-center justify-between gap-2 bg-red-50 border border-red-200 rounded-lg px-2 py-1.5">
-                  <span className="text-[10px] text-red-700">⚠️ Kundenliste konnte nicht geladen werden.</span>
+                <div className="mb-2 flex items-center justify-between gap-2 bg-red-50 border border-red-200 px-2 py-1.5">
+                  <span className="text-[10px] text-red-700">Kundenliste konnte nicht geladen werden.</span>
                   <button type="button" onClick={ladeAlleKunden} className="shrink-0 text-[10px] font-semibold text-red-700 underline">erneut laden</button>
                 </div>
               )}
@@ -1159,7 +1159,7 @@ export default function KundenDetailPage() {
                   const treffer = alleKunden.filter(k => k.id !== kunde.id && k.name.toLowerCase().includes(suche)).slice(0, 8)
                   if (treffer.length === 0) return null
                   return (
-                    <div className="absolute z-10 mt-1 w-full bg-white border border-black/10 rounded-xl shadow-lg overflow-hidden max-h-64 overflow-y-auto">
+                    <div className="absolute z-10 mt-1 w-full bg-white border border-black/10 shadow-lg overflow-hidden max-h-64 overflow-y-auto">
                       {treffer.map(k => (
                         <button key={k.id} type="button" onClick={() => { setMergeZiel({ id: k.id, name: k.name }); setMergeSuche('') }} className="w-full text-left px-3 py-2 text-xs hover:bg-[#f5f5f7] border-t border-black/5 first:border-t-0">
                           {k.name}{k.city && <span className="text-[#86868b]"> · {k.city}</span>}
@@ -1172,7 +1172,7 @@ export default function KundenDetailPage() {
               <button
                 onClick={handleKundeMergen}
                 disabled={!mergeZiel || mergeLaeuft}
-                className="mt-2 text-xs font-medium px-3 py-1.5 rounded-lg bg-red-600 text-white disabled:bg-gray-300 hover:bg-red-700 transition-colors"
+                className="mt-2 text-xs font-medium px-3 py-1.5 bg-red-600 text-white disabled:bg-gray-300 hover:bg-red-700 transition-colors"
               >
                 {mergeLaeuft ? 'Wird zusammengeführt…' : `„${kunde.name}" in Zielkunden zusammenführen`}
               </button>
@@ -1184,7 +1184,7 @@ export default function KundenDetailPage() {
         {tabAktiv === 'emails' && (
           <div className="max-w-4xl space-y-4">
             {/* Alles, was SCAFFOLD OS an diesen Kunden verschickt hat (Angebote + Rechnungen) – unabhängig von einer Kunden-E-Mail/Postfach */}
-            <div className="bg-white rounded-xl border border-black/10 overflow-hidden">
+            <div className="bg-white border border-black/10 overflow-hidden">
               <div className="px-5 py-3 border-b border-black/5 flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[#1d1d1f] flex items-center gap-1.5"><Mail className="h-4 w-4 text-[#e8590c]" /> Von SCAFFOLD OS gesendet ({sichtEmails.length})</h2>
                 <button onClick={() => setNeueMailOffen(true)} className={btnPrimary}>+ Neue Mail</button>
@@ -1196,7 +1196,7 @@ export default function KundenDetailPage() {
                   {sichtEmails.map((m) => (
                     <li key={m.id} onClick={() => setOffeneMail(m)} title="Mail ansehen / erneut senden" className="px-5 py-2 text-xs flex flex-wrap items-center gap-2 cursor-pointer hover:bg-black/[0.03]">
                       <span>{EMAIL_TYPE_LABEL[m.type] || m.type}</span>
-                      {m.attachment_path && <span title="Mit Anhang">📎</span>}
+                      {m.attachment_path && <span title="Mit Anhang">Anhang</span>}
                       <span className="text-[#1d1d1f] font-medium">{m.to_email}</span>
                       <span className="text-[#86868b] truncate flex-1 min-w-[120px]">{m.subject}</span>
                       {m.invoice_number && <span className="text-[#e8590c]">{m.invoice_number}</span>}
@@ -1229,7 +1229,7 @@ export default function KundenDetailPage() {
               const systemGemischt = zusatzAbschnitteMitSystem.some((a: any) => (a.system === 'custom' ? a.customSystem : a.system) !== hauptSystemName)
               const system = systemGemischt ? 'Gemischt' : hauptSystemName
               return (
-                <div key={project.id} className="bg-white rounded-xl border border-black/10 p-5">
+                <div key={project.id} className="bg-white border border-[#b8b8b8] p-3">
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <div>
                       <p className="font-semibold text-[#1d1d1f] flex items-center gap-1.5"><Ruler className="h-4 w-4 text-[#e8590c]" /> {project.name || 'Unbenanntes Projekt'}{s1.baustelle ? ` – ${s1.baustelle}` : ''}</p>
@@ -1273,7 +1273,7 @@ export default function KundenDetailPage() {
               const projBilder = (fotos[project.id] || []).filter((f) => !f.file_type || f.file_type.startsWith('image/'))
               const laedt = uploadLaeuft === `${project.id}-bilder`
               return (
-                <div key={project.id} className="bg-white rounded-xl border border-black/10 p-5 space-y-3">
+                <div key={project.id} className="bg-white border border-[#b8b8b8] p-3 space-y-3">
                   <div className="flex items-center justify-between">
                     <p className="font-semibold text-[#1d1d1f]">{project.name || 'Unbenanntes Projekt'}</p>
                     <label className={`flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${laedt ? 'text-[#86868b]' : 'text-[#e8590c] hover:underline'}`}>
@@ -1287,7 +1287,7 @@ export default function KundenDetailPage() {
                   {projBilder.length > 0 ? (
                     <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                       {projBilder.map((f) => (
-                        <a key={f.id} href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={f.file_name} className="w-full h-16 object-cover rounded-lg border border-black/10" /></a>
+                        <a key={f.id} href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={f.file_name} className="w-full h-16 object-cover border border-black/10" /></a>
                       ))}
                     </div>
                   ) : (
@@ -1307,7 +1307,7 @@ export default function KundenDetailPage() {
               const projDateien = (fotos[project.id] || []).filter((f) => (f.file_type && !f.file_type.startsWith('image/')) || (f.metadata?.kind && ['dokument', 'vertrag', 'grundriss'].includes(f.metadata.kind)))
               const laedt = uploadLaeuft === `${project.id}-dokumente`
               return (
-                <div key={project.id} className="bg-white rounded-xl border border-black/10 p-5 space-y-4">
+                <div key={project.id} className="bg-white border border-[#b8b8b8] p-3 space-y-4">
                   <div className="flex items-center justify-between">
                     <p className="font-semibold text-[#1d1d1f]">{project.name || 'Unbenanntes Projekt'}</p>
                     <label className={`flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${laedt ? 'text-[#86868b]' : 'text-[#e8590c] hover:underline'}`}>
@@ -1322,7 +1322,7 @@ export default function KundenDetailPage() {
                   {projDateien.length > 0 && (
                     <ul className="space-y-1.5">
                       {projDateien.map((f) => (
-                        <li key={f.id} className="flex items-center justify-between text-xs bg-[#f5f5f7] rounded-lg px-3 py-2">
+                        <li key={f.id} className="flex items-center justify-between text-xs bg-[#f5f5f7] px-3 py-2">
                           <span>{f.file_name} <span className="text-[#86868b]">· {fmtTimestamp(f.created_at)}</span></span>
                           <a href={f.url} target="_blank" rel="noreferrer" className="text-[#e8590c] hover:underline">Öffnen</a>
                         </li>
@@ -1335,7 +1335,7 @@ export default function KundenDetailPage() {
                       <p className="text-xs text-[#86868b] mb-1.5 flex items-center gap-1"><ClipboardList className="h-3.5 w-3.5" /> Dokumentation ({projDok.length})</p>
                       <ul className="space-y-2">
                         {projDok.map((ev) => (
-                          <li key={ev.id} className="text-xs bg-[#f5f5f7] rounded-lg p-2.5">
+                          <li key={ev.id} className="text-xs bg-[#f5f5f7] p-2.5">
                             <div className="flex items-center justify-between">
                               <span className="font-medium">{DOK_TYPE_LABEL[ev.type] || ev.type}</span>
                               <span className={`px-1.5 py-0.5 rounded-full ${ev.status === 'erledigt' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{ev.status === 'erledigt' ? 'Fertig' : 'Offen'}</span>
@@ -1370,7 +1370,7 @@ export default function KundenDetailPage() {
               const angebotsStatus = project.data?.angebotsStatus || null
               const angebotMails = emails.filter((e) => e.type === 'angebot')
               return (
-                <div key={project.id} className="bg-white rounded-xl border border-black/10 p-5">
+                <div key={project.id} className="bg-white border border-[#b8b8b8] p-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <p className="font-semibold text-[#1d1d1f] flex items-center gap-1.5"><FileSignature className="h-4 w-4 text-[#e8590c]" /> {project.name || 'Unbenanntes Projekt'}</p>
@@ -1406,7 +1406,7 @@ export default function KundenDetailPage() {
           <div className="space-y-4">
             {projektSicht.length === 0 && <p className="text-sm text-[#86868b]">Noch keine Aufträge für diesen Kunden.</p>}
             {projektSicht.map((project) => (
-              <div key={project.id} className="bg-white rounded-xl border border-black/10 p-5 space-y-3">
+              <div key={project.id} className="bg-white border border-[#b8b8b8] p-3 space-y-3">
                 <p className="font-semibold text-[#1d1d1f] flex items-center gap-1.5"><FileSignature className="h-4 w-4 text-[#e8590c]" /> {project.name || 'Unbenanntes Projekt'}</p>
                 <NachtraegeBlock project={project} kunde={kunde} />
                 <ZwischenaufmassBlock project={project} />
@@ -1442,7 +1442,7 @@ export default function KundenDetailPage() {
           const project = baustelle
           return (
             <div className="space-y-4">
-              <div className="bg-white rounded-xl border border-black/10 overflow-hidden">
+              <div className="bg-white border border-black/10 overflow-hidden">
                 <div className="px-5 py-3 border-b border-black/5">
                   <p className="text-sm font-semibold text-[#1d1d1f]">{project.name || 'Unbenanntes Projekt'}</p>
                 </div>
@@ -1452,15 +1452,15 @@ export default function KundenDetailPage() {
                     const geplantesEnde = project.data?.step1?.projektende
                     return (
                       <div className="px-5 py-2.5 bg-[#f5f5f7] border-b border-black/5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                        <span className="flex items-center gap-1 text-[#424245]">🏗️ Aufbau: <strong>{aufbauAm ? fmtTimestamp(aufbauAm) : 'noch offen'}</strong></span>
-                        <span className="flex items-center gap-1 text-[#424245]">📦 Abbau: <strong>{abbauAm ? fmtTimestamp(abbauAm) : 'noch offen'}</strong></span>
+                        <span className="flex items-center gap-1 text-[#424245]">Aufbau: <strong>{aufbauAm ? fmtTimestamp(aufbauAm) : 'noch offen'}</strong></span>
+                        <span className="flex items-center gap-1 text-[#424245]">Abbau: <strong>{abbauAm ? fmtTimestamp(abbauAm) : 'noch offen'}</strong></span>
                         {geplantesEnde && <span className="flex items-center gap-1 text-[#86868b]">geplantes Ende: {fmtDate(geplantesEnde)}</span>}
                         <div className="ml-auto flex items-center gap-3">
                           <button onClick={() => { setLieferscheinOffen({ projectId: project.id, type: 'aufbau' }); setLsUnterschriftName(''); setLsSignatur(null) }} className="text-blue-700 font-semibold hover:underline">
-                            📋 Lieferschein Aufbau
+                            Lieferschein Aufbau
                           </button>
                           <button onClick={() => { setLieferscheinOffen({ projectId: project.id, type: 'abbau' }); setLsUnterschriftName(''); setLsSignatur(null) }} className="text-blue-700 font-semibold hover:underline">
-                            📋 Lieferschein Abbau
+                            Lieferschein Abbau
                           </button>
                           <button
                             onClick={() => { setStandzeitOffen(standzeitOffen === project.id ? null : project.id); setStandzeitDatum(abbauAm ? abbauAm.slice(0, 10) : ''); setStandzeitAbschnitteAb([]); setStandzeitProzentManuell(''); setStandzeitNeuerPreis(''); ladeMaterialRueckgabeStatus(project.id) }}
@@ -1482,14 +1482,14 @@ export default function KundenDetailPage() {
                       <input value={lsUnterschriftName} onChange={e => setLsUnterschriftName(e.target.value)} placeholder="Name (wer bestätigt/unterschreibt)" className={inputCls} />
                       {lsSignatur ? (
                         <div className="flex items-center gap-2">
-                          <img src={lsSignatur} alt="Unterschrift" className="h-16 border border-black/10 rounded-lg bg-white" />
+                          <img src={lsSignatur} alt="Unterschrift" className="h-16 border border-black/10 bg-white" />
                           <button onClick={() => setLsSignatur(null)} className="text-xs text-red-600 hover:underline">Entfernen</button>
                         </div>
                       ) : (
                         <button onClick={() => setLsSignaturOffen(true)} className="text-xs text-blue-700 font-semibold hover:underline">✍️ Unterschrift erfassen (optional)</button>
                       )}
                       <div className="flex gap-2">
-                        <button onClick={() => createLieferschein()} disabled={speichern} className="rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-4 py-2 text-sm font-semibold">{speichern ? 'Speichert…' : 'Lieferschein erstellen'}</button>
+                        <button onClick={() => createLieferschein()} disabled={speichern} className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-4 py-2 text-sm font-semibold">{speichern ? 'Speichert…' : 'Lieferschein erstellen'}</button>
                         <button onClick={() => setLieferscheinOffen(null)} className={btnSecondary}>Abbrechen</button>
                       </div>
                     </div>
@@ -1505,7 +1505,7 @@ export default function KundenDetailPage() {
                         const erledigt = materialRueckgabeStatus[project.id] || []
                         if (demontageEvents.length === 0) {
                           return (
-                            <p className="text-[11px] bg-blue-50 border border-blue-200 rounded-lg p-2 text-blue-800">
+                            <p className="text-[11px] bg-blue-50 border border-blue-200 p-2 text-blue-800">
                               ℹ️ Noch keine Demontage dokumentiert. Vergiss nicht, den Abbau im Dokumentation-Bereich zu erfassen – dort kann dann auch das Material ins Lager zurückgebucht werden.
                             </p>
                           )
@@ -1513,20 +1513,20 @@ export default function KundenDetailPage() {
                         const offene = demontageEvents.filter((e) => !erledigt.includes(e.id))
                         if (offene.length > 0) {
                           return (
-                            <p className="text-[11px] bg-red-50 border border-red-200 rounded-lg p-2 text-red-800">
-                              ⚠️ Für {offene.length === demontageEvents.length ? 'die' : `${offene.length} von ${demontageEvents.length}`} dokumentierte(n) Demontage(n) wurde noch kein Material ins Lager zurückgebucht. Die Gutschrift hier ändert den Lagerbestand nicht automatisch – bitte zusätzlich im Dokumentation-Bereich „📦 Material buchen" nutzen.
+                            <p className="text-[11px] bg-red-50 border border-red-200 p-2 text-red-800">
+                              Für {offene.length === demontageEvents.length ? 'die' : `${offene.length} von ${demontageEvents.length}`} dokumentierte(n) Demontage(n) wurde noch kein Material ins Lager zurückgebucht. Die Gutschrift hier ändert den Lagerbestand nicht automatisch – bitte zusätzlich im Dokumentation-Bereich „Material buchen" nutzen.
                             </p>
                           )
                         }
                         return (
-                          <p className="text-[11px] bg-emerald-50 border border-emerald-200 rounded-lg p-2 text-emerald-800">
-                            ✅ Material-Rückgabe für die dokumentierte(n) Demontage(n) bereits erfasst.
+                          <p className="text-[11px] bg-emerald-50 border border-emerald-200 p-2 text-emerald-800">
+                            Material-Rückgabe für die dokumentierte(n) Demontage(n) bereits erfasst.
                           </p>
                         )
                       })()}
                       <div className="grid grid-cols-2 gap-2">
-                        <button onClick={() => setStandzeitArt('komplett')} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${standzeitArt === 'komplett' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white border-black/10'}`}>Komplett abgebaut</button>
-                        <button onClick={() => setStandzeitArt('teilweise')} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${standzeitArt === 'teilweise' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white border-black/10'}`}>Teilweise reduziert</button>
+                        <button onClick={() => setStandzeitArt('komplett')} className={`border px-3 py-2 text-xs font-semibold ${standzeitArt === 'komplett' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white border-black/10'}`}>Komplett abgebaut</button>
+                        <button onClick={() => setStandzeitArt('teilweise')} className={`border px-3 py-2 text-xs font-semibold ${standzeitArt === 'teilweise' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white border-black/10'}`}>Teilweise reduziert</button>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
@@ -1541,7 +1541,7 @@ export default function KundenDetailPage() {
                         const anteil = flaechenAnteilAbgebautProzent(project)
                         const autoPreis = anteil != null ? Math.round(alterPreis * (1 - anteil / 100) * 100) / 100 : null
                         return (
-                          <div className="bg-white rounded-lg p-3 space-y-2 border border-amber-200">
+                          <div className="bg-white p-3 space-y-2 border border-amber-200">
                             {breakdown && breakdown.length > 0 && gesamtflaeche ? (
                               <>
                                 <p className="text-[11px] text-[#424245] font-medium">Welche Abschnitte werden jetzt abgebaut? (Gesamtfläche: {gesamtflaeche} m²)</p>
@@ -1577,7 +1577,7 @@ export default function KundenDetailPage() {
                       })()}
                       <input value={standzeitGrund} onChange={e => setStandzeitGrund(e.target.value)} placeholder="Notiz (optional)" className={inputCls} />
                       <div className="flex gap-2">
-                        <button onClick={() => createStandzeitKorrektur()} disabled={speichern} className="rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 text-sm font-semibold">{speichern ? 'Speichert…' : 'Gutschrift berechnen & anlegen'}</button>
+                        <button onClick={() => createStandzeitKorrektur()} disabled={speichern} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 text-sm font-semibold">{speichern ? 'Speichert…' : 'Gutschrift berechnen & anlegen'}</button>
                         <button onClick={() => setStandzeitOffen(null)} className={btnSecondary}>Abbrechen</button>
                       </div>
                     </div>
@@ -1605,7 +1605,7 @@ export default function KundenDetailPage() {
         {/* ═══════════ TAB: RECHNUNGEN ═══════════ */}
         {tabAktiv === 'rechnungen' && (
           <div className="space-y-3">
-            {fakturaDaten.fehler && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">❌ {fakturaDaten.fehler}</p>}
+            {fakturaDaten.fehler && <p className="border border-red-200 bg-red-50 p-3 text-sm text-red-700">{fakturaDaten.fehler}</p>}
             <FakturaThema offen={themaOffen('uebersicht')} onToggle={() => themaUmschalten('uebersicht')} besucht={themaBesucht('uebersicht')} id="faktura-uebersicht" titel="Übersicht" untertitel={'Kennzahlen, was dringend ist, schnell erstellen'} icon={<LayoutDashboard className="h-4 w-4" />}>
               <FakturaUebersicht daten={fakturaDaten} onBereich={springeInFaktura} imKundenordner onSchnell={starteSchnell} />
             </FakturaThema>
@@ -1623,7 +1623,7 @@ export default function KundenDetailPage() {
                 : sichtInvoices.filter((i) => i.project_id === project.id)
               if (project.id === '__ohne__' && projInvoices.length === 0) return null
               return (
-                <div key={project.id} className={projektSicht.length > 1 ? 'bg-white rounded-xl border border-black/10 overflow-hidden' : ''}>
+                <div key={project.id} className={projektSicht.length > 1 ? 'bg-white border border-black/10 overflow-hidden' : ''}>
                   {projektSicht.length > 1 && (
                     <div className="px-5 py-3 border-b border-black/5">
                       <p className="text-sm font-semibold text-[#1d1d1f]">{project.name || (project.id === '__ohne__' ? 'Ohne Auftrag' : 'Unbenanntes Projekt')}</p>
@@ -1637,9 +1637,9 @@ export default function KundenDetailPage() {
                         <button
                           onClick={() => erstelleRechnungAusAngebot(project)}
                           disabled={rechnungAusAngebotLaeuft === project.id}
-                          className="text-xs px-3 py-1.5 rounded-lg bg-[#e8590c] text-white font-medium disabled:opacity-50"
+                          className="text-xs px-3 py-1.5 bg-[#e8590c] text-white font-medium disabled:opacity-50"
                         >
-                          {rechnungAusAngebotLaeuft === project.id ? 'Wird angelegt…' : '🧾 Rechnung aus Angebot erstellen'}
+                          {rechnungAusAngebotLaeuft === project.id ? 'Wird angelegt…' : 'Rechnung aus Angebot erstellen'}
                         </button>
                       </div>
                     )}
@@ -1656,7 +1656,7 @@ export default function KundenDetailPage() {
                     )}
 
                     {zusatzProjectId === project.id && (
-                      <div className="bg-[#f5f5f7] rounded-xl p-3 space-y-2 mt-2">
+                      <div className="bg-[#f5f5f7] p-3 space-y-2 mt-2">
                         <input value={zusatzPos.bezeichnung} onChange={(e) => setZusatzPos({ ...zusatzPos, bezeichnung: e.target.value })} placeholder={'Bezeichnung, z. B. "Mietverlängerung 3 Wochen über Standzeit"'} className={inputCls} />
                         <div className="grid grid-cols-3 gap-2">
                           <input value={zusatzPos.menge} onChange={(e) => setZusatzPos({ ...zusatzPos, menge: e.target.value })} placeholder="Menge" className={inputCls} />
@@ -1672,7 +1672,7 @@ export default function KundenDetailPage() {
                     )}
 
                     {gutschriftOffen === project.id && (
-                      <div id={`gutschrift-form-${project.id}`} className="bg-purple-500/5 border border-purple-500/20 rounded-xl p-3 space-y-2 mt-2">
+                      <div id={`gutschrift-form-${project.id}`} className="bg-purple-500/5 border border-purple-500/20 p-3 space-y-2 mt-2">
                         <p className="text-[11px] text-purple-700">Eigener Beleg mit eigener Nummer (GS-...), Betrag wird als Korrektur negativ gebucht.</p>
                         <input value={gutschriftGrund} onChange={(e) => setGutschriftGrund(e.target.value)} placeholder="Grund, z. B. „Rabatt Kulanz” oder „Korrektur Aufmaß”" className={inputCls} />
                         <div className="grid grid-cols-2 gap-2">
@@ -1680,7 +1680,7 @@ export default function KundenDetailPage() {
                           <input value={gutschriftReferenz} onChange={(e) => setGutschriftReferenz(e.target.value)} placeholder="Bezug auf Rechnungs-Nr. (optional)" className={inputCls} />
                         </div>
                         <div className="flex gap-2">
-                          <button onClick={() => createGutschrift()} disabled={speichern} className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold disabled:opacity-50">{speichern ? 'Speichert…' : 'Gutschrift anlegen'}</button>
+                          <button onClick={() => createGutschrift()} disabled={speichern} className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold disabled:opacity-50">{speichern ? 'Speichert…' : 'Gutschrift anlegen'}</button>
                           <button onClick={() => setGutschriftOffen(null)} className={btnSecondary}>Abbrechen</button>
                         </div>
                       </div>
@@ -1705,7 +1705,7 @@ export default function KundenDetailPage() {
                     onGutschrift: () => { themaOeffnen('abrechnen', false); setGutschriftOffen(full.project_id || (projects[0]?.id ?? null)); setGutschriftReferenz(full.invoice_number); setGutschriftGrund(''); setTimeout(() => document.getElementById(`gutschrift-form-${full.project_id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120) },
                     onTeilabbau: () => teilabbauVorschlagen(full),
                     onZugferd: () => handleZugferd(full),
-                    onXrechnung: () => ladeXrechnung(full.id).catch((err: Error) => alert('❌ ' + err.message)),
+                    onXrechnung: () => ladeXrechnung(full.id).catch((err: Error) => alert('Fehler: ' + err.message)),
                   }
                 }}
               />
@@ -1713,7 +1713,7 @@ export default function KundenDetailPage() {
             <FakturaThema offen={themaOffen('werkzeuge')} onToggle={() => themaUmschalten('werkzeuge')} besucht={themaBesucht('werkzeuge')} id="faktura-werkzeuge" titel="Weitere Werkzeuge" untertitel={'Zahlungsabgleich, Mietabrechnung, Dokumente'} icon={<Wrench className="h-4 w-4" />}>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[{ href: '/zahlungsabgleich', t: 'Zahlungsabgleich', s: 'Kontoauszug einlesen, Zahlungen zuordnen' }, { href: '/mietabrechnung', t: 'Mietabrechnung', s: 'Gerüstmiete abrechnen' }, { href: '/dokumente', t: 'Dokumente', s: 'Ablage aller Dokumente' }].map((w) => (
-                  <Link key={w.href} href={w.href} className="rounded-lg border border-black/10 p-3 hover:bg-black/5"><span className="block text-[13px] font-semibold text-[#1d1d1f]">{w.t}</span><span className="block text-[12px] text-[#86868b]">{w.s}</span></Link>
+                  <Link key={w.href} href={w.href} className="border border-black/10 p-3 hover:bg-black/5"><span className="block text-[13px] font-semibold text-[#1d1d1f]">{w.t}</span><span className="block text-[12px] text-[#86868b]">{w.s}</span></Link>
                 ))}
               </div>
             </FakturaThema>
@@ -1737,10 +1737,10 @@ export default function KundenDetailPage() {
       {/* ─── NEU (Phase 38): Zahlung erfassen (voll oder teilweise) ─── */}
       {zahlungOffen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 space-y-3">
+          <div className="bg-white shadow-xl max-w-sm w-full p-6 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[#1d1d1f]">Zahlung erfassen: {zahlungOffen.invoice_number}</h3>
-              <button onClick={() => setZahlungOffen(null)} className="p-1 rounded-lg hover:bg-black/5"><X className="h-4 w-4" /></button>
+              <button onClick={() => setZahlungOffen(null)} className="p-1 hover:bg-black/5"><X className="h-4 w-4" /></button>
             </div>
             <p className="text-[11px] text-[#86868b]">
               Rechnungsbetrag {fmtEur(Number(zahlungOffen.gross_amount))} € · bisher eingegangen {fmtEur(Number(zahlungOffen.paid_amount || 0))} € · offen {fmtEur(forderungKunde.je.get(String(zahlungOffen.id)) ?? (Number(zahlungOffen.gross_amount) - Number(zahlungOffen.paid_amount || 0)))} €
@@ -1769,7 +1769,7 @@ export default function KundenDetailPage() {
       {/* ─── NEU (Phase 37): Unterschrift für Lieferschein erfassen ─── */}
       {lsSignaturOffen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">
+          <div className="bg-white shadow-xl max-w-md w-full p-6">
             <SignaturePad
               onSave={(dataUrl) => { setLsSignatur(dataUrl); setLsSignaturOffen(false) }}
               onCancel={() => setLsSignaturOffen(false)}
@@ -1781,12 +1781,12 @@ export default function KundenDetailPage() {
       {/* ─── Neue Version einer Rechnung anlegen (GoBD: alte bleibt unverändert) ─── */}
       {editInvoice && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full max-h-[80vh] overflow-y-auto p-6 space-y-4">
+          <div className="bg-white shadow-xl max-w-lg w-full max-h-[80vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[#1d1d1f]">Neue Version von {editInvoice.invoice_number} anlegen</h3>
-              <button onClick={() => setEditInvoice(null)} className="p-1 rounded-lg hover:bg-black/5"><X className="h-4 w-4" /></button>
+              <button onClick={() => setEditInvoice(null)} className="p-1 hover:bg-black/5"><X className="h-4 w-4" /></button>
             </div>
-            <p className="text-[11px] text-[#86868b] bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+            <p className="text-[11px] text-[#86868b] bg-amber-50 border border-amber-200 p-2.5">
               Rechnungen dürfen nach Ausstellung nicht mehr nachträglich verändert werden (GoBD). {editInvoice.invoice_number} bleibt daher unverändert erhalten und wird automatisch auf „storniert" gesetzt – die Änderungen hier landen auf einer neuen, eigenen Rechnungsnummer.
             </p>
             <div className="space-y-2">
@@ -1796,13 +1796,13 @@ export default function KundenDetailPage() {
                   <input value={pos.menge} onChange={(e) => { const neu = [...editPositions]; neu[idx].menge = e.target.value; setEditPositions(neu) }} placeholder="Menge" className={`${inputCls} col-span-2`} />
                   <input value={pos.einheit} onChange={(e) => { const neu = [...editPositions]; neu[idx].einheit = e.target.value; setEditPositions(neu) }} placeholder="Einheit" className={`${inputCls} col-span-2`} />
                   <input value={pos.einzelpreis} onChange={(e) => { const neu = [...editPositions]; neu[idx].einzelpreis = e.target.value; setEditPositions(neu) }} placeholder="Preis" className={`${inputCls} col-span-2`} />
-                  <button onClick={() => setEditPositions(editPositions.filter((_, i) => i !== idx))} className="col-span-1 p-1.5 rounded-lg hover:bg-red-500/10 text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                  <button onClick={() => setEditPositions(editPositions.filter((_, i) => i !== idx))} className="col-span-1 p-1.5 hover:bg-red-500/10 text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               ))}
               <button onClick={() => setEditPositions([...editPositions, { ...LEER_POSITION }])} className="flex items-center gap-1 text-xs text-[#e8590c] font-semibold hover:underline"><Plus className="h-3.5 w-3.5" /> Position hinzufügen</button>
             </div>
             <div className="flex gap-2">
-              <button onClick={() => saveAlsNeueVersion()} disabled={speichern} className={btnPrimary}>{speichern ? 'Speichert…' : '🔄 Als neue Version anlegen'}</button>
+              <button onClick={() => saveAlsNeueVersion()} disabled={speichern} className={btnPrimary}>{speichern ? 'Speichert…' : 'Als neue Version anlegen'}</button>
               <button onClick={() => setEditInvoice(null)} className={btnSecondary}>Abbrechen</button>
             </div>
           </div>
