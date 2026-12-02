@@ -23,8 +23,8 @@ export function FreigabeBadge({ status }: { status?: FreigabeStatus }) {
   if (!status) return null;
   const farbe = status.stufe === 'freigegeben' ? 'text-emerald-800 border-emerald-700' : 'text-red-800 border-red-700';
   return (
-    <span title={status.grund} className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${farbe}`}>
-      {status.warnung ? '⚠️ ' : '✅ '}{status.label}
+    <span title={status.grund} className={`inline-block rounded-sm border px-2 py-0.5 text-[11px] font-semibold ${farbe}`}>
+      <span aria-hidden className="inline-block h-2 w-2 mr-1.5 align-middle" style={{ background: status.warnung ? '#b42318' : '#1a7f37' }} />{status.label}
     </span>
   );
 }

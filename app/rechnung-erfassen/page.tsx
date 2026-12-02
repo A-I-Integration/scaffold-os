@@ -45,6 +45,18 @@ export default function RechnungErfassenSeite() {
     fetch('/api/kunden').then((r) => r.json()).then((j) => { if (j.success) setKunden(j.kunden || j.customers || []) }).catch(() => {})
     fetch('/api/projects').then((r) => r.json()).then((j) => { if (j.success) setProjekte((j.projects || []).map((p: any) => ({ id: p.id, name: p.name || 'Unbenannt', customer_id: p.customer_id }))) }).catch(() => {})
   }, [])
+  // Aus dem Kundenordner: ?kunde=<id>&projekt=<id> wählt Kunde und Projekt vor (sobald die Listen geladen sind, nur einmal)
+  const vorbelegt = useRef(false)
+  useEffect(() => {
+    if (vorbelegt.current || !geladen || kunden.length === 0) return
+    const q = new URLSearchParams(window.location.search)
+    const kid = q.get('kunde'), pid = q.get('projekt')
+    if (!kid && !pid) { vorbelegt.current = true; return }
+    const k = kid ? kunden.find((x) => x.id === kid) : undefined
+    if (kid && !k) return
+    vorbelegt.current = true
+    setKopf((alt) => ({ ...alt, ...(k ? { customerId: k.id, kundeName: k.name, kundeAnschrift: kundenAnschrift(k) } : {}), ...(pid ? { projectId: pid } : {}) }))
+  }, [geladen, kunden])
   useEffect(() => {
     if (!geladen) return
     try { localStorage.setItem(ENTWURF, JSON.stringify({ kopf, zeilen })) } catch { /* Speicher gesperrt */ }

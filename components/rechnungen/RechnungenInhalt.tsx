@@ -702,6 +702,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         </>)}
         <span className="ml-auto flex gap-1.5">
           {!eingebettet && <button onClick={handleDatevExport} className="flex items-center gap-1 rounded px-3 py-1 text-xs font-semibold bg-white/15 hover:bg-white/25"><Download className="h-3.5 w-3.5" /> DATEV-Buchungsstapel</button>}
+          {eingebettet && umfang && <Link href={`/rechnung-erfassen?kunde=${encodeURIComponent(umfang.kundeId)}${umfang.projektId ? `&projekt=${encodeURIComponent(umfang.projektId)}` : ''}`} className="flex items-center gap-1 rounded px-3 py-1 text-xs font-semibold border border-black/30 bg-white hover:bg-black/5">Rechnung erfassen</Link>}
           <button onClick={() => { if (!showForm && eingebettet) { kundeVorbelegen(); return; } if (!showForm) { setEntwurfId(null); setKundeId(null); } setShowForm(!showForm); }} className="flex items-center gap-1 rounded px-3 py-1 text-xs font-semibold text-white" style={{ background: WIN.akzent }}>{showForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}{showForm ? 'Abbrechen' : 'Neue Rechnung'}</button>
         </span>
       </div>
@@ -956,7 +957,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         {/* Filter */}
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Rechnungen filtern">
           {([['alle', 'Alle'], ['offen', 'Offen'], ['bezahlt', 'Bezahlt'], ['ueberfaellig', 'Überfällig'], ...(entwuerfe ? [['entwuerfe', 'Entwürfe']] : [])] as [typeof filter, string][]).map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${filter === k ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]' : 'bg-white text-[#424245] border-black/10 hover:bg-black/5'}`}>
+            <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} className={`px-2.5 py-0.5 rounded-sm text-[12px] font-semibold border transition-colors ${filter === k ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]' : 'bg-white text-[#424245] border-black/10 hover:bg-black/5'}`}>
               {l} <span className="opacity-70">({k === 'entwuerfe' ? (entwuerfe?.anzahl ?? 0) : anzahlFilter[k as keyof typeof anzahlFilter]})</span>
             </button>
           ))}
@@ -964,10 +965,10 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         {mahnMeldung && <p className={`text-sm ${mahnMeldung.fehler ? 'text-red-700' : 'text-emerald-700'}`} role="status">{mahnMeldung.text}</p>}
 
         {filter === 'entwuerfe' && entwuerfe ? (
-          <div className="rounded-xl border border-black/10 bg-white">{entwuerfe.anzahl === 0 ? <p className="p-4 text-sm text-[#86868b]">Keine Entwürfe.</p> : entwuerfe.inhalt}</div>
+          <div className="rounded-sm border border-black/20 bg-white">{entwuerfe.anzahl === 0 ? <p className="p-4 text-sm text-[#86868b]">Keine Entwürfe.</p> : entwuerfe.inhalt}</div>
         ) : (
         /* Liste */
-        <div className="bg-[#f5f5f7] rounded-xl border border-blue-500/20 overflow-hidden">
+        <div className="bg-white rounded-sm border border-black/25 overflow-hidden">
           {loading ? (
             <p className="p-6 text-[#86868b]">Lade Rechnungen…</p>
           ) : error ? (
@@ -978,23 +979,23 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
             </p>
           ) : (
             <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[720px] text-[12.5px]">
               <thead>
-                <tr className="text-left text-[#86868b] border-b" style={{ background: WIN.grund, borderColor: WIN.rand }}>
-                  <th className="px-3 py-2.5">Nummer</th>
-                  <th className="px-3 py-2.5">Kunde</th>
-                  <th className="px-3 py-2.5">Datum</th>
-                  <th className="px-3 py-2.5 text-right">Betrag</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  <th className="px-3 py-2.5 text-right">Aktionen</th>
+                <tr className="text-left text-[#1b1b1b] border-b font-semibold" style={{ background: '#e9ecef', borderColor: WIN.rand }}>
+                  <th className="px-2 py-1">Nummer</th>
+                  <th className="px-2 py-1">Kunde</th>
+                  <th className="px-2 py-1">Datum</th>
+                  <th className="px-2 py-1 text-right">Betrag</th>
+                  <th className="px-2 py-1">Status</th>
+                  <th className="px-2 py-1 text-right">Aktionen</th>
                 </tr>
               </thead>
               <tbody>
                 {sichtbar.map((inv) => {
                   const effStatus = isOverdue(inv) ? 'ueberfaellig' : inv.status;
                   return (
-                    <tr key={inv.id} className="border-b border-black/10/50 hover:bg-black/10/30">
-                      <td className="px-3 py-2.5 font-mono text-[#e8590c]">
+                    <tr key={inv.id} className="border-b border-black/15 hover:bg-[#fdeee5]">
+                      <td className="px-2 py-1 font-mono text-[#e8590c]">
                         <Link href={`/rechnungen/${inv.id}`} className="hover:underline">{inv.invoice_number}</Link>
                         {(inv.invoice_type === 'abschlag' || inv.invoice_type === 'schluss') && (
                           <span className="ml-2 text-[10px] font-sans px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-700 border border-blue-500/40">
@@ -1053,19 +1054,19 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-[#1d1d1f]">{inv.customer_name}</td>
-                      <td className="px-3 py-2.5 text-[#424245]">{fmtDate(inv.invoice_date)}</td>
-                      <td className="px-3 py-2.5 text-right text-[#1d1d1f]">
+                      <td className="px-2 py-1 text-[#1d1d1f]">{inv.customer_name}</td>
+                      <td className="px-2 py-1 text-[#424245]">{fmtDate(inv.invoice_date)}</td>
+                      <td className="px-2 py-1 text-right text-[#1d1d1f]">
                         {fmtEur(Number(inv.gross_amount))} €
                         {Number(inv.paid_amount) > 0 && inv.status !== 'bezahlt' && (
                           <div className="text-[10px] text-blue-700">Teilzahlung {fmtEur(Number(inv.paid_amount))} € · offen {fmtEur(offenVon(inv))} €</div>
                         )}
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-2 py-1">
                         <select
                           value={inv.status}
                           onChange={(e) => handleStatus(inv, e.target.value)}
-                          className={`px-2 py-1 rounded-full text-xs font-semibold border bg-transparent ${STATUS_BADGE[effStatus]}`}
+                          className={`px-1.5 py-0 rounded-sm text-[12px] font-semibold border bg-transparent ${STATUS_BADGE[effStatus]}`}
                         >
                           {Object.entries(STATUS_LABEL).map(([v, l]) => (
                             <option key={v} value={v} className="bg-[#f5f5f7] text-[#1d1d1f]">
@@ -1080,7 +1081,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
                           return <div data-testid="status-abgeleitet" className="text-[10px] mt-0.5 text-blue-700">{FORDERUNGSSTATUS_LABEL[st]}</div>;
                         })()}
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-2 py-1">
                         <div className="flex justify-end">
                           {(() => {
                             const z = zusatzAktionen?.(inv) ?? {};

@@ -26,7 +26,7 @@ type Props = {
   mahnEintraege?: { key: string; titel: string; hinweis?: string; onClick: () => void }[];
 };
 
-const knopf = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors';
+const knopf = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[12px] font-medium transition-colors';
 
 export default function RechnungAktionen(p: Props) {
   const [offen, setOffen] = useState(false);
@@ -74,16 +74,16 @@ export default function RechnungAktionen(p: Props) {
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <button onClick={p.onPdf} className={`${knopf} bg-black/5 hover:bg-black/10 text-[#1d1d1f]`}><Download className="h-3.5 w-3.5" /> PDF</button>
-      <button onClick={p.onSenden} className={`${knopf} bg-blue-600/15 hover:bg-blue-600/30 text-blue-700`}><Send className="h-3.5 w-3.5" /> Senden</button>
+      <button onClick={p.onPdf} className={`${knopf} border-black/25 bg-white hover:bg-black/5 text-[#1d1d1f]`}><Download className="h-3.5 w-3.5" /> PDF</button>
+      <button onClick={p.onSenden} className={`${knopf} border-black/25 bg-white hover:bg-black/5 text-[#1d1d1f]`}><Send className="h-3.5 w-3.5" /> Senden</button>
       {!p.storniert && !p.gutschrift && !p.bezahlt && p.onZahlung && (
-        <button onClick={p.onZahlung} className={`${knopf} bg-emerald-600/15 hover:bg-emerald-600/30 text-emerald-800`}><Euro className="h-3.5 w-3.5" /> Zahlung erfassen</button>
+        <button onClick={p.onZahlung} className={`${knopf} border-black/25 bg-white hover:bg-black/5 text-[#1d1d1f]`}><Euro className="h-3.5 w-3.5" /> Zahlung erfassen</button>
       )}
-      <button ref={btnRef} onClick={oeffne} aria-haspopup="menu" aria-expanded={offen} className={`${knopf} border border-black/10 bg-white hover:bg-black/5 text-[#1d1d1f]`}>Mehr <ChevronDown className="h-3.5 w-3.5" /></button>
+      <button ref={btnRef} onClick={oeffne} aria-haspopup="menu" aria-expanded={offen} className={`${knopf} border-black/25 bg-white hover:bg-black/5 text-[#1d1d1f]`}>Mehr <ChevronDown className="h-3.5 w-3.5" /></button>
       {offen && pos && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOffen(false)} />
-          <div role="menu" style={{ top: pos.top, right: pos.right, maxHeight: pos.maxH }} className="fixed z-50 w-72 max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl border border-black/10 bg-white shadow-xl py-1">
+          <div role="menu" style={{ top: pos.top, right: pos.right, maxHeight: pos.maxH }} className="fixed z-50 w-72 max-w-[calc(100vw-16px)] overflow-y-auto rounded-sm border border-black/25 bg-white shadow-lg py-1">
             {eintraege.map((e) => (
               <div key={e.key} className={e.trenner ? 'border-t border-black/5 mt-1 pt-1' : ''}>
                 <button role="menuitem" onClick={lauf(e.onClick)} className={`w-full text-left px-3 py-2 flex items-start gap-2.5 hover:bg-black/5 ${e.rot ? 'text-red-600' : 'text-[#1d1d1f]'}`}>
