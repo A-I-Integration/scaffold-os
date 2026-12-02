@@ -23,7 +23,7 @@ export default function FakturaEntwuerfe({ daten, onOeffnen }: { daten: FakturaD
 
   return (
         <div className="px-3 pb-4" data-testid="entwuerfe-bereich">
-      {entwurfFehler && <p className="mb-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">⚠️ {entwurfFehler}</p>}
+      {entwurfFehler && <p className="mb-2 rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900">Hinweis: {entwurfFehler}</p>}
           <p className="mb-2 text-[13px]" style={{ color: WIN.textGedaempft }}>Entwürfe haben noch keine Rechnungsnummer. Die Nummer wird erst beim Anlegen der Rechnung vergeben; Rechnungsdatum und Fälligkeit gelten ab diesem Zeitpunkt.</p>
           {entwuerfe.length === 0 ? (
             <p className="py-3 text-sm" style={{ color: WIN.textGedaempft }} data-testid="entwuerfe-leer">Keine Entwürfe. Im Formular „Neue Rechnung“ gibt es den Knopf „Als Entwurf speichern“.</p>

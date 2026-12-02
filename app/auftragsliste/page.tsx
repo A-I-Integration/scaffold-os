@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
 import { filtereZeilen, LEERER_FILTER, sortiereZeilen, summiereListe, zeilenAlsCsv, type AuftragsZeile, type ListenFilter, type SortSchluessel } from '@/lib/auftragsliste'
 
 // Dichte Auftragsliste. Bedienung: Klick auf Spaltenkopf sortiert, Pfeil auf/ab wählt eine Zeile, Enter oder Doppelklick öffnet das Projekt, „/“ springt in die Suche.
@@ -9,13 +10,10 @@ type Haken = 'angebot' | 'aufmass' | 'aufbau' | 'miete' | 'abbau'
 const HAKEN: { key: Haken; label: string }[] = [
   { key: 'angebot', label: 'Angebot' }, { key: 'aufmass', label: 'Aufmaß' }, { key: 'aufbau', label: 'Aufbau' }, { key: 'miete', label: 'Miete' }, { key: 'abbau', label: 'Abbau' },
 ]
-const eur = (n: number) => (n ? n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '')
+const eur = (n: number) => (n ? eurRoh(n) : '')
 const dat = (iso: string) => (iso ? iso.split('-').reverse().join('.') : '')
 const STATUS = { entwurf: 'Entwurf', active: 'Aktiv', completed: 'Abgeschlossen' } as const
 
-const TH = 'px-1.5 py-1 border-b border-r bg-[#e9ecef] sticky top-0 z-10 whitespace-nowrap font-semibold select-none'
-const TD = 'px-1.5 border-b border-r h-[22px] whitespace-nowrap overflow-hidden text-ellipsis'
-const FELD = 'h-[24px] px-1.5 border text-[12.5px] bg-white'
 
 export default function AuftragslisteSeite() {
   const router = useRouter()
@@ -71,7 +69,7 @@ export default function AuftragslisteSeite() {
   }
 
   const kopf = (k: SortSchluessel, label: string, rechts = false, breite?: number) => (
-    <th className={`${TH} cursor-pointer ${rechts ? 'text-right' : 'text-left'}`} style={breite ? { width: breite } : undefined} onClick={() => sortiere(k)}>
+    <th className={`${rechts ? TH_R : TH_L} cursor-pointer`} style={breite ? { width: breite } : undefined} onClick={() => sortiere(k)}>
       {label}{sortKey === k ? (auf ? ' ▲' : ' ▼') : ''}
     </th>
   )
@@ -80,10 +78,7 @@ export default function AuftragslisteSeite() {
 
   return (
     <div className="p-3 flex flex-col gap-2">
-      <div className="flex items-baseline gap-3">
-        <h1 className="text-[16px] font-bold">Auftragsliste</h1>
-        <span className="text-[12px]">Klick auf Spaltenkopf sortiert · Pfeile wählen · Enter oder Doppelklick öffnet · „/“ sucht</span>
-      </div>
+      <Seitenkopf titel="Auftragsliste" hinweis="Klick auf Spaltenkopf sortiert · Pfeile wählen · Enter oder Doppelklick öffnet · „/“ sucht" />
       <div className="flex flex-wrap items-end gap-3 border bg-white px-3 py-2" style={{ borderColor: '#b8b8b8' }}>
         <label className="text-[12px] flex flex-col gap-0.5">Suche (Bezeichnung, Kunde, Einsatzort)
           <input ref={suche} className={`${FELD} w-[260px]`} value={filter.suche} onChange={(e) => setFilter({ ...filter, suche: e.target.value })} />
@@ -101,12 +96,12 @@ export default function AuftragslisteSeite() {
           </label>
         ))}
         <span className="ml-auto flex gap-2">
-          <button type="button" className={`${FELD} px-3 hover:bg-[#f3f5f7]`} onClick={() => setFilter(LEERER_FILTER)}>Filter zurücksetzen</button>
-          <button type="button" className={`${FELD} px-3 hover:bg-[#f3f5f7]`} onClick={lade}>Aktualisieren</button>
-          <button type="button" className={`${FELD} px-3 hover:bg-[#f3f5f7]`} onClick={exportCsv} disabled={sichtbar.length === 0}>Als CSV exportieren</button>
+          <button type="button" className={KNOPF} onClick={() => setFilter(LEERER_FILTER)}>Filter zurücksetzen</button>
+          <button type="button" className={KNOPF} onClick={lade}>Aktualisieren</button>
+          <button type="button" className={KNOPF} onClick={exportCsv} disabled={sichtbar.length === 0}>Als CSV exportieren</button>
         </span>
       </div>
-      {fehler && <div className="border px-3 py-2 text-[12.5px]" style={{ borderColor: '#b42318', background: '#fdecea' }}>{fehler}</div>}
+      {fehler && <Fehlerzeile>{fehler}</Fehlerzeile>}
       <div className="border bg-white" style={{ borderColor: '#b8b8b8' }}>
         <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 260px)' }}>
           <table className="border-collapse text-[12.5px] w-full">
@@ -115,14 +110,14 @@ export default function AuftragslisteSeite() {
                 {kopf('name', 'Bezeichnung')}
                 {kopf('kunde', 'Kunde')}
                 {kopf('einsatzort', 'Einsatzort')}
-                <th className={`${TH} text-left`} style={{ width: 92 }}>Status</th>
-                {HAKEN.map((h) => <th key={h.key} className={`${TH} text-center`} style={{ width: 52 }}>{h.label}</th>)}
+                <th className={`${TH_L}`} style={{ width: 92 }}>Status</th>
+                {HAKEN.map((h) => <th key={h.key} className={`${TH_C}`} style={{ width: 52 }}>{h.label}</th>)}
                 {kopf('vhBeginn', 'VH-Beginn', false, 84)}
                 {kopf('gvhEnde', 'GVH-Ende', false, 84)}
-                <th className={`${TH} text-left`} style={{ width: 84 }}>Freimeldung</th>
+                <th className={`${TH_L}`} style={{ width: 84 }}>Freimeldung</th>
                 {kopf('angebotNetto', 'Angebot netto', true, 104)}
                 {kopf('fakturiert', 'Fakturiert', true, 104)}
-                <th className={`${TH} text-right`} style={{ width: 96 }}>Vorhaltung</th>
+                <th className={`${TH_R}`} style={{ width: 96 }}>Vorhaltung</th>
                 {kopf('offen', 'Offen', true, 104)}
                 {kopf('geaendert', 'Geändert', false, 84)}
               </tr>
@@ -133,19 +128,19 @@ export default function AuftragslisteSeite() {
               {sichtbar.map((z) => (
                 <tr key={z.id} data-zeile={z.id} onClick={() => setAktiv(z.id)} onDoubleClick={() => oeffne(z.id)}
                   style={{ background: z.id === aktiv ? '#fdeee5' : z.status === 'completed' ? '#f6f6f6' : undefined, outline: z.id === aktiv ? '1.5px solid #f07832' : undefined, outlineOffset: -1.5 }}>
-                  <td className={TD} style={{ maxWidth: 280 }} title={z.name}>{z.name}</td>
-                  <td className={TD} style={{ maxWidth: 200 }} title={z.kunde}>{z.kunde}</td>
-                  <td className={TD} style={{ maxWidth: 200 }} title={z.einsatzort}>{z.einsatzort}</td>
-                  <td className={TD}>{STATUS[z.status]}</td>
-                  {HAKEN.map((h) => <td key={h.key} className={`${TD} text-center`}>{z[h.key] ? '■' : ''}</td>)}
-                  <td className={`${TD} tabular-nums`}>{dat(z.vhBeginn)}</td>
-                  <td className={`${TD} tabular-nums`}>{dat(z.gvhEnde)}</td>
-                  <td className={`${TD} tabular-nums`}>{dat(z.freimeldung)}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{eur(z.angebotNetto)}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{eur(z.fakturiert)}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{eur(z.vorhaltungNetto)}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{eur(z.offen)}</td>
-                  <td className={`${TD} tabular-nums`}>{dat(z.geaendert)}</td>
+                  <td className={TD_TEXT} style={{ maxWidth: 280 }} title={z.name}>{z.name}</td>
+                  <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.kunde}>{z.kunde}</td>
+                  <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.einsatzort}>{z.einsatzort}</td>
+                  <td className={TD_TEXT}>{STATUS[z.status]}</td>
+                  {HAKEN.map((h) => <td key={h.key} className={`${TD_TEXT} text-center`}>{z[h.key] ? '■' : ''}</td>)}
+                  <td className={`${TD_TEXT} tabular-nums`}>{dat(z.vhBeginn)}</td>
+                  <td className={`${TD_TEXT} tabular-nums`}>{dat(z.gvhEnde)}</td>
+                  <td className={`${TD_TEXT} tabular-nums`}>{dat(z.freimeldung)}</td>
+                  <td className={`${TD_TEXT} text-right tabular-nums`}>{eur(z.angebotNetto)}</td>
+                  <td className={`${TD_TEXT} text-right tabular-nums`}>{eur(z.fakturiert)}</td>
+                  <td className={`${TD_TEXT} text-right tabular-nums`}>{eur(z.vorhaltungNetto)}</td>
+                  <td className={`${TD_TEXT} text-right tabular-nums`}>{eur(z.offen)}</td>
+                  <td className={`${TD_TEXT} tabular-nums`}>{dat(z.geaendert)}</td>
                 </tr>
               ))}
             </tbody>

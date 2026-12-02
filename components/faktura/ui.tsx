@@ -18,27 +18,26 @@ export const STATUS_STIL: Record<AnzeigeStatus, { label: string; bg: string; fg:
   teilausgeglichen: { label: 'Teilweise gutgeschrieben', bg: '#eef4ff', fg: '#1d4ed8' },
 };
 export const ART_LABEL: Record<string, string> = { standard: 'Rechnung', abschlag: 'Abschlag', schluss: 'Schlussrechnung', gutschrift: 'Gutschrift' };
-export const knopf = 'inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[13px] font-medium hover:bg-black/5';
+export const knopf = 'inline-flex items-center gap-1.5 rounded-sm border px-3 py-1 text-[12.5px] font-medium hover:bg-black/5';
 export const kopfZeile = 'text-left text-[12px] uppercase tracking-wide border-y';
 
-export function Kachel({ icon, titel, wert, unten, ton }: { icon: ReactNode; titel: string; wert: string; unten?: ReactNode; ton: string }) {
+// Flache Kennzahl: kleine Beschriftung, große Zahl, Zusatzzeile; ein dünner Farbstreifen links statt bunter Symbolfläche.
+// `icon` bleibt als Parameter erhalten, damit bestehende Aufrufe unverändert laufen, wird aber nicht mehr gezeigt.
+export function Kachel({ titel, wert, unten, ton }: { icon?: ReactNode; titel: string; wert: string; unten?: ReactNode; ton: string }) {
   return (
-    <div className="rounded-xl border bg-white p-4 flex items-start gap-3" style={{ borderColor: WIN.rand }}>
-      <div className="h-10 w-10 rounded-lg flex items-center justify-center shrink-0" style={{ background: ton + '1a', color: ton }}>{icon}</div>
-      <div className="min-w-0">
-        <p className="text-[13px]" style={{ color: WIN.textGedaempft }}>{titel}</p>
-        <p className="text-2xl font-bold tabular-nums" style={{ color: WIN.text }}>{wert}</p>
-        {unten && <p className="text-[13px] tabular-nums" style={{ color: WIN.textGedaempft }}>{unten}</p>}
-      </div>
+    <div className="rounded-sm border bg-white px-3 py-2" style={{ borderColor: WIN.rand, borderLeft: `3px solid ${ton}` }}>
+      <p className="text-[12px]" style={{ color: WIN.textGedaempft }}>{titel}</p>
+      <p className="text-[18px] leading-tight font-bold tabular-nums" style={{ color: WIN.text }}>{wert}</p>
+      {unten && <p className="text-[12px] tabular-nums" style={{ color: WIN.textGedaempft }}>{unten}</p>}
     </div>
   );
 }
 
 export function Karte({ titel, icon, children, className = '' }: { titel: string; icon?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className={`rounded-xl border bg-white p-4 ${className}`} style={{ borderColor: WIN.rand }}>
-      <p className="font-semibold mb-3 flex items-center gap-2" style={{ color: WIN.text }}>{icon}{titel}</p>
-      {children}
+    <div className={`rounded-sm border bg-white ${className}`} style={{ borderColor: WIN.rand }}>
+      <p className="px-3 py-1.5 text-[12.5px] font-semibold flex items-center gap-2 border-b" style={{ color: WIN.text, background: '#e9ecef', borderColor: WIN.rand }}>{icon}{titel}</p>
+      <div className="p-3">{children}</div>
     </div>
   );
 }
@@ -58,17 +57,17 @@ export function FakturaThema({ id, titel, untertitel, icon, badge, offen, besuch
   id: string; titel: string; untertitel?: string; icon?: ReactNode; badge?: number | null; offen: boolean; besucht: boolean; onToggle: () => void; children: ReactNode;
 }) {
   return (
-    <section id={id} className="rounded-xl border bg-white overflow-hidden scroll-mt-24" style={{ borderColor: WIN.rand }}>
+    <section id={id} className="rounded-sm border bg-white overflow-hidden scroll-mt-24" style={{ borderColor: WIN.rand }}>
       <button type="button" onClick={onToggle} aria-expanded={offen} aria-controls={`${id}-inhalt`}
-        className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-black/[0.03]">
+        className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-black/[0.03]">
         <span style={{ color: WIN.akzent }}>{icon}</span>
-        <span className="font-semibold text-[15px]" style={{ color: WIN.text }}>{titel}</span>
-        {badge ? <span className="rounded-full px-2 py-0.5 text-[12px] font-semibold text-white" style={{ background: WIN.akzent }}>{badge}</span> : null}
-        {untertitel && <span className="text-[13px] truncate" style={{ color: WIN.textGedaempft }}>{untertitel}</span>}
+        <span className="font-semibold text-[13.5px]" style={{ color: WIN.text }}>{titel}</span>
+        {badge ? <span className="rounded-sm px-1.5 py-0.5 text-[12px] font-semibold text-white" style={{ background: WIN.akzent }}>{badge}</span> : null}
+        {untertitel && <span className="text-[12.5px] truncate" style={{ color: WIN.textGedaempft }}>{untertitel}</span>}
         <ChevronDown className={`ml-auto h-4 w-4 shrink-0 transition-transform ${offen ? 'rotate-180' : ''}`} style={{ color: WIN.textGedaempft }} />
       </button>
       {(offen || besucht) && (
-        <div id={`${id}-inhalt`} hidden={!offen} className="px-4 pb-4 pt-1 border-t" style={{ borderColor: WIN.randHell }}>{children}</div>
+        <div id={`${id}-inhalt`} hidden={!offen} className="px-3 pb-3 pt-2 border-t" style={{ borderColor: WIN.randHell }}>{children}</div>
       )}
     </section>
   );
