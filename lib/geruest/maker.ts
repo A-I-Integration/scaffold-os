@@ -16,6 +16,8 @@ export interface MakerWand {
   ecke: 'aussen' | 'innen'
   /** Gerüst an dieser Wand */
   geruest: boolean
+  /** Feldlängen in m in Zählrichtung (beliebige Längen, kein Katalogzwang); ohne Angabe teilt die Berechnung selbst */
+  feldfolgeM?: number[]
 }
 
 export type MakerForm = 'eckig' | 'rund' | 'vornrund'
@@ -35,6 +37,8 @@ export interface MakerEingabe {
   hoeheM: number
   breiteM: number
   treppe: boolean
+  /** Ein Anker pro Ecke (Endfeld jeder Kante, jede 2. Lage), nur eckige Grundrisse */
+  eckAnker?: boolean
 }
 
 export const MAKER_GRENZEN = { laengeM: [0.5, 100], hoeheM: [2, 60] } as const
@@ -187,6 +191,7 @@ export function makerZuGebaeude(e: MakerEingabe): BuildingParams {
   const fg = makerFormGrundriss(e)
   let punkte: UmrissPunkt[]
   let nurKanten: number[] | undefined
+  let feldFolge: Record<number, number[]> | undefined
   if (fg) {
     // Rund / vorn rund: Punkte liegen schon so, wie die Engine sie führt (Vorderseite = größtes z)
     punkte = fg.punkte
@@ -199,6 +204,11 @@ export function makerZuGebaeude(e: MakerEingabe): BuildingParams {
       const idx = makerKantenIndex(punkte)
       return e.waende.map((wd, i) => (wd.geruest ? idx(i) : -1)).filter((i) => i >= 0)
     })()
+    if (e.waende.some((wd) => wd.feldfolgeM && wd.feldfolgeM.length > 0)) {
+      const idx = makerKantenIndex(punkte)
+      feldFolge = {}
+      e.waende.forEach((wd, i) => { if (wd.geruest && wd.feldfolgeM && wd.feldfolgeM.length > 0) feldFolge![idx(i)] = wd.feldfolgeM })
+    }
   }
   const box = umrissBox(punkte)
   return {
@@ -208,6 +218,8 @@ export function makerZuGebaeude(e: MakerEingabe): BuildingParams {
     sides: ['front', 'back', 'left', 'right'],
     umriss: punkte,
     ...(nurKanten ? { geruestNurKanten: nurKanten } : {}),
+    ...(feldFolge ? { feldFolgeKanten: feldFolge } : {}),
+    ...(e.eckAnker && !fg ? { eckAnker: true } : {}),
     geruestOptionen: { breiteM: e.breiteM, treppe: e.treppe },
   } as BuildingParams
 }

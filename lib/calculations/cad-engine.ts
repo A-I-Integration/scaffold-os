@@ -248,6 +248,10 @@ export interface BuildingParams {
   /** Terrassen/Balkone aus dem Plan (Lage in Metern in der Plan-Basis des Umrisses); im Umriss-Modus als Platte mit Geländer dargestellt */
   /** Intern (Oberbau): nur diese Kanten des Umrisses werden eingerüstet */
   geruestNurKanten?: number[]
+  /** Umriss-Modus: Feldfolge je Kante (Schlüssel = Kantenindex wie geruestNurKanten, Werte = Feldlängen in m in Zählrichtung). Ohne Eintrag teilt die Berechnung die Kante wie bisher selbst. Beliebige Längen sind erlaubt (kein Katalogzwang); passt die Summe nicht zur Gerüstlänge der Kante, siehe Warnungen FELDFOLGE_*. */
+  feldFolgeKanten?: Record<number, number[]>
+  /** Umriss-Modus: ein Anker an jeder Ecke (am Endfeld jeder Kante), in jeder 2. Lage, zusätzlich zur normalen Verankerung (ohne Doppelungen) */
+  eckAnker?: boolean
   /** Intern (Unterbau am Keller-Block): Geländehöhe in den Szenen-Koordinaten dieses Umrisses statt der Fläche aus geruestOptionen */
   gelaendeUeberschreibung?: (x: number, z: number) => number
   /** Intern (Unterbau am Keller-Block): Lagenraster so legen, dass der oberste Belag genau auf dieser Höhe liegt (statt am tiefsten Geländepunkt zu beginnen) */
@@ -2494,6 +2498,40 @@ function analysiereBestaetigteFassaden(
   return { fassadenFlaechen: analyse.flaechen, fassadenAbschnitte: abschnitte.abschnitte }
 }
 
+/** Feldfolge einer Kante prüfen. Passt sie genau (±2 cm) in die Gerüstlänge, gilt sie. Ist sie kürzer, teilt die Berechnung den Rest wie bisher selbst auf (Hinweis);
+ *  ist sie länger oder unbrauchbar, gilt die automatische Teilung (Warnung mit der echten Gerüstlänge). Es wird nichts stillschweigend geändert. */
+function feldFolgeTeilung(folge: number[], laengeM: number, kante: number, warnings: CADWarning[], auto: () => { distribution: number[]; fields: number; fieldLengthM: number }): { distribution: number[]; fields: number; fieldLengthM: number } {
+  const m2 = (v: number) => v.toFixed(2).replace('.', ',')
+  const k = `Kante ${kante + 1}`
+  if (folge.some((l) => !(l > 0.3 && l <= 6))) {
+    warnings.push({ type: 'warning', code: 'FELDFOLGE_UNGUELTIG', message: `${k}: Die Feldfolge enthält eine Länge außerhalb von 0,3 bis 6 m – es gilt die automatische Teilung.` })
+    return auto()
+  }
+  const summe = Math.round(folge.reduce((a, b) => a + b, 0) * 100) / 100
+  const rest = Math.round((laengeM - summe) * 100) / 100
+  if (Math.abs(rest) <= 0.02) return { distribution: [...folge], fields: folge.length, fieldLengthM: folge[0] }
+  if (rest > 0.02) {
+    const a = rest >= 0.5 ? auto() : null
+    if (a) {
+      const restD = calculateFieldDivisionRest(rest, folge, a)
+      warnings.push({ type: 'info', code: 'FELDFOLGE_REST', message: `${k}: Gerüstlänge ${m2(laengeM)} m, die Feldfolge ergibt ${m2(summe)} m – die restlichen ${m2(rest)} m wurden automatisch aufgeteilt.` })
+      return restD
+    }
+  }
+  warnings.push({ type: 'warning', code: 'FELDFOLGE_PASST_NICHT', message: `${k}: Gerüstlänge ${m2(laengeM)} m, die Feldfolge ergibt ${m2(summe)} m – sie passt nicht, es gilt die automatische Teilung.` })
+  return auto()
+}
+function calculateFieldDivisionRest(restM: number, folge: number[], auto: { distribution: number[]; fieldLengthM: number }): { distribution: number[]; fields: number; fieldLengthM: number } {
+  // Rest in Felder der automatisch gewählten Länge teilen; das letzte Feld nimmt das verbleibende Maß (mindestens 0,3 m, sonst geht es ins vorletzte)
+  const l = auto.fieldLengthM
+  const teile: number[] = []
+  let r = Math.round(restM * 100) / 100
+  while (r > l + 0.005) { teile.push(l); r = Math.round((r - l) * 100) / 100 }
+  if (r > 0.02) { if (r >= 0.3 || teile.length === 0) teile.push(r); else teile[teile.length - 1] = Math.round((teile[teile.length - 1] + r) * 100) / 100 }
+  const d = [...folge, ...teile]
+  return { distribution: d, fields: d.length, fieldLengthM: folge[0] }
+}
+
 function generiereUmrissModell(
   gebaeude: BuildingParams,
   system: GeruestSystem | null,
@@ -2736,7 +2774,10 @@ function generiereUmrissModell(
   uebersprungen.forEach((s) => warnings.push({ type: 'warning', code: 'UMRISS_KANTE_ZU_KURZ', message: `Kante ${s.k.index + 1}: zwischen den Nachbarkanten bleibt nur ${Math.max(0, s.laenge).toFixed(2)} m Platz – dort wird kein Gerüst erzeugt.` }))
   const aktive = straenge.filter((s) => s.laenge >= 0.5 && (!building.geruestNurKanten || building.geruestNurKanten.includes(s.k.index)))
   const divs = new Map<number, { distribution: number[]; fields: number; fieldLengthM: number }>()
-  aktive.forEach((s) => divs.set(s.k.index, teile(s.laenge)))
+  aktive.forEach((s) => {
+    const folge = building.feldFolgeKanten?.[s.k.index]
+    divs.set(s.k.index, folge && folge.length > 0 ? feldFolgeTeilung(folge, s.laenge, s.k.index, warnings, () => teile(s.laenge)) : teile(s.laenge))
+  })
 
   const abtreppFuesseU: { ausgleichM: number; stielM: number; spindelM: number; spindel80: boolean }[] = []
   const luecken = { n: 0, maxM: 0 }
@@ -2882,6 +2923,34 @@ function generiereUmrissModell(
             side: 'front', type: 'fassadenanker', yaw: s.k.yaw, laengeM: abstandM + 0.1,
           })
         })
+      })
+    }
+  }
+
+  // Eckanker (nur auf Wunsch): ein Anker pro Ecke am Endfeld jeder Kante, in jeder 2. Lage; Anker, die dort schon stehen, werden nicht doppelt gesetzt
+  if (building.eckAnker) {
+    const anchorLevelsE = Math.floor(levelCalc.levelsData.length / 2)
+    for (let al = 0; al < anchorLevelsE; al++) {
+      const yAnchor = (al * 2 + 2) * levelCalc.levelHeightM + rasterU
+      aktive.forEach((s) => {
+        const div = divs.get(s.k.index)!
+        if (div.distribution.length === 0) return
+        if (kHoehe && yAnchor > kanteHoehe(s.k.index)) return
+        const gesamt = div.distribution.reduce((a, b) => a + b, 0)
+        const fl = div.distribution[div.distribution.length - 1]
+        const t = gesamt - fl / 2
+        if (pultSteigt(s.k.index)) {
+          const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1]
+          if (yAnchor > rasterU + pultFeldLagen(s.k, off + gesamt - fl, off + gesamt) * levelCalc.levelHeightM + 1e-6) return
+        }
+        if (giebelAktiv && giebelKanteIdx(s.k.index)) {
+          const off = (s.start.x - s.k.von.x) * s.k.u[0] + (s.start.z - s.k.von.z) * s.k.u[1]
+          if (yAnchor > rasterU + giebelFeldLagen(s.k, off + gesamt - fl, off + gesamt) * levelCalc.levelHeightM + 1e-6) return
+        }
+        const px = s.start.x + s.k.u[0] * t - s.k.n[0] * (abstandM + 0.1) / 2
+        const pz = s.start.z + s.k.u[1] * t - s.k.n[1] * (abstandM + 0.1) / 2
+        if (anchors.some((a) => Math.abs(a.positionY - yAnchor) < 0.01 && Math.hypot(a.positionX - px, a.positionZ - pz) < 0.3)) return
+        anchors.push({ id: `eckanker-k${s.k.index}-${al}`, positionX: px, positionY: yAnchor, positionZ: pz, side: 'front', type: 'fassadenanker', yaw: s.k.yaw, laengeM: abstandM + 0.1 })
       })
     }
   }
