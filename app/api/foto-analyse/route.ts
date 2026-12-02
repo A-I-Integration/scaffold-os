@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { uuid } from '@/lib/validation';
 import { kiText } from '@/lib/ki-antwort'
+import { bereinigeHinweise } from '@/lib/grundriss-parsing'
 
 // ============================================================
 // SCAFFOLD OS – KI-Foto-Analyse (Phase 66: QUEUE-BASED)
@@ -44,17 +45,17 @@ const PROMPT = `Du bist ein erfahrener Gerüstbau-Planer. Analysiere diese Baust
 Antworte AUSSCHLIESSLICH als JSON-Objekt mit genau diesen Feldern:
 {
   "fassade": "<einer dieser Werte: Klinker, WDVS, Beton, Naturstein, Glas, Holz, Putz, Denkmalschutz — oder null wenn nicht erkennbar>",
-  "dachform": "<einer dieser Werte: Satteldach, Flachdach, Pultdach, Walmdach, Mansarddach, Zeltdach — oder null wenn nicht erkennbar>",
+  "dachform": "<einer dieser Werte: Satteldach, Flachdach, Pultdach, Walmdach, Mansarddach, Zeltdach — NUR wenn die Dachform auf dem Foto eindeutig zu sehen ist (geneigte Dachflächen mit Ziegeln = KEIN Flachdach), sonst null>",
   "hindernisse": ["<Liste aus: Erker, Balkon, Wintergarten, Kamin, Gaube, Markise — nur was wirklich zu sehen ist>"],
   "hauseingaenge": <Anzahl sichtbarer Hauseingänge als Zahl, oder null>,
   "garagen": <true/false — Garage oder Nebengebäude sichtbar?>,
   "werbeanlagen": <true/false — Werbeanlage/Schild an der Fassade?>,
   "durchfahrt": <true/false — Durchfahrt oder Durchgang im Gebäude sichtbar?>,
   "zusammenfassung": "<2-3 Sätze: Fassade, Zustand, Besonderheiten>",
-  "hinweise": "<Stichpunkte: Was der Bauleiter bei der Gerüstplanung beachten sollte>"
+  "hinweise": "<kurze Stichpunkte, je einer pro Zeile. NUR Dinge, die auf dem Foto direkt zu sehen sind. Sonst leerer String>"
 }
 
-Regeln: Nur erkennbare Dinge eintragen, im Zweifel null bzw. leere Liste. Keine Maße schätzen. Kein Text außerhalb des JSON.`;
+Regeln: Nur erkennbare Dinge eintragen, im Zweifel null bzw. leere Liste. Keine Maße schätzen. Hinweise: keine Empfehlungen, keine Vermutungen und keine Aussagen über Dinge, die "nicht vorhanden" oder "nicht zu sehen" sind (ein Foto zeigt nur eine Seite). Die Fassadenart (z. B. WDVS) nur nennen, wenn sie eindeutig erkennbar ist. Kein Text außerhalb des JSON.`;
 
 export async function POST(req: NextRequest) {
   try {
@@ -187,6 +188,10 @@ export async function GET(req: NextRequest) {
       structured = JSON.parse(raw);
     } catch {
       structured = { zusammenfassung: raw, hinweise: '', hindernisse: [] };
+    }
+
+    if (typeof structured.hinweise === 'string' && structured.hinweise.trim()) {
+      structured.hinweise = bereinigeHinweise(structured.hinweise).text;
     }
 
     const analysis = [
