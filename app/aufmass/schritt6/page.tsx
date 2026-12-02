@@ -1566,12 +1566,12 @@ function Schritt6Content() {
                     )}
                     {vorbelegtVonKunde && <p className="text-[11px] text-[#e8590c] mb-2" data-testid="kunden-festpreis-hinweis">Preisart laut Kundenvereinbarung vorbelegt – für dieses Angebot änderbar.</p>}
                     <div className={`grid ${lvVorhanden ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2 mb-2`}>
-                      {lvVorhanden && <button onClick={() => setPreisModus('lv')} data-testid="modus-lv" className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${preisModus === 'lv' ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-[#f5f5f7] border-black/10 text-[#86868b]'}`}>📋 LV-Preise</button>}
+                      {lvVorhanden && <button onClick={() => setPreisModus('lv')} data-testid="modus-lv" className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${preisModus === 'lv' ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-[#f5f5f7] border-black/10 text-[#86868b]'}`}>LV-Preise</button>}
                       <button onClick={() => setPreisModus('ki')} className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${preisModus === 'ki' ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-[#f5f5f7] border-black/10 text-[#86868b]'}`}>
-                        🧮 KI-Kalkulation
+                        KI-Kalkulation
                       </button>
                       <button onClick={() => setPreisModus('festpreis')} className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${preisModus === 'festpreis' ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-[#f5f5f7] border-black/10 text-[#86868b]'}`}>
-                        📐 Festpreis pro m²
+                        Festpreis pro m²
                       </button>
                       <button onClick={() => setPreisModus('pauschale')} className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${preisModus === 'pauschale' ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-[#f5f5f7] border-black/10 text-[#86868b]'}`}>
                         💶 Pauschale
