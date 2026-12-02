@@ -66,6 +66,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     eintraege: [
       { href: '/planung', label: 'Planung', icon: CalendarClock, roles: BAU },
       { href: '/wochenplanung', label: 'Wochenplanung', icon: CalendarClock, roles: BAU },
+      { href: '/auftragsliste', label: 'Auftragsliste', icon: ClipboardList, roles: BUERO, stichwoerter: 'aufträge projekte liste faktura vorhaltung status offen' },
       { href: '/touren', label: 'Touren', icon: Truck, roles: BUERO },
       { href: '/materialmanager', label: 'Materialmanager', icon: ClipboardList, roles: ['admin', 'disponent', 'bauleiter', 'lager'], stichwoerter: 'verladeliste materialliste bauabschnitt stückliste verladen' },
       { href: '/routenoptimierung', label: 'Routen-KI', icon: Route, roles: BUERO },

@@ -1,0 +1,61 @@
+import { describe, it, expect } from 'vitest'
+import { baueAuftragsZeilen, filtereZeilen, sortiereZeilen, summiereListe, zeilenAlsCsv, LEERER_FILTER } from '@/lib/auftragsliste'
+
+const vh = { aktiv: true, beginn: '2025-02-21', freiTage: 0, intervall: 'woche', preis: 100, abrechnung: 'im_voraus', teilabbauten: [], abbauDatum: '2025-04-01', abbauFreigabe: '2025-03-30' }
+const projekte = [
+  { id: 'a', name: 'Gerüst für Kabelkanal', adresse: 'Halle 1', status: 'active', data: { step1: { name: 'ZM GmbH', adresse: 'Neubau ZM 1' }, step2: { abschnitte: [{ laenge: 5 }] }, vorhaltung: vh, festpreisProM2: 10, kiResult: { totalAreaM2: 100, suggestedPrice: 1000 } }, created_at: '2025-01-05T10:00:00Z' },
+  { id: 'b', name: 'Alpha', status: 'completed', data: '{"step1":{"name":"Beta AG"}}', created_at: '2025-03-01T10:00:00Z' },
+  { id: 'c', name: 'Leer', data: null },
+]
+const rechnungen = [
+  { project_id: 'a', status: 'offen', net_amount: 400 },
+  { project_id: 'a', status: 'storniert', net_amount: 999 },
+  { project_id: 'a', status: 'offen', net_amount: 50, positions: [{ art: 'miete' }] },
+  { project_id: 'b', status: 'bezahlt', net_amount: '10' },
+]
+
+describe('baueAuftragsZeilen', () => {
+  const z = baueAuftragsZeilen(projekte, rechnungen)
+  it('liest Stammdaten und Haken aus den Projektdaten', () => {
+    const a = z[0]
+    expect(a).toMatchObject({ kunde: 'ZM GmbH', einsatzort: 'Neubau ZM 1', status: 'active', aufmass: true, aufbau: true, miete: true, abbau: true, vhBeginn: '2025-02-21', gvhEnde: '2025-02-20', freimeldung: '2025-03-30' })
+  })
+  it('stornierte Rechnungen zählen nicht, Vorhaltung getrennt', () => {
+    expect(z[0].fakturiert).toBe(400)
+    expect(z[0].vorhaltungNetto).toBe(50)
+  })
+  it('verträgt Text-JSON und leere Projekte', () => {
+    expect(z[1].kunde).toBe('Beta AG')
+    expect(z[2]).toMatchObject({ name: 'Leer', kunde: '', status: 'active', aufmass: false, aufbau: false, vhBeginn: '', gvhEnde: '', angebotNetto: 0, offen: 0 })
+  })
+  it('offen ist nie negativ', () => {
+    const x = baueAuftragsZeilen([projekte[0]], [{ project_id: 'a', status: 'offen', net_amount: 1e9 }])[0]
+    expect(x.offen).toBe(0)
+  })
+})
+
+describe('Filter, Sortierung, Summen, CSV', () => {
+  const z = baueAuftragsZeilen(projekte, rechnungen)
+  it('Suche und Status', () => {
+    expect(filtereZeilen(z, { ...LEERER_FILTER, suche: 'beta' }).map((x) => x.id)).toEqual(['b'])
+    expect(filtereZeilen(z, { ...LEERER_FILTER, status: 'completed' }).map((x) => x.id)).toEqual(['b'])
+  })
+  it('Haken an und aus', () => {
+    expect(filtereZeilen(z, { ...LEERER_FILTER, hakenAn: ['miete'] }).map((x) => x.id)).toEqual(['a'])
+    expect(filtereZeilen(z, { ...LEERER_FILTER, hakenAus: ['miete'] }).map((x) => x.id)).toEqual(['b', 'c'])
+  })
+  it('leere Werte stehen am Ende in beiden Richtungen', () => {
+    expect(sortiereZeilen(z, 'vhBeginn', true)[0].id).toBe('a')
+    expect(sortiereZeilen(z, 'vhBeginn', false)[0].id).toBe('a')
+    expect(sortiereZeilen(z, 'name', true).map((x) => x.name)).toEqual(['Alpha', 'Gerüst für Kabelkanal', 'Leer'])
+  })
+  it('Summen', () => {
+    expect(summiereListe(z).anzahl).toBe(3)
+    expect(summiereListe(z).fakturiert).toBe(410)
+  })
+  it('CSV maskiert Semikolon und Anführungszeichen', () => {
+    const csv = zeilenAlsCsv([{ ...z[0], name: 'A;"B"' }])
+    expect(csv.split('\r\n')[1].startsWith('"A;""B"""')).toBe(true)
+    expect(csv.split('\r\n')).toHaveLength(2)
+  })
+})
