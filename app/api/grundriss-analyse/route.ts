@@ -180,7 +180,15 @@ STRENGE REGELN:
     const kiJson = await kiRes.json();
     const raw = kiText(kiJson.choices?.[0]?.message?.content).trim();
     if (!raw) {
-      return NextResponse.json({ success: false, error: 'KI hat keine Antwort geliefert' }, { status: 502 });
+      const wahl = kiJson.choices?.[0];
+      const grund = wahl?.finish_reason ?? 'unbekannt';
+      const inhaltTyp = Array.isArray(wahl?.message?.content) ? 'Liste' : typeof wahl?.message?.content;
+      const felder = Object.keys(wahl?.message ?? {}).join(',') || '-';
+      console.error('[grundriss-analyse] leere KI-Antwort', JSON.stringify({ model, grund, inhaltTyp, felder, usage: kiJson.usage }));
+      return NextResponse.json({
+        success: false,
+        error: `KI hat keine Antwort geliefert (Abbruchgrund: ${grund}, Inhalt: ${inhaltTyp}, Felder: ${felder})`,
+      }, { status: 502 });
     }
 
     // Strukturierte Antwort parsen (Fallback: Rohtext als Zusammenfassung)
