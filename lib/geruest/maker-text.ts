@@ -77,6 +77,34 @@ export function pruefeMakerBeschreibung(roh: unknown, aktuell: MakerEingabe): Ma
     neu.form = 'rund'; neu.rund = { durchmesserM: d, kanten: k }
     zeilen.push(`Grundriss: rund, Durchmesser ${de(d)} m, ${k} Kanten${gesetzt(rund.kanten) ? '' : ' (Standardwert des Makers)'}`)
   }
+  // Feldfolge je Seite (beliebige Längen, kein Katalogzwang) und Eckanker
+  if (Array.isArray(r.feldfolge) && r.feldfolge.length > 0) {
+    if ((neu.form ?? 'eckig') !== 'eckig') return { ok: false, grund: 'Feldfolgen gibt es nur bei eckigen Grundrissen (Seite für Seite).' }
+    for (const eintrag of r.feldfolge) {
+      const o = (eintrag && typeof eintrag === 'object' ? eintrag : {}) as Record<string, unknown>
+      const alle = o.seite === 'alle'
+      const nr = alle ? 0 : zahl(o.seite)
+      if (!alle && (nr === null || !Number.isInteger(nr) || nr < 1 || nr > neu.waende.length)) return { ok: false, grund: `Die Seite der Feldfolge ist unklar (Seite 1 bis ${neu.waende.length} oder „alle“).` }
+      const felder = Array.isArray(o.felder) ? o.felder : []
+      const folge: number[] = []
+      for (const g of felder) {
+        const go = (g && typeof g === 'object' ? g : {}) as Record<string, unknown>
+        const l = zahl(go.laenge_m); const a = gesetzt(go.anzahl) ? zahl(go.anzahl) : 1
+        if (l === null || !(l > 0.3 && l <= 6)) return { ok: false, grund: 'Eine Feldlänge in der Feldfolge fehlt oder liegt nicht zwischen 0,3 und 6 m.' }
+        if (a === null || !Number.isInteger(a) || a < 1 || a > 60) return { ok: false, grund: 'Die Anzahl der Felder muss eine ganze Zahl von 1 bis 60 sein.' }
+        for (let i = 0; i < a; i++) folge.push(Math.round(l * 100) / 100)
+      }
+      if (folge.length === 0 || folge.length > 80) return { ok: false, grund: 'Die Feldfolge ist leer oder zu lang.' }
+      const text = (() => { const g: string[] = []; let i = 0; while (i < folge.length) { let j = i; while (j < folge.length && folge[j] === folge[i]) j++; g.push(`${j - i} × ${de(folge[i])} m`); i = j } return g.join(' + ') })()
+      neu.waende.forEach((wd, i) => { if (alle || i === (nr as number) - 1) wd.feldfolgeM = [...folge] })
+      zeilen.push(`${alle ? 'Alle Seiten' : `Seite ${nr}`}: Felder ${text} (Summe ${de(folge.reduce((a, b) => a + b, 0))} m, Prüfung gegen die Gerüstlänge nach dem Übernehmen)`)
+    }
+  }
+  if (r.eckanker === true) {
+    if ((neu.form ?? 'eckig') !== 'eckig') return { ok: false, grund: 'Eckanker gibt es nur bei eckigen Grundrissen.' }
+    neu.eckAnker = true
+    zeilen.push('Eckanker: ein Anker pro Ecke, in jeder 2. Lage (zusätzlich zur normalen Verankerung)')
+  } else if (r.eckanker === false) neu.eckAnker = false
   if (neu.hoeheM !== aktuell.hoeheM) zeilen.push(`Höhe: ${de(neu.hoeheM)} m`)
   if (neu.breiteM !== aktuell.breiteM && !zeilen.some((z) => z.startsWith('System'))) zeilen.push(`Gerüstbreite: ${de(neu.breiteM)} m`)
   else if (gesetzt(r.breite_m)) zeilen.push(`Gerüstbreite: ${de(neu.breiteM)} m`)

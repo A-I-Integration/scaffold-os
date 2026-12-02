@@ -25,8 +25,8 @@ const SICHTBAR: Record<string, boolean> = {
   frame: true, deck: true, railing: true, diagonal: true, footplate: true, coupling: true, anchor: true, console: true, stair: true,
   net: true, board: true, protection_roof: true, safety_net: true, load_plate: true, corner_brace: true, ladder: true,
 }
-interface ZeileWand { laenge: string; ecke: 'aussen' | 'innen'; geruest: boolean }
-const zeilenAus = (w: { laengeM: number; ecke: 'aussen' | 'innen'; geruest: boolean }[]): ZeileWand[] => w.map((x) => ({ laenge: String(x.laengeM).replace('.', ','), ecke: x.ecke, geruest: x.geruest }))
+interface ZeileWand { laenge: string; ecke: 'aussen' | 'innen'; geruest: boolean; folge?: number[] }
+const zeilenAus = (w: { laengeM: number; ecke: 'aussen' | 'innen'; geruest: boolean; feldfolgeM?: number[] }[]): ZeileWand[] => w.map((x) => ({ laenge: String(x.laengeM).replace('.', ','), ecke: x.ecke, geruest: x.geruest, ...(x.feldfolgeM && x.feldfolgeM.length ? { folge: x.feldfolgeM } : {}) }))
 const de = (n: number, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d })
 const zahl = (t: string) => { const n = Number(t.replace(',', '.')); return t.trim() === '' ? NaN : n }
 
@@ -43,6 +43,7 @@ export default function GeruestMakerSeite() {
   const [hoehe, setHoehe] = useState('6')
   const [breite, setBreite] = useState<number>(findeSystem(STANDARD_SYSTEM_ID)?.rahmenBreitenM[0] ?? 0.73)
   const [treppe, setTreppe] = useState(true)
+  const [eckAnker, setEckAnker] = useState(false)
   const [reiter, setReiter] = useState<'teile' | 'anleitung'>('teile')
   const [bildIndex, setBildIndex] = useState<Record<string, string>>({})
   const [aufbauNr, setAufbauNr] = useState<number | null>(null)
@@ -56,10 +57,10 @@ export default function GeruestMakerSeite() {
   const breiteGueltig = breiten.some((b) => Math.abs(b - breite) < 1e-6) ? breite : (breiten[0] ?? breite)
 
   const eingabe: MakerEingabe = useMemo(() => ({
-    systemId, form, waende: waende.map((x) => ({ laengeM: zahl(x.laenge), ecke: x.ecke, geruest: x.geruest })), hoeheM: zahl(hoehe), breiteM: breiteGueltig, treppe,
+    systemId, form, waende: waende.map((x) => ({ laengeM: zahl(x.laenge), ecke: x.ecke, geruest: x.geruest, ...(x.folge && x.folge.length ? { feldfolgeM: x.folge } : {}) })), hoeheM: zahl(hoehe), breiteM: breiteGueltig, treppe, ...(eckAnker && form === 'eckig' ? { eckAnker: true } : {}),
     rund: { durchmesserM: zahl(rundD), kanten: zahl(rundK) },
     vornrund: { breiteM: zahl(vornB), geradeM: zahl(vornG), kanten: zahl(vornK), geruest: vornGeruest },
-  }), [systemId, form, waende, rundD, rundK, vornB, vornG, vornK, vornGeruest, hoehe, breiteGueltig, treppe])
+  }), [systemId, form, waende, rundD, rundK, vornB, vornG, vornK, vornGeruest, hoehe, breiteGueltig, treppe, eckAnker])
   const meldungen = useMemo(() => pruefeMakerEingabe(eingabe), [eingabe])
 
   // Beschreibung in Worten → Eingabefelder (Vorschau, dann Übernehmen)
@@ -84,7 +85,7 @@ export default function GeruestMakerSeite() {
   const beschreibungUebernehmen = () => {
     const e = beschrVorschau?.eingabe
     if (!e) return
-    setSystemId(e.systemId); setBreite(e.breiteM); setHoehe(String(e.hoeheM).replace('.', ',')); setTreppe(e.treppe)
+    setSystemId(e.systemId); setBreite(e.breiteM); setHoehe(String(e.hoeheM).replace('.', ',')); setTreppe(e.treppe); setEckAnker(!!e.eckAnker)
     setForm(e.form ?? 'eckig')
     if ((e.form ?? 'eckig') === 'eckig') setWaende(zeilenAus(e.waende))
     if (e.form === 'rund' && e.rund) { setRundD(String(e.rund.durchmesserM).replace('.', ',')); setRundK(String(e.rund.kanten)) }
@@ -215,6 +216,7 @@ export default function GeruestMakerSeite() {
           </div>
         )}
         {beschrMeldung && <p className='text-sm text-amber-900' data-testid='maker-beschreibung-meldung'>{beschrMeldung}</p>}
+        {(model?.warnings ?? []).filter((w) => w.code.startsWith('FELDFOLGE')).map((w) => <p key={w.message} className='text-sm text-amber-900' data-testid='maker-feldfolge-hinweis'>{w.message}</p>)}
         <p className='text-[11px] text-[#6e6e73]'>Die KI liest nur System, Grundriss (Rechteck, Seiten oder rund), Höhe, Breite und Treppe aus dem Text. Es wird erst nach „Übernehmen“ eingetragen; das Gerüst rechnet danach wie immer der Maker.</p>
       </section>
 
@@ -257,6 +259,15 @@ export default function GeruestMakerSeite() {
                 </li>
               ))}
             </ul>
+            {waende.some((x) => x.folge && x.folge.length > 0) && (
+              <ul className='mt-2 space-y-1 text-xs' aria-label='Feldfolgen'>
+                {waende.map((x, i) => (x.folge && x.folge.length > 0 ? (
+                  <li key={i} className='flex items-center gap-2'><span>Seite {i + 1}: Felder {x.folge.map((l) => de(l, 2)).join(' + ')} m</span>
+                    <button type='button' className='underline' onClick={() => aendereWand(i, { folge: undefined })}>entfernen</button></li>
+                ) : null))}
+              </ul>
+            )}
+            <label className='mt-2 flex items-center gap-2 text-xs cursor-pointer'><input type='checkbox' checked={eckAnker} onChange={(e) => setEckAnker(e.target.checked)} data-testid='maker-eckanker' /> Eckanker (ein Anker pro Ecke, in jeder 2. Lage)</label>
             <button type='button' onClick={neueWand} disabled={waende.length >= MAKER_MAX_WAENDE} className='mt-2 px-3 py-1.5 rounded-lg border text-sm disabled:opacity-40'>+ Seite hinzufügen</button>
             <p className='text-[11px] text-[#86868b] mt-1'>Jede Seite biegt am Ende rechtwinklig ab. „Ecke innen“ ist eine einspringende Ecke (L-, U-, T-Form). Der Grundriss muss sich schließen; sonst nennt die Meldung unten, welche Länge passt.</p>
                         </>

@@ -24,7 +24,10 @@ Felder (alle optional):
   "rechteck": {"laenge_m": Zahl, "breite_m": Zahl} (Haus mit zwei Maßen)
   oder "seiten": [{"laenge_m": Zahl, "ecke": "aussen"|"innen", "geruest": true|false}] (Seite für Seite im Umlauf, Seite 1 = Vorderseite, mindestens 4)
   oder "rund": {"durchmesser_m": Zahl, "kanten": ganze Zahl oder null}
-Wird etwas verlangt, das es in diesen Feldern nicht gibt (zum Beispiel Feldlängen je Seite, Anker, Ecklösungen), lass es weg. Ist die Beschreibung widersprüchlich oder gar nicht lesbar, antworte {"frage":"kurze Rückfrage auf Deutsch"}.
+Zusätzlich optional:
+- "feldfolge": [{"seite": ganze Zahl (Seite 1 = Vorderseite) oder "alle", "felder": [{"laenge_m": Zahl, "anzahl": ganze Zahl}]}] – Feldlängen in der Reihenfolge des Textes („erst 3 Felder à 3 m, am Ende 1 Feld à 1 m“ = [{"laenge_m":3,"anzahl":3},{"laenge_m":1,"anzahl":1}]). Beliebige Längen sind erlaubt. Ohne Anzahl gilt 1.
+- "eckanker": true, wenn Eckanker oder „Anker pro Ecke“ verlangt wird
+Wird etwas verlangt, das es in diesen Feldern nicht gibt, lass es weg. Ist die Beschreibung widersprüchlich oder gar nicht lesbar, antworte {"frage":"kurze Rückfrage auf Deutsch"}.
 Systeme:
 ${SYSTEME}
 
