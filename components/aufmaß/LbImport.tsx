@@ -6,6 +6,8 @@ import type { LbErgebnis, LbFund } from '@/lib/lb-einlesen';
 import { bereinigeLvPositionen, type LvPosition } from '@/lib/lv-preise';
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad';
 
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+
 // ============================================================
 // SCAFFOLD OS – LV (Leistungsverzeichnis) hochladen
 // Datei → /api/lb-einlesen → Vorschau mit Fundstelle → Nutzer wählt aus →
@@ -35,10 +37,16 @@ export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k
     if (!datei) return;
     setLaedt(true); setFehler(null); setErg(null); setHinweis(null);
     try {
+      // Der Hoster lässt pro Anfrage höchstens ca. 4,5 MB zu und antwortet bei mehr mit einem Text statt JSON.
+      if (datei.size > MAX_UPLOAD_BYTES) {
+        throw new Error(`Die Datei ist ${(datei.size / 1024 / 1024).toFixed(1).replace('.', ',')} MB groß. Möglich sind höchstens 4 MB. Bitte das LV als GAEB-Datei oder Excel hochladen oder das PDF verkleinern (nur die Seiten mit dem Leistungsverzeichnis).`);
+      }
       const fd = new FormData();
       fd.append('file', datei);
       const res = await fetch('/api/lb-einlesen', { method: 'POST', body: fd });
-      const j = await res.json();
+      if (res.status === 413) throw new Error('Die Datei ist zu groß für den Upload (höchstens 4 MB). Bitte als GAEB-Datei oder Excel hochladen oder das PDF verkleinern.');
+      const j = await res.json().catch(() => null);
+      if (!j) throw new Error(`Der Server hat nicht lesbar geantwortet (Status ${res.status}). Bitte später erneut versuchen.`);
       if (!res.ok || !j.success) throw new Error(j.error || 'Auslesen fehlgeschlagen');
       const r: LbErgebnis = j.ergebnis;
       setErg(r); setQuelle(j.quelle); setFunde(r.funde);

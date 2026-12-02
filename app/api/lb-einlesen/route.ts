@@ -17,7 +17,7 @@ import {
 // Gelesen wird nur, was wörtlich im Text steht (lib/lb-einlesen.ts) – die KI liest nur Text (OCR), sie entscheidet nichts.
 // ============================================================
 
-const MAX_BYTES = 15 * 1024 * 1024;
+const MAX_BYTES = 15 * 1024 * 1024; // Hinweis: Der Hoster begrenzt den Upload vorher auf ca. 4,5 MB; die Oberfläche prüft deshalb schon bei 4 MB.
 
 export async function POST(req: NextRequest) {
   try {
