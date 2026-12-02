@@ -25,8 +25,61 @@
 //   VISION_BASE_URL=https://api.moonshot.ai/v1
 //   VISION_API_KEY=…
 //   VISION_MODEL=kimi-k3
+//   ANTHROPIC_API_KEY=…   (nur nötig, wenn ein Modellname mit "claude-" eingestellt ist, z. B. claude-sonnet-5-5)
 //   VISION_TEMPERATURE=-        („-“ lässt die Temperatur weg, falls das Modell nur den Standardwert erlaubt; leer = 0,2)
 // ============================================================
+
+// ─── Claude (Anthropic) als Bildmodell: Modellname "claude-…" → Messages-API (siehe lib/ki-claude.ts) ───
+(function claudeShim() {
+  const echtesFetch = globalThis.fetch;
+  const teil = (t) => {
+    if (typeof t === 'string') return { type: 'text', text: t };
+    if (!t || typeof t !== 'object') return null;
+    if (t.type === 'text' && typeof t.text === 'string') return { type: 'text', text: t.text };
+    if (t.type === 'image_url' && t.image_url && typeof t.image_url.url === 'string') {
+      const u = t.image_url.url;
+      const d = u.match(/^data:([^;]+);base64,([\s\S]*)$/);
+      return d ? { type: 'image', source: { type: 'base64', media_type: d[1], data: d[2] } } : { type: 'image', source: { type: 'url', url: u } };
+    }
+    return null;
+  };
+  globalThis.fetch = async function (url, init) {
+    if (typeof url === 'string' && url.endsWith('/chat/completions') && init && typeof init.body === 'string') {
+      let b = null;
+      try { b = JSON.parse(init.body); } catch { b = null; }
+      if (b && typeof b.model === 'string' && b.model.startsWith('claude-')) {
+        const key = process.env.ANTHROPIC_API_KEY;
+        if (!key) throw new Error('ANTHROPIC_API_KEY fehlt in ~/ki.env');
+        const system = [];
+        const messages = [];
+        for (const m of Array.isArray(b.messages) ? b.messages : []) {
+          if (!m) continue;
+          if (m.role === 'system') { system.push(typeof m.content === 'string' ? m.content : ''); continue; }
+          messages.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: typeof m.content === 'string' ? m.content : (Array.isArray(m.content) ? m.content.map(teil).filter(Boolean) : '') });
+        }
+        const json = b.response_format && b.response_format.type === 'json_object';
+        if (json) system.push('Antworte ausschließlich mit einem gültigen JSON-Objekt, ohne Text davor oder danach und ohne Markdown-Codeblock.');
+        const body = { model: b.model, max_tokens: typeof b.max_tokens === 'number' ? b.max_tokens : 4096, messages };
+        if (system.length) body.system = system.join('\n\n');
+        const res = await echtesFetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) return res;
+        const a = await res.json();
+        let text = (Array.isArray(a.content) ? a.content : []).filter((t) => t && t.type === 'text' && typeof t.text === 'string').map((t) => t.text).join('');
+        if (json) { const v = text.indexOf('{'); const e = text.lastIndexOf('}'); if (v >= 0 && e > v) text = text.slice(v, e + 1); }
+        return new Response(JSON.stringify({
+          model: a.model,
+          choices: [{ index: 0, finish_reason: a.stop_reason === 'max_tokens' ? 'length' : 'stop', message: { role: 'assistant', content: text } }],
+          usage: a.usage ? { prompt_tokens: a.usage.input_tokens, completion_tokens: a.usage.output_tokens } : undefined,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+    }
+    return echtesFetch(url, init);
+  };
+})();
 
 // Phase 66b: Tenant-Format-Normalisierung. Der punktwolke-Worker nutzt
 // url/key, dieser Worker supabaseUrl/serviceKey — wir akzeptieren BEIDE,

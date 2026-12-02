@@ -1,4 +1,5 @@
 import { pseudonymisiereText } from './ki-dsgvo';
+import { istClaudeModell, zuClaudeBody, vonClaudeAntwort, CLAUDE_URL, CLAUDE_VERSION } from './ki-claude';
 
 // ============================================================
 // SCAFFOLD OS – KI-Aufruf mit automatischer Wiederholung bei
@@ -20,10 +21,13 @@ import { pseudonymisiereText } from './ki-dsgvo';
 
 export async function kiFetchMitRetry(url: string, init: RequestInit, maxVersuche = 3): Promise<Response> {
   init = dsgvoBodyVorbereiten(init); // Phase 64: einmalig, vor dem 1. Versuch
+  // Modellname "claude-…": Aufruf geht an Anthropic (Messages-API), Antwort wird ins bekannte Format übersetzt.
+  const claude = claudeVorbereiten(url, init);
+  if (claude) { url = claude.url; init = claude.init; }
   let letzteResponse: Response | null = null;
   for (let versuch = 1; versuch <= maxVersuche; versuch++) {
     const res = await fetch(url, init);
-    if (res.status !== 429) return res;
+    if (res.status !== 429 && res.status !== 529) return claude ? await claudeAntwort(res, claude.jsonErwartet) : res;
 
     letzteResponse = res;
     if (versuch === maxVersuche) break; // letzter Versuch fehlgeschlagen, nicht mehr warten
@@ -34,7 +38,7 @@ export async function kiFetchMitRetry(url: string, init: RequestInit, maxVersuch
       : Math.pow(2, versuch - 1) * 1000; // 1s, 2s, 4s
     await new Promise((resolve) => setTimeout(resolve, wartenMs));
   }
-  return letzteResponse!;
+  return claude ? await claudeAntwort(letzteResponse!, claude.jsonErwartet) : letzteResponse!;
 }
 
 /** Freundliche deutsche Fehlermeldung für eine (nach allen Versuchen weiterhin) 429-Antwort. */
@@ -70,4 +74,39 @@ function dsgvoBodyVorbereiten(init: RequestInit): RequestInit {
     console.error('[KI-DSGVO] Body-Vorbereitung fehlgeschlagen, Original wird gesendet:', err);
     return init;
   }
+}
+
+
+// ------------------------------------------------------------
+// Claude (Anthropic) – siehe lib/ki-claude.ts
+// ------------------------------------------------------------
+function claudeVorbereiten(url: string, init: RequestInit): { url: string; init: RequestInit; jsonErwartet: boolean } | null {
+  try {
+    if (typeof init.body !== 'string' || !url.endsWith('/chat/completions')) return null;
+    const parsed = JSON.parse(init.body);
+    if (!istClaudeModell(parsed?.model)) return null;
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) throw new Error('ANTHROPIC_API_KEY ist nicht hinterlegt (Vercel → Settings → Environment Variables).');
+    return {
+      url: CLAUDE_URL,
+      jsonErwartet: parsed?.response_format?.type === 'json_object',
+      init: {
+        ...init,
+        headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': CLAUDE_VERSION },
+        body: zuClaudeBody(init.body),
+      },
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('ANTHROPIC_API_KEY')) throw err;
+    return null;
+  }
+}
+
+async function claudeAntwort(res: Response, jsonErwartet: boolean): Promise<Response> {
+  if (!res.ok) return res; // Fehlertext wird von den Aufrufern unverändert angezeigt
+  const json = await res.json();
+  return new Response(JSON.stringify(vonClaudeAntwort(json, jsonErwartet)), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
 }
