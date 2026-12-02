@@ -18,6 +18,8 @@ export interface MakerWand {
   geruest: boolean
   /** Feldlängen in m in Zählrichtung (beliebige Längen, kein Katalogzwang); ohne Angabe teilt die Berechnung selbst */
   feldfolgeM?: number[]
+  /** Felder, die am Ende der Seite stehen (der Rest wird dazwischen automatisch aufgeteilt) */
+  feldfolgeEndeM?: number[]
 }
 
 export type MakerForm = 'eckig' | 'rund' | 'vornrund'
@@ -192,6 +194,7 @@ export function makerZuGebaeude(e: MakerEingabe): BuildingParams {
   let punkte: UmrissPunkt[]
   let nurKanten: number[] | undefined
   let feldFolge: Record<number, number[]> | undefined
+  let feldFolgeEnde: Record<number, number[]> | undefined
   if (fg) {
     // Rund / vorn rund: Punkte liegen schon so, wie die Engine sie führt (Vorderseite = größtes z)
     punkte = fg.punkte
@@ -204,10 +207,14 @@ export function makerZuGebaeude(e: MakerEingabe): BuildingParams {
       const idx = makerKantenIndex(punkte)
       return e.waende.map((wd, i) => (wd.geruest ? idx(i) : -1)).filter((i) => i >= 0)
     })()
-    if (e.waende.some((wd) => wd.feldfolgeM && wd.feldfolgeM.length > 0)) {
+    if (e.waende.some((wd) => (wd.feldfolgeM && wd.feldfolgeM.length > 0) || (wd.feldfolgeEndeM && wd.feldfolgeEndeM.length > 0))) {
       const idx = makerKantenIndex(punkte)
-      feldFolge = {}
-      e.waende.forEach((wd, i) => { if (wd.geruest && wd.feldfolgeM && wd.feldfolgeM.length > 0) feldFolge![idx(i)] = wd.feldfolgeM })
+      feldFolge = {}; feldFolgeEnde = {}
+      e.waende.forEach((wd, i) => {
+        if (!wd.geruest) return
+        if (wd.feldfolgeM && wd.feldfolgeM.length > 0) feldFolge![idx(i)] = wd.feldfolgeM
+        if (wd.feldfolgeEndeM && wd.feldfolgeEndeM.length > 0) feldFolgeEnde![idx(i)] = wd.feldfolgeEndeM
+      })
     }
   }
   const box = umrissBox(punkte)
@@ -218,7 +225,7 @@ export function makerZuGebaeude(e: MakerEingabe): BuildingParams {
     sides: ['front', 'back', 'left', 'right'],
     umriss: punkte,
     ...(nurKanten ? { geruestNurKanten: nurKanten } : {}),
-    ...(feldFolge ? { feldFolgeKanten: feldFolge } : {}),
+    ...(feldFolge ? { feldFolgeKanten: feldFolge, feldFolgeEndeKanten: feldFolgeEnde } : {}),
     ...(e.eckAnker && !fg ? { eckAnker: true } : {}),
     geruestOptionen: { breiteM: e.breiteM, treppe: e.treppe },
   } as BuildingParams

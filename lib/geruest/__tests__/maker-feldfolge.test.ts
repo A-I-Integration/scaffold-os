@@ -56,3 +56,27 @@ describe('Feldfolge und Eckanker im Maker', () => {
     expect(pruefeMakerBeschreibung({ feldfolge: [{ seite: 'alle', felder: [{ laenge_m: 2 }] }] }, basis).ok).toBe(true)
   })
 })
+
+describe('Feldfolge am Ende und Sonderfelder', () => {
+  const mitEnde = (anfang: number[], ende: number[]) => bau({ ...basis, waende: basis.waende.map((x, i) => (i === 0 ? { ...x, feldfolgeM: anfang, feldfolgeEndeM: ende } : x)) })
+  const seite1 = (m: ReturnType<typeof bau>) => m.fields.filter((f) => f.levelIndex === 0 && f.kante === 0).map((f) => f.lengthM)
+  it('das Endfeld steht wirklich am Ende, der Rest liegt dazwischen', () => {
+    const m = mitEnde([3, 3, 3], [1])
+    const l = seite1(m)
+    expect(l.slice(0, 3)).toEqual([3, 3, 3])
+    expect(l[l.length - 1]).toBe(1)
+    expect(l.length).toBeGreaterThan(4)
+    expect(m.warnings.some((w) => w.code === 'FELDFOLGE_REST')).toBe(true)
+  })
+  it('Nicht-Katalogmaße werden als Sonderfeld gemeldet, Katalogmaße nicht', () => {
+    expect(mitEnde([3, 3, 3], [1]).warnings.some((w) => w.code === 'FELDFOLGE_SONDERFELD' && w.message.includes('1,00'))).toBe(true)
+    const kat = bau({ ...basis, waende: basis.waende.map((x, i) => (i === 0 ? { ...x, feldfolgeM: [3] } : x)) })
+    expect(kat.warnings.some((w) => w.code === 'FELDFOLGE_SONDERFELD' && w.message.includes('3,00 m '))).toBe(false)
+  })
+  it('Beschreibung: am_ende wird gelesen', () => {
+    const r = pruefeMakerBeschreibung({ feldfolge: [{ seite: 1, felder: [{ laenge_m: 3, anzahl: 3 }], am_ende: [{ laenge_m: 1, anzahl: 1 }] }] }, basis)
+    expect(r.ok).toBe(true); if (!r.ok) return
+    expect(r.eingabe.waende[0].feldfolgeM).toEqual([3, 3, 3]); expect(r.eingabe.waende[0].feldfolgeEndeM).toEqual([1])
+    expect(r.zeilen.join(' ')).toContain('am Ende 1 × 1 m')
+  })
+})
