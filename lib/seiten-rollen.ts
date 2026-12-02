@@ -35,6 +35,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/arbeitsschutz':    ['admin', 'disponent'],
   '/rechnungen':       ['admin', 'disponent'],
   '/zahlungsabgleich': ['admin', 'disponent'],
+  '/buchhaltung':      ['admin', 'disponent'],
   '/mietabrechnung':   ['admin', 'disponent'],
   '/auftragsliste':    ['admin', 'disponent'],
   '/rechnung-erfassen': ['admin', 'disponent'],
