@@ -25,12 +25,12 @@ export const DICHT = {
 } as const
 
 /** Tabellenkopf links, rechts oder mittig ausgerichtet (klebt oben), Zelle ohne Innenabstand (für Eingabefelder), Zelle mit Text. */
-const TH = 'px-1.5 py-1 border-b border-r bg-[#e9ecef] sticky top-0 z-10 whitespace-nowrap font-semibold select-none'
+const TH = 'px-1.5 py-1 border-b border-r border-[#c9ced3] bg-[#e9ecef] sticky top-0 z-10 whitespace-nowrap font-semibold select-none'
 export const TH_L = `${TH} text-left`
 export const TH_R = `${TH} text-right`
 export const TH_C = `${TH} text-center`
-export const TD = 'border-b border-r p-0 align-middle'
-export const TD_TEXT = 'border-b border-r px-1.5 h-[22px] whitespace-nowrap overflow-hidden text-ellipsis align-middle'
+export const TD = 'border-b border-r border-[#c9ced3] p-0 align-middle'
+export const TD_TEXT = 'border-b border-r border-[#c9ced3] px-1.5 h-[22px] whitespace-nowrap overflow-hidden text-ellipsis align-middle'
 /** Eingabefeld in einer Tabellenzelle: füllt die Zelle, Fokus als oranger Innenrahmen. */
 export const ZELLE_IN = 'w-full h-[22px] px-1.5 bg-transparent text-[12.5px] leading-none outline-none focus:bg-[#fff6ee] focus:shadow-[inset_0_0_0_1.5px_#f07832]'
 export const ZAHL = 'text-right tabular-nums'

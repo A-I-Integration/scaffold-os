@@ -3,7 +3,7 @@
 import KiAngebotFenster from '@/components/KiAngebotFenster';
 import LandAuswahl from '@/components/LandAuswahl';
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Users, Plus, X, Save, Download, Mail, Check, RotateCcw, Search, FileText, Briefcase,
@@ -13,6 +13,7 @@ import KundeAuftrag from '@/components/KundeAuftrag';
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog';
 import { lokalesDatumIso } from '@/lib/datum'
 import { WIN } from '@/components/win/Win'
+import { FELD, KNOPF, KNOPF_HAUPT, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile } from '@/components/fachtabelle/dicht'
 
 // ============================================================
 // SCAFFOLD OS – Kunden (Reiter für Admin/CEO + Disposition)
@@ -90,7 +91,13 @@ export default function KundenPage() {
   const [migrationFehlt, setMigrationFehlt] = useState(false);
 
   const [search, setSearch] = useState('');
-  const [sortNeueste, setSortNeueste] = useState(false);
+  type SortKey = 'name' | 'ort' | 'kontakt' | 'rechnungen' | 'offen' | 'angelegt';
+  const [sortKey, setSortKey] = useState<SortKey>('name');
+  const [sortAuf, setSortAuf] = useState(true);
+  const [nurOffen, setNurOffen] = useState(false);
+  const [inaktivZeigen, setInaktivZeigen] = useState(false);
+  const [aktivZeile, setAktivZeile] = useState<string | null>(null);
+  const sucheRef = useRef<HTMLInputElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [neu, setNeu] = useState(false);
   const [form, setForm] = useState({ ...LEER_FORM });
@@ -167,9 +174,9 @@ export default function KundenPage() {
       await load();
       if (json.kunde?.id) setSelectedId(json.kunde.id);
       setNeu(false);
-      alert(neu ? '✅ Kunde angelegt!' : '✅ Kunde gespeichert!');
+      alert(neu ? 'Kunde angelegt.' : 'Kunde gespeichert.');
     } catch (err: any) {
-      alert('❌ ' + err.message);
+      alert('Fehler: ' + err.message);
     } finally {
       setSaving(false);
     }
@@ -186,7 +193,7 @@ export default function KundenPage() {
       if (!json.success) throw new Error(json.error);
       await load();
     } catch (err: any) {
-      alert('❌ ' + err.message);
+      alert('Fehler: ' + err.message);
     }
   }
 
@@ -202,7 +209,7 @@ export default function KundenPage() {
       setSelectedId(null);
       await load();
     } catch (err: any) {
-      alert('❌ ' + err.message);
+      alert('Fehler: ' + err.message);
     }
   }
 
@@ -246,7 +253,7 @@ export default function KundenPage() {
       if (!json.success) throw new Error(json.error);
       await load();
     } catch (err: any) {
-      alert('❌ ' + err.message);
+      alert('Fehler: ' + err.message);
     }
   }
 
@@ -256,130 +263,168 @@ export default function KundenPage() {
 
   // Gefilterte Liste (Suche über Name, Ort, Ansprechpartner)
   const q = search.trim().toLowerCase();
+  const offenGesamt = (k: Kunde) =>
+    berechneForderung(rechnungenVon(k) as never[]).offen;
+  const ortVon = (k: Kunde) => [[k.zip, k.city].filter(Boolean).join(' '), k.land && k.land !== 'Deutschland' ? k.land : ''].filter(Boolean).join(', ');
+  const sortWert = (k: Kunde): string | number => {
+    switch (sortKey) {
+      case 'ort': return (k.city || '').toLowerCase();
+      case 'kontakt': return (k.contact_person || '').toLowerCase();
+      case 'rechnungen': return rechnungenVon(k).length;
+      case 'offen': return rechnungenLadung === 'ok' ? offenGesamt(k) : 0;
+      case 'angelegt': return k.created_at || '';
+      default: return k.name.toLowerCase();
+    }
+  };
   const gefiltert = kunden
+    .filter((k) => inaktivZeigen || k.is_active)
     .filter((k) =>
       !q ||
       k.name.toLowerCase().includes(q) ||
       (k.city || '').toLowerCase().includes(q) ||
-      (k.contact_person || '').toLowerCase().includes(q)
+      (k.zip || '').toLowerCase().includes(q) ||
+      (k.contact_person || '').toLowerCase().includes(q) ||
+      (k.email || '').toLowerCase().includes(q) ||
+      (k.phone || '').toLowerCase().includes(q)
     )
-    .sort((a, b) => sortNeueste
-      ? (b.created_at || '').localeCompare(a.created_at || '')
-      : a.name.localeCompare(b.name));
+    .filter((k) => !nurOffen || (rechnungenLadung === 'ok' && offenGesamt(k) > 0))
+    .sort((a, b) => {
+      const x = sortWert(a), y = sortWert(b);
+      const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'de');
+      return (sortAuf ? c : -c) || a.name.localeCompare(b.name, 'de');
+    });
+  const sortiere = (k: SortKey) => {
+    if (k === sortKey) setSortAuf(!sortAuf);
+    else { setSortKey(k); setSortAuf(k !== 'rechnungen' && k !== 'offen' && k !== 'angelegt'); }
+  };
+  const summeOffen = rechnungenLadung === 'ok' ? gefiltert.reduce((a, k) => a + offenGesamt(k), 0) : null;
 
-  const offenGesamt = (k: Kunde) =>
-    berechneForderung(rechnungenVon(k) as never[]).offen;
+  // Tastatur: Pfeile wählen, Enter öffnet, „/“ sucht, Strg+Alt+N neuer Kunde
+  const taste = (e: KeyboardEvent) => {
+    const ziel = e.target as HTMLElement | null;
+    const imFeld = !!ziel && /^(INPUT|SELECT|TEXTAREA)$/.test(ziel.tagName) && !(ziel.tagName === 'INPUT' && (ziel as HTMLInputElement).type === 'checkbox');
+    if (e.key === '/' && !imFeld) { e.preventDefault(); sucheRef.current?.focus(); return; }
+    if (imFeld && !(e.key === 'ArrowDown' && ziel === sucheRef.current)) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (gefiltert.length === 0) return;
+      e.preventDefault();
+      const i = gefiltert.findIndex((k) => k.id === aktivZeile);
+      const n = e.key === 'ArrowDown' ? Math.min(gefiltert.length - 1, i + 1) : Math.max(0, i - 1);
+      setAktivZeile(gefiltert[n].id);
+      if (ziel === sucheRef.current) sucheRef.current?.blur();
+      document.querySelector(`[data-kunde="${gefiltert[n].id}"]`)?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && aktivZeile) {
+      const k = gefiltert.find((x) => x.id === aktivZeile);
+      if (k) selectKunde(k);
+    }
+  };
+  const tasteRef = useRef(taste);
+  tasteRef.current = taste;
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => tasteRef.current(e);
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
 
-  const inputCls =
-    'w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]';
+  const inputCls = `${FELD} w-full focus:outline-none focus:shadow-[inset_0_0_0_1.5px_#f07832]`;
 
   return (
     <div className="min-h-full" style={{ background: WIN.grund }}>
       {versand.dialog}
       {kiAnfrage && <KiAngebotFenster onClose={() => setKiAnfrage(false)} onFertig={(kundeId, projektId, zumAngebot) => router.push(zumAngebot ? `/aufmass/schritt6?id=${projektId}` : `/kunden/${kundeId}`)} />}
-      <div className="flex items-center gap-3 px-3 h-9 text-white sticky top-0 z-20" style={{ background: '#171b20' }}>
-        <Users className="h-4 w-4" />
-        <h1 className="text-[14px] font-bold">Kunden / Adressen</h1>
-        <span className="text-xs opacity-80">{kunden.length} Kunden · {invoices.length} Rechnungen im System</span>
-        <span className="ml-auto flex gap-1.5">
-          <button onClick={() => setKiAnfrage(true)} className="rounded px-3 py-1 text-xs font-semibold bg-white/15 hover:bg-white/25" data-testid="ki-anfrage-oeffnen">KI-Angebot</button>
-          <a href="/kunden/import" className="rounded px-3 py-1 text-xs font-semibold bg-white/15 hover:bg-white/25">Import</a>
-          <button onClick={neuAnlegen} className="flex items-center gap-1 rounded px-3 py-1 text-xs font-semibold" style={{ background: WIN.akzent }}><Plus className="h-3.5 w-3.5" /> Neuer Kunde</button>
-        </span>
-      </div>
-      <div className="p-4 space-y-4">
+      <div className="p-3 flex flex-col gap-2">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-[16px] font-bold">Kunden / Adressen</h1>
+          <span className="text-[12px]">Klick auf Spaltenkopf sortiert · Pfeile wählen · Enter oder Doppelklick öffnet · „/“ sucht</span>
+        </div>
 
         {/* Hinweis, falls die Kundenstamm-Migration noch fehlt */}
         {migrationFehlt && (
-          <div className="rounded-xl border border-[#e8590c]/40 bg-[#e8590c]/10 p-4 text-sm text-amber-800">
+          <Fehlerzeile>
             <strong>Kundenstamm-Tabelle fehlt auf dieser Instanz.</strong> Bitte einmal die Datei{' '}
-            <code className="bg-black/10 px-1 rounded">supabase/migration-kundenstamm.sql</code>{' '}
+            <code>supabase/migration-kundenstamm.sql</code>{' '}
             im Supabase SQL-Editor dieser Instanz ausführen – danach funktioniert dieser Reiter.
-          </div>
+          </Fehlerzeile>
         )}
+        {error && <Fehlerzeile>Fehler: {error}</Fehlerzeile>}
 
-        {error && (
-          <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-700">
-            Fehler: {error}
+        <div className="flex flex-wrap items-end gap-3 border bg-white px-3 py-2" style={{ borderColor: '#b8b8b8' }}>
+          <label className="text-[12px] flex flex-col gap-0.5">Suche (Name, Ort, Ansprechpartner, E-Mail, Telefon)
+            <input ref={sucheRef} value={search} onChange={(e) => setSearch(e.target.value)} className={`${FELD} w-[300px]`} />
+          </label>
+          <label className="text-[12px] flex items-center gap-1.5 h-[24px]"><input type="checkbox" checked={nurOffen} onChange={(e) => setNurOffen(e.target.checked)} />nur mit offenem Betrag</label>
+          <label className="text-[12px] flex items-center gap-1.5 h-[24px]"><input type="checkbox" checked={inaktivZeigen} onChange={(e) => setInaktivZeigen(e.target.checked)} />inaktive zeigen</label>
+          <span className="ml-auto flex gap-2">
+            <button type="button" className={KNOPF} onClick={() => setKiAnfrage(true)} data-testid="ki-anfrage-oeffnen">KI-Angebot</button>
+            <a href="/kunden/import" className={`${KNOPF} inline-flex items-center`}>Import</a>
+            <button type="button" className={KNOPF_HAUPT} style={{ background: '#d9622b' }} onClick={neuAnlegen}>Neuer Kunde</button>
+          </span>
+        </div>
+
+        <div className="border bg-white" style={{ borderColor: '#b8b8b8' }}>
+          <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 230px)' }}>
+            <table className="border-collapse text-[12.5px] w-full">
+              <thead>
+                <tr>
+                  {([['name', 'Name / Firma', false], ['ort', 'Ort', false], ['kontakt', 'Ansprechpartner', false]] as [SortKey, string, boolean][]).map(([k, l]) => (
+                    <th key={k} className={`${TH_L} cursor-pointer`} onClick={() => sortiere(k)}>{l}{sortKey === k ? (sortAuf ? ' ▲' : ' ▼') : ''}</th>
+                  ))}
+                  <th className={TH_L}>Telefon</th>
+                  <th className={TH_L}>E-Mail</th>
+                  <th className={TH_L} style={{ width: 84 }}>Typ</th>
+                  <th className={`${TH_R} cursor-pointer`} style={{ width: 84 }} onClick={() => sortiere('rechnungen')}>Rechnungen{sortKey === 'rechnungen' ? (sortAuf ? ' ▲' : ' ▼') : ''}</th>
+                  <th className={`${TH_R} cursor-pointer`} style={{ width: 110 }} onClick={() => sortiere('offen')}>Offen (€){sortKey === 'offen' ? (sortAuf ? ' ▲' : ' ▼') : ''}</th>
+                  <th className={`${TH_L} cursor-pointer`} style={{ width: 84 }} onClick={() => sortiere('angelegt')}>Angelegt{sortKey === 'angelegt' ? (sortAuf ? ' ▲' : ' ▼') : ''}</th>
+                  <th className={TH_C} style={{ width: 62 }}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading && <tr><td colSpan={10} className="px-3 py-6 text-center">Lade Kunden …</td></tr>}
+                {!loading && gefiltert.length === 0 && (
+                  <tr><td colSpan={10} className="px-3 py-6 text-center">
+                    {kunden.length === 0 ? 'Noch keine Kunden. Lege den ersten an oder importiere Bestandskunden.' : 'Kein Kunde passt zu den Filtern.'}
+                  </td></tr>
+                )}
+                {gefiltert.map((k) => {
+                  const offen = rechnungenLadung === 'ok' ? offenGesamt(k) : null;
+                  const aktiv = k.id === aktivZeile;
+                  return (
+                    <tr key={k.id} data-kunde={k.id} onClick={() => setAktivZeile(k.id)} onDoubleClick={() => selectKunde(k)}
+                      style={{ background: aktiv ? '#fdeee5' : !k.is_active ? '#f6f6f6' : undefined, outline: aktiv ? '1.5px solid #f07832' : undefined, outlineOffset: -1.5, color: !k.is_active ? '#777' : undefined }}>
+                      <td className={TD_TEXT} style={{ maxWidth: 280 }} title={k.name}>{k.name}</td>
+                      <td className={TD_TEXT} style={{ maxWidth: 200 }} title={ortVon(k)}>{ortVon(k)}</td>
+                      <td className={TD_TEXT} style={{ maxWidth: 160 }}>{k.contact_person || ''}</td>
+                      <td className={TD_TEXT} style={{ maxWidth: 130 }}>{k.phone || ''}</td>
+                      <td className={TD_TEXT} style={{ maxWidth: 200 }} title={k.email || ''}>{k.email || ''}</td>
+                      <td className={TD_TEXT}>{k.kundentyp === 'privat' ? 'Privat' : 'Gewerblich'}</td>
+                      <td className={`${TD_TEXT} text-right tabular-nums`}>{rechnungenVon(k).length || ''}</td>
+                      <td className={`${TD_TEXT} text-right tabular-nums`} data-testid={rechnungenLadung !== 'ok' ? 'forderung-ladezustand' : undefined}>
+                        {offen == null ? (rechnungenLadung === 'laed' ? '…' : 'n. v.') : offen > 0 ? fmtEur(offen) : ''}
+                      </td>
+                      <td className={`${TD_TEXT} tabular-nums`}>{k.created_at ? fmtDate(k.created_at.slice(0, 10)) : ''}</td>
+                      <td className={`${TD_TEXT} text-center`}>{k.is_active ? '' : 'inaktiv'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* ─── Linke Spalte: Kundenliste ─── */}
-          <div className="md:col-span-1 space-y-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#86868b]" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Suchen (Name, Ort, Ansprechpartner)…"
-                className="w-full pl-9 pr-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
-              />
-            </div>
-            <div className="flex gap-2 text-xs">
-              <button onClick={() => setSortNeueste(false)} className={`px-2.5 py-1 rounded-lg ${!sortNeueste ? 'bg-[#e8590c] text-white' : 'bg-black/5 text-[#424245]'}`}>A–Z</button>
-              <button onClick={() => setSortNeueste(true)} className={`px-2.5 py-1 rounded-lg ${sortNeueste ? 'bg-[#e8590c] text-white' : 'bg-black/5 text-[#424245]'}`}>Neueste zuerst</button>
-              <span className="ml-auto self-center text-[#86868b]">{gefiltert.length} Kunde{gefiltert.length !== 1 ? 'n' : ''}</span>
-            </div>
-
-            <div className="bg-white border overflow-hidden" style={{ borderColor: WIN.rand }}>
-              {loading ? (
-                <p className="p-6 text-[#86868b] text-sm">Lade Kunden…</p>
-              ) : gefiltert.length === 0 ? (
-                <p className="p-6 text-[#86868b] text-sm">
-                  {kunden.length === 0
-                    ? 'Noch keine Kunden. Lege oben den ersten an – oder importiere Bestandskunden über Datenimport.'
-                    : 'Keine Kunden gefunden.'}
-                </p>
-              ) : (
-                <ul className="divide-y divide-black/5">
-                  {gefiltert.map((k) => {
-                    const offen = offenGesamt(k);
-                    const anzahl = rechnungenVon(k).length;
-                    const aktiv = k.id === selectedId;
-                    return (
-                      <li key={k.id}>
-                        <button
-                          onClick={() => selectKunde(k)}
-                          className={`w-full text-left px-4 py-3 transition-colors ${
-                            aktiv ? 'bg-[#e8590c]/10 border-l-4 border-[#e8590c]' : 'hover:bg-black/5 border-l-4 border-transparent'
-                          } ${!k.is_active ? 'opacity-50' : ''}`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-sm text-[#1d1d1f] truncate">{k.name}</span>
-                            {!k.is_active && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/10 text-[#86868b]">inaktiv</span>
-                            )}
-                          </div>
-                          <div className="flex items-center justify-between gap-2 mt-0.5">
-                            <span className="text-xs text-[#86868b] truncate">
-                              {[[k.zip, k.city].filter(Boolean).join(' '), k.land && k.land !== 'Deutschland' ? k.land : ''].filter(Boolean).join(', ') || '–'}
-                            </span>
-                            <span className="text-xs text-[#86868b] whitespace-nowrap">
-                              {anzahl} RE{rechnungenLadung !== 'ok' ? (
-                                <span data-testid="forderung-ladezustand"> · Offen: {rechnungenLadung === 'laed' ? '…' : 'nicht verfügbar'}</span>
-                              ) : offen > 0 && (
-                                <span className="text-[#e8590c] font-semibold"> · {fmtEur(offen)} € offen</span>
-                              )}
-                            </span>
-                          </div>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-3 py-1.5 border-t text-[12.5px] tabular-nums" style={{ background: '#e9ecef', borderColor: '#b8b8b8' }}>
+            <span>{gefiltert.length} von {kunden.length} Kunden</span>
+            <span>{invoices.length} Rechnungen im System</span>
+            <span className="ml-auto">Offen gesamt (Auswahl): {summeOffen == null ? (rechnungenLadung === 'laed' ? '…' : 'nicht verfügbar') : `${fmtEur(summeOffen)} €`}</span>
           </div>
+        </div>
 
+        <div className="space-y-6">
           {/* ─── Rechte Spalte: Detail / Bearbeiten ─── */}
-          <div className="md:col-span-2 space-y-6">
+          <div className="space-y-6">
             {(selected || neu) ? (
               <>
                 {/* Kundendaten-Formular */}
-                <div className="bg-[#f5f5f7] rounded-xl p-6 border border-blue-500/20 space-y-4">
+                <div className="border bg-white p-3 space-y-2" style={{ borderColor: '#b8b8b8' }}>
                   <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-[#1d1d1f]">
+                    <h2 className="text-[14px] font-bold">
                       {neu ? 'Neuen Kunden anlegen' : selected!.name}
                     </h2>
                     {selected && (
@@ -401,62 +446,62 @@ export default function KundenPage() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="md:col-span-2">
-                      <label className="block text-xs text-[#86868b] mb-1">Name / Firma *</label>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-x-3 gap-y-2">
+                    <div className="md:col-span-3">
+                      <label className="block text-[12px] mb-0.5">Name / Firma *</label>
                       <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} placeholder="Bauunternehmen Mustermann GmbH" />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">Ansprechpartner</label>
+                      <label className="block text-[12px] mb-0.5">Ansprechpartner</label>
                       <input value={form.contact_person} onChange={(e) => setForm({ ...form, contact_person: e.target.value })} className={inputCls} placeholder="Max Mustermann" />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">Telefon</label>
+                      <label className="block text-[12px] mb-0.5">Telefon</label>
                       <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputCls} placeholder="0123 456789" />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">E-Mail (für Rechnungsversand)</label>
+                      <label className="block text-[12px] mb-0.5">E-Mail (für Rechnungsversand)</label>
                       <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputCls} placeholder="buchhaltung@kunde.de" />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">Straße</label>
+                      <label className="block text-[12px] mb-0.5">Straße</label>
                       <input value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} className={inputCls} placeholder="Musterstraße 1" />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">PLZ</label>
+                      <label className="block text-[12px] mb-0.5">PLZ</label>
                       <input value={form.zip} onChange={(e) => setForm({ ...form, zip: e.target.value })} className={inputCls} placeholder="PLZ (z. B. 12345 oder L-1234)" />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">Ort</label>
+                      <label className="block text-[12px] mb-0.5">Ort</label>
                       <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className={inputCls} placeholder="Musterstadt" />
                     </div>
                     <LandAuswahl label="Land" value={form.land} onChange={(land) => setForm({ ...form, land })} className={inputCls} testId="kunde-land" />
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">DATEV-Kontonummer (Einzeldebitor, optional)</label>
+                      <label className="block text-[12px] mb-0.5">DATEV-Kontonummer (Einzeldebitor, optional)</label>
                       <input value={form.datev_konto} onChange={(e) => setForm({ ...form, datev_konto: e.target.value })} className={inputCls} placeholder="z. B. 10001 – sonst Sammelkonto" />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">Kundentyp</label>
+                      <label className="block text-[12px] mb-0.5">Kundentyp</label>
                       <select value={form.kundentyp} onChange={(e) => setForm({ ...form, kundentyp: e.target.value })} className={inputCls}>
                         <option value="gewerblich">Unternehmen / Gewerbe</option>
                         <option value="privat">Privatperson</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">USt-IdNr. / TVA-Nr. (optional, z. B. LU12345678)</label>
+                      <label className="block text-[12px] mb-0.5">USt-IdNr. / TVA-Nr. (optional, z. B. LU12345678)</label>
                       <input value={form.ust_id} onChange={(e) => setForm({ ...form, ust_id: e.target.value })} className={inputCls} placeholder="DE123456789" />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">Leitweg-ID (nur Behörden, optional)</label>
+                      <label className="block text-[12px] mb-0.5">Leitweg-ID (nur Behörden, optional)</label>
                       <input value={form.leitweg_id} onChange={(e) => setForm({ ...form, leitweg_id: e.target.value })} className={inputCls} placeholder="z. B. 04011000-12345-67" />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#86868b] mb-1">Bescheinigung USt 1 TG gültig bis (für § 13b)</label>
+                      <label className="block text-[12px] mb-0.5">Bescheinigung USt 1 TG gültig bis (für § 13b)</label>
                       <input type="date" value={form.bauleister_nachweis_bis} onChange={(e) => setForm({ ...form, bauleister_nachweis_bis: e.target.value })} className={inputCls} />
                     </div>
-                    <div className="md:col-span-2">
-                      <label className="block text-xs text-[#86868b] mb-1">Notizen</label>
-                      <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={inputCls + ' min-h-[60px]'} placeholder="z.B. zahlt immer schnell, Pönalen vereinbart…" />
+                    <div className="md:col-span-3">
+                      <label className="block text-[12px] mb-0.5">Notizen</label>
+                      <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={inputCls + ' h-auto min-h-[56px] py-1'} placeholder="z.B. zahlt immer schnell, Pönalen vereinbart…" />
                     </div>
                   </div>
 
@@ -464,13 +509,13 @@ export default function KundenPage() {
                     <button
                       onClick={speichern}
                       disabled={saving}
-                      className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-50 py-2.5 font-bold text-white transition-colors"
+                      className={`${KNOPF_HAUPT} flex items-center justify-center gap-2`} style={{ background: '#d9622b' }}
                     >
                       <Save className="h-4 w-4" /> {saving ? 'Speichert…' : neu ? 'Kunde anlegen' : 'Änderungen speichern'}
                     </button>
                     <button
                       onClick={() => { setNeu(false); setSelectedId(null); }}
-                      className="flex items-center gap-2 rounded-xl bg-black/10 hover:bg-black/20 px-4 py-2.5 text-sm font-semibold text-[#1d1d1f] transition-colors"
+                      className={`${KNOPF} flex items-center gap-2`}
                     >
                       <X className="h-4 w-4" /> Abbrechen
                     </button>
@@ -600,12 +645,7 @@ export default function KundenPage() {
                   );
                 })()}
               </>
-            ) : (
-              <div className="bg-[#f5f5f7] rounded-xl border border-blue-500/20 p-12 text-center text-[#86868b] text-sm">
-                <Users className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                Wähle links einen Kunden aus – oder lege oben rechts einen neuen an.
-              </div>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
