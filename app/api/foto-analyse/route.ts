@@ -52,7 +52,7 @@ Antworte AUSSCHLIESSLICH als JSON-Objekt mit genau diesen Feldern:
   "werbeanlagen": <true/false — Werbeanlage/Schild an der Fassade?>,
   "durchfahrt": <true/false — Durchfahrt oder Durchgang im Gebäude sichtbar?>,
   "zusammenfassung": "<2-3 Sätze: Fassade, Zustand, Besonderheiten>",
-  "hinweise": "<kurze Stichpunkte, je einer pro Zeile. NUR Dinge, die auf dem Foto direkt zu sehen sind. Sonst leerer String>"
+  "hinweise": ["<kurzer Stichpunkt – NUR Dinge, die auf dem Foto direkt zu sehen sind>"]
 }
 
 Regeln: Nur erkennbare Dinge eintragen, im Zweifel null bzw. leere Liste. Keine Maße schätzen. Hinweise: keine Empfehlungen, keine Vermutungen und keine Aussagen über Dinge, die "nicht vorhanden" oder "nicht zu sehen" sind (ein Foto zeigt nur eine Seite). Die Fassadenart (z. B. WDVS) nur nennen, wenn sie eindeutig erkennbar ist. Kein Text außerhalb des JSON.`;
@@ -190,6 +190,9 @@ export async function GET(req: NextRequest) {
       structured = { zusammenfassung: raw, hinweise: '', hindernisse: [] };
     }
 
+    if (Array.isArray(structured.hinweise)) {
+      structured.hinweise = structured.hinweise.filter((h: unknown) => typeof h === 'string').join('\n');
+    }
     if (typeof structured.hinweise === 'string' && structured.hinweise.trim()) {
       structured.hinweise = bereinigeHinweise(structured.hinweise).text;
     }

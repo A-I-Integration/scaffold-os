@@ -135,6 +135,9 @@ export function pruefeUndFiltere(structured: Record<string, any>, ocrText: strin
       structured.hoehe_geschaetzt = schaetzung;
     }
   }
+  if (Array.isArray(structured.hinweise)) {
+    structured.hinweise = structured.hinweise.filter((h: unknown) => typeof h === 'string').join('\n');
+  }
   if (typeof structured.hinweise === 'string' && structured.hinweise.trim()) {
     const r = bereinigeHinweise(structured.hinweise);
     structured.hinweise = r.text;
