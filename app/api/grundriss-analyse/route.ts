@@ -147,7 +147,7 @@ STRENGE REGELN:
 3. laenge/breite = Gesamt-Außenmaß ("Hausmaß"/"Außenmaß" oder äußerste Bemaßungskette). Innenraum-Maße (Zimmer, Wände) NIEMALS.
 4. Bei mehreren Geschoss-Plänen mit gleichem Außenmaß: einmal übernehmen, Geschosse zählen.
 5. Nichts erfinden: Garage/Erker/Dachform nur wenn eingezeichnet oder beschriftet. Im Zweifel null bzw. leere Liste.
-6. HINWEISE: Nur Tatsachen aus dem Plan (Beschriftung, Bemaßung, eingezeichnete Elemente). Keine Vermutungen, keine Empfehlungen, keine Aussagen über Geschosse oder Räume, die der Plan nicht zeigt, keine Aussagen über Dinge, die "nicht vorhanden" oder "nicht eingezeichnet" sind. Im Zweifel leerer String.
+6. HINWEISE: Nur Tatsachen aus dem Plan (Beschriftung, Bemaßung, eingezeichnete Elemente). Keine Vermutungen, keine Empfehlungen, keine Aussagen über Geschosse oder Räume, die der Plan nicht zeigt, keine Aussagen über Dinge, die "nicht vorhanden" oder "nicht eingezeichnet" sind. Positionsangaben (z. B. an welcher Seite ein Eingang liegt) nur, wenn sie im Plan beschriftet sind. Raumnamen nur, wenn sie für die Gerüstplanung eine Rolle spielen, sonst weglassen. Im Zweifel leerer String.
 7. Kein Text außerhalb des JSON.${ocrText ? `\n\nEXTRAHIERTER PLAN-TEXT (OCR):${ocrText}` : ''}`;
 
     const content: any[] = [{ type: 'text', text: prompt }];

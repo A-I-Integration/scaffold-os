@@ -202,7 +202,7 @@ export async function versucheLokalenBildText(imageBuffer: Buffer): Promise<stri
  * belegen; ebenso Aussagen über nicht dargestellte Geschosse. Solche Sätze werden entfernt.
  */
 export function bereinigeHinweise(text: string): { text: string; verworfen: string[] } {
-  const teile = text.split(/\n|[.;](?=\s|,|$)[,\s]*/).map((t) => t.trim()).filter(Boolean);
+  const teile = text.split(/\n|[.;](?=\s|,|$)[,\s]*|,(?=[A-ZÄÖÜ])/).map((t) => t.trim()).filter(Boolean);
   const behalten: string[] = [];
   const verworfen: string[] = [];
   for (const t of teile) {

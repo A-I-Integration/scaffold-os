@@ -7,6 +7,11 @@ describe('bereinigeHinweise', () => {
     expect(r.text).toBe('Gerüst für Satteldach mit Traufhöhe 6,50 m\nGarage im Erdgeschoss')
     expect(r.verworfen).toHaveLength(2)
   })
+  it('trennt Kommalisten ohne Leerzeichen und prüft jeden Eintrag einzeln', () => {
+    const r = bereinigeHinweise('Garage im Erdgeschoss eingezeichnet,Keine Gauben vorhanden,Satteldach 9,20 m')
+    expect(r.text).toBe('Garage im Erdgeschoss eingezeichnet\nSatteldach 9,20 m')
+    expect(r.verworfen).toEqual(['Keine Gauben vorhanden'])
+  })
   it('leerer Text bleibt leer', () => {
     expect(bereinigeHinweise('').text).toBe('')
   })
