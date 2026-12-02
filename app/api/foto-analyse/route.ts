@@ -3,6 +3,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { uuid } from '@/lib/validation';
+import { kiText } from '@/lib/ki-antwort'
 
 // ============================================================
 // SCAFFOLD OS – KI-Foto-Analyse (Phase 66: QUEUE-BASED)
@@ -176,7 +177,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Post-Processing — identisch zur früheren synchronen Route.
-    const raw = (job.result?.text || '').trim();
+    const raw = kiText(job.result?.text).trim();
     if (!raw) {
       return NextResponse.json({ success: false, error: 'KI hat keine Antwort geliefert' }, { status: 502 });
     }

@@ -4,6 +4,7 @@ import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch';
 import { createClient } from '@/lib/supabase/server';
 import { deterministicFromText, escapeRegExp, pruefeUndFiltere, versucheDirektenPdfText } from '@/lib/grundriss-parsing';
 import { serverErrorResponse } from '@/lib/auth';
+import { kiText } from '@/lib/ki-antwort'
 
 // ─── POST: KI-Grundriss-Analyse ───
 // Nimmt eine sessionId, holt die hochgeladenen Grundrisse aus
@@ -177,7 +178,7 @@ STRENGE REGELN:
     }
 
     const kiJson = await kiRes.json();
-    const raw = kiJson.choices?.[0]?.message?.content?.trim();
+    const raw = kiText(kiJson.choices?.[0]?.message?.content).trim();
     if (!raw) {
       return NextResponse.json({ success: false, error: 'KI hat keine Antwort geliefert' }, { status: 502 });
     }
