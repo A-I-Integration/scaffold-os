@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, Users, Ruler, Sparkles, Box, FileText, FolderOpen, Handshake, CreditCard, Euro, Mail, CalendarClock,
   Truck, Route, Timer, Navigation, ClipboardList, Warehouse, TrendingUp, BookOpen, KeyRound, Settings, Database,
-  Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2,
+  Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2, BookOpenCheck,
 } from 'lucide-react'
 
 // ============================================================
@@ -93,6 +93,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/lager', label: 'Lager', icon: Warehouse, roles: ['admin', 'disponent', 'bauleiter', 'lager'] },
       { href: '/gestell-simulator', label: 'Gestell-Waage (Test)', icon: Scale, roles: ['admin', 'disponent', 'lager'] },
       { href: '/prognose', label: 'Prognose', icon: TrendingUp, roles: ['admin', 'disponent', 'lager'] },
+      { href: '/buchhaltung', label: 'Buchhaltung', icon: BookOpenCheck, roles: BUERO, stichwoerter: 'buchungen konten journal saldenliste kontenplan soll haben storno' },
       { href: '/fahrzeuge', label: 'Prüfungen & Fristen', icon: Truck, roles: BUERO },
       { href: '/datenimport', label: 'Datenimport', icon: Upload, roles: BUERO },
       { href: '/datenpflege', label: 'Datenpflege', icon: Database, roles: ['admin'] },
