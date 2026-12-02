@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import MassenTabelle from '@/components/fachtabelle/MassenTabelle'
 import { LEERER_KOPF, leereZeile, normalisiere, zeilenAusAbschnitten, type Massenermittlung } from '@/lib/massenermittlung'
+import { erzeugeMassenermittlungPdf } from '@/lib/massenermittlung-pdf'
 import { FELD, KNOPF, KNOPF_WARN, LABEL, Feldgruppe, Seitenkopf } from '@/components/fachtabelle/dicht'
 
 const SCHLUESSEL = 'scaffold_massenermittlung'
@@ -33,6 +34,11 @@ export default function MassenermittlungSeite() {
     } catch { window.alert('Die Abschnitte aus dem Aufmaß konnten nicht gelesen werden.') }
   }
 
+  const alsPdf = () => {
+    if (!me.zeilen.some((z) => z.typ === 'POS')) { window.alert('Keine Positionszeilen vorhanden.'); return }
+    erzeugeMassenermittlungPdf({ me }).save(`Massenermittlung_${new Date().toISOString().slice(0, 10)}.pdf`)
+  }
+
   return (
     <div className="p-3 flex flex-col gap-2">
       <Seitenkopf titel="Massenermittlung" hinweis="Strg+Enter neue Zeile · Strg+T Teilkopf · Strg+D duplizieren · Strg+Entf löschen · Enter/Pfeile bewegen" />
@@ -43,6 +49,7 @@ export default function MassenermittlungSeite() {
         <label className={LABEL}>Mietende vorläufig<input type="date" className={`${FELD} w-[130px]`} value={k.mieteEndeVorlaeufig} onChange={(e) => setKopf({ mieteEndeVorlaeufig: e.target.value })} /></label>
         <label className={LABEL}>Mietende endgültig<input type="date" className={`${FELD} w-[130px]`} value={k.mieteEndeEndgueltig} onChange={(e) => setKopf({ mieteEndeEndgueltig: e.target.value })} /></label>
         <span className="ml-auto flex gap-2">
+          <button type="button" className={KNOPF} onClick={alsPdf}>PDF</button>
           <button type="button" className={KNOPF} onClick={ausAufmass}>Abschnitte aus Aufmaß übernehmen</button>
           <button type="button" className={KNOPF} onClick={() => setMe({ ...me, zeilen: [...me.zeilen, leereZeile('TK'), leereZeile('POS')] })}>Teilkopf anfügen</button>
           <button type="button" className={KNOPF_WARN} onClick={() => { if (window.confirm('Alle Zeilen dieser Massenermittlung löschen?')) setMe({ ...me, zeilen: [] }) }}>Leeren</button>
