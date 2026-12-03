@@ -325,8 +325,9 @@ export default function TourenInhalt() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-white text-[#1d1d1f] flex items-center justify-center">
+      <div className="min-h-screen bg-white text-[#1d1d1f] flex flex-col items-center justify-center gap-3" data-testid="dispo-touren-laedt">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#e8590c]"></div>
+        <p className="text-sm text-[#6e6e73]">Touren und Baustellen werden geladen …</p>
       </div>
     );
   }

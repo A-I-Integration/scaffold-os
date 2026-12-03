@@ -263,8 +263,9 @@ function PlanungContent() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center gap-3">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+        <p className="text-sm text-gray-500">Mitarbeiter und Abwesenheiten werden geladen …</p>
       </div>
     );
   }
@@ -282,7 +283,6 @@ function PlanungContent() {
             <div className="flex gap-2">
               <button onClick={() => { setShowAddTour(true); setFormError(null); }} className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-xl hover:bg-green-700">+ Tour</button>
               <button onClick={() => { setShowAddAbsence(true); setFormError(null); }} className="px-4 py-2 bg-yellow-600 text-[#1d1d1f] text-sm font-medium rounded-xl hover:bg-yellow-700">+ Abwesenheit</button>
-              <button onClick={() => { setShowUmdispo(true); setUmdispoResult(null); setUmdispoError(null); }} className="px-4 py-2 bg-purple-600 text-white text-sm font-medium rounded-xl hover:bg-purple-700">🔮 KI-Umdisposition</button>
             </div>
           </div>
         </div>
