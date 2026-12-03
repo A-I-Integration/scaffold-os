@@ -24,13 +24,23 @@ const zahl = (t: string) => { const n = Number(t.replace(/\./g, '').replace(',',
 const feld = 'border rounded-lg px-2 py-1.5 bg-white text-sm';
 const heute = () => new Date().toISOString().slice(0, 10);
 
-export default function MaterialverkaufTab() {
+/** Einbettung in die Kundenakte: genau ein Verkauf (oder ein neuer für diesen Kunden), ohne Verkaufshistorie. */
+export interface Einbettung {
+  verkaufId: string | null
+  kunde: { id: string; name: string; adresse: string; ansprech?: string | null }
+  /** Nach Speichern/Abrechnen mit der Verkaufs-ID, nach Verwerfen mit null. */
+  onGeaendert?: (verkaufId: string | null) => void
+}
+
+export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbettung } = {}) {
   const [liste, setListe] = useState<Verkauf[]>([]);
   const [artikel, setArtikel] = useState<Artikel[]>([]);
   const [kunden, setKunden] = useState<Kunde[]>([]);
   const [orte, setOrte] = useState<Ort[]>([]);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [laedt, setLaedt] = useState(false);
+  const [bereit, setBereit] = useState(false);
+  const [gestartet, setGestartet] = useState(false);
   const [offen, setOffen] = useState<string | 'neu' | null>(null);
 
   // Formular
@@ -65,6 +75,7 @@ export default function MaterialverkaufTab() {
     if (a.success) setArtikel(a.items);
     if (k.success) setKunden(k.kunden);
     if (o.success) setOrte(o.orte.filter((x: Ort) => ['standort', 'lagerbereich', 'lagerplatz'].includes(x.typ)));
+    setBereit(true);
   }, []);
   useEffect(() => { void laden(); }, [laden]);
 
@@ -79,6 +90,19 @@ export default function MaterialverkaufTab() {
     setBemerkung(v.bemerkung ?? ''); setZeilen(v.positions.map((p) => ({ inventory_id: p.inventory_id, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge), preis: String(p.einzelpreis).replace('.', ',') })));
     setSuche(''); setBestaetigen(false); setNeuerKunde(false); setOffen(v.id); setMeldung(null);
   };
+
+  // Eingebettet: den gewünschten Verkauf öffnen (oder einen neuen für den Kunden anlegen), sobald Artikel, Orte und Verkäufe geladen sind.
+  useEffect(() => {
+    if (!einbettung || !bereit || gestartet) return;
+    setGestartet(true);
+    const v = einbettung.verkaufId ? liste.find((x) => x.id === einbettung.verkaufId) : undefined;
+    if (v) { oeffnen(v); return; }
+    neu();
+    if (einbettung.verkaufId) { setMeldung({ ok: false, text: 'Dieser Materialverkauf wurde nicht gefunden.' }); return; }
+    const k = einbettung.kunde;
+    setKundeId(k.id); setKundeName(k.name); setKundeAdresse(k.adresse); setAnsprech(k.ansprech ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [einbettung, bereit, gestartet, liste]);
 
   const gewaehlt = (kid: string) => {
     setKundeId(kid);
@@ -116,7 +140,7 @@ export default function MaterialverkaufTab() {
   const speichern = async (): Promise<string | null> => {
     const { j } = await post(koerper());
     if (!j.success) { setMeldung({ ok: false, text: j.error || 'Das Speichern hat nicht geklappt.' }); return null; }
-    setId(j.verkauf.id); setNummer(j.verkauf.nummer); await laden(); return j.verkauf.id as string;
+    setId(j.verkauf.id); setNummer(j.verkauf.nummer); await laden(); einbettung?.onGeaendert?.(j.verkauf.id as string); return j.verkauf.id as string;
   };
   const nurSpeichern = async () => { setLaedt(true); try { if (await speichern()) setMeldung({ ok: true, text: 'Entwurf gespeichert. Es wurde nichts aus dem Lager gebucht.' }); } finally { setLaedt(false); } };
   const abrechnen = async () => {
@@ -129,6 +153,7 @@ export default function MaterialverkaufTab() {
       setStatus('abgerechnet'); setRechnungNr(j.rechnung?.invoice_number ?? null);
       setMeldung({ ok: !j.warnung, text: j.warnung || `Rechnung ${j.rechnung?.invoice_number ?? ''} erstellt, Material aus dem Lager ausgebucht.` });
       await laden();
+      einbettung?.onGeaendert?.(vid);
     } finally { setLaedt(false); }
   };
   const verwerfen = async () => {
@@ -137,7 +162,7 @@ export default function MaterialverkaufTab() {
     try {
       const { j } = await post({ aktion: 'verwerfen', id });
       if (!j.success) { setMeldung({ ok: false, text: j.error || 'Verwerfen nicht möglich.' }); return; }
-      setOffen(null); setMeldung({ ok: true, text: 'Entwurf verworfen.' }); await laden();
+      setOffen(null); setMeldung({ ok: true, text: 'Entwurf verworfen.' }); await laden(); einbettung?.onGeaendert?.(null);
     } finally { setLaedt(false); }
   };
 
@@ -145,11 +170,11 @@ export default function MaterialverkaufTab() {
 
   return (
     <div className="space-y-4" data-testid="materialverkauf">
-      <div className="flex flex-wrap items-center gap-3">
+      {!einbettung && <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-lg font-semibold text-gray-900">Materialverkauf</h2>
         <button type="button" onClick={neu} className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-sm" data-testid="mv-neu">Neuer Materialverkauf</button>
         <p className="text-sm text-gray-500">Material verkaufen, Rechnung schreiben und den Lagerbestand automatisch ausbuchen. Angebot, Lieferschein und E-Mail folgen.</p>
-      </div>
+      </div>}
       {meldung && <p role="status" className={`text-sm rounded-lg p-3 ${meldung.ok ? 'bg-green-50 text-green-900' : 'bg-amber-50 text-amber-900'}`} data-testid="mv-meldung">{meldung.text}</p>}
 
       {offen && (
@@ -157,18 +182,18 @@ export default function MaterialverkaufTab() {
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-semibold">{nummer || 'Neuer Materialverkauf'}</h3>
             <span className={`text-xs px-2 py-0.5 rounded-full ${status === 'abgerechnet' ? 'bg-green-100 text-green-900' : 'bg-gray-100 text-gray-700'}`}>{status === 'abgerechnet' ? `Abgerechnet · Rechnung ${rechnungNr ?? ''}` : status === 'abrechnung' ? 'Wird abgerechnet' : 'Entwurf'}</span>
-            <button type="button" className="ml-auto text-sm underline" onClick={() => setOffen(null)}>Schließen</button>
+            {!einbettung && <button type="button" className="ml-auto text-sm underline" onClick={() => setOffen(null)}>Schließen</button>}
           </div>
 
           <div className="grid md:grid-cols-2 gap-3">
             <div className="space-y-2">
               <label className="block text-xs font-semibold uppercase tracking-wide text-gray-600">Kunde</label>
               <div className="flex gap-2">
-                <select className={`${feld} flex-1`} disabled={gesperrt} value={kundeId} onChange={(e) => gewaehlt(e.target.value)} aria-label="Kunde wählen">
+                <select className={`${feld} flex-1`} disabled={gesperrt || !!einbettung} value={kundeId} onChange={(e) => gewaehlt(e.target.value)} aria-label="Kunde wählen">
                   <option value="">{kundeName && !kundeId ? kundeName : 'Kunde wählen …'}</option>
                   {kunden.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
                 </select>
-                {!gesperrt && <button type="button" className="px-2 py-1.5 rounded-lg border text-sm" onClick={() => setNeuerKunde((x) => !x)}>Neuer Kunde</button>}
+                {!gesperrt && !einbettung && <button type="button" className="px-2 py-1.5 rounded-lg border text-sm" onClick={() => setNeuerKunde((x) => !x)}>Neuer Kunde</button>}
               </div>
               {neuerKunde && (
                 <div className="rounded-lg border p-3 grid grid-cols-2 gap-2 bg-gray-50" data-testid="mv-neuer-kunde">
@@ -249,7 +274,7 @@ export default function MaterialverkaufTab() {
         </section>
       )}
 
-      <section className="bg-white border rounded-2xl p-4" aria-label="Verkäufe">
+      {!einbettung && <section className="bg-white border rounded-2xl p-4" aria-label="Verkäufe">
         <h3 className="font-semibold mb-2">Verkaufshistorie</h3>
         {liste.length === 0 ? <p className="text-sm text-gray-500">Noch keine Materialverkäufe.</p> : (
           <table className="w-full text-sm">
@@ -265,7 +290,7 @@ export default function MaterialverkaufTab() {
             </tbody>
           </table>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

@@ -12,7 +12,8 @@
 //                         automatische rote Kennzeichnung bei Zahlungsverzug
 // ============================================================
 
-import KundenMaterialverkaeufe from '@/components/kunden/KundenMaterialverkaeufe'
+import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab'
+import MaterialAngebotPanel from '@/components/kunden/MaterialAngebotPanel'
 import LandAuswahl from '@/components/LandAuswahl';
 import { kundenAnschrift } from '@/lib/land';
 import AngebotRueckmeldungHinweis from '@/components/AngebotRueckmeldungHinweis'
@@ -69,6 +70,13 @@ import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung'
 import AnhangDialog from '@/components/rechnung/AnhangDialog'
 import { ladeXrechnung } from '@/lib/xrechnung-download'
 import { fetchMitSchluessel } from '@/lib/idempotenz-client'
+
+interface KundenVerkauf {
+  id: string; nummer: string; status: 'entwurf' | 'abrechnung' | 'abgerechnet'; customer_id: string | null; customer_name: string; customer_address: string | null
+  ansprechpartner: string | null; verkaufsdatum: string; tax_rate: number | string; bemerkung: string | null; brutto: number | string
+  invoice_id: string | null; invoice_number: string | null; positions: import('@/lib/materialverkauf').VerkaufPosition[] | null
+}
+const VERKAUF_STATUS: Record<KundenVerkauf['status'], string> = { entwurf: 'Entwurf', abrechnung: 'Wird abgerechnet', abgerechnet: 'Abgerechnet' }
 
 interface Kunde {
   id: string
@@ -156,16 +164,18 @@ const fmtTimestamp = (d: string | null) => (d ? new Date(d).toLocaleDateString('
 
 const LEER_POSITION = { bezeichnung: '', menge: '1', einheit: 'Stk.', einzelpreis: '' }
 // Der Reiter heißt jetzt „Faktura“ (Schlüssel bleibt 'rechnungen', damit alte Links ?tab=rechnungen weiter funktionieren).
-const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'verkaeufe'] as const
+const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'mverkauf'] as const
 type Tab = typeof TABS[number]
 // Zwei Ebenen: Kunde (Übersicht aller Baustellen, Stammdaten, alle Rechnungen/Mails) und Baustelle (alles zu genau diesem Projekt)
 // Alle Reiter gibt es auch auf Kundenebene: Reiter, die zu genau einer Baustelle gehören (Leistungsverzeichnis, Mappe, Zeiten), fragen dort die Baustelle ab.
 const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'emails']
 // Materialkunden haben keine Projekte: statt Baustellen gibt es Materialverkäufe, Rechnungen (mit Zahlungen) und E-Mails.
-const MATERIAL_TABS: Tab[] = ['verkaeufe', 'kunde', 'rechnungen', 'emails']
+const MATERIAL_TABS: Tab[] = ['baustellen', 'kunde', 'rechnungen', 'emails']
+// Ebene eines einzelnen Materialverkaufs (wie die Baustelle): Verkauf bearbeiten, Angebot, Rechnung samt Abwicklung.
+const VERKAUF_TABS: Tab[] = ['mverkauf', 'angebote', 'rechnungen']
 const BAUSTELLEN_TABS: Tab[] = ['kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails']
 const TAB_LABEL: Record<Tab, string> = {
-  verkaeufe: 'Materialverkäufe', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', lv: 'Leistungsverzeichnis', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails',
+  mverkauf: 'Materialverkauf', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', lv: 'Leistungsverzeichnis', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails',
 }
 
 // Gleicher Namensabgleich wie auf der Kunden-Übersicht (app/kunden/page.tsx):
@@ -184,6 +194,18 @@ export default function KundenDetailPage() {
     return t && TABS.includes(t) ? t : baustelleParam ? 'aufmass' : 'baustellen'
   })
   const [kunde, setKunde] = useState<Kunde | null>(null)
+  // Materialverkäufe dieses Kunden (erscheinen in der Liste neben den Baustellen); ?verkauf=ID öffnet einen davon, ?verkauf=neu legt einen an
+  const verkaufParam = searchParams.get('verkauf')
+  const [verkaeufe, setVerkaeufe] = useState<KundenVerkauf[]>([])
+  const [verkaeufeGeladen, setVerkaeufeGeladen] = useState(false)
+  const [verkaufTick, setVerkaufTick] = useState(0)
+  const [artFilter, setArtFilter] = useState<'alle' | 'bau' | 'verkauf'>('alle')
+  useEffect(() => {
+    if (!id) return
+    let aktiv = true
+    fetch(`/api/materialverkauf?kunde=${id}`).then((r) => r.json()).then((j) => { if (aktiv) { if (j.success) setVerkaeufe(j.verkaeufe); setVerkaeufeGeladen(true) } }).catch(() => { if (aktiv) setVerkaeufeGeladen(true) })
+    return () => { aktiv = false }
+  }, [id, verkaufTick])
   const [projects, setProjects] = useState<Project[]>([])
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [opens, setOpens] = useState<Record<string, { anzahl: number; zuletzt: string }>>({})
@@ -264,8 +286,9 @@ export default function KundenDetailPage() {
   const [mergeLaeuft, setMergeLaeuft] = useState(false)
   const [alleKundenFehler, setAlleKundenFehler] = useState(false)
 
-  const ladeDaten = useCallback(async () => {
-    setLoading(true)
+  // leise = im Hintergrund nachladen, ohne die ganze Akte auf „Lädt“ zu schalten (z. B. nach dem Abrechnen eines Materialverkaufs)
+  const ladeDaten = useCallback(async (leise: boolean = false) => {
+    if (!leise) setLoading(true)
     setRechnungsLadung('laed')
     try {
       const [kRes, pRes, iRes] = await Promise.all([
@@ -885,9 +908,15 @@ export default function KundenDetailPage() {
   const freigaben = useFreigabeStatus(projects.map((p) => p.id))
   const projektSicht = baustelle ? [baustelle] : projects
   const kundenart = kunde?.kundenart || 'bau'
-  const kundenTabs: Tab[] = kundenart === 'material' ? MATERIAL_TABS : kundenart === 'beides' ? ['baustellen', 'verkaeufe', ...KUNDEN_TABS.slice(1)] : KUNDEN_TABS
-  const aktiveTabs = baustelle ? BAUSTELLEN_TABS : kundenTabs
-  const tabAktiv: Tab = aktiveTabs.includes(tab) ? tab : (baustelle ? 'aufmass' : aktiveTabs[0])
+  const kundenTabs: Tab[] = kundenart === 'material' ? MATERIAL_TABS : KUNDEN_TABS
+  const verkauf = verkaufParam && verkaufParam !== 'neu' ? verkaeufe.find((v) => v.id === verkaufParam) : undefined
+  const imVerkauf = !baustelle && !!verkaufParam
+  const aktiveTabs = baustelle ? BAUSTELLEN_TABS : imVerkauf ? VERKAUF_TABS : kundenTabs
+  const tabAktiv: Tab = aktiveTabs.includes(tab) ? tab : (baustelle ? 'aufmass' : imVerkauf ? 'mverkauf' : aktiveTabs[0])
+  const waehleVerkauf = (vid: string | null, ziel?: Tab) => {
+    setTab(vid ? (ziel ?? 'mverkauf') : 'baustellen')
+    router.push(vid ? `/kunden/${id}?verkauf=${vid}` : `/kunden/${id}`)
+  }
   const waehleBaustelle = (pid: string | null, ziel?: Tab) => {
     setTab(pid ? (ziel ?? 'aufmass') : 'baustellen')
     router.push(pid ? `/kunden/${id}?baustelle=${pid}` : `/kunden/${id}`)
@@ -903,14 +932,14 @@ export default function KundenDetailPage() {
       )}
     </div>
   )
-  const sichtInvoices = baustelle ? kundenInvoices.filter((i) => i.project_id === baustelle.id) : kundenInvoices
+  const sichtInvoices = baustelle ? kundenInvoices.filter((i) => i.project_id === baustelle.id) : imVerkauf ? kundenInvoices.filter((i) => !!verkauf?.invoice_id && i.id === verkauf.invoice_id) : kundenInvoices
   const sichtRechnungsNr = new Set(sichtInvoices.map((i) => i.invoice_number).filter(Boolean))
   const sichtEmails = baustelle
     ? alleEmails.filter((m) => m.project_id === baustelle.id || (!!m.invoice_number && sichtRechnungsNr.has(m.invoice_number)))
     : alleEmails
   // Belege der Baustelle für die Forderung: inkl. aller Gutschriften, die sich auf ihre Rechnungen beziehen (auch ohne Baustelle)
-  const sichtBelege = baustelle ? mitBezugsGutschriften(sichtInvoices, kundenInvoices) : kundenInvoices
-  const forderungSicht = baustelle ? berechneForderung(sichtBelege as never[]) : forderungKunde
+  const sichtBelege = baustelle || imVerkauf ? mitBezugsGutschriften(sichtInvoices, kundenInvoices) : kundenInvoices
+  const forderungSicht = baustelle || imVerkauf ? berechneForderung(sichtBelege as never[]) : forderungKunde
   const sichtOffene = sichtInvoices.filter((i) => i.invoice_type !== 'gutschrift' && (forderungSicht.je.get(String(i.id)) ?? 0) > 0)
   // Faktura: aufklappbare Themenbereiche (mehrere gleichzeitig offen). Besuchte Bereiche bleiben im Hintergrund erhalten, damit z. B. ein angefangenes Formular beim Zuklappen nicht verloren geht.
   const [offeneThemen, setOffeneThemen] = useState<string[]>(['uebersicht'])
@@ -934,8 +963,8 @@ export default function KundenDetailPage() {
   }
   const entwurfBearbeiten = (entwurfId: string) => { setEntwurfOffen(entwurfId); themaOeffnen('rechnungen') }
   const rechnungenUmfang = useMemo(
-    () => (kunde ? { kundeId: id, kundeName: kunde.name, kundeAdresse: kundenAnschrift(kunde), projektIds: projects.map((p) => p.id), projektId: baustelle?.id ?? null } : undefined),
-    [kunde, id, projects, baustelle?.id],
+    () => (kunde ? { kundeId: id, kundeName: kunde.name, kundeAdresse: kundenAnschrift(kunde), projektIds: projects.map((p) => p.id), projektId: baustelle?.id ?? null, ...(imVerkauf ? { rechnungIds: verkauf?.invoice_id ? [verkauf.invoice_id] : [], ohneNeu: true } : {}) } : undefined),
+    [kunde, id, projects, baustelle?.id, imVerkauf, verkauf?.invoice_id],
   )
   // Schnellstart aus der Übersicht: alles öffnet sich hier im Kundenordner, nichts führt auf eine andere Seite.
   const starteSchnell = (art: 'rechnung' | 'abschlag' | 'schluss' | 'gutschrift') => {
@@ -970,12 +999,12 @@ export default function KundenDetailPage() {
       {/* ─── Kopf ─── */}
       <div className="sticky top-0 z-30">
         <div className="flex items-center gap-3 px-3 h-9 text-white" style={{ background: '#171b20' }}>
-          <button onClick={() => (baustelle ? waehleBaustelle(null) : router.push('/kunden'))} className="p-1 rounded hover:bg-white/20" title="Zurück"><ArrowLeft className="h-4 w-4" /></button>
+          <button onClick={() => (baustelle ? waehleBaustelle(null) : imVerkauf ? waehleVerkauf(null) : router.push('/kunden'))} className="p-1 rounded hover:bg-white/20" title="Zurück"><ArrowLeft className="h-4 w-4" /></button>
           <div className="flex-1 min-w-0 flex items-baseline gap-3">
-            <h1 className="text-[14px] font-bold truncate">{baustelle ? (baustelle.name || 'Unbenannte Baustelle') : kunde.name}</h1>
+            <h1 className="text-[14px] font-bold truncate">{baustelle ? (baustelle.name || 'Unbenannte Baustelle') : imVerkauf ? (verkauf ? `Materialverkauf ${verkauf.nummer}` : 'Neuer Materialverkauf') : kunde.name}</h1>
             {baustelle && freigaben[baustelle.id] && <span className="bg-white rounded"><FreigabeBadge status={freigaben[baustelle.id]} /></span>}
             <span className="text-xs opacity-80 truncate">
-              {baustelle ? `Kunde: ${kunde.name}${baustelle.adresse ? ` · ${baustelle.adresse}` : ''}` : [kunde.street, [kunde.zip, kunde.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')}
+              {imVerkauf ? `Kunde: ${kunde.name}` : baustelle ? `Kunde: ${kunde.name}${baustelle.adresse ? ` · ${baustelle.adresse}` : ''}` : [kunde.street, [kunde.zip, kunde.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')}
             </span>
           </div>
           {rechnungsLadung !== 'ok' && (
@@ -996,7 +1025,7 @@ export default function KundenDetailPage() {
         </div>
         {/* ─── Reiter ─── */}
         <DokumentReiter
-          reiter={aktiveTabs.map((t) => ({ key: t, label: TAB_LABEL[t] + (t === 'rechnungen' && sichtOffeneSumme > 0 ? ` (${sichtOffene.length})` : '') }))}
+          reiter={aktiveTabs.map((t) => ({ key: t, label: (t === 'baustellen' && !baustelle && !imVerkauf ? (kundenart === 'material' ? 'Materialverkäufe' : verkaeufe.length > 0 ? 'Baustellen & Materialverkäufe' : TAB_LABEL[t]) : TAB_LABEL[t]) + (t === 'rechnungen' && sichtOffeneSumme > 0 ? ` (${sichtOffene.length})` : '') }))}
           aktiv={tabAktiv}
           onWahl={(k) => setTab(k as Tab)}
         />
@@ -1005,12 +1034,18 @@ export default function KundenDetailPage() {
       <div className="flex-1 bg-white border-x border-b mx-0 px-4 sm:px-5 py-4" style={{ borderColor: WIN.rand }}>
 
         {/* ═══════════ TAB: KUNDE ═══════════ */}
-        {tabAktiv === 'verkaeufe' && <KundenMaterialverkaeufe customerId={kunde.id} />}
-        {tabAktiv === 'baustellen' && (
+        {tabAktiv === 'baustellen' && (() => {
+          const zelle = 'px-2 py-1.5 border'
+          const zeigeBau = (kunde.kundenart || 'bau') !== 'material' || projects.length > 0
+          const sichtbareProjekte = artFilter === 'verkauf' ? [] : projects
+          const sichtbareVerkaeufe = artFilter === 'bau' ? [] : verkaeufe
+          const leer = projects.length === 0 && verkaeufe.length === 0
+          return (
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-[#86868b]">{projects.length === 0 ? 'Noch keine Baustelle für diesen Kunden.' : `${projects.length} Baustelle${projects.length === 1 ? '' : 'n'} – zum Öffnen anklicken.`}</p>
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-[#86868b]">{leer ? ((kunde.kundenart || 'bau') === 'material' ? 'Noch kein Materialverkauf für diesen Kunden.' : 'Noch keine Baustelle und kein Materialverkauf für diesen Kunden.') : 'Zum Öffnen anklicken.'}</p>
+              <div className="flex flex-wrap items-center gap-2">
+              {zeigeBau && <>
               <button
                 onClick={() => { starteNeuesAufmass(); router.push(`/aufmass/schritt1?kunde=${kunde.id}`) }}
                 className={btnPrimary}
@@ -1021,23 +1056,33 @@ export default function KundenDetailPage() {
                 title="Maße und Bauteile von Hand eingeben – der 2D-Plan entsteht live"
               >Aufmaß anlegen</button>
               <button onClick={() => setKiAngebotOffen(true)} className={btnSecondary} data-testid="ki-angebot-oeffnen" title="Anfrage per Text oder Sprachnachricht erfassen">KI-Angebot</button>
+              </>}
+              <button onClick={() => waehleVerkauf('neu')} className={(kunde.kundenart || 'bau') === 'material' ? btnPrimary : btnSecondary} data-testid="neuer-materialverkauf"><Plus className="inline h-3.5 w-3.5 -mt-0.5 mr-1" />Neuer Materialverkauf</button>
               </div>
             </div>
-            {projects.length > 0 && (
+            {projects.length > 0 && verkaeufe.length > 0 && (
+              <div className="flex gap-1" role="group" aria-label="Filter" data-testid="art-filter">
+                {([['alle', `Alle (${projects.length + verkaeufe.length})`], ['bau', `Baustellen (${projects.length})`], ['verkauf', `Materialverkäufe (${verkaeufe.length})`]] as const).map(([key, label]) => (
+                  <button key={key} type="button" onClick={() => setArtFilter(key)} aria-pressed={artFilter === key} data-testid={`art-filter-${key}`}
+                    className={`px-3 py-1 text-xs border ${artFilter === key ? 'bg-white font-bold' : 'bg-[#e8e8e8]'}`} style={{ borderColor: WIN.rand }}>{label}</button>
+                ))}
+              </div>
+            )}
+            {(sichtbareProjekte.length > 0 || sichtbareVerkaeufe.length > 0) && (
               <table className="w-full border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs" style={{ background: WIN.grund, color: WIN.textGedaempft }}>
-                    {['Baustelle', 'Adresse', 'Angebot', 'Freigabe', 'Rechnungen', 'Offen'].map((h, i) => <th key={h} className={`px-2 py-1.5 border font-semibold ${i >= 4 ? 'text-right' : ''}`} style={{ borderColor: WIN.rand }}>{h}</th>)}
+                    {['Art', 'Bezeichnung', 'Adresse', 'Stand', 'Freigabe', 'Rechnungen', 'Offen'].map((h, i) => <th key={h} className={`px-2 py-1.5 border font-semibold ${i >= 5 ? 'text-right' : ''}`} style={{ borderColor: WIN.rand }}>{h}</th>)}
                   </tr>
                 </thead>
                 <tbody>
-                  {projects.map((pr) => {
+                  {sichtbareProjekte.map((pr) => {
                     const invs = kundenInvoices.filter((i) => i.project_id === pr.id)
                     const offen = berechneForderung(invs as never[]).offen
                     const status = pr.data?.angebotsStatus as string | undefined
-                    const zelle = 'px-2 py-1.5 border'
                     return (
                       <tr key={pr.id} onClick={() => waehleBaustelle(pr.id)} className="cursor-pointer hover:bg-[#f3f5f7]">
+                        <td className={zelle} style={{ borderColor: WIN.randHell }}>Baustelle</td>
                         <td className={`${zelle} font-semibold`} style={{ borderColor: WIN.randHell, color: '#171b20' }}>{pr.name || 'Unbenannte Baustelle'}</td>
                         <td className={zelle} style={{ borderColor: WIN.randHell }}>{pr.adresse || ''}</td>
                         <td className={zelle} style={{ borderColor: WIN.randHell }}>{status ? (ANGEBOT_LABEL[status] || status) : 'Noch kein Angebot'}</td>
@@ -1047,9 +1092,62 @@ export default function KundenDetailPage() {
                       </tr>
                     )
                   })}
+                  {sichtbareVerkaeufe.map((v) => {
+                    const invs = kundenInvoices.filter((i) => !!v.invoice_id && i.id === v.invoice_id)
+                    const offen = berechneForderung(mitBezugsGutschriften(invs, kundenInvoices) as never[]).offen
+                    return (
+                      <tr key={v.id} onClick={() => waehleVerkauf(v.id)} className="cursor-pointer hover:bg-[#f3f5f7]" data-testid="verkauf-zeile">
+                        <td className={zelle} style={{ borderColor: WIN.randHell }}>Materialverkauf</td>
+                        <td className={`${zelle} font-semibold`} style={{ borderColor: WIN.randHell, color: '#171b20' }}>{v.nummer}</td>
+                        <td className={zelle} style={{ borderColor: WIN.randHell }}>{v.customer_address || ''}</td>
+                        <td className={zelle} style={{ borderColor: WIN.randHell }}>{VERKAUF_STATUS[v.status] ?? v.status}</td>
+                        <td className={zelle} style={{ borderColor: WIN.randHell }}>–</td>
+                        <td className={`${zelle} text-right tabular-nums`} style={{ borderColor: WIN.randHell }}>{invs.length}</td>
+                        <td className={`${zelle} text-right tabular-nums font-semibold ${offen > 0 ? 'text-red-600' : ''}`} style={{ borderColor: WIN.randHell }}>{rechnungsLadung !== 'ok' ? '…' : offen > 0 ? `${fmtEur(offen)} €` : ''}</td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             )}
+          </div>
+          )
+        })()}
+
+        {/* ═══════════ MATERIALVERKAUF-EBENE ═══════════ */}
+        {tabAktiv === 'mverkauf' && imVerkauf && (
+          !verkaeufeGeladen ? <p className="text-sm text-[#86868b]">Lädt …</p> : (
+            <MaterialverkaufTab
+              einbettung={{
+                verkaufId: verkaufParam === 'neu' ? null : verkaufParam,
+                kunde: { id: kunde.id, name: kunde.name, adresse: kundenAnschrift(kunde), ansprech: (kunde as { contact_person?: string | null }).contact_person ?? null },
+                onGeaendert: (vid) => {
+                  setVerkaufTick((t) => t + 1)
+                  void ladeDaten(true)
+                  if (vid === null) waehleVerkauf(null)
+                  else if (verkaufParam === 'neu') router.replace(`/kunden/${id}?verkauf=${vid}`)
+                },
+              }}
+            />
+          )
+        )}
+        {tabAktiv === 'angebote' && imVerkauf && (verkauf ? <MaterialAngebotPanel verkauf={verkauf} kunde={{ id: kunde.id, email: kunde.email }} /> : <p className="text-sm text-[#86868b]">Zuerst den Materialverkauf im Reiter „Materialverkauf“ speichern, dann kann das Angebot erstellt werden.</p>)}
+        {tabAktiv === 'rechnungen' && imVerkauf && (
+          <div className="space-y-3" data-testid="verkauf-rechnungen">
+            {!verkauf?.invoice_id && <p className="border border-[#b8b8b8] bg-white p-3 text-sm text-[#86868b]">Noch keine Rechnung. Sie entsteht im Reiter „Materialverkauf“ mit „Rechnung erstellen und ausbuchen“. Danach lässt sie sich hier senden, bezahlen, korrigieren und verwalten.</p>}
+            <RechnungenInhalt
+              umfang={rechnungenUmfang} onGeaendert={ladeDaten}
+              zusatzAktionen={(inv) => {
+                const full = kundenInvoices.find((k) => k.id === inv.id)
+                if (!full) return {}
+                return {
+                  zugferdLaeuft: zugferdLaeuft === full.id,
+                  onNeueVersion: () => { setEditInvoice(full); setEditPositions(full.positions || []) },
+                  onZugferd: () => handleZugferd(full),
+                  onXrechnung: () => ladeXrechnung(full.id).catch((err: Error) => alert('Fehler: ' + err.message)),
+                }
+              }}
+            />
           </div>
         )}
 
@@ -1378,7 +1476,7 @@ export default function KundenDetailPage() {
         )}
 
         {/* ═══════════ TAB: ANGEBOTE ═══════════ */}
-        {tabAktiv === 'angebote' && (
+        {tabAktiv === 'angebote' && !imVerkauf && (
           <div className="space-y-4">
             {projektSicht.length === 0 && <p className="text-sm text-[#86868b]">Noch keine Aufträge für diesen Kunden.</p>}
             {projektSicht.map((project) => {
@@ -1618,7 +1716,7 @@ export default function KundenDetailPage() {
         )}
 
         {/* ═══════════ TAB: RECHNUNGEN ═══════════ */}
-        {tabAktiv === 'rechnungen' && (
+        {tabAktiv === 'rechnungen' && !imVerkauf && (
           <div className="space-y-3">
             {fakturaDaten.fehler && <p className="border border-red-200 bg-red-50 p-3 text-sm text-red-700">{fakturaDaten.fehler}</p>}
             <FakturaThema offen={themaOffen('uebersicht')} onToggle={() => themaUmschalten('uebersicht')} besucht={themaBesucht('uebersicht')} id="faktura-uebersicht" titel="Übersicht" untertitel={'Kennzahlen, was dringend ist, schnell erstellen'} icon={<LayoutDashboard className="h-4 w-4" />}>

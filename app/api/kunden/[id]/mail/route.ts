@@ -43,13 +43,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const invoiceNumber = body.invoiceNumber ? String(body.invoiceNumber) : null;
     const pdfBase64 = body.pdfBase64 ? String(body.pdfBase64) : null;
     const anhangMailId = body.anhangMailId ? String(body.anhangMailId) : null;
+    // Angebot zu einem Materialverkauf: PDF ohne Rechnungsnummer (es ist keine Rechnung, deshalb kein Rechnungsbezug)
+    const materialAngebot = body.materialAngebot === true;
     const pdfName = String(body.pdfName || 'Anhang.pdf').replace(/[^\w.\- äöüÄÖÜß]/g, '_').slice(0, 100);
 
     if (!istGueltigeEmail(to)) return NextResponse.json({ success: false, error: 'Bitte eine gültige Empfänger-Adresse angeben.' }, { status: 400 });
     if (!subject || subject.length > 200) return NextResponse.json({ success: false, error: 'Betreff fehlt oder ist zu lang (max. 200 Zeichen).' }, { status: 400 });
     if (!text.trim() || text.length > 20000) return NextResponse.json({ success: false, error: 'Nachricht fehlt oder ist zu lang.' }, { status: 400 });
     if (pdfBase64 && pdfBase64.length > 14_000_000) return NextResponse.json({ success: false, error: 'Der Anhang ist zu groß (max. ca. 10 MB).' }, { status: 413 });
-    if (pdfBase64 && !invoiceNumber) return NextResponse.json({ success: false, error: 'Anhang ohne Rechnungsnummer nicht erlaubt.' }, { status: 400 });
+    if (pdfBase64 && !invoiceNumber && !materialAngebot) return NextResponse.json({ success: false, error: 'Anhang ohne Rechnungsnummer nicht erlaubt.' }, { status: 400 });
     if (anhangMailId && (invoiceNumber || pdfBase64)) return NextResponse.json({ success: false, error: 'Bitte nur einen Anhang wählen.' }, { status: 400 });
     if (anhangMailId && !UUID.test(anhangMailId)) return NextResponse.json({ success: false, error: 'Ungültige Angebots-Mail.' }, { status: 400 });
 

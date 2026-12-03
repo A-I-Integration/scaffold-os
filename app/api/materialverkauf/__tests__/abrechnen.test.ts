@@ -16,7 +16,7 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://x'
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'k'
 
 import { NextRequest } from 'next/server'
-import { POST } from '../route'
+import { GET, POST } from '../route'
 
 const A = '11111111-1111-4111-8111-111111111111'
 const L = '33333333-3333-4333-8333-333333333333'
@@ -66,6 +66,35 @@ describe('Materialverkauf abrechnen', () => {
     expect(args.p_referenz_typ).toBe('materialverkauf'); expect(args.p_referenz_id).toBe(ID)
     const letzter = JSON.parse(String((fetchMock.mock.calls.filter(([u, i]) => (i as RequestInit | undefined)?.method === 'PATCH' && String(u).includes('material_sales')).at(-1)![1] as RequestInit).body))
     expect(letzter).toMatchObject({ status: 'abgerechnet', invoice_id: 'inv-1', invoice_number: 'RE-2026-0100', beleg_id: 'beleg-1' })
+  })
+
+  it('ein Baukunde wird nach dem Abrechnen zu „Beides“ (nur wenn der Verkauf einen Kunden hat)', async () => {
+    const mitKunde = { ...verkauf, customer_id: '55555555-5555-4555-8555-555555555555' }
+    fetchMock.mockImplementation(async (u: string, init?: RequestInit) => {
+      const url = String(u), m = init?.method ?? 'GET'
+      if (m === 'GET' && url.includes('material_sales')) return json([mitKunde])
+      if (m === 'PATCH' && url.includes('material_sales')) {
+        const w = JSON.parse(String(init!.body))
+        if (url.includes('status=eq.entwurf') && w.status === 'abrechnung') return json([{ ...mitKunde, status: 'abrechnung' }])
+        return json([{ ...mitKunde, ...w }])
+      }
+      if (url.includes('/rpc/buche_lager')) return json('beleg-1')
+      return json({})
+    })
+    const r = await abrechnen()
+    expect((await r.json()).success).toBe(true)
+    const upgrade = fetchMock.mock.calls.find(([u, i]) => String(u).includes('/customers?id=eq.55555555') && (i as RequestInit).method === 'PATCH')
+    expect(String(upgrade![0])).toContain('kundenart=eq.bau')
+    expect(JSON.parse(String((upgrade![1] as RequestInit).body))).toEqual({ kundenart: 'beides' })
+  })
+
+  it('Verkäufe lassen sich nach Kunde filtern; eine ungültige Kunden-ID wird abgelehnt', async () => {
+    fetchMock.mockImplementation(async () => json([verkauf]))
+    const ok = await GET(new NextRequest('http://x/api/materialverkauf?kunde=55555555-5555-4555-8555-555555555555'))
+    expect((await ok.json()).success).toBe(true)
+    expect(String(fetchMock.mock.calls[0][0])).toContain('customer_id=eq.55555555-5555-4555-8555-555555555555')
+    const schlecht = await GET(new NextRequest('http://x/api/materialverkauf?kunde=abc'))
+    expect(schlecht.status).toBe(400)
   })
 
   it('reicht der Bestand nicht: keine Rechnung, Verkauf bleibt Entwurf, Fehlertext kommt durch', async () => {

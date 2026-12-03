@@ -155,7 +155,9 @@ function buildDatevEXTF(invoices: Invoice[], kontenProKunde: Record<string, stri
 }
 
 // Eingebettet im Kundenordner (Reiter „Faktura“): gleiche Liste und gleiches Formular, aber nur für diesen Kunden (und die gewählte Baustelle).
-export interface RechnungenUmfang { kundeId: string; kundeName: string; kundeAdresse: string; projektIds: string[]; projektId?: string | null }
+export interface RechnungenUmfang { kundeId: string; kundeName: string; kundeAdresse: string; projektIds: string[]; projektId?: string | null
+  /** Materialverkauf: nur diese Rechnungen zeigen (und keine freie „Neue Rechnung“ anbieten, die Rechnung entsteht aus dem Verkauf). */
+  rechnungIds?: string[]; ohneNeu?: boolean }
 /** Zusatzaktionen, die nur die Kundenakte kennt (Neue Version, Gutschrift zur Rechnung, Teilabbau, ZUGFeRD, XRechnung). */
 export interface ZeilenZusatz { onNeueVersion?: () => void; onGutschrift?: () => void; onTeilabbau?: () => void; onZugferd?: () => void; onXrechnung?: () => void; zugferdLaeuft?: boolean }
 export interface RechnungenInhaltProps { umfang?: RechnungenUmfang; neuSignal?: number; entwurfId?: string | null; onGeaendert?: () => void; zusatzAktionen?: (inv: Invoice) => ZeilenZusatz; entwuerfe?: { anzahl: number; inhalt: React.ReactNode } }
@@ -174,12 +176,13 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
     i.status === 'storniert' || i.invoice_type === 'gutschrift' ? 0 : (offenJe.get(String(i.id)) ?? (Number(i.gross_amount) - Number(i.paid_amount || 0)));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const umfangKunde = umfang?.kundeId, umfangProjekt = umfang?.projektId, umfangProjektIds = umfang?.projektIds;
+  const umfangKunde = umfang?.kundeId, umfangProjekt = umfang?.projektId, umfangProjektIds = umfang?.projektIds, umfangRechnungIds = umfang?.rechnungIds;
   const invoices = useMemo(() => {
     if (!umfangKunde) return alleInvoices;
+    if (umfangRechnungIds) { const rids = new Set(umfangRechnungIds); return alleInvoices.filter((i) => rids.has(i.id)); }
     const ids = new Set(umfangProjektIds ?? []);
     return alleInvoices.filter((i) => (umfangProjekt ? i.project_id === umfangProjekt : i.customer_id === umfangKunde || (!!i.project_id && ids.has(i.project_id))));
-  }, [alleInvoices, umfangKunde, umfangProjekt, umfangProjektIds]);
+  }, [alleInvoices, umfangKunde, umfangProjekt, umfangProjektIds, umfangRechnungIds]);
   const [versandEintraege, setVersandEintraege] = useState<VersandEintrag[]>([]);
   const versandKarte = useMemo(() => versandJeRechnung(versandEintraege), [versandEintraege]);
   const [showForm, setShowForm] = useState(false);
@@ -702,8 +705,8 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         </>)}
         <span className="ml-auto flex gap-1.5">
           {!eingebettet && <button onClick={handleDatevExport} className="flex items-center gap-1 rounded px-3 py-1 text-xs font-semibold bg-white/15 hover:bg-white/25"><Download className="h-3.5 w-3.5" /> DATEV-Buchungsstapel</button>}
-          {eingebettet && umfang && <Link href={`/rechnung-erfassen?kunde=${encodeURIComponent(umfang.kundeId)}${umfang.projektId ? `&projekt=${encodeURIComponent(umfang.projektId)}` : ''}`} className="flex items-center gap-1 rounded px-3 py-1 text-xs font-semibold border border-black/30 bg-white hover:bg-black/5">Rechnung erfassen</Link>}
-          <button onClick={() => { if (!showForm && eingebettet) { kundeVorbelegen(); return; } if (!showForm) { setEntwurfId(null); setKundeId(null); } setShowForm(!showForm); }} className="flex items-center gap-1 rounded px-3 py-1 text-xs font-semibold text-white" style={{ background: WIN.akzent }}>{showForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}{showForm ? 'Abbrechen' : 'Neue Rechnung'}</button>
+          {eingebettet && umfang && !umfang.ohneNeu && <Link href={`/rechnung-erfassen?kunde=${encodeURIComponent(umfang.kundeId)}${umfang.projektId ? `&projekt=${encodeURIComponent(umfang.projektId)}` : ''}`} className="flex items-center gap-1 rounded px-3 py-1 text-xs font-semibold border border-black/30 bg-white hover:bg-black/5">Rechnung erfassen</Link>}
+          {!umfang?.ohneNeu && <button onClick={() => { if (!showForm && eingebettet) { kundeVorbelegen(); return; } if (!showForm) { setEntwurfId(null); setKundeId(null); } setShowForm(!showForm); }} className="flex items-center gap-1 rounded px-3 py-1 text-xs font-semibold text-white" style={{ background: WIN.akzent }}>{showForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}{showForm ? 'Abbrechen' : 'Neue Rechnung'}</button>}
         </span>
       </div>
       <div className={eingebettet ? 'space-y-4' : 'p-4 space-y-4'}>
