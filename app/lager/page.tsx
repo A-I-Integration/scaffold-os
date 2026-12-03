@@ -9,6 +9,7 @@ import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab';
 import { useState, useEffect, useCallback } from 'react';
 import AbbauDialog from '@/components/lager/AbbauDialog';
 import { abbauFaellig } from '@/lib/abbau-faellig';
+import { wirksamesMietende } from '@/lib/miete';
 import { lokalesDatumIso } from '@/lib/datum';
 import { useRouter } from 'next/navigation';
 import BarcodeScanner from '@/components/lager/BarcodeScanner';
@@ -499,7 +500,7 @@ export default function LagerPage() {
           }
           const baustellen = [...gruppen.entries()];
           const heute = lokalesDatumIso();
-          const hinweise = new Map(baustellen.map(([pid, grp]) => [pid, abbauFaellig(grp.items, grp.items[0]?.project?.projektende, heute)]));
+          const hinweise = new Map(baustellen.map(([pid, grp]) => [pid, abbauFaellig(grp.items, wirksamesMietende(grp.items[0]?.project?.projektende, grp.items[0]?.project?.verlaengert) ?? undefined, heute)]));
           const faelligeNamen = baustellen.filter(([pid]) => hinweise.get(pid)?.faellig).map(([, grp]) => grp.name);
           return (
           <div className="space-y-6">
