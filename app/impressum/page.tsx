@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { HardHat, ArrowLeft } from 'lucide-react';
+import { FIRMA } from '@/lib/firma';
 
 // ============================================================
 // SCAFFOLD OS – Impressum
@@ -29,13 +30,13 @@ export default function ImpressumPage() {
           <div>
             <h2 className="text-lg font-semibold text-[#e8590c] mb-2">Angaben gemäß § 5 DDG</h2>
             <p>
-              AI Integration<br />
-              Inhaberin: Michelle Merola<br />
-              Ölbachstr. 48<br />
-              48691 Vreden
+              {FIRMA.name}<br />
+              {FIRMA.vertretung}<br />
+              {FIRMA.strasse}<br />
+              {FIRMA.ort}
             </p>
             <p className="mt-2">
-              SCAFFOLD OS ist ein Produkt von AI Integration.
+              Die Gesellschaft befindet sich in Gründung und ist noch nicht im Handelsregister eingetragen.
             </p>
           </div>
 
@@ -47,14 +48,14 @@ export default function ImpressumPage() {
           <div>
             <h2 className="text-lg font-semibold text-[#e8590c] mb-2">Kontakt</h2>
             <p>
-              E-Mail: <a href="mailto:info@scaffoldos.de" className="text-[#e8590c] hover:text-[#e8590c]">info@scaffoldos.de</a><br />
-              Telefon: 0151 77266265
+              E-Mail: <a href={`mailto:${FIRMA.email}`} className="text-[#e8590c] hover:text-[#e8590c]">{FIRMA.email}</a><br />
+              Telefon: {FIRMA.telefon}
             </p>
           </div>
 
           <div>
             <h2 className="text-lg font-semibold text-[#e8590c] mb-2">Umsatzsteuer-Identifikationsnummer</h2>
-            <p>Umsatzsteuer-Identifikationsnummer gemäß § 27a UStG: DE4177943584</p>
+            <p>Umsatzsteuer-Identifikationsnummer gemäß § 27a UStG: {FIRMA.ustId}</p>
           </div>
         </section>
       </div>

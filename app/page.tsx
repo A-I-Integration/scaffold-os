@@ -164,7 +164,7 @@ const JSONLD = {
     {
       '@type': 'Organization',
       '@id': 'https://scaffoldos.de/#organization',
-      name: 'AI Integration',
+      name: 'SCAFFOLD OS GmbH i. G.',
       url: 'https://scaffoldos.de',
       logo: 'https://scaffoldos.de/icon-512.png',
       email: 'info@scaffoldos.de',
@@ -406,7 +406,7 @@ export default function HomePage() {
           <span className="text-black/10">·</span>
           <Link href="/open-source" className="hover:text-[#1d1d1f] transition-colors">Open Source</Link>
         </div>
-        powered by <span className="font-semibold text-[#6e6e73]">AI Integration</span>
+        <span className="font-semibold text-[#6e6e73]">SCAFFOLD OS GmbH i. G.</span>
       </footer>
     </div>
   );

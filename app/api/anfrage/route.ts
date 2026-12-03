@@ -6,7 +6,7 @@ import { oeffentlichRateLimitPruefen } from '@/lib/rate-limit';
 // SCAFFOLD OS – Anfrage-API (öffentlich, ohne Login)
 //
 // Nimmt Anfragen von /anfrage entgegen und schickt sie als
-// E-Mail via Resend an AI Integration.
+// E-Mail via Resend an SCAFFOLD OS.
 // Es wird NICHTS in der Datenbank gespeichert und KEIN
 // Konto angelegt (Registrierung bleibt geschlossen).
 //

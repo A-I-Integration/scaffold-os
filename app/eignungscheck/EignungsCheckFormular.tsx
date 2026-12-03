@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { CheckCircle2, Send } from 'lucide-react';
 
-// Eignungs-Umfrage. Die Antworten gehen per E-Mail an AI Integration (/api/umfrage),
+// Eignungs-Umfrage. Die Antworten gehen per E-Mail an SCAFFOLD OS (/api/umfrage),
 // es wird nichts in der Datenbank gespeichert.
 
 const MITARBEITER = ['1–5', '6–10', '11–20', '21–50', 'mehr als 50'];
@@ -146,7 +146,7 @@ export default function EignungsCheckFormular() {
         <label className="flex gap-3 text-sm text-[#424245]">
           <input type="checkbox" className="mt-1 accent-[#e8590c]" checked={einwilligung} onChange={(e) => setEinwilligung(e.target.checked)} />
           <span>
-            Ich bin einverstanden, dass AI Integration mich mit diesen Angaben zu SCAFFOLD OS kontaktiert.
+            Ich bin einverstanden, dass die SCAFFOLD OS GmbH i. G. mich mit diesen Angaben zu SCAFFOLD OS kontaktiert.
             Die Antworten werden per E-Mail an uns übermittelt. Mehr dazu in der{' '}
             <Link href="/datenschutz" className="underline">Datenschutzerklärung</Link>.
           </span>
