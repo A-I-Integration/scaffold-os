@@ -6,8 +6,8 @@ import {
 
 // ============================================================
 // SCAFFOLD OS – eine einzige Menüstruktur für alle Rollen und alle Bildschirmgrößen.
-// Gruppiert nach dem Weg eines Auftrags: Anfrage → Aufmaß & Planung → Angebot → Ausführung (die Abrechnung liegt im Kundenordner, Reiter Faktura),
-// dazu "Personal" (Mitarbeiter, Touren, Zeiten, Arbeitsschutz) und "Betrieb" für alles, was nicht an einem einzelnen Auftrag hängt.
+// Auftragsweg 1–5: Anfrage → Aufmaß & Planung → Angebot → Ausführung → Abrechnung (Aufträge, Rechnungen, Buchhaltung).
+// Daneben feste Bereiche: "Lager & Material" (Lager, Materialmanager, Gestell-Waage, Prognose), "Personal" und "Betrieb" (alles, was nicht an einem einzelnen Auftrag hängt).
 // Jede Seite steht in genau einer Gruppe.
 // ============================================================
 
@@ -66,15 +66,29 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     eintraege: [
       { href: '/planung', label: 'Planung', icon: CalendarClock, roles: BAU },
       { href: '/wochenplanung', label: 'Wochenplanung', icon: CalendarClock, roles: BAU },
-      { href: '/auftragsliste', label: 'Auftragsliste', icon: ClipboardList, roles: BUERO, stichwoerter: 'aufträge projekte liste faktura vorhaltung status offen' },
-      { href: '/rechnung-erfassen', label: 'Rechnung erfassen', icon: FileText, roles: BUERO, stichwoerter: 'rechnung erfassen neu faktura positionen basispreis' },
       { href: '/touren', label: 'Touren', icon: Truck, roles: BUERO },
-      { href: '/materialmanager', label: 'Materialmanager', icon: ClipboardList, roles: ['admin', 'disponent', 'bauleiter', 'lager'], stichwoerter: 'verladeliste materialliste bauabschnitt stückliste verladen' },
       { href: '/routenoptimierung', label: 'Routen-KI', icon: Route, roles: BUERO },
       { href: '/kolonnen', label: 'Kolonnen', icon: Users, roles: BAU, stichwoerter: 'team einsatz' },
       { href: '/nachunternehmer', label: 'Nachunternehmer', icon: Handshake, roles: BUERO },
       { href: '/dokumentation', label: 'Baustellendokumentation', icon: ClipboardList },
       { href: '/regiebericht', label: 'Regieberichte', icon: ClipboardList, roles: ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], stichwoerter: 'regie rapport stunden material unterschrift bauherr' },
+    ],
+  },
+  {
+    key: 'abrechnung', nummer: 5, label: 'Abrechnung',
+    eintraege: [
+      { href: '/auftragsliste', label: 'Auftragsliste', icon: ClipboardList, roles: BUERO, stichwoerter: 'aufträge projekte liste faktura vorhaltung status offen' },
+      { href: '/rechnung-erfassen', label: 'Rechnung erfassen', icon: FileText, roles: BUERO, stichwoerter: 'rechnung erfassen neu faktura positionen basispreis' },
+      { href: '/buchhaltung', label: 'Buchhaltung', icon: BookOpenCheck, roles: BUERO, stichwoerter: 'buchungen konten journal saldenliste kontenplan soll haben storno' },
+    ],
+  },
+  {
+    key: 'lager', label: 'Lager & Material',
+    eintraege: [
+      { href: '/lager', label: 'Lager', icon: Warehouse, roles: ['admin', 'disponent', 'bauleiter', 'lager'] },
+      { href: '/materialmanager', label: 'Materialmanager', icon: ClipboardList, roles: ['admin', 'disponent', 'bauleiter', 'lager'], stichwoerter: 'verladeliste materialliste bauabschnitt stückliste verladen' },
+      { href: '/gestell-simulator', label: 'Gestell-Waage (Test)', icon: Scale, roles: ['admin', 'disponent', 'lager'] },
+      { href: '/prognose', label: 'Prognose', icon: TrendingUp, roles: ['admin', 'disponent', 'lager'] },
     ],
   },
   {
@@ -90,10 +104,6 @@ export const NAV_GRUPPEN: NavGruppe[] = [
   {
     key: 'betrieb', label: 'Betrieb',
     eintraege: [
-      { href: '/lager', label: 'Lager', icon: Warehouse, roles: ['admin', 'disponent', 'bauleiter', 'lager'] },
-      { href: '/gestell-simulator', label: 'Gestell-Waage (Test)', icon: Scale, roles: ['admin', 'disponent', 'lager'] },
-      { href: '/prognose', label: 'Prognose', icon: TrendingUp, roles: ['admin', 'disponent', 'lager'] },
-      { href: '/buchhaltung', label: 'Buchhaltung', icon: BookOpenCheck, roles: BUERO, stichwoerter: 'buchungen konten journal saldenliste kontenplan soll haben storno' },
       { href: '/fahrzeuge', label: 'Prüfungen & Fristen', icon: Truck, roles: BUERO },
       { href: '/datenimport', label: 'Datenimport', icon: Upload, roles: BUERO },
       { href: '/datenpflege', label: 'Datenpflege', icon: Database, roles: ['admin'] },
