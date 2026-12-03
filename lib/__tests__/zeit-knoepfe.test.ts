@@ -8,13 +8,13 @@ const EMP = '11111111-1111-4111-8111-111111111111'
 
 describe('Knöpfe je Zustand', () => {
   it('ohne laufenden Abschnitt: Abfahrt oder direkt Baustelle', () => {
-    expect(verfuegbareKnoepfe(null).map((k) => k.aktion)).toEqual(['abfahrt', 'ankunft'])
+    expect(verfuegbareKnoepfe(null).filter((k) => !k.gruppe).map((k) => k.aktion)).toEqual(['abfahrt', 'ankunft'])
   })
   it('auf der Baustelle: Pause, Fahrt zum Hof, zurück auf dem Hof, Stoppen', () => {
-    expect(verfuegbareKnoepfe(lauf('baustelle', '2026-11-28T07:00:00Z')).map((k) => k.aktion)).toEqual(['pause', 'rueckfahrt', 'hof', 'stopp'])
+    expect(verfuegbareKnoepfe(lauf('baustelle', '2026-11-28T07:00:00Z')).filter((k) => !k.gruppe).map((k) => k.aktion)).toEqual(['pause', 'rueckfahrt', 'hof', 'stopp'])
   })
   it('in der Pause nur weiter oder stoppen', () => {
-    expect(verfuegbareKnoepfe(lauf('pause', '2026-11-28T09:00:00Z')).map((k) => k.aktion)).toEqual(['pause_ende', 'stopp'])
+    expect(verfuegbareKnoepfe(lauf('pause', '2026-11-28T09:00:00Z')).filter((k) => !k.gruppe).map((k) => k.aktion)).toEqual(['pause_ende', 'stopp'])
   })
 })
 
@@ -80,5 +80,36 @@ describe('Zusammenfassung', () => {
       { art: 'schlechtwetter', start_time: '2026-11-28T09:30:00Z', end_time: '2026-11-28T10:00:00Z' },
     ], { art: 'baustelle', start_time: '2026-11-28T10:00:00Z' }, jetzt)
     expect(z).toMatchObject({ fahrtMinuten: 45, baustelleMinuten: 105 + 120, pauseMinuten: 30, pauseAnzahl: 1, schlechtwetterMinuten: 30, aktivMinuten: 45 + 105 + 120, laeuft: true })
+  })
+})
+
+describe('Weitere Zeilen (Arbeitszeit, Baustelle, Lager, Feierabend)', () => {
+  const neu = (l: Lauf | null) => verfuegbareKnoepfe(l).filter((k) => k.gruppe === 'neu').map((k) => k.aktion)
+  it('ohne laufenden Abschnitt: nur Anfangszeilen', () => {
+    expect(neu(null)).toEqual(['beginn_baustelle', 'arbeitszeit', 'arbeitszeit_lager'])
+  })
+  it('auf der Baustelle: Weiterfahrt, Arbeitszeit, Lager und beide Feierabende, aber kein zweites „Beginn Baustelle“', () => {
+    expect(neu(lauf('baustelle', '2026-11-28T07:00:00Z'))).toEqual(['weiterfahrt', 'arbeitszeit', 'arbeitszeit_lager', 'feierabend_baustelle', 'feierabend_lager'])
+  })
+  it('in der Pause nur Feierabend', () => {
+    expect(neu(lauf('pause', '2026-11-28T09:00:00Z'))).toEqual(['feierabend_baustelle', 'feierabend_lager'])
+  })
+  it('Beginn Baustelle startet die Baustellenzeit, Weiterfahrt beendet sie und startet die Fahrt', () => {
+    const a = uebergang(null, 'beginn_baustelle', jetzt, { projectId: 'p1' })
+    expect(a.ok && a.neuerLauf?.art).toBe('baustelle')
+    const w = uebergang(lauf('baustelle', '2026-11-28T07:00:00Z', { project_id: 'p1' }), 'weiterfahrt', jetzt)
+    expect(w.ok && w.abschliessen?.art).toBe('baustelle')
+    expect(w.ok && w.neuerLauf?.art).toBe('weiterfahrt')
+  })
+  it('Feierabend beendet den Tag und merkt den Ort', () => {
+    const b = uebergang(lauf('arbeitszeit_lager', '2026-11-28T07:00:00Z'), 'feierabend_lager', jetzt)
+    expect(b.ok && b.neuerLauf).toBeNull()
+    expect(b.ok && b.abschliessen?.art).toBe('arbeitszeit_lager')
+    expect(b.ok && b.abschliessen?.note).toBe('Feierabend Lager')
+    const c = uebergang(lauf('baustelle', '2026-11-28T07:00:00Z'), 'feierabend_baustelle', jetzt)
+    expect(c.ok && c.abschliessen?.note).toBe('Feierabend Baustelle')
+  })
+  it('Feierabend ohne laufenden Abschnitt geht nicht', () => {
+    expect(uebergang(null, 'feierabend_lager', jetzt).ok).toBe(false)
   })
 })
