@@ -52,6 +52,14 @@ async function rpc(name: string, args: Record<string, unknown>): Promise<{ ok: b
 }
 const alsFehler = (err: unknown) => (err instanceof Error && tabelleFehlt(err.message) ? NextResponse.json({ success: false, code: 'TABELLE_FEHLT', error: SQL_HINWEIS }, { status: 503 }) : null);
 
+// Ein Baukunde, an den Material verkauft wird, ist ab dann „Beides“ (erscheint in beiden Kundenreitern). Fehlt die Spalte noch, passiert nichts.
+async function kundenartAufwerten(customerId: string | null | undefined) {
+  if (!customerId || !UUID.test(customerId)) return;
+  try {
+    await fetch(`${url}/rest/v1/customers?id=eq.${customerId}&kundenart=eq.bau`, { method: 'PATCH', headers, body: JSON.stringify({ kundenart: 'beides' }) });
+  } catch { /* Kundenart ist Komfort, die Abrechnung darf daran nicht scheitern */ }
+}
+
 export async function GET(req: NextRequest) {
   const r = await pruefeRolle(ROLLEN.ADMIN_DISPO);
   if (!r.ok) return r.response;
@@ -62,7 +70,10 @@ export async function GET(req: NextRequest) {
       const v = await lade(id);
       return v ? NextResponse.json({ success: true, verkauf: v }) : fehler('Verkauf nicht gefunden.', 404);
     }
-    const res = await fetch(`${url}/rest/v1/material_sales?select=${SPALTEN}&order=created_at.desc&limit=200`, { headers });
+    const kunde = req.nextUrl.searchParams.get('kunde');
+    if (kunde && !UUID.test(kunde)) return fehler('Kunde ungültig.');
+    const filter = kunde ? `&customer_id=eq.${kunde}` : '';
+    const res = await fetch(`${url}/rest/v1/material_sales?select=${SPALTEN}${filter}&order=created_at.desc&limit=200`, { headers });
     if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true });
     return NextResponse.json({ success: true, verkaeufe: await res.json() }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) { return alsFehler(err) ?? serverErrorResponse(err, 'materialverkauf GET'); }
@@ -163,6 +174,7 @@ export async function POST(req: NextRequest) {
         await entsperren();
         return fehler(`Die Rechnung konnte nicht erstellt werden${rechnung.error ? `: ${rechnung.error}` : ''}. ${st.ok ? 'Die Lagerbuchung wurde zurückgenommen, es fehlt kein Material.' : 'ACHTUNG: Die Lagerbuchung konnte nicht zurückgenommen werden – bitte im Lager unter „Bewegungen" den Beleg prüfen und stornieren.'}`, status >= 400 && status < 600 ? status : 500, { lager_zurueck: st.ok });
       }
+      await kundenartAufwerten(v.customer_id);
       if (Math.abs(Number(rechnung.invoice.gross_amount ?? v.brutto) - Number(v.brutto)) > 0.005) {
         // Rechnung existiert, der Betrag weicht ab (z. B. Steuerregel): nicht stillschweigend weitermachen
         await patch(id, { status: 'abgerechnet', invoice_id: rechnung.invoice.id, invoice_number: rechnung.invoice.invoice_number, beleg_id: belegId, abgerechnet_am: new Date().toISOString() }).catch(() => null);

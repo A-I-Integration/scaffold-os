@@ -28,7 +28,7 @@ const headers = {
 const ROLES = ['admin', 'disponent'];
 
 // Felder, die angelegt / geändert werden dürfen (Whitelist)
-const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land'];
+const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart'];
 
 async function callerRole(): Promise<string | null> {
   try {
@@ -49,6 +49,7 @@ async function callerRole(): Promise<string | null> {
 // Kundentyp, USt-IdNr. und Leitweg-ID prüfen und normalisieren (ändert `clean` direkt); Rückgabe = Fehlertext oder null
 function steuerFelderPruefen(clean: Record<string, any>): string | null {
   if (clean.kundentyp !== undefined && !['gewerblich', 'privat'].includes(clean.kundentyp)) return 'Kundentyp muss „gewerblich“ oder „privat“ sein.';
+  if (clean.kundenart !== undefined && !['bau', 'material', 'beides'].includes(clean.kundenart)) return 'Kundenart muss „bau“, „material“ oder „beides“ sein.';
   if (clean.ust_id !== undefined) {
     const u = String(clean.ust_id || '').replace(/\s+/g, '').toUpperCase();
     if (u && !/^[A-Z]{2}[A-Z0-9]{2,12}$/.test(u)) return 'USt-IdNr. ungültig (Beispiel: DE123456789).';
@@ -91,7 +92,9 @@ export async function GET(req: NextRequest) {
       ? `id=eq.${id}&select=id,name,contact_person,email,phone,street,zip,city,notes,is_active,datev_konto,kundentyp,ust_id,leitweg_id,bauleister_nachweis_bis,preis_modus,festpreis_m2,festpreis_pauschale,fahrt_nach_km,fahrt_satz_pro_km,created_at`
       : `select=id,name,contact_person,email,phone,street,zip,city,notes,is_active,datev_konto,kundentyp,ust_id,leitweg_id,bauleister_nachweis_bis,preis_modus,festpreis_m2,festpreis_pauschale,fahrt_nach_km,fahrt_satz_pro_km,created_at&order=${sortiert}`;
     // Mit Land (SQL phase-142); fehlt die Spalte noch, läuft die Abfrage ohne Land.
-    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,created_at')}`, { headers });
+    // Mit Kundenart (SQL phase-148) und Land; fehlen Spalten noch, läuft die Abfrage ohne sie (Kundenart dann überall 'bau').
+    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,created_at')}`, { headers });
+    if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query}`, { headers });
     if (!res.ok) {
       const t = await res.text();
@@ -104,7 +107,7 @@ export async function GET(req: NextRequest) {
       }
       throw new Error(t);
     }
-    const rows = await res.json();
+    const rows = (await res.json()).map((k: any) => ({ ...k, kundenart: k.kundenart || 'bau' }));
     return NextResponse.json({ success: true, kunden: rows });
   } catch (err: any) {
     return serverErrorResponse(err);
@@ -161,10 +164,18 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify(clean),
     });
     let landWarnung: string | undefined;
+    if (!res.ok && clean.kundenart) {
+      const t = await res.text();
+      if (!t.includes('kundenart')) throw new Error(t);
+      const { kundenart: _k, ...ohne } = clean;
+      delete clean.kundenart;
+      res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
+      landWarnung = 'Die Kundenart konnte nicht gespeichert werden: bitte phase-148-kundenart.sql in Supabase ausführen.';
+    }
     if (!res.ok && clean.land) {
       const t = await res.text();
       if (!t.includes('land')) throw new Error(t);
-      const { land: _l, ...ohne } = clean;
+      const { land: _l, kundenart: _k2, ...ohne } = clean;
       res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
       landWarnung = 'Das Land konnte nicht gespeichert werden: bitte phase-142-land.sql in Supabase ausführen.';
     }
@@ -212,6 +223,13 @@ export async function PATCH(req: NextRequest) {
       body: JSON.stringify(clean),
     });
     let landWarnung: string | undefined;
+    if (!res.ok && 'kundenart' in clean) {
+      const t = await res.text();
+      if (!t.includes('kundenart')) throw new Error(t);
+      const { kundenart: _k, ...ohne } = clean;
+      res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
+      landWarnung = 'Die Kundenart konnte nicht gespeichert werden: bitte phase-148-kundenart.sql in Supabase ausführen.';
+    }
     if (!res.ok && 'land' in clean) {
       const t = await res.text();
       if (!t.includes('land')) throw new Error(t);
