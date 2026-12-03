@@ -55,5 +55,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/admin':            ['admin'],
   // Statiker (extern): nur die eigene Startseite. Alles andere sperrt der Statiker-Block unten.
   '/statiker':         ['statiker'],
+  // Tagesplan (Monitor im Betrieb): der Login selbst wird im Proxy über das Flag erkannt; Admin/Dispo dürfen die Ansicht prüfen.
+  '/tagesplan':        ['admin', 'disponent', 'tagesplan'],
 };
 

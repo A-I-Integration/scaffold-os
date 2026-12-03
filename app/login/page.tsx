@@ -93,6 +93,7 @@ function LoginForm() {
       else if (role === 'bauleiter') target = '/aufmass/schritt1'
       else if (role === 'lager') target = '/lager'
       else if (role === 'statiker') target = '/statiker'
+      else if (role === 'tagesplan') target = '/tagesplan'
     }
     router.push(target)
     router.refresh()
