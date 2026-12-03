@@ -1131,7 +1131,7 @@ export default function KundenDetailPage() {
             />
           )
         )}
-        {tabAktiv === 'angebote' && imVerkauf && (verkauf ? <MaterialAngebotPanel verkauf={verkauf} /> : <p className="text-sm text-[#86868b]">Zuerst den Materialverkauf im Reiter „Materialverkauf“ speichern, dann kann das Angebot erstellt werden.</p>)}
+        {tabAktiv === 'angebote' && imVerkauf && (verkauf ? <MaterialAngebotPanel verkauf={verkauf} kunde={{ id: kunde.id, email: kunde.email }} /> : <p className="text-sm text-[#86868b]">Zuerst den Materialverkauf im Reiter „Materialverkauf“ speichern, dann kann das Angebot erstellt werden.</p>)}
         {tabAktiv === 'rechnungen' && imVerkauf && (
           <div className="space-y-3" data-testid="verkauf-rechnungen">
             {!verkauf?.invoice_id && <p className="border border-[#b8b8b8] bg-white p-3 text-sm text-[#86868b]">Noch keine Rechnung. Sie entsteht im Reiter „Materialverkauf“ mit „Rechnung erstellen und ausbuchen“. Danach lässt sie sich hier senden, bezahlen, korrigieren und verwalten.</p>}
