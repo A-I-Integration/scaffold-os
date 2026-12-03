@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pruefeEinsatz, ueberschneiden, hatKonflikt, type PruefEingabe } from '../konflikte';
+import { pruefeEinsatz, ueberschneiden, hatKonflikt, imBaustellenZeitraum, wirksamesEnde, type PruefEingabe } from '../konflikte';
 
 const basis = (o: Partial<PruefEingabe> = {}): PruefEingabe => ({
   einsatz: { id: 'e1', datum: '2026-12-07', start_zeit: '07:00', ende_zeit: '12:00' },
@@ -68,5 +68,25 @@ describe('pruefeEinsatz', () => {
       zufahrt: { zufahrt_max_hoehe_m: 3 },
     }));
     expect(b.some((x) => x.regel === 'masse_fehlen')).toBe(true);
+  });
+});
+
+describe('Baustellen-Zeitraum', () => {
+  it('Tag innerhalb Beginn/Ende ist ok, davor und danach nicht', () => {
+    expect(imBaustellenZeitraum('2026-12-07', '2026-12-01', '2026-12-31')).toBe(true);
+    expect(imBaustellenZeitraum('2026-11-30', '2026-12-01', '2026-12-31')).toBe(false);
+    expect(imBaustellenZeitraum('2027-01-02', '2026-12-01', '2026-12-31')).toBe(false);
+  });
+  it('Verlängerung verschiebt das Ende; ohne Termin nie wählbar', () => {
+    expect(wirksamesEnde('2026-12-31', '2027-01-15')).toBe('2027-01-15');
+    expect(imBaustellenZeitraum('2027-01-10', '2026-12-01', '2026-12-31', '2027-01-15')).toBe(true);
+    expect(imBaustellenZeitraum('2026-12-07', null, '2026-12-31')).toBe(false);
+    expect(imBaustellenZeitraum('2026-12-07', '2026-12-01', null)).toBe(false);
+  });
+  it('Einsatz außerhalb des Zeitraums ist ein Konflikt (Server-Prüfung)', () => {
+    const b = pruefeEinsatz(basis({ zeitraum: { beginn: '2026-12-10', ende: '2026-12-20' } }));
+    expect(b.map((x) => x.regel)).toEqual(['zeitraum']);
+    expect(hatKonflikt(b)).toBe(true);
+    expect(pruefeEinsatz(basis({ zeitraum: { beginn: null, ende: null } }))).toEqual([]);
   });
 });

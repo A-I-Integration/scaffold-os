@@ -44,8 +44,12 @@ export function ueberschneiden(a: EinsatzZeit, b: EinsatzZeit): boolean {
 }
 const imZeitraum = (tag: string, von: string, bis: string) => tag >= von && tag <= bis;
 
+export interface Zeitraum { beginn?: string | null; ende?: string | null }
+
 export interface PruefEingabe {
   einsatz: EinsatzZeit;
+  /** Laufzeit der Baustelle (Aufmaß Schritt 1, ggf. verlängert). Fehlt sie, wird nicht geprüft. */
+  zeitraum?: Zeitraum | null;
   zufahrt?: Zufahrt | null;
   ressourcen: RessourceZeile[];
   mitarbeiter: MitarbeiterKurz[];
@@ -57,6 +61,9 @@ export interface PruefEingabe {
 
 export function pruefeEinsatz(e: PruefEingabe): Befund[] {
   const out: Befund[] = [];
+  const zr = e.zeitraum;
+  if (zr && ((zr.beginn && e.einsatz.datum < zr.beginn) || (zr.ende && e.einsatz.datum > zr.ende)))
+    out.push({ schwere: 'konflikt', regel: 'zeitraum', text: `Die Baustelle läuft nur von ${zr.beginn ?? '…'} bis ${zr.ende ?? '…'}; ${e.einsatz.datum} liegt außerhalb.` });
   const ma = new Map(e.mitarbeiter.map((m) => [m.id, m]));
   const fz = new Map(e.fahrzeuge.map((f) => [f.id, f]));
   const fahrer = e.ressourcen.filter((r) => r.typ === 'mitarbeiter' && r.rolle === 'fahrer');
@@ -109,6 +116,20 @@ export function pruefeEinsatz(e: PruefEingabe): Befund[] {
       out.push({ schwere: 'warnung', regel: 'fuehrerschein', ressource: fa.id, text: `${m.name} darf ${f.name} nach hinterlegter Führerscheinklasse nicht fahren.` });
   }
   return out;
+}
+
+/** Wirksames Ende: das spätere von Projektende und Verlängerung. */
+export function wirksamesEnde(ende?: string | null, verlaengert?: string | null): string | null {
+  const a = ende && /^\d{4}-\d{2}-\d{2}/.test(ende) ? ende.slice(0, 10) : null;
+  const b = verlaengert && /^\d{4}-\d{2}-\d{2}/.test(verlaengert) ? verlaengert.slice(0, 10) : null;
+  if (a && b) return a > b ? a : b;
+  return a ?? b;
+}
+/** Liegt der Tag im Zeitraum der Baustelle? Ohne Beginn oder ohne Ende: nein (Termin im Aufmaß fehlt). */
+export function imBaustellenZeitraum(tag: string, beginn?: string | null, ende?: string | null, verlaengert?: string | null): boolean {
+  const e = wirksamesEnde(ende, verlaengert);
+  const b = beginn && /^\d{4}-\d{2}-\d{2}/.test(beginn) ? beginn.slice(0, 10) : null;
+  return !!b && !!e && tag >= b && tag <= e;
 }
 
 export const hatKonflikt = (b: Befund[]) => b.some((x) => x.schwere === 'konflikt');

@@ -58,6 +58,19 @@ describe('POST /api/disposition/einsaetze', () => {
   });
 });
 
+describe('Zeitraum der Baustelle', () => {
+  it('Einsatz vor Projektbeginn wird abgelehnt', async () => {
+    mockDb({ projects: [{ beginn: '2026-12-10', ende: '2026-12-20', verlaengert: null }] });
+    const r = await POST(req({ project_id: P, datum: '2026-12-07' }));
+    expect(r.status).toBe(409);
+    expect((await r.json()).befunde[0].regel).toBe('zeitraum');
+  });
+  it('Verlängerung zählt zum Zeitraum', async () => {
+    mockDb({ projects: [{ beginn: '2026-12-01', ende: '2026-12-05', verlaengert: '2026-12-31' }] });
+    expect((await POST(req({ project_id: P, datum: '2026-12-07' }))).status).toBe(200);
+  });
+});
+
 describe('GET', () => {
   it('verlangt start und end', async () => {
     expect((await GET(new Request('http://x/api/disposition/einsaetze') as never)).status).toBe(400);
