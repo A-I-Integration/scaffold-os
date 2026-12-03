@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import PlanungInhalt from '@/components/disposition/PlanungInhalt'
 import TourenInhalt from '@/components/disposition/TourenInhalt'
+import { offeneEinsaetze } from '@/lib/disposition/vorschlaege'
 import { imBaustellenZeitraum } from '@/lib/disposition/konflikte'
 import { PHASEN, PHASEN_LABEL, SONDERZUSTAENDE, EINSATZ_ARTEN, ART_LABEL, STATUS_LABEL } from '@/lib/disposition/konstanten'
 
@@ -20,7 +21,7 @@ interface Fahrzeug { id: string; name: string; license_plate: string | null; is_
 interface Abw { employee_id: string; start_date: string; end_date: string; type: string }
 interface Sperre { vehicle_id: string | null; geraet: string | null; von: string; bis: string; grund: string | null }
 interface Aufgabe { id: string; art: string; text: string; status: string; created_at: string; project_id: string | null; projects?: { name: string } | null }
-interface Baustelle { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null; beginn?: string | null; ende?: string | null; verlaengert?: string | null }
+interface Baustelle { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null; beginn?: string | null; ende?: string | null; verlaengert?: string | null; customer_id?: string | null; customer?: { name: string } | null; dispo_einsaetze?: { art: string; datum: string; status: string }[] | null }
 interface Befund { schwere: 'konflikt' | 'warnung'; regel: string; text: string }
 
 const TABS = [['plan', 'Plan'], ['baustellen', 'Baustellen'], ['ressourcen', 'Ressourcen'], ['fahrten', 'Fahrten'], ['touren', 'Touren'], ['mitarbeiter', 'Mitarbeiter & Abwesenheiten'], ['aufgaben', 'Aufgaben']] as const
@@ -49,7 +50,7 @@ export default function DispositionPage() {
   const [baustellen, setBaustellen] = useState<Baustelle[]>([])
   const [fehler, setFehler] = useState('')
   const [laden, setLaden] = useState(true)
-  const [dialog, setDialog] = useState<{ datum: string; einsatz?: Einsatz } | null>(null)
+  const [dialog, setDialog] = useState<{ datum: string; einsatz?: Einsatz; projectId?: string; art?: string } | null>(null)
   const [materialFuer, setMaterialFuer] = useState<Einsatz | null>(null)
 
   const tage = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(wocheStart); d.setDate(d.getDate() + i); return d }), [wocheStart])
@@ -145,7 +146,7 @@ export default function DispositionPage() {
         )}
 
         {tab === 'ressourcen' && <RessourcenTab tage={tage} ma={ma} fz={fz} einsaetze={einsaetze} abw={abw} sperren={sperren} />}
-        {tab === 'baustellen' && <BaustellenTab baustellen={baustellen} onChange={lade} setFehler={setFehler} />}
+        {tab === 'baustellen' && <BaustellenTab baustellen={baustellen} onChange={lade} setFehler={setFehler} onEinsatz={(datum, projectId, art) => setDialog({ datum, projectId, art })} />}
         {tab === 'touren' && <div data-testid="dispo-touren" className="-mx-4 md:-mx-6 bg-white rounded-xl overflow-hidden"><TourenInhalt /></div>}
         {tab === 'mitarbeiter' && <div data-testid="dispo-mitarbeiter" className="-mx-4 md:-mx-6 bg-white rounded-xl overflow-hidden"><PlanungInhalt /></div>}
         {tab === 'fahrten' && <FahrtenTab fz={fz} maName={maName} onChange={lade} setFehler={setFehler} />}
@@ -182,7 +183,8 @@ function RessourcenTab({ tage, ma, fz, einsaetze, abw, sperren }: { tage: Date[]
   </div>)
 }
 
-function BaustellenTab({ baustellen, onChange, setFehler }: { baustellen: Baustelle[]; onChange: () => void; setFehler: (s: string) => void }) {
+function BaustellenTab({ baustellen, onChange, setFehler, onEinsatz }: { baustellen: Baustelle[]; onChange: () => void; setFehler: (s: string) => void; onEinsatz: (datum: string, projectId: string, art: string) => void }) {
+  const heute = iso(new Date())
   const [phase, setPhase] = useState('alle')
   const [offen, setOffen] = useState<string | null>(null)
   const liste = baustellen.filter((b) => phase === 'alle' || (b.dispo_phase ?? 'anfrage') === phase)
@@ -199,11 +201,24 @@ function BaustellenTab({ baustellen, onChange, setFehler }: { baustellen: Bauste
         {liste.map((b) => (
           <div key={b.id} className="p-3">
             <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex-1 min-w-[200px]"><div className="font-medium text-sm">{b.name || 'Baustelle'}</div><div className="text-xs text-[#6e6e73]">{b.adresse || 'Keine Adresse'}</div></div>
+              <div className="flex-1 min-w-[200px]"><div className="font-medium text-sm">{b.name || 'Baustelle'}{b.customer?.name ? <span className="text-[#6e6e73] font-normal"> · {b.customer.name}</span> : null}</div><div className="text-xs text-[#6e6e73]">{b.adresse || 'Keine Adresse'}</div>
+                <div className="text-xs mt-0.5 flex gap-3">
+                  <a href={`/aufmass/schritt1?id=${b.id}`} className="underline" data-testid="dispo-link-aufmass">Aufmaß</a>
+                  {b.customer_id && <a href={`/kunden/${b.customer_id}?baustelle=${b.id}`} className="underline" data-testid="dispo-link-kunde">Kundenakte</a>}
+                </div></div>
               <select value={b.dispo_phase ?? 'anfrage'} onChange={(e) => patch(b.id, { dispo_phase: e.target.value })} className="border rounded px-2 py-1 text-xs" aria-label="Phase">{PHASEN.map((p) => <option key={p} value={p}>{PHASEN_LABEL[p]}</option>)}</select>
               <select value={b.dispo_sonderzustand ?? ''} onChange={(e) => patch(b.id, { dispo_sonderzustand: e.target.value })} className="border rounded px-2 py-1 text-xs" aria-label="Sonderzustand"><option value="">Normal</option>{SONDERZUSTAENDE.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select>
               <button onClick={() => setOffen(offen === b.id ? null : b.id)} className="text-xs underline">Zufahrt</button>
             </div>
+            {offeneEinsaetze(b, heute).length > 0 && (
+              <div className="mt-2 flex gap-2 flex-wrap" data-testid="dispo-vorschlaege">
+                {offeneEinsaetze(b, heute).map((v) => (
+                  <button key={v.art} onClick={() => onEinsatz(v.datum, b.id, v.art)} className={`text-xs px-2 py-1 rounded-lg border ${v.ueberfaellig ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                    {ART_LABEL[v.art]} am {v.datum.split('-').reverse().join('.')} nicht eingeplant{v.ueberfaellig ? ' (überfällig)' : ''} – Einsatz anlegen
+                  </button>
+                ))}
+              </div>
+            )}
             {offen === b.id && <ZufahrtForm b={b} onSave={(f) => patch(b.id, f)} />}
           </div>
         ))}
@@ -258,10 +273,10 @@ function AufgabenTab({ aufgaben, baustellen, onChange, setFehler }: { aufgaben: 
   )
 }
 
-function EinsatzDialog({ dialog, baustellen, ma, fz, kolonnen, onClose, onSaved }: { dialog: { datum: string; einsatz?: Einsatz }; baustellen: Baustelle[]; ma: Mitarbeiter[]; fz: Fahrzeug[]; kolonnen: Kolonne[]; onClose: () => void; onSaved: () => void }) {
+function EinsatzDialog({ dialog, baustellen, ma, fz, kolonnen, onClose, onSaved }: { dialog: { datum: string; einsatz?: Einsatz; projectId?: string; art?: string }; baustellen: Baustelle[]; ma: Mitarbeiter[]; fz: Fahrzeug[]; kolonnen: Kolonne[]; onClose: () => void; onSaved: () => void }) {
   const e0 = dialog.einsatz
-  const [projectId, setProjectId] = useState(e0?.project_id ?? '')
-  const [art, setArt] = useState(e0?.art ?? 'aufbau')
+  const [projectId, setProjectId] = useState(e0?.project_id ?? dialog.projectId ?? '')
+  const [art, setArt] = useState(e0?.art ?? dialog.art ?? 'aufbau')
   const [datum, setDatum] = useState(e0?.datum ?? dialog.datum)
   const [vonZ, setVonZ] = useState(e0?.start_zeit?.slice(0, 5) ?? '07:00')
   const [bisZ, setBisZ] = useState(e0?.ende_zeit?.slice(0, 5) ?? '16:00')

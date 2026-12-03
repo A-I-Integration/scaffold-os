@@ -19,7 +19,7 @@ const GRENZEN: Record<string, number> = { zufahrt_max_hoehe_m: 9.99, zufahrt_max
 export async function GET() {
   const auth = await pruefeRolle(ROLLEN); if (!auth.ok) return auth.response;
   try {
-    const r = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,customer_id,dispo_phase,dispo_sonderzustand,bauleiter_id,zufahrt_max_hoehe_m,zufahrt_max_breite_m,zufahrt_max_laenge_m,zufahrt_max_gewicht_t,zufahrt_notiz,beginn:data->step1->>projektbeginn,ende:data->step1->>projektende,verlaengert:data->>mietVerlaengertBis&order=created_at.desc&limit=3000`, { headers });
+    const r = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,customer_id,dispo_phase,dispo_sonderzustand,bauleiter_id,zufahrt_max_hoehe_m,zufahrt_max_breite_m,zufahrt_max_laenge_m,zufahrt_max_gewicht_t,zufahrt_notiz,beginn:data->step1->>projektbeginn,ende:data->step1->>projektende,verlaengert:data->>mietVerlaengertBis,customer:customer_id(name),dispo_einsaetze(art,datum,status)&order=created_at.desc&limit=3000`, { headers });
     if (!r.ok) {
       const t = await r.text();
       if (/dispo_phase|zufahrt|column/i.test(t)) return fehler('Die Datenbank ist für die Disposition noch nicht vorbereitet (Phase 150 fehlt).', 503);
