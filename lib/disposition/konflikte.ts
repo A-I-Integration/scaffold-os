@@ -44,6 +44,24 @@ export function ueberschneiden(a: EinsatzZeit, b: EinsatzZeit): boolean {
 }
 const imZeitraum = (tag: string, von: string, bis: string) => tag >= von && tag <= bis;
 
+/** Passt das Fahrzeug durch die Zufahrt? Konflikt bei Überschreitung, Warnung bei fehlender Höhe. */
+export function zufahrtBefunde(f: FahrzeugKurz, z: Zufahrt): Befund[] {
+  const out: Befund[] = [];
+  const pruef: [number | null | undefined, number | null | undefined, string][] = [
+    [f.hoehe_m, z.zufahrt_max_hoehe_m, 'Höhe'],
+    [f.breite_m, z.zufahrt_max_breite_m, 'Breite'],
+    [f.laenge_m, z.zufahrt_max_laenge_m, 'Länge'],
+  ];
+  for (const [ist, max, label] of pruef)
+    if (ist != null && max != null && Number(ist) > Number(max))
+      out.push({ schwere: 'konflikt', regel: 'zufahrt', ressource: f.id, text: `${f.name}: ${label} ${ist} m ist größer als die Zufahrt erlaubt (${max} m).` });
+  if (f.zulaessiges_gesamtgewicht_kg != null && z.zufahrt_max_gewicht_t != null && Number(f.zulaessiges_gesamtgewicht_kg) > Number(z.zufahrt_max_gewicht_t) * 1000)
+    out.push({ schwere: 'konflikt', regel: 'zufahrt', ressource: f.id, text: `${f.name}: zulässiges Gesamtgewicht übersteigt die Zufahrtsgrenze von ${z.zufahrt_max_gewicht_t} t.` });
+  if (f.hoehe_m == null && z.zufahrt_max_hoehe_m != null)
+    out.push({ schwere: 'warnung', regel: 'masse_fehlen', ressource: f.id, text: `${f.name}: Fahrzeughöhe fehlt, die Zufahrt ist aber begrenzt.` });
+  return out;
+}
+
 export interface Zeitraum { beginn?: string | null; ende?: string | null }
 
 export interface PruefEingabe {
@@ -88,24 +106,7 @@ export function pruefeEinsatz(e: PruefEingabe): Befund[] {
   }
 
   // Fahrzeug gegen Zufahrt der Baustelle
-  const z = e.zufahrt;
-  if (z) {
-    for (const r of fahrzeuge) {
-      const f = fz.get(r.id); if (!f) continue;
-      const pruef: [number | null | undefined, number | null | undefined, string, string][] = [
-        [f.hoehe_m, z.zufahrt_max_hoehe_m, 'Höhe', 'm'],
-        [f.breite_m, z.zufahrt_max_breite_m, 'Breite', 'm'],
-        [f.laenge_m, z.zufahrt_max_laenge_m, 'Länge', 'm'],
-      ];
-      for (const [ist, max, label, einheit] of pruef)
-        if (ist != null && max != null && Number(ist) > Number(max))
-          out.push({ schwere: 'konflikt', regel: 'zufahrt', ressource: r.id, text: `${f.name}: ${label} ${ist} ${einheit} ist größer als die Zufahrt erlaubt (${max} ${einheit}).` });
-      if (f.zulaessiges_gesamtgewicht_kg != null && z.zufahrt_max_gewicht_t != null && Number(f.zulaessiges_gesamtgewicht_kg) > Number(z.zufahrt_max_gewicht_t) * 1000)
-        out.push({ schwere: 'konflikt', regel: 'zufahrt', ressource: r.id, text: `${f.name}: zulässiges Gesamtgewicht übersteigt die Zufahrtsgrenze von ${z.zufahrt_max_gewicht_t} t.` });
-      if (f.hoehe_m == null && z.zufahrt_max_hoehe_m != null)
-        out.push({ schwere: 'warnung', regel: 'masse_fehlen', ressource: r.id, text: `${f.name}: Fahrzeughöhe fehlt, die Zufahrt ist aber begrenzt.` });
-    }
-  }
+  if (e.zufahrt) for (const r of fahrzeuge) { const f = fz.get(r.id); if (f) out.push(...zufahrtBefunde(f, e.zufahrt)); }
 
   // Fahrer ↔ Fahrzeug (Führerschein)
   if (fahrzeuge.length > 0 && fahrer.length === 0)

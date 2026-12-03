@@ -6,7 +6,7 @@ import { NAV_GRUPPEN } from '@/components/shell/nav-config'
 describe('Disposition Darstellung', () => {
   it('zeigt die Tabs oben und den Wochenplan mit 7 Tagen', () => {
     const html = renderToStaticMarkup(<DispositionPage />)
-    for (const t of ['plan', 'baustellen', 'ressourcen', 'aufgaben']) expect(html).toContain(`data-testid="dispo-tab-${t}"`)
+    for (const t of ['plan', 'baustellen', 'ressourcen', 'fahrten', 'aufgaben']) expect(html).toContain(`data-testid="dispo-tab-${t}"`)
     expect(html).toContain('data-testid="dispo-plan"')
     expect((html.match(/data-testid="dispo-neu-/g) || []).length).toBe(7)
   })
