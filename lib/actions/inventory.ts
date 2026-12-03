@@ -166,7 +166,7 @@ export async function getSiteStock(projectId?: string): Promise<SiteStockWithDet
     if (projectId) q = q.eq('project_id', projectId);
     return q.order('created_at', { ascending: false });
   };
-  let { data, error } = await bauen('*, inventory:inventory_id(*), project:project_id(id, name, projektende:data->step1->>projektende)');
+  let { data, error } = await bauen('*, inventory:inventory_id(*), project:project_id(id, name, projektende:data->step1->>projektende, verlaengert:data->>mietVerlaengertBis)');
   if (error) ({ data, error } = await bauen('*, inventory:inventory_id(*), project:project_id(id, name)'));
   if (error) throw new Error(`Fehler: ${error.message}`);
 

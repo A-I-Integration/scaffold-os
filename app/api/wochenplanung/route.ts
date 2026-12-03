@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { validiere, wochenplanungEinsatzSchema } from '@/lib/validation';
+import { wirksamesMietende } from '@/lib/miete';
 
 // ============================================================
 // SCAFFOLD OS – Wochenplanung (Phase 54)
@@ -135,8 +136,10 @@ export async function POST(req: NextRequest) {
       };
       // Folgetage (ohne den Starttag), die zu bearbeiten sind
       const folgetage: string[] = [];
-      if (step1?.projektende && /^\d{4}-\d{2}-\d{2}/.test(String(step1.projektende))) {
-        const ende = String(step1.projektende).slice(0, 10);
+      // Ende = eingetragenes Projektende, nur eine Verlängerung schiebt es nach hinten
+      const wirkEnde = wirksamesMietende(step1?.projektende, projRows?.[0]?.data?.mietVerlaengertBis);
+      if (wirkEnde) {
+        const ende = wirkEnde.slice(0, 10);
         for (let i = 1; i < MAX_TAGE; i++) {
           const d = tagPlus(einsatz_datum, i);
           const iso = d.toISOString().slice(0, 10);
