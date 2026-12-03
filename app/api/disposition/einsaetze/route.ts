@@ -67,6 +67,27 @@ async function ladePruefDaten(datum: string, projectId: string, eigeneId: string
   };
 }
 
+
+// Spiegel für „Meine Touren“: Das Tagesprojekt des Mitarbeiters (taeglicher_einsatz) folgt der Disposition.
+// Je Mitarbeiter und Tag gilt das Projekt des frühesten aktiven Einsatzes. Nur selbst geschriebene Zeilen (notiz = 'Disposition')
+// werden wieder entfernt, von Hand gesetzte Einträge bleiben unangetastet. Fehler hier stoppen das Speichern nicht.
+async function spiegleTagesprojekt(datum: string, employeeIds: string[]) {
+  const ids = [...new Set(employeeIds.filter((i) => UUID.test(i)))];
+  if (ids.length === 0 || !DATUM.test(datum)) return;
+  try {
+    const tag = (await rest(`dispo_einsaetze?select=project_id,start_zeit,dispo_einsatz_ressourcen(typ,employee_id)&datum=eq.${datum}&status=not.in.(abgesagt,verschoben)&order=start_zeit.asc.nullslast`).then((r) => r.json())) as { project_id: string; dispo_einsatz_ressourcen: { typ: string; employee_id: string | null }[] }[];
+    for (const emp of ids) {
+      const erster = tag.find((e) => e.dispo_einsatz_ressourcen.some((r) => r.typ === 'mitarbeiter' && r.employee_id === emp));
+      if (erster) {
+        await rest('taeglicher_einsatz?on_conflict=employee_id,einsatz_datum', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ employee_id: emp, einsatz_datum: datum, project_id: erster.project_id, notiz: 'Disposition' }) });
+      } else {
+        await rest(`taeglicher_einsatz?employee_id=eq.${emp}&einsatz_datum=eq.${datum}&notiz=eq.Disposition`, { method: 'DELETE' });
+      }
+    }
+  } catch (e) { console.error('dispo Spiegel taeglicher_einsatz:', e); }
+}
+const mitarbeiterIds = (res: RessourceZeile[]) => res.filter((r) => r.typ === 'mitarbeiter').map((r) => r.id);
+
 export async function GET(req: NextRequest) {
   const auth = await pruefeRolle(ROLLEN); if (!auth.ok) return auth.response;
   const p = new URL(req.url).searchParams;
@@ -133,6 +154,7 @@ export async function POST(req: NextRequest) {
     const id = neu[0].id as string;
     await setzeRessourcen(id, ressourcen);
     if (pr.befunde.length > 0) await rest('dispo_ausnahmen', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(pr.befunde.map((w) => ({ einsatz_id: id, regel: w.regel, begruendung, user_id: auth.userId }))) });
+    await spiegleTagesprojekt(datum, mitarbeiterIds(ressourcen));
     await protokoll([{ einsatz_id: id, project_id: projectId, aktion: 'angelegt', neu: { art, datum, start, ende, ressourcen }, user_id: auth.userId }]);
     return NextResponse.json({ success: true, id, befunde: pr.befunde });
   } catch (e) { return tabelleFehlt(e) ? sqlHinweis() : serverErrorResponse(e, 'dispo einsaetze POST'); }
@@ -173,6 +195,9 @@ export async function PATCH(req: NextRequest) {
     if (Object.keys(felder).length > 0) await rest(`dispo_einsaetze?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ...felder, updated_at: new Date().toISOString() }) });
     if (b.ressourcen !== undefined) await setzeRessourcen(id, ressourcen);
     if (warn.length > 0) await rest('dispo_ausnahmen', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(warn.map((w) => ({ einsatz_id: id, regel: w.regel, begruendung, user_id: auth.userId }))) });
+    const altMa = (alt.dispo_einsatz_ressourcen as { typ: string; employee_id: string | null }[]).filter((r) => r.typ === 'mitarbeiter' && r.employee_id).map((r) => r.employee_id as string);
+    await spiegleTagesprojekt(alt.datum, [...altMa, ...mitarbeiterIds(ressourcen)]);
+    if (felder.datum && felder.datum !== alt.datum) await spiegleTagesprojekt(felder.datum as string, [...altMa, ...mitarbeiterIds(ressourcen)]);
     await protokoll([{ einsatz_id: id, project_id: alt.project_id, aktion: felder.status === 'abgesagt' ? 'abgesagt' : 'geaendert', alt: { datum: alt.datum, start_zeit: alt.start_zeit, ende_zeit: alt.ende_zeit, status: alt.status }, neu: { ...felder, ressourcen: b.ressourcen !== undefined ? ressourcen : undefined }, grund: text(b.grund, 500) || null, user_id: auth.userId }]);
     return NextResponse.json({ success: true });
   } catch (e) { return tabelleFehlt(e) ? sqlHinweis() : serverErrorResponse(e, 'dispo einsaetze PATCH'); }
@@ -183,7 +208,9 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('Einsatz fehlt.');
   try {
+    const vorher = (await rest(`dispo_einsaetze?select=datum,dispo_einsatz_ressourcen(typ,employee_id)&id=eq.${id}&limit=1`).then((r) => r.json()))[0];
     await rest(`dispo_einsaetze?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'abgesagt', updated_at: new Date().toISOString() }) });
+    if (vorher) await spiegleTagesprojekt(vorher.datum, (vorher.dispo_einsatz_ressourcen as { typ: string; employee_id: string | null }[]).filter((r) => r.typ === 'mitarbeiter' && r.employee_id).map((r) => r.employee_id as string));
     await protokoll([{ einsatz_id: id, aktion: 'abgesagt', user_id: auth.userId }]);
     return NextResponse.json({ success: true });
   } catch (e) { return tabelleFehlt(e) ? sqlHinweis() : serverErrorResponse(e, 'dispo einsaetze DELETE'); }

@@ -58,6 +58,24 @@ describe('POST /api/disposition/einsaetze', () => {
   });
 });
 
+describe('Spiegel für „Meine Touren“', () => {
+  it('trägt das Tagesprojekt des Mitarbeiters ein (nur als Disposition markiert)', async () => {
+    mockDb({ employees: [{ id: M, first_name: 'Max', last_name: 'M' }], projects: [{}],
+      dispo_einsaetze: [{ project_id: P, start_zeit: '07:00', dispo_einsatz_ressourcen: [{ typ: 'mitarbeiter', employee_id: M }] }] });
+    const r = await POST(req({ project_id: P, datum: '2026-12-07', ressourcen: [{ typ: 'mitarbeiter', id: M, rolle: 'monteur' }] }));
+    expect(r.status).toBe(200);
+    const spiegel = aufrufe.find((a) => a.pfad.startsWith('taeglicher_einsatz') && a.methode === 'POST');
+    expect(spiegel?.pfad).toContain('on_conflict=employee_id,einsatz_datum');
+    expect(spiegel?.body).toContain('"notiz":"Disposition"');
+  });
+  it('entfernt nur eigene Zeilen, wenn der Mitarbeiter an dem Tag keinen Einsatz mehr hat', async () => {
+    mockDb({ employees: [{ id: M, first_name: 'Max', last_name: 'M' }], projects: [{}], dispo_einsaetze: [{ project_id: P, start_zeit: '07:00', dispo_einsatz_ressourcen: [{ typ: 'mitarbeiter', employee_id: '99999999-9999-4999-8999-999999999999' }] }] });
+    await POST(req({ project_id: P, datum: '2026-12-07', ressourcen: [{ typ: 'mitarbeiter', id: M }] }));
+    const del = aufrufe.find((a) => a.pfad.startsWith('taeglicher_einsatz') && a.methode === 'DELETE');
+    expect(del?.pfad).toContain('notiz=eq.Disposition');
+  });
+});
+
 describe('Zeitraum der Baustelle', () => {
   it('Einsatz vor Projektbeginn wird abgelehnt', async () => {
     mockDb({ projects: [{ beginn: '2026-12-10', ende: '2026-12-20', verlaengert: null }] });
