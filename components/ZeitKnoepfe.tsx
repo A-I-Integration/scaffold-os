@@ -11,7 +11,7 @@ import { ARTEN_MITARBEITER } from '@/lib/zeit-knoepfe';
 
 interface Lauf { art: string; start_time: string; project_id: string | null }
 interface Abs { id: string; art: string; start_time: string; end_time: string; quelle: string; note?: string | null; project?: { name: string } | null }
-interface Knopf { aktion: string; label: string }
+interface Knopf { aktion: string; label: string; gruppe?: 'neu' }
 
 const uhr = (ts: string) => new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const lokalJetzt = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
@@ -102,11 +102,22 @@ export default function ZeitKnoepfe({ employeeId }: { employeeId?: string }) {
         </select>
       )}
       <div className="flex flex-wrap gap-2">
-        {knoepfe.map((k) => (
+        {knoepfe.filter((k) => k.gruppe !== 'neu').map((k) => (
           <button key={k.aktion} disabled={laeuft || tabelleFehlt} onClick={() => druecken(k.aktion)} data-testid={`zeit-${k.aktion}`}
             className={`rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50 ${k.aktion === 'stopp' ? 'border border-black/15 bg-white' : 'bg-[#e8590c] text-white'}`}>{k.label}</button>
         ))}
       </div>
+      {knoepfe.some((k) => k.gruppe === 'neu') && (
+        <div className="border-t border-black/5 pt-2" data-testid="zeit-neue-zeilen">
+          <div className="text-xs text-[#6e6e73] mb-1.5">Weitere Zeiten</div>
+          <div className="flex flex-wrap gap-2">
+            {knoepfe.filter((k) => k.gruppe === 'neu').map((k) => (
+              <button key={k.aktion} disabled={laeuft || tabelleFehlt} onClick={() => druecken(k.aktion)} data-testid={`zeit-${k.aktion}`}
+                className={`rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50 border ${k.aktion.startsWith('feierabend') ? 'border-black/15 bg-white' : 'border-[#e8590c] text-[#e8590c] bg-white'}`}>{k.label}</button>
+            ))}
+          </div>
+        </div>
+      )}
       <label className="flex items-center gap-2 text-xs text-[#424245]">
         <input type="checkbox" checked={zeitAn} onChange={(e) => { setZeitAn(e.target.checked); if (e.target.checked) setZeit(lokalJetzt()); }} data-testid="zeit-einstellen" /> Zeit einstellen (falls du den Knopf später drückst)
       </label>
@@ -120,6 +131,7 @@ export default function ZeitKnoepfe({ employeeId }: { employeeId?: string }) {
               <span className="w-40">{ABSCHNITT_LABEL[a.art] || a.art}</span>
               <span>{uhr(a.start_time)} – {uhr(a.end_time)}</span>
               {a.project?.name && <span className="text-blue-600">📁 {a.project.name}</span>}
+              {a.note && <span className="text-xs text-[#6e6e73]">{a.note}</span>}
               {a.quelle === 'mitarbeiter' && <span className="text-xs text-[#86868b]">nachgetragen</span>}
               {(a.quelle === 'knopf' || a.quelle === 'mitarbeiter') && <button onClick={() => loeschen(a.id)} className="ml-auto text-xs text-red-600 border border-black/10 rounded-md px-2 py-1">Löschen</button>}
             </li>

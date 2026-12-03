@@ -19,7 +19,7 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
 const fehler = (text: string, status = 400) => NextResponse.json({ success: false, error: text }, { status });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const AKTIONEN: Aktion[] = ['abfahrt', 'ankunft', 'pause', 'pause_ende', 'rueckfahrt', 'hof', 'stopp'];
+const AKTIONEN: Aktion[] = ['abfahrt', 'ankunft', 'pause', 'pause_ende', 'rueckfahrt', 'hof', 'stopp', 'beginn_baustelle', 'weiterfahrt', 'arbeitszeit', 'arbeitszeit_lager', 'feierabend_baustelle', 'feierabend_lager'];
 
 async function lesen(pfad: string): Promise<any[]> {
   const r = await fetch(`${url}/rest/v1/${pfad}`, { headers, cache: 'no-store' });
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
 
     if (u.abschliessen) {
       const a = u.abschliessen;
-      const p = pruefeAbschnitt({ employee_id: emp.id, art: a.art, start_time: a.start_time, end_time: a.end_time, project_id: a.project_id, work_date: berlinDatum(a.start_time) });
+      const p = pruefeAbschnitt({ employee_id: emp.id, art: a.art, start_time: a.start_time, end_time: a.end_time, project_id: a.project_id, note: a.note ?? null, work_date: berlinDatum(a.start_time) });
       if (!p.ok) return fehler(p.fehler);
       const vorhanden = await lesen(`zeit_abschnitte?select=id,start_time,end_time&employee_id=eq.${emp.id}&work_date=eq.${p.daten.work_date}`);
       if (ueberschneidet(p.daten, vorhanden)) return fehler('Die Zeit überschneidet sich mit einem eingetragenen Abschnitt. Bitte eine andere Uhrzeit einstellen.');
