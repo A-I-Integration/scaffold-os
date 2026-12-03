@@ -15,7 +15,7 @@ interface Tag {
   buchungen: { id: string; von: string | null; bis: string | null; netto_h: number; pause_min: number; fahrzeit_min: number; baustelle: string | null; notiz: string | null }[]
   abschnitte: { id: string; art: string; von: string | null; bis: string | null; baustelle: string | null; notiz: string | null }[]
 }
-interface Antwort { monat: string; wochenstunden: number; tage: Tag[]; uebertrag_min: number; summe: { ist_min: number; soll_min: number; saldo_min: number }; gesamt_min: number; konto_start: string | null }
+interface Antwort { monat: string; wochenstunden: number; tage: Tag[]; uebertrag_min: number; summe: { ist_min: number; soll_min: number; saldo_min: number }; gesamt_min: number; konto_start: string | null; aktiv: boolean; ausgleich_bis: string | null; schuld_ueber_grenze: boolean; guthaben_ueber_grenze: boolean }
 
 const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`
 const ABW: Record<string, string> = { vacation: 'Urlaub', sick: 'Krank', training: 'Schulung', other: 'Abwesend' }
@@ -54,19 +54,22 @@ export default function MeinStundenzettel({ employeeId }: { employeeId: string }
       {!daten && !fehler && <p className="text-sm text-[#86868b]" data-testid="mein-stundenzettel-laedt">Stundenzettel wird geladen …</p>}
       {daten && (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="mein-stundenzettel-summe">
+          <div className={`grid grid-cols-2 ${daten.aktiv ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-2`} data-testid="mein-stundenzettel-summe">
             <div className="bg-white border border-black/10 rounded-xl p-3"><div className="text-xs text-[#6e6e73]">Gearbeitet</div><div className="text-lg font-bold">{hm(daten.summe.ist_min)} h</div></div>
             <div className="bg-white border border-black/10 rounded-xl p-3"><div className="text-xs text-[#6e6e73]">Soll</div><div className="text-lg font-bold">{hm(daten.summe.soll_min)} h</div></div>
-            <div className="bg-white border border-black/10 rounded-xl p-3"><div className="text-xs text-[#6e6e73]">Plus/Minus im Monat</div><div className={`text-lg font-bold ${farbe(daten.summe.saldo_min)}`}>{fmtSaldo(daten.summe.saldo_min)} h</div></div>
-            <div className="bg-white border border-black/10 rounded-xl p-3"><div className="text-xs text-[#6e6e73]">Stundenkonto gesamt</div><div className={`text-lg font-bold ${farbe(daten.gesamt_min)}`}>{fmtSaldo(daten.gesamt_min)} h</div><div className="text-[11px] text-[#86868b]">davon Übertrag {fmtSaldo(daten.uebertrag_min)}</div></div>
+            {daten.aktiv && <div className="bg-white border border-black/10 rounded-xl p-3"><div className="text-xs text-[#6e6e73]">Plus/Minus im Monat</div><div className={`text-lg font-bold ${farbe(daten.summe.saldo_min)}`}>{fmtSaldo(daten.summe.saldo_min)} h</div></div>}
+            {daten.aktiv && <div className="bg-white border border-black/10 rounded-xl p-3"><div className="text-xs text-[#6e6e73]">Arbeitszeitkonto</div><div className={`text-lg font-bold ${farbe(daten.gesamt_min)}`}>{fmtSaldo(daten.gesamt_min)} h</div><div className="text-[11px] text-[#86868b]">davon Übertrag {fmtSaldo(daten.uebertrag_min)}</div></div>}
           </div>
+          {!daten.aktiv && <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-900" data-testid="mein-stundenzettel-kein-konto">Für dich ist kein Arbeitszeitkonto eingerichtet. Deshalb werden hier keine Plus- oder Minusstunden gerechnet, nur Ist und Soll zur Information.</div>}
+          {daten.schuld_ueber_grenze && <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900" data-testid="mein-stundenzettel-warnung">Achtung: Die Arbeitszeitschuld liegt über 30 Stunden. Das ist im Gerüstbau-Tarifvertrag (§ 2 Abs. 2 TV Mindestlohn) als Höchstgrenze genannt. Bitte mit der Disposition klären.</div>}
+          {daten.guthaben_ueber_grenze && <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900" data-testid="mein-stundenzettel-warnung">Achtung: Das Guthaben liegt über 150 Stunden. Das ist im Gerüstbau-Tarifvertrag (§ 2 Abs. 2 TV Mindestlohn) als Höchstgrenze genannt. Bitte mit der Disposition klären.</div>}
           <div className="bg-white border border-black/10 rounded-xl divide-y divide-black/5">
             {daten.tage.length === 0 && <p className="p-4 text-sm text-[#86868b]">In diesem Monat gibt es noch keine Buchungen.</p>}
             {daten.tage.map((t) => (
               <div key={t.datum} className="p-3" data-testid="mein-stundenzettel-tag">
                 <div className="flex items-baseline justify-between gap-2 flex-wrap">
                   <span className="font-semibold">{tagText(t.datum)}{t.laeuft ? <span className="ml-2 text-xs text-emerald-700">heute</span> : null}{t.abwesenheit ? <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-blue-50 text-blue-800">{ABW[t.abwesenheit] ?? 'Abwesend'}</span> : null}</span>
-                  <span className="text-sm tabular-nums">{hm(t.ist_min)} h{t.soll_min > 0 ? <span className="text-[#6e6e73]"> von {hm(t.soll_min)}</span> : null}{!t.laeuft && (t.soll_min > 0 || t.ist_min > 0) ? <b className={`ml-2 ${farbe(t.saldo_min)}`}>{fmtSaldo(t.saldo_min)}</b> : null}</span>
+                  <span className="text-sm tabular-nums">{hm(t.ist_min)} h{t.soll_min > 0 ? <span className="text-[#6e6e73]"> von {hm(t.soll_min)}</span> : null}{daten.aktiv && !t.laeuft && (t.soll_min > 0 || t.ist_min > 0) ? <b className={`ml-2 ${farbe(t.saldo_min)}`}>{fmtSaldo(t.saldo_min)}</b> : null}</span>
                 </div>
                 {t.buchungen.map((b) => (
                   <div key={b.id} className="text-sm text-[#3a3a3c] mt-1">
@@ -83,7 +86,7 @@ export default function MeinStundenzettel({ employeeId }: { employeeId: string }
               </div>
             ))}
           </div>
-          <p className="text-[11px] text-[#86868b]">Soll = {daten.wochenstunden} Wochenstunden ÷ 5 je Werktag. Genehmigter Urlaub und Krankheit zählen ohne Minus. Feiertage sind nicht hinterlegt. Das Konto beginnt mit der ersten Buchung.</p>
+          <p className="text-[11px] text-[#86868b]">Soll = {daten.wochenstunden} Wochenstunden ÷ 5 je Werktag. Genehmigter Urlaub und Krankheit zählen ohne Minus. Feiertage sind nicht hinterlegt.{daten.aktiv ? ` Arbeitszeitkonto seit ${daten.konto_start?.split('-').reverse().join('.')}, Ausgleichszeitraum bis ${daten.ausgleich_bis?.split('-').reverse().join('.')} (höchstens 12 Monate). Plus und Minus gehören monatlich auf die Lohnabrechnung.` : ''}</p>
         </>
       )}
     </section>
