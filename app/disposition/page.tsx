@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { imBaustellenZeitraum } from '@/lib/disposition/konflikte'
 import { PHASEN, PHASEN_LABEL, SONDERZUSTAENDE, EINSATZ_ARTEN, ART_LABEL, STATUS_LABEL } from '@/lib/disposition/konstanten'
 
 // ============================================================
@@ -10,13 +11,14 @@ import { PHASEN, PHASEN_LABEL, SONDERZUSTAENDE, EINSATZ_ARTEN, ART_LABEL, STATUS
 // ============================================================
 
 interface Res { id: string; typ: 'mitarbeiter' | 'fahrzeug' | 'geraet'; employee_id: string | null; vehicle_id: string | null; geraet: string | null; rolle: string | null }
-interface Einsatz { id: string; project_id: string; art: string; datum: string; start_zeit: string | null; ende_zeit: string | null; status: string; hindernis: string | null; notiz: string | null; projects?: { name: string; adresse: string | null } | null; dispo_einsatz_ressourcen: Res[] }
-interface Mitarbeiter { id: string; first_name: string; last_name: string }
+interface Einsatz { id: string; project_id: string; kolonne_id?: string | null; art: string; datum: string; start_zeit: string | null; ende_zeit: string | null; status: string; hindernis: string | null; notiz: string | null; projects?: { name: string; adresse: string | null } | null; dispo_einsatz_ressourcen: Res[] }
+interface Mitarbeiter { id: string; first_name: string; last_name: string; kolonne_id?: string | null }
+interface Kolonne { id: string; name: string }
 interface Fahrzeug { id: string; name: string; license_plate: string | null; is_active: boolean | null }
 interface Abw { employee_id: string; start_date: string; end_date: string; type: string }
 interface Sperre { vehicle_id: string | null; geraet: string | null; von: string; bis: string; grund: string | null }
 interface Aufgabe { id: string; art: string; text: string; status: string; created_at: string; project_id: string | null; projects?: { name: string } | null }
-interface Baustelle { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null }
+interface Baustelle { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null; beginn?: string | null; ende?: string | null; verlaengert?: string | null }
 interface Befund { schwere: 'konflikt' | 'warnung'; regel: string; text: string }
 
 const TABS = [['plan', 'Plan'], ['baustellen', 'Baustellen'], ['ressourcen', 'Ressourcen'], ['aufgaben', 'Aufgaben']] as const
@@ -35,6 +37,7 @@ export default function DispositionPage() {
   const [fz, setFz] = useState<Fahrzeug[]>([])
   const [abw, setAbw] = useState<Abw[]>([])
   const [sperren, setSperren] = useState<Sperre[]>([])
+  const [kolonnen, setKolonnen] = useState<Kolonne[]>([])
   const [aufgaben, setAufgaben] = useState<Aufgabe[]>([])
   const [baustellen, setBaustellen] = useState<Baustelle[]>([])
   const [fehler, setFehler] = useState('')
@@ -52,7 +55,7 @@ export default function DispositionPage() {
         fetch('/api/disposition/baustellen', { cache: 'no-store' }).then((x) => x.json()),
       ])
       if (!r.success) throw new Error(r.error)
-      setEinsaetze(r.einsaetze); setMa(r.mitarbeiter); setFz(r.fahrzeuge); setAbw(r.abwesenheiten); setSperren(r.sperren); setAufgaben(r.aufgaben)
+      setEinsaetze(r.einsaetze); setMa(r.mitarbeiter); setFz(r.fahrzeuge); setAbw(r.abwesenheiten); setSperren(r.sperren); setAufgaben(r.aufgaben); setKolonnen(r.kolonnen ?? [])
       if (b.success) setBaustellen(b.baustellen); else throw new Error(b.error)
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Laden fehlgeschlagen') }
     setLaden(false)
@@ -136,7 +139,7 @@ export default function DispositionPage() {
         {tab === 'baustellen' && <BaustellenTab baustellen={baustellen} onChange={lade} setFehler={setFehler} />}
         {tab === 'aufgaben' && <AufgabenTab aufgaben={aufgaben} baustellen={baustellen} onChange={lade} setFehler={setFehler} />}
       </div>
-      {dialog && <EinsatzDialog dialog={dialog} baustellen={baustellen} ma={ma} fz={fz} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); lade() }} />}
+      {dialog && <EinsatzDialog dialog={dialog} baustellen={baustellen} ma={ma} fz={fz} kolonnen={kolonnen} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); lade() }} />}
     </div>
   )
 }
@@ -242,7 +245,7 @@ function AufgabenTab({ aufgaben, baustellen, onChange, setFehler }: { aufgaben: 
   )
 }
 
-function EinsatzDialog({ dialog, baustellen, ma, fz, onClose, onSaved }: { dialog: { datum: string; einsatz?: Einsatz }; baustellen: Baustelle[]; ma: Mitarbeiter[]; fz: Fahrzeug[]; onClose: () => void; onSaved: () => void }) {
+function EinsatzDialog({ dialog, baustellen, ma, fz, kolonnen, onClose, onSaved }: { dialog: { datum: string; einsatz?: Einsatz }; baustellen: Baustelle[]; ma: Mitarbeiter[]; fz: Fahrzeug[]; kolonnen: Kolonne[]; onClose: () => void; onSaved: () => void }) {
   const e0 = dialog.einsatz
   const [projectId, setProjectId] = useState(e0?.project_id ?? '')
   const [art, setArt] = useState(e0?.art ?? 'aufbau')
@@ -256,6 +259,41 @@ function EinsatzDialog({ dialog, baustellen, ma, fz, onClose, onSaved }: { dialo
   const [begruendung, setBegruendung] = useState('')
   const [meldung, setMeldung] = useState('')
   const [sendet, setSendet] = useState(false)
+  const [kolonneId, setKolonneId] = useState(e0?.kolonne_id ?? '')
+  const [kolonneHinweis, setKolonneHinweis] = useState('')
+  // Verfügbarkeit am gewählten Tag (Abwesenheit, Fahrzeugsperren) direkt vom Server
+  const [tagAbw, setTagAbw] = useState<Abw[]>([])
+  const [tagSperren, setTagSperren] = useState<Sperre[]>([])
+  useEffect(() => {
+    let aktiv = true
+    fetch(`/api/disposition/einsaetze?start=${datum}&end=${datum}`, { cache: 'no-store' }).then((x) => x.json()).then((r) => {
+      if (aktiv && r.success) { setTagAbw(r.abwesenheiten); setTagSperren(r.sperren) }
+    }).catch(() => {})
+    return () => { aktiv = false }
+  }, [datum])
+  const ABW_NAME: Record<string, string> = { vacation: 'Urlaub', sick: 'Krank', training: 'Schulung', weather: 'Schlechtwetter', flextime: 'Gleitzeit', other: 'Abwesend' }
+  const abwesend = (id: string) => tagAbw.find((a) => a.employee_id === id && datum >= a.start_date && datum <= a.end_date)
+  const fzGesperrt = (id: string) => tagSperren.some((x) => x.vehicle_id === id && datum >= x.von && datum <= x.bis)
+  // nur Baustellen, die am gewählten Tag laufen (Aufmaß Schritt 1: Beginn/Ende); die bereits gewählte bleibt sichtbar
+  const imZeitraum = baustellen.filter((b) => imBaustellenZeitraum(datum, b.beginn, b.ende, b.verlaengert))
+  const ohneTermin = baustellen.filter((b) => !b.beginn || !(b.ende || b.verlaengert)).length
+  const waehlbar = imZeitraum.some((b) => b.id === projectId) || !projectId ? imZeitraum : [...imZeitraum, ...baustellen.filter((b) => b.id === projectId)]
+  const projektAusserhalb = projectId !== '' && !imZeitraum.some((b) => b.id === projectId)
+  // Wer an diesem Tag abwesend ist, fällt aus der Auswahl; Fahrzeuge in Sperre ebenso
+  useEffect(() => {
+    setMSel((s) => { const n: Record<string, string> = {}; for (const [id, r] of Object.entries(s)) if (!abwesend(id)) n[id] = r; return Object.keys(n).length === Object.keys(s).length ? s : n })
+    setFSel((s) => { const n = s.filter((id) => !fzGesperrt(id)); return n.length === s.length ? s : n })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tagAbw, tagSperren, datum])
+
+  function kolonneWaehlen(id: string) {
+    setKolonneId(id); setKolonneHinweis('')
+    if (!id) return
+    const mitglieder = ma.filter((m) => m.kolonne_id === id)
+    const frei = mitglieder.filter((m) => !abwesend(m.id)), fehlt = mitglieder.filter((m) => abwesend(m.id))
+    setMSel((s) => { const n = { ...s }; for (const m of frei) if (!(m.id in n)) n[m.id] = 'monteur'; return n })
+    setKolonneHinweis(`${frei.length} Mitarbeiter übernommen` + (fehlt.length ? `, nicht verfügbar: ${fehlt.map((m) => `${name(m)} (${ABW_NAME[abwesend(m.id)!.type] ?? 'abwesend'})`).join(', ')}` : ''))
+  }
 
   async function speichern() {
     setSendet(true); setMeldung('')
@@ -263,7 +301,7 @@ function EinsatzDialog({ dialog, baustellen, ma, fz, onClose, onSaved }: { dialo
       ...Object.entries(mSel).map(([id, rolle]) => ({ typ: 'mitarbeiter', id, rolle })),
       ...fSel.map((id) => ({ typ: 'fahrzeug', id })),
     ]
-    const body = { id: e0?.id, project_id: projectId, art, datum, start_zeit: vonZ || null, ende_zeit: bisZ || null, notiz, ressourcen, ausnahme_begruendung: begruendung || undefined }
+    const body = { id: e0?.id, project_id: projectId, kolonne_id: kolonneId || null, art, datum, start_zeit: vonZ || null, ende_zeit: bisZ || null, notiz, ressourcen, ausnahme_begruendung: begruendung || undefined }
     const r = await fetch('/api/disposition/einsaetze', { method: e0 ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json())
     setSendet(false)
     if (r.success) return onSaved()
@@ -276,30 +314,37 @@ function EinsatzDialog({ dialog, baustellen, ma, fz, onClose, onSaved }: { dialo
       <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-4 space-y-3">
         <h2 className="font-semibold">{e0 ? 'Einsatz bearbeiten' : 'Neuer Einsatz'}</h2>
         <div className="grid grid-cols-2 gap-2">
-          <label className="text-xs col-span-2">Baustelle<select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="block border rounded px-2 py-1.5 w-full mt-0.5" data-testid="dispo-baustelle"><option value="">Bitte wählen</option>{baustellen.map((b) => <option key={b.id} value={b.id}>{b.name}{b.adresse ? ` – ${b.adresse}` : ''}</option>)}</select></label>
+          <label className="text-xs col-span-2">Baustelle<select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="block border rounded px-2 py-1.5 w-full mt-0.5" data-testid="dispo-baustelle"><option value="">Bitte wählen</option>{waehlbar.map((b) => <option key={b.id} value={b.id}>{b.name}{b.adresse ? ` – ${b.adresse}` : ''}</option>)}</select>
+            <span className="block text-[11px] text-[#6e6e73] mt-0.5" data-testid="dispo-baustellen-hinweis">{imZeitraum.length} Baustelle(n) laufen am {datum}{ohneTermin > 0 ? `; ${ohneTermin} ohne Termin (Beginn/Ende im Aufmaß Schritt 1) sind ausgeblendet` : ''}.{projektAusserhalb && <b className="text-red-700"> Die gewählte Baustelle läuft an diesem Tag nicht.</b>}</span></label>
           <label className="text-xs">Art<select value={art} onChange={(e) => setArt(e.target.value)} className="block border rounded px-2 py-1.5 w-full mt-0.5">{EINSATZ_ARTEN.map((a) => <option key={a} value={a}>{ART_LABEL[a]}</option>)}</select></label>
           <label className="text-xs">Datum<input type="date" value={datum} onChange={(e) => setDatum(e.target.value)} className="block border rounded px-2 py-1.5 w-full mt-0.5" /></label>
           <label className="text-xs">Von<input type="time" value={vonZ} onChange={(e) => setVonZ(e.target.value)} className="block border rounded px-2 py-1.5 w-full mt-0.5" /></label>
           <label className="text-xs">Bis<input type="time" value={bisZ} onChange={(e) => setBisZ(e.target.value)} className="block border rounded px-2 py-1.5 w-full mt-0.5" /></label>
         </div>
+        <label className="text-xs block">Kolonne
+          <select value={kolonneId} onChange={(e) => kolonneWaehlen(e.target.value)} className="block border rounded px-2 py-1.5 w-full mt-0.5" data-testid="dispo-kolonne">
+            <option value="">Keine Kolonne</option>{kolonnen.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+          </select>
+          {kolonneHinweis && <span className="block text-[11px] text-[#6e6e73] mt-0.5" data-testid="dispo-kolonne-hinweis">{kolonneHinweis}</span>}
+        </label>
         <div>
           <div className="text-xs font-medium mb-1">Mitarbeiter</div>
           <div className="max-h-40 overflow-y-auto border rounded-lg divide-y">
-            {ma.map((m) => (
-              <div key={m.id} className="flex items-center gap-2 px-2 py-1 text-xs">
-                <input type="checkbox" id={`m-${m.id}`} checked={m.id in mSel} onChange={(e) => setMSel((s) => { const n = { ...s }; if (e.target.checked) n[m.id] = 'monteur'; else delete n[m.id]; return n })} />
-                <label htmlFor={`m-${m.id}`} className="flex-1">{name(m)}</label>
+            {ma.map((m) => { const ab = abwesend(m.id); return (
+              <div key={m.id} className={`flex items-center gap-2 px-2 py-1 text-xs ${ab ? 'bg-red-50 text-[#86868b]' : ''}`}>
+                <input type="checkbox" id={`m-${m.id}`} disabled={!!ab} checked={m.id in mSel} onChange={(e) => setMSel((s) => { const n = { ...s }; if (e.target.checked) n[m.id] = 'monteur'; else delete n[m.id]; return n })} />
+                <label htmlFor={`m-${m.id}`} className="flex-1">{name(m)}{ab ? <span className="ml-1 text-red-700" data-testid="dispo-abwesend">({ABW_NAME[ab.type] ?? 'abwesend'})</span> : null}</label>
                 {m.id in mSel && <select value={mSel[m.id]} onChange={(e) => setMSel((s) => ({ ...s, [m.id]: e.target.value }))} className="border rounded px-1 py-0.5"><option value="monteur">Monteur</option><option value="fahrer">Fahrer</option><option value="vorarbeiter">Vorarbeiter</option></select>}
               </div>
-            ))}
+            ) })}
           </div>
         </div>
         <div>
           <div className="text-xs font-medium mb-1">Fahrzeuge</div>
           <div className="flex flex-wrap gap-1.5">
             {fz.filter((f) => f.is_active !== false).map((f) => (
-              <label key={f.id} className={`text-xs px-2 py-1 rounded-lg border cursor-pointer ${fSel.includes(f.id) ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>
-                <input type="checkbox" className="sr-only" checked={fSel.includes(f.id)} onChange={(e) => setFSel((s) => e.target.checked ? [...s, f.id] : s.filter((x) => x !== f.id))} />{f.name}
+              <label key={f.id} className={`text-xs px-2 py-1 rounded-lg border ${fzGesperrt(f.id) ? 'bg-red-50 text-[#86868b] border-red-200 cursor-not-allowed' : 'cursor-pointer'} ${fSel.includes(f.id) ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>
+                <input type="checkbox" className="sr-only" disabled={fzGesperrt(f.id)} checked={fSel.includes(f.id)} onChange={(e) => setFSel((s) => e.target.checked ? [...s, f.id] : s.filter((x) => x !== f.id))} />{f.name}{fzGesperrt(f.id) ? ' (gesperrt)' : ''}
               </label>
             ))}
           </div>

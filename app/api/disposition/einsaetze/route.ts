@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
-import { pruefeEinsatz, hatKonflikt, type AndererEinsatz, type RessourceZeile } from '@/lib/disposition/konflikte';
+import { pruefeEinsatz, hatKonflikt, wirksamesEnde, type AndererEinsatz, type RessourceZeile } from '@/lib/disposition/konflikte';
 
 // ============================================================
 // SCAFFOLD OS – Disposition: Einsätze (Datenmodell Phase 150)
@@ -48,7 +48,7 @@ function leseRessourcen(v: unknown): RessourceZeile[] | null {
 
 async function ladePruefDaten(datum: string, projectId: string, eigeneId: string | null) {
   const [proj, ma, fz, abw, sp, einsaetze] = await Promise.all([
-    rest(`projects?select=zufahrt_max_hoehe_m,zufahrt_max_breite_m,zufahrt_max_laenge_m,zufahrt_max_gewicht_t&id=eq.${projectId}&limit=1`).then((r) => r.json()),
+    rest(`projects?select=zufahrt_max_hoehe_m,zufahrt_max_breite_m,zufahrt_max_laenge_m,zufahrt_max_gewicht_t,beginn:data->step1->>projektbeginn,ende:data->step1->>projektende,verlaengert:data->>mietVerlaengertBis&id=eq.${projectId}&limit=1`).then((r) => r.json()),
     rest('employees?select=id,first_name,last_name,fuehrerschein_klassen&limit=2000').then((r) => r.json()),
     rest('vehicles?select=id,name,zulaessiges_gesamtgewicht_kg,hoehe_m,breite_m,laenge_m&limit=500').then((r) => r.json()),
     rest(`absences?select=employee_id,start_date,end_date&status=neq.rejected&start_date=lte.${datum}&end_date=gte.${datum}`).then((r) => r.json()),
@@ -61,6 +61,7 @@ async function ladePruefDaten(datum: string, projectId: string, eigeneId: string
   }));
   return {
     zufahrt: (proj as any[])[0] ?? null,
+    zeitraum: (proj as any[])[0] ? { beginn: (proj as any[])[0].beginn ?? null, ende: wirksamesEnde((proj as any[])[0].ende, (proj as any[])[0].verlaengert) } : null,
     mitarbeiter: (ma as any[]).map((m) => ({ id: m.id, name: `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim(), fuehrerschein_klassen: m.fuehrerschein_klassen })),
     fahrzeuge: fz as any[], abwesenheiten: abw as any[], sperren: sp as any[], andere,
   };
@@ -72,15 +73,16 @@ export async function GET(req: NextRequest) {
   const start = p.get('start') || '', end = p.get('end') || '';
   if (!DATUM.test(start) || !DATUM.test(end)) return fehler('start und end (JJJJ-MM-TT) erforderlich');
   try {
-    const [einsaetze, mitarbeiter, fahrzeuge, abwesenheiten, sperren, aufgaben] = await Promise.all([
+    const [einsaetze, mitarbeiter, fahrzeuge, abwesenheiten, sperren, aufgaben, kolonnen] = await Promise.all([
       rest(`dispo_einsaetze?select=*,projects(name,adresse),dispo_einsatz_ressourcen(*)&datum=gte.${start}&datum=lte.${end}&order=datum.asc,start_zeit.asc`).then((r) => r.json()),
       rest('employees?select=id,first_name,last_name,kolonne_id,fuehrerschein_klassen&order=last_name.asc&limit=2000').then((r) => r.json()),
       rest('vehicles?select=id,name,license_plate,typ,zulaessiges_gesamtgewicht_kg,hoehe_m,breite_m,laenge_m,is_active&order=name.asc&limit=500').then((r) => r.json()),
       rest(`absences?select=employee_id,start_date,end_date,type&status=neq.rejected&start_date=lte.${end}&end_date=gte.${start}`).then((r) => r.json()),
       rest(`dispo_sperren?select=*&von=lte.${end}&bis=gte.${start}`).then((r) => r.json()),
       rest('dispo_aufgaben?select=*,projects(name)&status=neq.erledigt&order=created_at.desc&limit=100').then((r) => r.json()),
+      rest('kolonnen?select=id,name,bauleiter_id&order=name.asc&limit=200').then((r) => r.json()),
     ]);
-    return NextResponse.json({ success: true, einsaetze, mitarbeiter, fahrzeuge, abwesenheiten, sperren, aufgaben });
+    return NextResponse.json({ success: true, einsaetze, mitarbeiter, fahrzeuge, abwesenheiten, sperren, aufgaben, kolonnen });
   } catch (e) { return tabelleFehlt(e) ? sqlHinweis() : serverErrorResponse(e, 'dispo einsaetze GET'); }
 }
 
@@ -151,6 +153,7 @@ export async function PATCH(req: NextRequest) {
     if (b.start_zeit !== undefined) { const s = b.start_zeit ? text(b.start_zeit, 8) : null; if (s && !ZEIT.test(s)) return fehler('Ungültige Startzeit.'); felder.start_zeit = s; }
     if (b.ende_zeit !== undefined) { const s = b.ende_zeit ? text(b.ende_zeit, 8) : null; if (s && !ZEIT.test(s)) return fehler('Ungültige Endzeit.'); felder.ende_zeit = s; }
     if (b.notiz !== undefined) felder.notiz = text(b.notiz, 1000) || null;
+    if (b.kolonne_id !== undefined) felder.kolonne_id = UUID.test(text(b.kolonne_id, 60)) ? text(b.kolonne_id, 60) : null;
     if (b.hindernis !== undefined) felder.hindernis = text(b.hindernis, 500) || null;
     const neuStart = (felder.start_zeit !== undefined ? felder.start_zeit : alt.start_zeit) as string | null;
     const neuEnde = (felder.ende_zeit !== undefined ? felder.ende_zeit : alt.ende_zeit) as string | null;
