@@ -2,6 +2,7 @@
 
 import ZeitKnoepfe from '@/components/ZeitKnoepfe';
 import MeineEinsaetze from '@/components/MeineEinsaetze';
+import MeinStundenzettel from '@/components/MeinStundenzettel';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { formatUhrzeit, formatDauer, fahrtdauerMinuten, standortErfassungAn } from '@/lib/touren/hof';
 import { getEmployees, createAbsence } from '@/lib/actions/employees';
@@ -9,7 +10,7 @@ import UrlaubskontoKarte from '@/components/UrlaubskontoKarte';
 import type { EmployeeWithSkills } from '@/types/employees';
 import ProjektDokumentation from '@/components/ProjektDokumentation';
 import Link from 'next/link';
-import { Wrench, Navigation } from 'lucide-react';
+import { Wrench, Navigation, Clock } from 'lucide-react';
 import { FreigabeBadge, useFreigabeStatus } from '@/components/FreigabeBadge';
 import { gruppiereStopps, routenAdressen, uhrzeitKurz, type StoppGruppe } from '@/lib/touren/stopp-gruppen';
 import { baueTourPackliste, alleKeys } from '@/lib/touren/packliste';
@@ -66,7 +67,7 @@ const ME_KEY = 'scaffold_me_employee';
 const PACK_KEY = 'scaffold_packliste_';
 const DOK_PROJECT_KEY = 'scaffold_dokumentation_project';
 
-type Tab = 'werkzeuge' | 'mitarbeiter';
+type Tab = 'werkzeuge' | 'stundenzettel' | 'mitarbeiter';
 
 function todayISO() { return lokalesDatumIso(); }
 function fmtTime(iso: string | null) {
@@ -295,7 +296,7 @@ export default function MeineTourenPage() {
   }, [meId]);
 
   useEffect(() => {
-    if (activeTab === 'mitarbeiter' && meId) loadLohnDocs();
+    if (activeTab === 'stundenzettel' && meId) loadLohnDocs();
   }, [activeTab, meId, loadLohnDocs]);
 
   async function lohnAnsehen(id: string) {
@@ -606,6 +607,7 @@ export default function MeineTourenPage() {
 
   const TABS: { key: Tab; label: string; icon: any }[] = [
     { key: 'werkzeuge', label: 'Werkzeuge', icon: Wrench },
+    { key: 'stundenzettel', label: 'Stundenzettel', icon: Clock },
     { key: 'mitarbeiter', label: 'Mitarbeiter', icon: Navigation },
   ];
 
@@ -759,7 +761,51 @@ export default function MeineTourenPage() {
           </div>
         )}
 
-        {/* ═══ REITER 2: MITARBEITER (Touren, Stempeln, Krank/Urlaub, Lohnabrechnungen) ═══ */}
+        {/* ═══ REITER: STUNDENZETTEL (Tage, Plus/Minus-Stunden, darunter die Lohnabrechnungen) ═══ */}
+        {activeTab === 'stundenzettel' && (
+          <div className="space-y-5">
+            {meId ? <MeinStundenzettel employeeId={meId} /> : <p className="text-sm text-[#86868b]">Bitte zuerst oben deinen Namen wählen.</p>}
+          <section className="bg-[#f5f5f7] border border-black/10 rounded-xl p-4 space-y-3">
+            <h2 className="font-semibold">💶 Lohnabrechnungen</h2>
+            {!meId ? (
+              <p className="text-sm text-[#86868b]">Bitte zuerst oben deinen Namen wählen.</p>
+            ) : lohnLoading ? (
+              <p className="text-sm text-[#86868b]">Lade…</p>
+            ) : lohnDocs.length === 0 ? (
+              <p className="text-sm text-[#86868b]">Noch keine Lohnabrechnung hinterlegt. Deine Geschäftsführung legt sie hier ab, sobald sie fertig ist.</p>
+            ) : (
+              <ul className="space-y-2">
+                {lohnDocs.map(d => (
+                  <li key={d.id} className="bg-white border border-black/10 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-medium">{d.month}</div>
+                      <div className="text-[#86868b] text-xs">{d.file_name}{d.sent_at ? ' · zuletzt versendet' : ''}</div>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => lohnAnsehen(d.id)} className="text-sm px-3 py-1.5 rounded-lg bg-black/5 hover:bg-black/10 transition">👁️ Ansehen</button>
+                      <button onClick={() => lohnHerunterladen(d.id)} className="text-sm px-3 py-1.5 rounded-lg bg-black/5 hover:bg-black/10 transition">⬇️ Als PDF speichern</button>
+                      <button
+                        onClick={() => lohnVersenden(d.id)}
+                        disabled={lohnSending === d.id}
+                        className="text-sm px-3 py-1.5 rounded-lg bg-[#e8590c]/10 hover:bg-[#e8590c]/20 text-[#e8590c] transition disabled:opacity-50"
+                      >
+                        {lohnSending === d.id ? '⏳ …' : '✉️ An meine E-Mail senden'}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {lohnMsg && (
+              <div className={`rounded-xl p-3 text-sm ${lohnMsg.startsWith('✅') ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-red-50 border border-red-200 text-red-700'}`}>
+                {lohnMsg}
+              </div>
+            )}
+          </section>
+          </div>
+        )}
+
+        {/* ═══ REITER: MITARBEITER (Touren, Stempeln, Krank/Urlaub) ═══ */}
         {activeTab === 'mitarbeiter' && (
           <div className="space-y-5">
             {showAllHint && (
@@ -1143,43 +1189,6 @@ export default function MeineTourenPage() {
               </p>
             </section>
 
-          <section className="bg-[#f5f5f7] border border-black/10 rounded-xl p-4 space-y-3">
-            <h2 className="font-semibold">💶 Lohnabrechnungen</h2>
-            {!meId ? (
-              <p className="text-sm text-[#86868b]">Bitte zuerst oben deinen Namen wählen.</p>
-            ) : lohnLoading ? (
-              <p className="text-sm text-[#86868b]">Lade…</p>
-            ) : lohnDocs.length === 0 ? (
-              <p className="text-sm text-[#86868b]">Noch keine Lohnabrechnung hinterlegt. Deine Geschäftsführung legt sie hier ab, sobald sie fertig ist.</p>
-            ) : (
-              <ul className="space-y-2">
-                {lohnDocs.map(d => (
-                  <li key={d.id} className="bg-white border border-black/10 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="font-medium">{d.month}</div>
-                      <div className="text-[#86868b] text-xs">{d.file_name}{d.sent_at ? ' · zuletzt versendet' : ''}</div>
-                    </div>
-                    <div className="flex gap-2">
-                      <button onClick={() => lohnAnsehen(d.id)} className="text-sm px-3 py-1.5 rounded-lg bg-black/5 hover:bg-black/10 transition">👁️ Ansehen</button>
-                      <button onClick={() => lohnHerunterladen(d.id)} className="text-sm px-3 py-1.5 rounded-lg bg-black/5 hover:bg-black/10 transition">⬇️ Als PDF speichern</button>
-                      <button
-                        onClick={() => lohnVersenden(d.id)}
-                        disabled={lohnSending === d.id}
-                        className="text-sm px-3 py-1.5 rounded-lg bg-[#e8590c]/10 hover:bg-[#e8590c]/20 text-[#e8590c] transition disabled:opacity-50"
-                      >
-                        {lohnSending === d.id ? '⏳ …' : '✉️ An meine E-Mail senden'}
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {lohnMsg && (
-              <div className={`rounded-xl p-3 text-sm ${lohnMsg.startsWith('✅') ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-red-50 border border-red-200 text-red-700'}`}>
-                {lohnMsg}
-              </div>
-            )}
-          </section>
           </div>
         )}
       </div>
