@@ -1,6 +1,7 @@
 'use client';
 
 import ZeitKnoepfe from '@/components/ZeitKnoepfe';
+import MeineEinsaetze from '@/components/MeineEinsaetze';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { formatUhrzeit, formatDauer, fahrtdauerMinuten, standortErfassungAn } from '@/lib/touren/hof';
 import { getEmployees, createAbsence } from '@/lib/actions/employees';
@@ -768,6 +769,8 @@ export default function MeineTourenPage() {
             )}
 
             <ZeitKnoepfe employeeId={meId || undefined} />
+
+            {meId && <MeineEinsaetze employeeId={meId} />}
 
             {/* NEU (Phase 54): heutiger Einsatz aus der Wochenplanung – zeigt
                 automatisch, wenn der Bauleiter/Disponent per Drag & Drop
