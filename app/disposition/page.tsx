@@ -520,6 +520,19 @@ function MaterialDialog({ einsatz, onClose, onSaved }: { einsatz: Einsatz; onClo
   }, [suche])
 
   const offen = zeilen.filter((z) => z.status === 'geplant')
+  const [vorschlagInfo, setVorschlagInfo] = useState('')
+  async function vorschlagLaden() {
+    setMeldung(''); setVorschlagInfo('')
+    const r = await fetch(`/api/disposition/material?vorschlag=${einsatz.id}`, { cache: 'no-store' }).then((x) => x.json())
+    if (!r.success) return setMeldung(r.error)
+    const neu = (r.zeilen as { inventory_id: string; name: string; menge: number; richtung: string }[]).filter((n) => !zeilen.some((z) => z.inventory_id === n.inventory_id && z.richtung === n.richtung && z.status === 'geplant'))
+    setZeilen((l) => [...l, ...neu.map((n) => ({ inventory_id: n.inventory_id, name: n.name, menge: n.menge, richtung: n.richtung, status: 'geplant' }))])
+    const teile = [`${neu.length} Zeile(n) vorgeschlagen`]
+    if (!r.hatMaterialliste && einsatz.art !== 'abbau' && einsatz.art !== 'abholung') teile.push('im Aufmaß dieser Baustelle gibt es noch keine Materialliste')
+    if (r.nichtGefunden?.length) teile.push(`nicht im Lager gefunden: ${r.nichtGefunden.join(', ')}`)
+    if (r.einheitAbweichend?.length) teile.push(`Einheit passt nicht: ${r.einheitAbweichend.join(', ')}`)
+    setVorschlagInfo(teile.join(' · ') + '. Bitte prüfen und speichern.')
+  }
   async function speichern() {
     setSendet(true); setMeldung('')
     const body = { einsatz_id: einsatz.id, zeilen: offen.map((z) => ({ inventory_id: z.inventory_id, menge: z.menge, richtung: z.richtung })), ausnahme_begruendung: begruendung || undefined }
@@ -542,6 +555,10 @@ function MaterialDialog({ einsatz, onClose, onSaved }: { einsatz: Einsatz; onClo
         <div className="flex gap-2 flex-wrap items-end">
           <label className="text-xs flex-1 min-w-[180px]">Artikel suchen<input value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Name oder Artikelnummer" className="block border rounded px-2 py-1.5 w-full mt-0.5" data-testid="dispo-material-suche" /></label>
           <label className="text-xs">Richtung<select value={richtung} onChange={(e) => setRichtung(e.target.value)} className="block border rounded px-2 py-1.5 mt-0.5">{Object.entries(RICHT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={vorschlagLaden} className="text-xs px-3 py-1.5 rounded-lg border bg-white hover:bg-[#f5f5f7]" data-testid="dispo-material-vorschlag">{einsatz.art === 'abbau' || einsatz.art === 'abholung' ? 'Rückführung aus Baustellenbestand vorschlagen' : 'Material aus dem Aufmaß vorschlagen'}</button>
+          {vorschlagInfo && <span className="text-[11px] text-[#6e6e73]" data-testid="dispo-material-vorschlag-info">{vorschlagInfo}</span>}
         </div>
         <div className="max-h-40 overflow-y-auto border rounded-lg divide-y">
           {treffer.map((a) => (
