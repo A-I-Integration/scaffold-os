@@ -18,7 +18,7 @@ interface Einsatz { id: string; project_id: string; kolonne_id?: string | null; 
 interface Mitarbeiter { id: string; first_name: string; last_name: string; kolonne_id?: string | null }
 interface Kolonne { id: string; name: string }
 interface Fahrzeug { id: string; name: string; license_plate: string | null; is_active: boolean | null; zulaessiges_gesamtgewicht_kg?: number | null; hoehe_m?: number | null; breite_m?: number | null; laenge_m?: number | null; achslast_kg?: number | null; achsen?: number | null; maut_pro_km_cent?: number | null }
-interface Abw { employee_id: string; start_date: string; end_date: string; type: string }
+interface Abw { employee_id: string; start_date: string; end_date: string; type: string; status?: string | null }
 interface Sperre { vehicle_id: string | null; geraet: string | null; von: string; bis: string; grund: string | null }
 interface Aufgabe { id: string; art: string; text: string; status: string; created_at: string; project_id: string | null; projects?: { name: string } | null }
 interface Baustelle { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null; beginn?: string | null; ende?: string | null; verlaengert?: string | null; customer_id?: string | null; customer?: { name: string } | null; dispo_einsaetze?: { art: string; datum: string; status: string }[] | null }
@@ -161,7 +161,11 @@ export default function DispositionPage() {
 function RessourcenTab({ tage, ma, fz, einsaetze, abw, sperren }: { tage: Date[]; ma: Mitarbeiter[]; fz: Fahrzeug[]; einsaetze: Einsatz[]; abw: Abw[]; sperren: Sperre[] }) {
   const aktiv = einsaetze.filter((e) => e.status !== 'abgesagt' && e.status !== 'verschoben')
   const zelle = (tag: string, typ: 'mitarbeiter' | 'fahrzeug', id: string) => {
-    if (typ === 'mitarbeiter' && abw.some((a) => a.employee_id === id && tag >= a.start_date && tag <= a.end_date)) return { t: 'abwesend', c: 'bg-red-100 text-red-800' }
+    {
+      const hit = typ === 'mitarbeiter' ? abw.filter((a) => a.employee_id === id && tag >= a.start_date && tag <= a.end_date) : []
+      if (hit.some((a) => a.status !== 'pending')) return { t: 'abwesend', c: 'bg-red-100 text-red-800' }
+      if (hit.length > 0) return { t: 'Antrag offen', c: 'bg-amber-100 text-amber-800' }
+    }
     if (typ === 'fahrzeug' && sperren.some((s) => s.vehicle_id === id && tag >= s.von && tag <= s.bis)) return { t: 'gesperrt', c: 'bg-red-100 text-red-800' }
     const n = aktiv.filter((e) => e.datum === tag && e.dispo_einsatz_ressourcen.some((r) => (typ === 'mitarbeiter' ? r.employee_id : r.vehicle_id) === id)).length
     return n > 0 ? { t: `${n} Einsatz${n > 1 ? 'e' : ''}`, c: 'bg-blue-100 text-blue-800' } : { t: 'frei', c: 'bg-emerald-50 text-emerald-700' }
@@ -308,7 +312,8 @@ function EinsatzDialog({ dialog, baustellen, ma, fz, kolonnen, onClose, onSaved 
     return () => { aktiv = false }
   }, [datum])
   const ABW_NAME: Record<string, string> = { vacation: 'Urlaub', sick: 'Krank', training: 'Schulung', weather: 'Schlechtwetter', flextime: 'Gleitzeit', other: 'Abwesend' }
-  const abwesend = (id: string) => tagAbw.find((a) => a.employee_id === id && datum >= a.start_date && datum <= a.end_date)
+  const abwesend = (id: string) => tagAbw.find((a) => a.employee_id === id && a.status !== 'pending' && datum >= a.start_date && datum <= a.end_date)
+  const antragOffen = (id: string) => !abwesend(id) && tagAbw.some((a) => a.employee_id === id && a.status === 'pending' && datum >= a.start_date && datum <= a.end_date)
   const fzGesperrt = (id: string) => tagSperren.some((x) => x.vehicle_id === id && datum >= x.von && datum <= x.bis)
   // nur Baustellen, die am gewählten Tag laufen (Aufmaß Schritt 1: Beginn/Ende); die bereits gewählte bleibt sichtbar
   const imZeitraum = baustellen.filter((b) => imBaustellenZeitraum(datum, b.beginn, b.ende, b.verlaengert))
@@ -370,7 +375,7 @@ function EinsatzDialog({ dialog, baustellen, ma, fz, kolonnen, onClose, onSaved 
             {ma.map((m) => { const ab = abwesend(m.id); return (
               <div key={m.id} className={`flex items-center gap-2 px-2 py-1 text-xs ${ab ? 'bg-red-50 text-[#86868b]' : ''}`}>
                 <input type="checkbox" id={`m-${m.id}`} disabled={!!ab} checked={m.id in mSel} onChange={(e) => setMSel((s) => { const n = { ...s }; if (e.target.checked) n[m.id] = 'monteur'; else delete n[m.id]; return n })} />
-                <label htmlFor={`m-${m.id}`} className="flex-1">{name(m)}{ab ? <span className="ml-1 text-red-700" data-testid="dispo-abwesend">({ABW_NAME[ab.type] ?? 'abwesend'})</span> : null}</label>
+                <label htmlFor={`m-${m.id}`} className="flex-1">{name(m)}{ab ? <span className="ml-1 text-red-700" data-testid="dispo-abwesend">({ABW_NAME[ab.type] ?? 'abwesend'})</span> : antragOffen(m.id) ? <span className="ml-1 text-amber-700" data-testid="dispo-antrag-offen">(Antrag offen)</span> : null}</label>
                 {m.id in mSel && <select value={mSel[m.id]} onChange={(e) => setMSel((s) => ({ ...s, [m.id]: e.target.value }))} className="border rounded px-1 py-0.5"><option value="monteur">Monteur</option><option value="fahrer">Fahrer</option><option value="vorarbeiter">Vorarbeiter</option></select>}
               </div>
             ) })}

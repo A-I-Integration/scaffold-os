@@ -22,7 +22,7 @@ export interface Zufahrt {
   zufahrt_max_laenge_m?: number | null; zufahrt_max_gewicht_t?: number | null;
 }
 export interface RessourceZeile { typ: 'mitarbeiter' | 'fahrzeug' | 'geraet'; id: string; rolle?: string | null }
-export interface Abwesenheit { employee_id: string; start_date: string; end_date: string }
+export interface Abwesenheit { employee_id: string; start_date: string; end_date: string; status?: string | null }
 export interface Sperre { vehicle_id?: string | null; geraet?: string | null; von: string; bis: string }
 export interface AndererEinsatz extends EinsatzZeit { ressourcen: RessourceZeile[] }
 
@@ -93,8 +93,11 @@ export function pruefeEinsatz(e: PruefEingabe): Befund[] {
     if (kollidiert) out.push({ schwere: 'konflikt', regel: 'doppelbelegung', ressource: r.id, text: `${name ?? r.id} ist zur gleichen Zeit schon in einem anderen Einsatz eingeplant.` });
   }
   for (const r of e.ressourcen.filter((x) => x.typ === 'mitarbeiter')) {
-    if (e.abwesenheiten.some((a) => a.employee_id === r.id && imZeitraum(e.einsatz.datum, a.start_date, a.end_date)))
+    const treffer = e.abwesenheiten.filter((a) => a.employee_id === r.id && imZeitraum(e.einsatz.datum, a.start_date, a.end_date));
+    if (treffer.some((a) => a.status !== 'pending'))
       out.push({ schwere: 'konflikt', regel: 'abwesenheit', ressource: r.id, text: `${ma.get(r.id)?.name ?? r.id} ist an diesem Tag abwesend.` });
+    else if (treffer.length > 0)
+      out.push({ schwere: 'warnung', regel: 'abwesenheit_offen', ressource: r.id, text: `${ma.get(r.id)?.name ?? r.id} hat für diesen Tag einen offenen Abwesenheitsantrag (noch nicht genehmigt).` });
   }
   for (const r of fahrzeuge) {
     if (e.sperren.some((s) => s.vehicle_id === r.id && imZeitraum(e.einsatz.datum, s.von, s.bis)))
