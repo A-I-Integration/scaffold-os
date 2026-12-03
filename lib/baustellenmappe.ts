@@ -22,6 +22,7 @@ export const KATEGORIEN = [
   'Betriebsanweisung / Unterweisung',
   'Pflichtenübertragung',
   'Vorbereitung vor dem Aufbau',
+  'Aufbauplan',
   'Sonstiges',
 ] as const
 
