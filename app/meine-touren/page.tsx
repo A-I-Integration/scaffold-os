@@ -79,6 +79,7 @@ export default function MeineTourenPage() {
   const [activeTab, setActiveTab] = useState<Tab>('mitarbeiter');
   const [employees, setEmployees] = useState<EmployeeWithSkills[]>([]);
   const [meId, setMeId] = useState<string>('');
+  const [dispoAnzahl, setDispoAnzahl] = useState<number | null>(null);
   const [heutigerEinsatz, setHeutigerEinsatz] = useState<{ id: string; name: string } | null>(null);
   const [tours, setTours] = useState<Tour[]>([]);
   const [entries, setEntries] = useState<TimeEntry[]>([]);
@@ -816,8 +817,6 @@ export default function MeineTourenPage() {
 
             <ZeitKnoepfe employeeId={meId || undefined} />
 
-            {meId && <MeineEinsaetze employeeId={meId} />}
-
             {/* NEU (Phase 54): heutiger Einsatz aus der Wochenplanung – zeigt
                 automatisch, wenn der Bauleiter/Disponent per Drag & Drop
                 geändert hat, ohne dass eine formale Tour (Fahrzeug+Fahrer)
@@ -832,7 +831,7 @@ export default function MeineTourenPage() {
             {/* ═══ TOUR DES TAGES ═══ */}
             <section className="bg-[#f5f5f7] border border-black/10 rounded-xl overflow-hidden">
               <div className="p-4 border-b border-black/10 flex items-center justify-between">
-                <h2 className="font-semibold">🚛 {myTour ? (myTour.planned_date === todayISO() ? 'Deine Tour heute' : 'Deine nächste Tour') : 'Keine Tour geplant'}</h2>
+                <h2 className="font-semibold">🚛 {myTour ? (myTour.planned_date === todayISO() ? 'Deine Tour heute' : 'Deine nächste Tour') : (dispoAnzahl ?? 0) > 0 ? 'Dein Einsatz (Disposition)' : 'Keine Tour geplant'}</h2>
                 {myTour && (
                   <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
                     myTour.status === 'in_progress' ? 'bg-amber-600' : 'bg-blue-600'
@@ -1011,11 +1010,12 @@ export default function MeineTourenPage() {
                     🧭 Gesamte Route in Google Maps öffnen
                   </a>
                 </div>
-              ) : (
+              ) : (dispoAnzahl ?? 0) > 0 ? null : (
                 <div className="p-6 text-center text-[#86868b] text-sm">
                   Für dich ist aktuell keine Tour eingeplant. Frage bei der Disposition nach.
                 </div>
               )}
+              {meId && <div className={`p-4 ${myTour ? 'pt-0' : ''} empty:hidden`}><MeineEinsaetze employeeId={meId} onAnzahl={setDispoAnzahl} /></div>}
             </section>
 
             {/* ═══ PACKLISTE ═══ */}
