@@ -24,7 +24,7 @@ const adminHeaders = {
 };
 
 const ALLOWED_CALLERS = ['admin', 'disponent'];
-const VALID_ROLES = ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager', 'statiker'];
+const VALID_ROLES = ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager', 'statiker', 'tagesplan'];
 
 // Prüft, ob der Aufrufer admin/disponent ist. Gibt null zurück wenn ok, sonst Response.
 /** Rolle des Aufrufers (nach checkCaller gültig); fehlt sie, gilt nichts. */
@@ -81,7 +81,10 @@ export async function POST(req: NextRequest) {
     // Statiker sind externe Ingenieurbüros: nie mit einem Mitarbeiter verknüpft und
     // ohne Mitarbeiter-Datensatz (kein Stempeln, keine Touren, keine Löhne).
     const istStatikerLogin = role === 'statiker';
-    const employee_id = istStatikerLogin ? undefined : body.employee_id;
+    // Tagesplan = Bildschirm-Login ohne Person: auch kein Mitarbeiter-Datensatz.
+    const istTagesplanLogin = role === 'tagesplan';
+    const ohneMitarbeiter = istStatikerLogin || istTagesplanLogin;
+    const employee_id = ohneMitarbeiter ? undefined : body.employee_id;
 
     // ─── Eingaben prüfen ───
     if (!email || !password || !role) {
@@ -97,7 +100,7 @@ export async function POST(req: NextRequest) {
     if (String(password).length < 6) {
       return NextResponse.json({ success: false, error: 'Passwort muss mindestens 6 Zeichen haben' }, { status: 400 });
     }
-    if (!employee_id && (!first_name || !last_name)) {
+    if (!employee_id && !istTagesplanLogin && (!first_name || !last_name)) {
       return NextResponse.json({ success: false, error: 'Vor- und Nachname fehlen (oder bestehenden Mitarbeiter wählen)' }, { status: 400 });
     }
 
@@ -140,7 +143,7 @@ export async function POST(req: NextRequest) {
       // damit kein Kunde durch einen technischen Fehler ausgesperrt wird.
     }
 
-    const fullName = employee_id ? '' : `${first_name} ${last_name}`.trim();
+    const fullName = istTagesplanLogin ? 'Tagesplan' : employee_id ? '' : `${first_name} ${last_name}`.trim();
 
     // ─── 1) Auth-User anlegen (Supabase Admin API) ───
     const authRes = await fetch(`${url}/auth/v1/admin/users`, {
@@ -148,7 +151,7 @@ export async function POST(req: NextRequest) {
       headers: adminHeaders,
       // app_metadata.statiker kennzeichnet den Login für die Sperren in proxy.ts und
       // lässt sich nur hier (Service-Schlüssel) setzen, nie durch den Nutzer selbst.
-      body: JSON.stringify({ email, password, email_confirm: true, ...(istStatikerLogin ? { app_metadata: { statiker: true } } : {}) }),
+      body: JSON.stringify({ email, password, email_confirm: true, ...(istStatikerLogin ? { app_metadata: { statiker: true } } : istTagesplanLogin ? { app_metadata: { tagesplan: true } } : {}) }),
     });
     const authJson = await authRes.json();
     if (!authRes.ok) {
@@ -182,7 +185,7 @@ export async function POST(req: NextRequest) {
 
     // ─── 3) Mitarbeiter verknüpfen ODER neu anlegen (nicht bei Statikern) ───
     let employeeResult: any = null;
-    if (istStatikerLogin) {
+    if (ohneMitarbeiter) {
       // bewusst nichts anlegen
     } else if (employee_id) {
       const patchRes = await fetch(`${url}/rest/v1/employees?id=eq.${employee_id}`, {

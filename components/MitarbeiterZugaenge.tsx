@@ -34,6 +34,7 @@ const ROLES = [
   { value: 'bauleiter', label: 'Bauleiter – Aufmaß, Lager, Übersicht, Stempeln' },
   { value: 'disponent', label: 'Dispo – Mitarbeiter, Touren, Verwaltung' },
   { value: 'admin', label: 'CEO/Admin – alles' },
+  { value: 'tagesplan', label: 'Tagesplan (Bildschirm) – zeigt nur den Plan des Tages, sonst nichts' },
   { value: 'statiker', label: 'Statiker (extern) – sieht nur freigegebene CAD-Projekte, ohne Preise' },
 ];
 
@@ -137,7 +138,7 @@ export default function MitarbeiterZugaenge() {
   async function submit() {
     setMsg(null);
     if (!email.trim() || !password) { setMsg({ ok: false, text: 'E-Mail und Passwort sind Pflicht.' }); return; }
-    if (!linkExisting && (!firstName.trim() || !lastName.trim())) {
+    if (role !== 'tagesplan' && !linkExisting && (!firstName.trim() || !lastName.trim())) {
       setMsg({ ok: false, text: 'Vor- und Nachname fehlen – oder oben einen bestehenden Mitarbeiter wählen.' });
       return;
     }
@@ -152,7 +153,7 @@ export default function MitarbeiterZugaenge() {
           email: email.trim(),
           password,
           role,
-          employee_id: role === 'statiker' ? undefined : linkExisting || undefined,
+          employee_id: role === 'statiker' || role === 'tagesplan' ? undefined : linkExisting || undefined,
         }),
       });
       const json = await res.json();
@@ -179,7 +180,7 @@ export default function MitarbeiterZugaenge() {
         <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-4">
           <h2 className="text-lg font-semibold">🔑 Neuen Zugang anlegen</h2>
 
-          {role !== 'statiker' && (
+          {role !== 'statiker' && role !== 'tagesplan' && (
           <div>
             <label className="block text-sm text-[#86868b] mb-1">Bestehenden Mitarbeiter verknüpfen (optional)</label>
             <select value={linkExisting} onChange={e => setLinkExisting(e.target.value)} className={inputCls}>
@@ -191,7 +192,7 @@ export default function MitarbeiterZugaenge() {
           </div>
           )}
 
-          {(role === 'statiker' || !linkExisting) && (
+          {role !== 'tagesplan' && (role === 'statiker' || !linkExisting) && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm text-[#86868b] mb-1">Vorname *</label>
@@ -226,6 +227,9 @@ export default function MitarbeiterZugaenge() {
             <select value={role} onChange={e => setRole(e.target.value)} className={inputCls}>
               {ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
             </select>
+            {role === 'tagesplan' && (
+              <p className="text-xs text-[#86868b] mt-1">Login für den Monitor im Betrieb: ohne Menü, zeigt nur den Tagesplan aus Disposition → Plan. Kein Name nötig, nur E-Mail und Passwort.</p>
+            )}
             {role === 'statiker' && (
               <p className="text-xs text-[#86868b] mt-1">Externer Zugang für Ingenieurbüros: kein Mitarbeiter-Datensatz, sieht nur Projekte, die du ihm freigibst (Kunden → Rechnungen → „Statiker freigeben“).</p>
             )}

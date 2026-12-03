@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ROLE_ACCESS } from '@/lib/seiten-rollen';
 import { istStatiker, statikerEntscheidung, STATIKER_STARTSEITE } from '@/lib/statiker';
+import { istTagesplan, tagesplanEntscheidung, TAGESPLAN_STARTSEITE } from '@/lib/tagesplan';
 
 // ============================================================
 // SCAFFOLD OS – Proxy (vormals Middleware)
@@ -31,6 +32,7 @@ function homeFor(role: string): string {
   if (role === 'bauleiter') return '/aufmass/schritt1';
   if (role === 'lager') return '/lager';
   if (role === 'statiker') return STATIKER_STARTSEITE;
+  if (role === 'tagesplan') return TAGESPLAN_STARTSEITE;
   return '/meine-touren';
 }
 
@@ -87,8 +89,20 @@ export async function proxy(request: NextRequest) {
     // erlaubt → weiter (ohne Profil-Abfrage, die Rollen-Sperre unten gilt nicht für Statiker)
   }
 
+  // ─── Tagesplan-Login (Monitor): Standard = gesperrt, nur /tagesplan und /api/tagesplan ───
+  const istMonitor = istTagesplan(user);
+  if (user && istMonitor) {
+    const entscheidung = tagesplanEntscheidung(path);
+    if (entscheidung === 'api-sperre') {
+      return NextResponse.json({ success: false, error: 'Keine Berechtigung.' }, { status: 403 });
+    }
+    if (entscheidung === 'umleiten' || isAuthPath) {
+      return NextResponse.redirect(new URL(TAGESPLAN_STARTSEITE, request.url));
+    }
+  }
+
   // Eingeloggt → Rolle holen (nur wenn nötig)
-  if (user && !istExtern && (isProtected || isAuthPath)) {
+  if (user && !istExtern && !istMonitor && (isProtected || isAuthPath)) {
     const { data: profile } = await supabase
       .from('profiles')
       .select('role')
