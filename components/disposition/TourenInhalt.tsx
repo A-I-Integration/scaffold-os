@@ -342,7 +342,6 @@ export default function TourenInhalt() {
             <p className="text-[#86868b] text-sm mt-1">Tagesplanung und Tour-Überwachung</p>
             {/* Versions-Stempel: nur sichtbar, wenn dieser Build geladen ist.
                 Fehlt er, lieg Chrome-Cache/Service Worker dazwischen. */}
-            <p className="text-[10px] text-black/30 mt-0.5">Stand: FINAL-20.09 · Baustellen: alle 10, verplante ausgegraut</p>
           </div>
           <button onClick={loadAll} className="bg-[#f5f5f7] hover:bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-sm transition">
             ↻ Aktualisieren
@@ -503,6 +502,15 @@ export default function TourenInhalt() {
                     {STATUS_LABEL[tour.status] || tour.status}
                   </span>
                   <div className="flex gap-2">
+                    {tour.status === 'planned' && (
+                      <button
+                        onClick={() => { if (window.confirm(`Tour „${tour.name}" wirklich absagen?`)) setTourStatus(tour, 'cancelled'); }}
+                        className="border border-black/15 hover:bg-black/5 rounded-xl px-3 py-1.5 text-sm transition"
+                        data-testid="dispo-tour-absagen"
+                      >
+                        Absagen
+                      </button>
+                    )}
                     {tour.status === 'planned' && (
                       <button onClick={() => setTourStatus(tour, 'in_progress')} className="bg-[#e8590c] hover:bg-[#d9480f] text-white rounded-xl px-3 py-1.5 text-sm transition">
                         Starten
