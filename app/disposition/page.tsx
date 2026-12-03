@@ -499,6 +499,7 @@ function MaterialDialog({ einsatz, onClose, onSaved }: { einsatz: Einsatz; onClo
   const [zeilen, setZeilen] = useState<MatRow[]>([])
   const [suche, setSuche] = useState('')
   const [treffer, setTreffer] = useState<Art[]>([])
+  const [artikelLaedt, setArtikelLaedt] = useState(true)
   const [richtung, setRichtung] = useState('zur_baustelle')
   const [befunde, setBefunde] = useState<Befund[]>([])
   const [begruendung, setBegruendung] = useState('')
@@ -513,8 +514,10 @@ function MaterialDialog({ einsatz, onClose, onSaved }: { einsatz: Einsatz; onClo
   useEffect(() => { ladeZeilen() }, [ladeZeilen])
   useEffect(() => {
     const t = setTimeout(async () => {
+      setArtikelLaedt(true)
       const r = await fetch(`/api/disposition/material?suche=${encodeURIComponent(suche)}`, { cache: 'no-store' }).then((x) => x.json()).catch(() => null)
       if (r?.success) setTreffer(r.artikel)
+      setArtikelLaedt(false)
     }, 250)
     return () => clearTimeout(t)
   }, [suche])
@@ -566,7 +569,8 @@ function MaterialDialog({ einsatz, onClose, onSaved }: { einsatz: Einsatz; onClo
               <span>{a.name} <span className="text-[#86868b]">{a.sku}</span></span><span className="text-[#6e6e73]">Lager {a.quantity} {a.unit ?? ''}{a.weight_kg ? ` · ${a.weight_kg} kg` : ' · Gewicht fehlt'}</span>
             </button>
           ))}
-          {treffer.length === 0 && <p className="px-2 py-1 text-xs text-[#86868b]">Keine Artikel gefunden.</p>}
+          {artikelLaedt && <p className="px-2 py-1 text-xs text-[#86868b]" data-testid="dispo-material-laedt">Artikel werden geladen …</p>}
+          {!artikelLaedt && treffer.length === 0 && <p className="px-2 py-1 text-xs text-[#86868b]">Keine Artikel gefunden.</p>}
         </div>
         <div className="border rounded-lg divide-y" data-testid="dispo-material-zeilen">
           {zeilen.map((z, i) => (
