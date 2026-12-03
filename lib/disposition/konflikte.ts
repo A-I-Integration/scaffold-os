@@ -1,0 +1,114 @@
+// ============================================================
+// SCAFFOLD OS – Disposition: Konflikt- und Warnungsprüfung (rein, ohne Datenbank)
+// Konflikt = harte Regel (Doppelbelegung, Abwesenheit, Sperre, Fahrzeug passt nicht in die Zufahrt).
+// Warnung  = weiche Regel (fehlende Angaben, Führerschein nicht prüfbar); darf mit protokollierter Begründung übergangen werden.
+// Mehrere Einsätze eines Mitarbeiters am Tag sind erlaubt; nur zeitliche Überschneidung ist ein Konflikt.
+// ============================================================
+
+import { darfFahrzeugFahren } from '@/lib/touren/fuehrerschein';
+
+export type Schwere = 'konflikt' | 'warnung';
+export interface Befund { schwere: Schwere; regel: string; text: string; ressource?: string }
+
+export interface EinsatzZeit { id: string; datum: string; start_zeit?: string | null; ende_zeit?: string | null }
+export interface MitarbeiterKurz { id: string; name: string; fuehrerschein_klassen?: string[] | null }
+export interface FahrzeugKurz {
+  id: string; name: string;
+  zulaessiges_gesamtgewicht_kg?: number | null;
+  hoehe_m?: number | null; breite_m?: number | null; laenge_m?: number | null;
+}
+export interface Zufahrt {
+  zufahrt_max_hoehe_m?: number | null; zufahrt_max_breite_m?: number | null;
+  zufahrt_max_laenge_m?: number | null; zufahrt_max_gewicht_t?: number | null;
+}
+export interface RessourceZeile { typ: 'mitarbeiter' | 'fahrzeug' | 'geraet'; id: string; rolle?: string | null }
+export interface Abwesenheit { employee_id: string; start_date: string; end_date: string }
+export interface Sperre { vehicle_id?: string | null; geraet?: string | null; von: string; bis: string }
+export interface AndererEinsatz extends EinsatzZeit { ressourcen: RessourceZeile[] }
+
+const ganzerTag = { von: 0, bis: 24 * 60 };
+function minuten(t?: string | null): number | null {
+  if (!t) return null;
+  const m = /^(\d{1,2}):(\d{2})/.exec(t);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+function fenster(e: EinsatzZeit) {
+  const von = minuten(e.start_zeit), bis = minuten(e.ende_zeit);
+  if (von == null && bis == null) return ganzerTag;
+  return { von: von ?? 0, bis: bis ?? ganzerTag.bis };
+}
+export function ueberschneiden(a: EinsatzZeit, b: EinsatzZeit): boolean {
+  if (a.datum !== b.datum) return false;
+  const x = fenster(a), y = fenster(b);
+  return x.von < y.bis && y.von < x.bis;
+}
+const imZeitraum = (tag: string, von: string, bis: string) => tag >= von && tag <= bis;
+
+export interface PruefEingabe {
+  einsatz: EinsatzZeit;
+  zufahrt?: Zufahrt | null;
+  ressourcen: RessourceZeile[];
+  mitarbeiter: MitarbeiterKurz[];
+  fahrzeuge: FahrzeugKurz[];
+  abwesenheiten: Abwesenheit[];
+  sperren: Sperre[];
+  andere: AndererEinsatz[];
+}
+
+export function pruefeEinsatz(e: PruefEingabe): Befund[] {
+  const out: Befund[] = [];
+  const ma = new Map(e.mitarbeiter.map((m) => [m.id, m]));
+  const fz = new Map(e.fahrzeuge.map((f) => [f.id, f]));
+  const fahrer = e.ressourcen.filter((r) => r.typ === 'mitarbeiter' && r.rolle === 'fahrer');
+  const fahrzeuge = e.ressourcen.filter((r) => r.typ === 'fahrzeug');
+
+  for (const r of e.ressourcen) {
+    const kollidiert = e.andere.some((a) => a.id !== e.einsatz.id && ueberschneiden(a, e.einsatz) && a.ressourcen.some((x) => x.typ === r.typ && x.id === r.id));
+    const name = r.typ === 'mitarbeiter' ? ma.get(r.id)?.name : r.typ === 'fahrzeug' ? fz.get(r.id)?.name : r.id;
+    if (kollidiert) out.push({ schwere: 'konflikt', regel: 'doppelbelegung', ressource: r.id, text: `${name ?? r.id} ist zur gleichen Zeit schon in einem anderen Einsatz eingeplant.` });
+  }
+  for (const r of e.ressourcen.filter((x) => x.typ === 'mitarbeiter')) {
+    if (e.abwesenheiten.some((a) => a.employee_id === r.id && imZeitraum(e.einsatz.datum, a.start_date, a.end_date)))
+      out.push({ schwere: 'konflikt', regel: 'abwesenheit', ressource: r.id, text: `${ma.get(r.id)?.name ?? r.id} ist an diesem Tag abwesend.` });
+  }
+  for (const r of fahrzeuge) {
+    if (e.sperren.some((s) => s.vehicle_id === r.id && imZeitraum(e.einsatz.datum, s.von, s.bis)))
+      out.push({ schwere: 'konflikt', regel: 'sperre', ressource: r.id, text: `${fz.get(r.id)?.name ?? r.id} ist an diesem Tag gesperrt (z. B. Werkstatt/TÜV).` });
+  }
+  for (const r of e.ressourcen.filter((x) => x.typ === 'geraet')) {
+    if (e.sperren.some((s) => s.geraet === r.id && imZeitraum(e.einsatz.datum, s.von, s.bis)))
+      out.push({ schwere: 'konflikt', regel: 'sperre', ressource: r.id, text: `${r.id} ist an diesem Tag gesperrt.` });
+  }
+
+  // Fahrzeug gegen Zufahrt der Baustelle
+  const z = e.zufahrt;
+  if (z) {
+    for (const r of fahrzeuge) {
+      const f = fz.get(r.id); if (!f) continue;
+      const pruef: [number | null | undefined, number | null | undefined, string, string][] = [
+        [f.hoehe_m, z.zufahrt_max_hoehe_m, 'Höhe', 'm'],
+        [f.breite_m, z.zufahrt_max_breite_m, 'Breite', 'm'],
+        [f.laenge_m, z.zufahrt_max_laenge_m, 'Länge', 'm'],
+      ];
+      for (const [ist, max, label, einheit] of pruef)
+        if (ist != null && max != null && Number(ist) > Number(max))
+          out.push({ schwere: 'konflikt', regel: 'zufahrt', ressource: r.id, text: `${f.name}: ${label} ${ist} ${einheit} ist größer als die Zufahrt erlaubt (${max} ${einheit}).` });
+      if (f.zulaessiges_gesamtgewicht_kg != null && z.zufahrt_max_gewicht_t != null && Number(f.zulaessiges_gesamtgewicht_kg) > Number(z.zufahrt_max_gewicht_t) * 1000)
+        out.push({ schwere: 'konflikt', regel: 'zufahrt', ressource: r.id, text: `${f.name}: zulässiges Gesamtgewicht übersteigt die Zufahrtsgrenze von ${z.zufahrt_max_gewicht_t} t.` });
+      if (f.hoehe_m == null && z.zufahrt_max_hoehe_m != null)
+        out.push({ schwere: 'warnung', regel: 'masse_fehlen', ressource: r.id, text: `${f.name}: Fahrzeughöhe fehlt, die Zufahrt ist aber begrenzt.` });
+    }
+  }
+
+  // Fahrer ↔ Fahrzeug (Führerschein)
+  if (fahrzeuge.length > 0 && fahrer.length === 0)
+    out.push({ schwere: 'warnung', regel: 'kein_fahrer', text: 'Ein Fahrzeug ist eingeplant, aber kein Fahrer.' });
+  for (const fa of fahrer) for (const r of fahrzeuge) {
+    const f = fz.get(r.id), m = ma.get(fa.id); if (!f || !m) continue;
+    if (!darfFahrzeugFahren(m.fuehrerschein_klassen, f.zulaessiges_gesamtgewicht_kg))
+      out.push({ schwere: 'warnung', regel: 'fuehrerschein', ressource: fa.id, text: `${m.name} darf ${f.name} nach hinterlegter Führerscheinklasse nicht fahren.` });
+  }
+  return out;
+}
+
+export const hatKonflikt = (b: Befund[]) => b.some((x) => x.schwere === 'konflikt');
