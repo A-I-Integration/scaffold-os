@@ -11,7 +11,7 @@ import { PHASEN, PHASEN_LABEL, SONDERZUSTAENDE, EINSATZ_ARTEN, ART_LABEL, STATUS
 // ============================================================
 
 interface Res { id: string; typ: 'mitarbeiter' | 'fahrzeug' | 'geraet'; employee_id: string | null; vehicle_id: string | null; geraet: string | null; rolle: string | null }
-interface Einsatz { id: string; project_id: string; kolonne_id?: string | null; art: string; datum: string; start_zeit: string | null; ende_zeit: string | null; status: string; hindernis: string | null; notiz: string | null; projects?: { name: string; adresse: string | null } | null; dispo_einsatz_ressourcen: Res[] }
+interface Einsatz { id: string; project_id: string; kolonne_id?: string | null; art: string; datum: string; start_zeit: string | null; ende_zeit: string | null; status: string; hindernis: string | null; notiz: string | null; projects?: { name: string; adresse: string | null } | null; dispo_einsatz_ressourcen: Res[]; dispo_materialbewegungen?: { id: string; menge: number; richtung: string; status: string; inventory?: { name: string } | null }[] }
 interface Mitarbeiter { id: string; first_name: string; last_name: string; kolonne_id?: string | null }
 interface Kolonne { id: string; name: string }
 interface Fahrzeug { id: string; name: string; license_plate: string | null; is_active: boolean | null; zulaessiges_gesamtgewicht_kg?: number | null; hoehe_m?: number | null; breite_m?: number | null; laenge_m?: number | null; achslast_kg?: number | null; achsen?: number | null; maut_pro_km_cent?: number | null }
@@ -43,6 +43,7 @@ export default function DispositionPage() {
   const [fehler, setFehler] = useState('')
   const [laden, setLaden] = useState(true)
   const [dialog, setDialog] = useState<{ datum: string; einsatz?: Einsatz } | null>(null)
+  const [materialFuer, setMaterialFuer] = useState<Einsatz | null>(null)
 
   const tage = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(wocheStart); d.setDate(d.getDate() + i); return d }), [wocheStart])
   const start = iso(tage[0]), ende = iso(tage[6])
@@ -124,6 +125,7 @@ export default function DispositionPage() {
                             {Object.entries(STATUS_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                           </select>
                           <button onClick={() => setDialog({ datum: tag, einsatz: e })} className="text-[11px] underline">Bearbeiten</button>
+                          <button onClick={() => setMaterialFuer(e)} className="text-[11px] underline" data-testid={`dispo-material-${e.id}`}>Material{(e.dispo_materialbewegungen?.length ?? 0) > 0 ? ` (${e.dispo_materialbewegungen!.length})` : ''}</button>
                         </div>
                       </div>
                     ))}
@@ -140,6 +142,7 @@ export default function DispositionPage() {
         {tab === 'fahrten' && <FahrtenTab fz={fz} maName={maName} onChange={lade} setFehler={setFehler} />}
         {tab === 'aufgaben' && <AufgabenTab aufgaben={aufgaben} baustellen={baustellen} onChange={lade} setFehler={setFehler} />}
       </div>
+      {materialFuer && <MaterialDialog einsatz={materialFuer} onClose={() => setMaterialFuer(null)} onSaved={() => { setMaterialFuer(null); lade() }} />}
       {dialog && <EinsatzDialog dialog={dialog} baustellen={baustellen} ma={ma} fz={fz} kolonnen={kolonnen} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); lade() }} />}
     </div>
   )
@@ -442,6 +445,104 @@ function FahrzeugDaten({ fz, onChange, setFehler }: { fz: Fahrzeug[]; onChange: 
             <td className="p-1"><button disabled={!werte[f.id]} onClick={() => speichern(f)} className="px-2 py-1 rounded-lg bg-blue-600 text-white disabled:opacity-40">Speichern</button></td>
           </tr>))}</tbody>
       </table>
+    </div>
+  )
+}
+
+interface Art { id: string; name: string; sku: string | null; unit: string | null; quantity: number; weight_kg: number | null }
+interface MatRow { id?: string; inventory_id: string; name: string; menge: number; richtung: string; status: string }
+const RICHT_LABEL: Record<string, string> = { zur_baustelle: 'Zur Baustelle', von_baustelle: 'Von der Baustelle zurück', umlagerung: 'Umlagerung' }
+const MAT_STATUS: Record<string, string> = { geplant: 'Geplant', verladen: 'Verladen', unterwegs: 'Unterwegs', geliefert: 'Geliefert', zurueck_bestaetigt: 'Zurück bestätigt', storniert: 'Storniert' }
+const NAECHSTER: Record<string, Record<string, string>> = {
+  zur_baustelle: { geplant: 'verladen', verladen: 'unterwegs', unterwegs: 'geliefert' },
+  umlagerung: { geplant: 'verladen', verladen: 'unterwegs', unterwegs: 'geliefert' },
+  von_baustelle: { geplant: 'verladen', verladen: 'unterwegs', unterwegs: 'zurueck_bestaetigt' },
+}
+
+function MaterialDialog({ einsatz, onClose, onSaved }: { einsatz: Einsatz; onClose: () => void; onSaved: () => void }) {
+  const [zeilen, setZeilen] = useState<MatRow[]>([])
+  const [suche, setSuche] = useState('')
+  const [treffer, setTreffer] = useState<Art[]>([])
+  const [richtung, setRichtung] = useState('zur_baustelle')
+  const [befunde, setBefunde] = useState<Befund[]>([])
+  const [begruendung, setBegruendung] = useState('')
+  const [meldung, setMeldung] = useState('')
+  const [sendet, setSendet] = useState(false)
+
+  const ladeZeilen = useCallback(async () => {
+    const r = await fetch(`/api/disposition/material?einsatz_id=${einsatz.id}`, { cache: 'no-store' }).then((x) => x.json())
+    if (r.success) setZeilen(r.zeilen.map((z: { id: string; inventory_id: string; menge: number; richtung: string; status: string; inventory?: { name: string } }) => ({ id: z.id, inventory_id: z.inventory_id, name: z.inventory?.name ?? 'Artikel', menge: z.menge, richtung: z.richtung, status: z.status })))
+    else setMeldung(r.error)
+  }, [einsatz.id])
+  useEffect(() => { ladeZeilen() }, [ladeZeilen])
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      const r = await fetch(`/api/disposition/material?suche=${encodeURIComponent(suche)}`, { cache: 'no-store' }).then((x) => x.json()).catch(() => null)
+      if (r?.success) setTreffer(r.artikel)
+    }, 250)
+    return () => clearTimeout(t)
+  }, [suche])
+
+  const offen = zeilen.filter((z) => z.status === 'geplant')
+  async function speichern() {
+    setSendet(true); setMeldung('')
+    const body = { einsatz_id: einsatz.id, zeilen: offen.map((z) => ({ inventory_id: z.inventory_id, menge: z.menge, richtung: z.richtung })), ausnahme_begruendung: begruendung || undefined }
+    const r = await fetch('/api/disposition/material', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json())
+    setSendet(false)
+    if (r.success) return onSaved()
+    setBefunde(r.befunde ?? []); setMeldung(r.befunde ? '' : r.error)
+  }
+  async function weiter(z: MatRow) {
+    const nach = NAECHSTER[z.richtung]?.[z.status]; if (!nach || !z.id) return
+    const r = await fetch('/api/disposition/material', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: z.id, status: nach }) }).then((x) => x.json())
+    if (!r.success) setMeldung(r.error); else ladeZeilen()
+  }
+  const konflikte = befunde.filter((b) => b.schwere === 'konflikt'), warnungen = befunde.filter((b) => b.schwere === 'warnung')
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-3 z-50" role="dialog" aria-label="Material">
+      <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-4 space-y-3">
+        <h2 className="font-semibold">Material · {ART_LABEL[einsatz.art] ?? einsatz.art} · {einsatz.projects?.name ?? 'Baustelle'}</h2>
+        <div className="flex gap-2 flex-wrap items-end">
+          <label className="text-xs flex-1 min-w-[180px]">Artikel suchen<input value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Name oder Artikelnummer" className="block border rounded px-2 py-1.5 w-full mt-0.5" data-testid="dispo-material-suche" /></label>
+          <label className="text-xs">Richtung<select value={richtung} onChange={(e) => setRichtung(e.target.value)} className="block border rounded px-2 py-1.5 mt-0.5">{Object.entries(RICHT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        </div>
+        <div className="max-h-40 overflow-y-auto border rounded-lg divide-y">
+          {treffer.map((a) => (
+            <button key={a.id} onClick={() => setZeilen((z) => [...z, { inventory_id: a.id, name: a.name, menge: 1, richtung, status: 'geplant' }])} className="w-full text-left px-2 py-1 text-xs hover:bg-[#f5f5f7] flex justify-between gap-2">
+              <span>{a.name} <span className="text-[#86868b]">{a.sku}</span></span><span className="text-[#6e6e73]">Lager {a.quantity} {a.unit ?? ''}{a.weight_kg ? ` · ${a.weight_kg} kg` : ' · Gewicht fehlt'}</span>
+            </button>
+          ))}
+          {treffer.length === 0 && <p className="px-2 py-1 text-xs text-[#86868b]">Keine Artikel gefunden.</p>}
+        </div>
+        <div className="border rounded-lg divide-y" data-testid="dispo-material-zeilen">
+          {zeilen.map((z, i) => (
+            <div key={z.id ?? `neu-${i}`} className="flex items-center gap-2 px-2 py-1.5 text-xs flex-wrap">
+              <span className="flex-1 min-w-[140px]">{z.name} <span className="text-[#6e6e73]">· {RICHT_LABEL[z.richtung]}</span></span>
+              {z.status === 'geplant'
+                ? <input type="number" min={1} value={z.menge} onChange={(e) => setZeilen((l) => l.map((x, j) => (j === i ? { ...x, menge: Math.max(1, Math.floor(Number(e.target.value) || 1)) } : x)))} className="border rounded px-1.5 py-0.5 w-20" aria-label="Menge" />
+                : <span>{z.menge}×</span>}
+              <span className="px-1.5 py-0.5 rounded bg-[#f5f5f7]">{MAT_STATUS[z.status] ?? z.status}</span>
+              {z.id && NAECHSTER[z.richtung]?.[z.status] && <button onClick={() => weiter(z)} className="underline">→ {MAT_STATUS[NAECHSTER[z.richtung][z.status]]}</button>}
+              {z.status === 'geplant' && <button onClick={() => setZeilen((l) => l.filter((_, j) => j !== i))} className="text-red-700 underline">Entfernen</button>}
+            </div>
+          ))}
+          {zeilen.length === 0 && <p className="px-2 py-2 text-xs text-[#86868b]">Noch kein Material geplant.</p>}
+        </div>
+        <p className="text-[11px] text-[#6e6e73]">Hier wird geplant und der Weg des Materials verfolgt. Die Lagerbuchung selbst bleibt im Lager. „Zurück bestätigt“ gibt es erst, wenn das Material unterwegs zurück ist.</p>
+        {konflikte.length > 0 && <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-xs text-red-800" data-testid="dispo-material-konflikte"><b>Konflikt – so nicht speicherbar:</b><ul className="list-disc pl-4">{konflikte.map((k, i) => <li key={i}>{k.text}</li>)}</ul></div>}
+        {warnungen.length > 0 && konflikte.length === 0 && (
+          <div className="rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900" data-testid="dispo-material-warnungen">
+            <b>Warnung – nur mit Begründung speicherbar:</b><ul className="list-disc pl-4">{warnungen.map((k, i) => <li key={i}>{k.text}</li>)}</ul>
+            <input value={begruendung} onChange={(e) => setBegruendung(e.target.value)} placeholder="Begründung" className="mt-2 block border rounded px-2 py-1 w-full bg-white" />
+          </div>
+        )}
+        {meldung && <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-xs text-red-800" role="alert">{meldung}</div>}
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="px-3 py-1.5 rounded-lg border text-sm">Schließen</button>
+          <button onClick={speichern} disabled={sendet || (warnungen.length > 0 && !begruendung.trim())} className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-sm disabled:opacity-50" data-testid="dispo-material-speichern">{sendet ? 'Speichert…' : 'Material speichern'}</button>
+        </div>
+      </div>
     </div>
   )
 }
