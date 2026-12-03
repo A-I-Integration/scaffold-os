@@ -5,6 +5,7 @@ import WareneingangFotoTab from '@/components/lager/WareneingangFotoTab';
 import { ruecklaufBaustellen } from '@/lib/lager-baustellen';
 import BewegungenTab from '@/components/lager/BewegungenTab';
 import LagerorteTab from '@/components/lager/LagerorteTab';
+import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab';
 import { useState, useEffect, useCallback } from 'react';
 import AbbauDialog from '@/components/lager/AbbauDialog';
 import { abbauFaellig } from '@/lib/abbau-faellig';
@@ -25,7 +26,7 @@ import {
   TransportRecommendation,
 } from '@/types/inventory';
 
-type Tab = 'overview' | 'warehouse' | 'sites' | 'transports' | 'inventur' | 'umbuchen' | 'bewegungen' | 'lagerorte' | 'foto';
+type Tab = 'overview' | 'warehouse' | 'sites' | 'transports' | 'inventur' | 'umbuchen' | 'bewegungen' | 'lagerorte' | 'foto' | 'verkauf';
 
 interface CountedItem {
   inventory_id: string;
@@ -339,6 +340,7 @@ export default function LagerPage() {
             {canManage && <button onClick={() => setActiveTab('foto')} className={tabClass('foto')}>📷 Foto-Wareneingang</button>}
             {canCount && <button onClick={() => setActiveTab('bewegungen')} className={tabClass('bewegungen')}>Bewegungen</button>}
             {canManage && <button onClick={() => setActiveTab('lagerorte')} className={tabClass('lagerorte')}>Lagerorte</button>}
+            {canManage && <button onClick={() => setActiveTab('verkauf')} className={tabClass('verkauf')}>Materialverkauf</button>}
           </nav>
         </div>
       </div>
@@ -601,6 +603,7 @@ export default function LagerPage() {
         {/* INVENTUR */}
         {activeTab === 'bewegungen' && canCount && <BewegungenTab darfStornieren={canManage} />}
         {activeTab === 'lagerorte' && canManage && <LagerorteTab />}
+        {activeTab === 'verkauf' && canManage && <MaterialverkaufTab />}
         {activeTab === 'foto' && canManage && <WareneingangFotoTab onGebucht={loadInventory}
           baustellen={ruecklaufBaustellen(siteStock)}
           onRuecklauf={(id, name) => setAbbauProjekt({ id, name })} />}
