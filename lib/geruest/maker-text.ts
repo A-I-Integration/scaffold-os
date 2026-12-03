@@ -122,3 +122,49 @@ export function pruefeMakerBeschreibung(roh: unknown, aktuell: MakerEingabe): Ma
   if (fehler.length > 0) return { ok: false, grund: fehler[0] }
   return { ok: true, eingabe: neu, zeilen }
 }
+
+// ============================================================
+// Skizze / Foto → Eingaben. Die Bild-KI liefert dieselben Felder wie bei der Beschreibung in Worten, dazu "belege": die Beschriftungen,
+// wie sie auf dem Bild stehen. Jede Zahl (Seitenlängen, Rechteck, Höhe, Breite) muss in diesen Beschriftungen vorkommen – sonst wird sie
+// nicht übernommen (nichts schätzen, nichts rechnen). Einheiten cm/mm auf dem Bild sind erlaubt (÷100 bzw. ÷1000).
+// ============================================================
+
+/** Alle Zahlen aus den zitierten Beschriftungen, ggf. in Meter umgerechnet (Komma/Punkt, cm, mm). */
+export function belegZahlenM(belege: string[]): number[] {
+  const out: number[] = []
+  for (const b of belege) {
+    for (const m of b.matchAll(/(\d+(?:[.,]\d+)?)\s*(mm|cm|m)?/gi)) {
+      const n = parseFloat(m[1].replace(',', '.'))
+      if (!Number.isFinite(n)) continue
+      const u = (m[2] || '').toLowerCase()
+      out.push(u === 'mm' ? n / 1000 : u === 'cm' ? n / 100 : n)
+      if (!u) out.push(n / 100, n / 1000) // Zahl ohne Einheit auf einer Skizze: Meter, sonst Zentimeter/Millimeter
+    }
+  }
+  return out
+}
+
+export function belegeAus(roh: unknown): string[] {
+  const r = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>
+  const b = r.belege
+  const liste = Array.isArray(b) ? b : typeof b === 'object' && b ? Object.values(b as object) : []
+  return liste.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 80)).slice(0, 24)
+}
+
+/** Skizzen-Antwort prüfen: erst Belege (jede Zahl steht auf dem Bild), dann wie die Beschreibung in Worten. */
+export function pruefeMakerSkizze(roh: unknown, aktuell: MakerEingabe): MakerBeschreibung & { belege?: string[] } {
+  const r = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>
+  if (typeof r.frage === 'string' && r.frage.trim()) return { ok: false, grund: r.frage.trim().slice(0, 300) }
+  const belege = belegeAus(roh)
+  const zahlen: number[] = []
+  const rechteck = r.rechteck && typeof r.rechteck === 'object' ? (r.rechteck as Record<string, unknown>) : null
+  if (rechteck) zahlen.push(...[zahl(rechteck.laenge_m), zahl(rechteck.breite_m)].filter((x): x is number => x !== null))
+  if (Array.isArray(r.seiten)) for (const s of r.seiten) { const l = zahl((s as Record<string, unknown>)?.laenge_m); if (l !== null) zahlen.push(l) }
+  const h = zahl(r.hoehe_m); if (h !== null) zahlen.push(h)
+  if (zahlen.length === 0) return { ok: false, grund: 'Auf dem Bild habe ich keine lesbaren Maße gefunden. Bitte ein schärferes Foto oder die Maße eintippen.' }
+  const belegt = belegZahlenM(belege)
+  const fehlt = zahlen.filter((z) => !belegt.some((b) => Math.abs(b - z) < 0.006))
+  if (fehlt.length > 0) return { ok: false, grund: `Die Zahl${fehlt.length > 1 ? 'en' : ''} ${fehlt.map(de).join(', ')} m ${fehlt.length > 1 ? 'stehen' : 'steht'} nicht als Beschriftung auf dem Bild. Aus Sicherheit wird nichts übernommen – bitte die Maße prüfen oder eintippen.` }
+  const p = pruefeMakerBeschreibung(roh, aktuell)
+  return p.ok ? { ...p, belege } : p
+}
