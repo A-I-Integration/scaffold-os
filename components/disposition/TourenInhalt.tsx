@@ -112,6 +112,7 @@ export default function TourenInhalt() {
       if (vehJson.success) setVehicles(vehJson.vehicles || []);
       if (drvJson.success) setDrivers(drvJson.drivers || []);
       // Phase 68-C: aktive Projekte für Baustellen-Anfahrten
+      const empPromise = getEmployees().catch(() => null);
       try {
         const prjRes = await fetch('/api/projects', { cache: 'no-store' });
         const prjJson = await prjRes.json();
@@ -119,7 +120,7 @@ export default function TourenInhalt() {
         // sonst fehlen Baustellen ohne expliziten Status (Stand 19.09.: 10 vs 2).
         if (prjJson.success) setProjekte((prjJson.projects || []).filter((p: any) => p.status !== 'completed'));
       } catch { /* Projekt-Liste optional */ }
-      try { setEmployees(await getEmployees()); } catch { /* Mitarbeiter-Liste optional */ }
+      { const emp = await empPromise; if (emp) setEmployees(emp); } // Mitarbeiter-Liste optional
     } catch (e: any) {
       setError(e.message);
     }
