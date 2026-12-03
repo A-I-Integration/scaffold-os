@@ -4,7 +4,7 @@
 // Vorgeschlagen wird nur, was noch kein aktiver Einsatz dieser Art hat. Abgeschlossene Baustellen bleiben still.
 // ============================================================
 
-import { wirksamesEnde } from './konflikte';
+import { wirksamesEnde, istBeendet } from './konflikte';
 
 export interface BaustellenTermine {
   beginn?: string | null; ende?: string | null; verlaengert?: string | null;
@@ -17,6 +17,7 @@ const iso = (v?: string | null) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(
 
 export function offeneEinsaetze(b: BaustellenTermine, heute: string): Vorschlag[] {
   if (b.dispo_phase === 'abgeschlossen' || b.dispo_phase === 'abgerechnet') return [];
+  if (istBeendet(b, heute)) return [];
   const aktiv = (b.dispo_einsaetze ?? []).filter((e) => e.status !== 'abgesagt' && e.status !== 'verschoben');
   const out: Vorschlag[] = [];
   const beginn = iso(b.beginn), ende = wirksamesEnde(b.ende, b.verlaengert);

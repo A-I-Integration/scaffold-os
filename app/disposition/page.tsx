@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import PlanungInhalt from '@/components/disposition/PlanungInhalt'
 import TourenInhalt from '@/components/disposition/TourenInhalt'
 import { offeneEinsaetze } from '@/lib/disposition/vorschlaege'
-import { imBaustellenZeitraum } from '@/lib/disposition/konflikte'
+import { imBaustellenZeitraum, istBeendet, wirksamesEnde } from '@/lib/disposition/konflikte'
 import { PHASEN, PHASEN_LABEL, SONDERZUSTAENDE, EINSATZ_ARTEN, ART_LABEL, STATUS_LABEL } from '@/lib/disposition/konstanten'
 
 // ============================================================
@@ -187,7 +187,9 @@ function BaustellenTab({ baustellen, onChange, setFehler, onEinsatz }: { baustel
   const heute = iso(new Date())
   const [phase, setPhase] = useState('alle')
   const [offen, setOffen] = useState<string | null>(null)
-  const liste = baustellen.filter((b) => phase === 'alle' || (b.dispo_phase ?? 'anfrage') === phase)
+  const [zeigeBeendet, setZeigeBeendet] = useState(false)
+  const beendetAnzahl = baustellen.filter((b) => istBeendet(b, heute)).length
+  const liste = baustellen.filter((b) => (zeigeBeendet || !istBeendet(b, heute)) && (phase === 'alle' || (b.dispo_phase ?? 'anfrage') === phase))
   async function patch(id: string, felder: Record<string, unknown>) {
     const r = await fetch('/api/disposition/baustellen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...felder }) }).then((x) => x.json())
     if (!r.success) setFehler(r.error); else onChange()
@@ -197,11 +199,12 @@ function BaustellenTab({ baustellen, onChange, setFehler, onEinsatz }: { baustel
       <div className="flex gap-1 flex-wrap mb-3">
         {['alle', ...PHASEN].map((p) => <button key={p} onClick={() => setPhase(p)} className={`px-2.5 py-1 rounded-full text-xs border ${phase === p ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>{p === 'alle' ? 'Alle' : PHASEN_LABEL[p]}</button>)}
       </div>
+      {beendetAnzahl > 0 && <button onClick={() => setZeigeBeendet(!zeigeBeendet)} className="text-xs underline mb-2" data-testid="dispo-beendet-umschalten">{zeigeBeendet ? 'Beendete Baustellen ausblenden' : `${beendetAnzahl} beendete Baustelle(n) anzeigen`}</button>}
       <div className="bg-white rounded-xl border border-black/5 divide-y divide-black/5">
         {liste.map((b) => (
           <div key={b.id} className="p-3">
             <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex-1 min-w-[200px]"><div className="font-medium text-sm">{b.name || 'Baustelle'}{b.customer?.name ? <span className="text-[#6e6e73] font-normal"> · {b.customer.name}</span> : null}</div><div className="text-xs text-[#6e6e73]">{b.adresse || 'Keine Adresse'}</div>
+              <div className="flex-1 min-w-[200px]"><div className="font-medium text-sm">{b.name || 'Baustelle'}{b.customer?.name ? <span className="text-[#6e6e73] font-normal"> · {b.customer.name}</span> : null}{istBeendet(b, heute) && <span className="ml-2 text-[11px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-600" data-testid="dispo-beendet">Beendet am {(wirksamesEnde(b.ende, b.verlaengert) ?? '').split('-').reverse().join('.')}</span>}</div><div className="text-xs text-[#6e6e73]">{b.adresse || 'Keine Adresse'}</div>
                 <div className="text-xs mt-0.5 flex gap-3">
                   <a href={`/aufmass/schritt1?id=${b.id}`} className="underline" data-testid="dispo-link-aufmass">Aufmaß</a>
                   {b.customer_id && <a href={`/kunden/${b.customer_id}?baustelle=${b.id}`} className="underline" data-testid="dispo-link-kunde">Kundenakte</a>}

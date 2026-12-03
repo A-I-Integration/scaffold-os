@@ -126,6 +126,11 @@ export function wirksamesEnde(ende?: string | null, verlaengert?: string | null)
   if (a && b) return a > b ? a : b;
   return a ?? b;
 }
+/** Beendet: Das wirksame Ende (Projektende, ggf. verlängert) liegt vor heute. Ohne Verlängerung endet die Baustelle am eingetragenen Datum – auf allen Ebenen. */
+export function istBeendet(b: { ende?: string | null; verlaengert?: string | null }, heute: string): boolean {
+  const e = wirksamesEnde(b.ende, b.verlaengert);
+  return !!e && e < heute;
+}
 /** Liegt der Tag im Zeitraum der Baustelle? Ohne Beginn oder ohne Ende: nein (Termin im Aufmaß fehlt). */
 export function imBaustellenZeitraum(tag: string, beginn?: string | null, ende?: string | null, verlaengert?: string | null): boolean {
   const e = wirksamesEnde(ende, verlaengert);
