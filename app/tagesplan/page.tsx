@@ -62,36 +62,51 @@ export default function TagesplanSeite() {
       {!tage && !fehler && <p className="text-2xl text-[#6e6e73]" data-testid="tagesplan-laedt">Tagesplan wird geladen …</p>}
       {tage?.map((t, i) => (
         <section key={t.datum} className={i === 0 ? 'mb-10' : 'opacity-90'} data-testid={i === 0 ? 'tagesplan-heute' : 'tagesplan-morgen'}>
-          <h2 className={`${i === 0 ? 'text-3xl' : 'text-2xl'} font-semibold mb-3 px-4 py-2 rounded-lg bg-yellow-300`}>
-            {i === 0 ? 'Heute' : 'Morgen'} · {tagText(t.datum)}
-          </h2>
-          {t.einsaetze.length === 0 && <p className="text-2xl text-[#6e6e73] px-4 py-3">Keine Einsätze geplant.</p>}
-          <div className="space-y-3">
-            {t.einsaetze.map((e, n) => (
-              <article key={e.id} className="bg-white rounded-2xl border border-black/10 p-5 grid grid-cols-[4rem_1fr_1fr] gap-x-6 gap-y-1" data-testid="tagesplan-einsatz">
-                <div className="text-4xl font-bold text-[#6e6e73] row-span-2">{n + 1}</div>
-                <div>
-                  <div className={`${i === 0 ? 'text-3xl' : 'text-2xl'} font-bold`}>{e.baustelle ?? 'Baustelle'}</div>
-                  <div className="text-xl text-[#6e6e73]">{e.adresse ?? 'Keine Adresse'}</div>
-                </div>
-                <div className="text-2xl">
-                  <span className="font-semibold">{ART[e.art] ?? e.art}</span>
-                  {e.start_zeit && <span className="ml-3 tabular-nums">{e.start_zeit}{e.ende_zeit ? `–${e.ende_zeit}` : ''} Uhr</span>}
-                </div>
-                <div className="text-2xl">
-                  {e.fahrzeuge.length > 0 && <div><span className="text-[#6e6e73]">Fahrzeug: </span><b>{e.fahrzeuge.join(', ')}</b></div>}
-                  {e.geraete.length > 0 && <div><span className="text-[#6e6e73]">Gerät: </span>{e.geraete.join(', ')}</div>}
-                  {e.fahrzeuge.length === 0 && e.geraete.length === 0 && <div className="text-[#86868b]">Kein Fahrzeug zugeordnet</div>}
-                </div>
-                <div className="text-2xl">
-                  {e.mitarbeiter.length > 0
-                    ? e.mitarbeiter.map((m, k) => <span key={k}>{k > 0 ? ', ' : ''}<b>{m.name}</b>{m.rolle && ROLLE[m.rolle] ? ` (${ROLLE[m.rolle]})` : ''}</span>)
-                    : <span className="text-[#86868b]">Kein Mitarbeiter zugeordnet</span>}
-                </div>
-                {e.hinweis && <div className="col-span-3 text-xl rounded-lg bg-red-50 text-red-800 px-3 py-1 mt-1">{e.hinweis}</div>}
-              </article>
-            ))}
-          </div>
+          <table className="w-full border-collapse bg-white text-2xl">
+            <thead>
+              <tr className="bg-yellow-300 text-left">
+                <th colSpan={6} className={`${i === 0 ? 'text-3xl' : 'text-2xl'} font-bold px-4 py-3 border border-black/30`}>
+                  {i === 0 ? 'Heute' : 'Morgen'} · {tagText(t.datum)}
+                </th>
+              </tr>
+              <tr className="bg-[#cfe8a9] text-left text-xl">
+                <th className="px-3 py-2 border border-black/30 w-14">Nr.</th>
+                <th className="px-3 py-2 border border-black/30">Fahrzeug</th>
+                <th className="px-3 py-2 border border-black/30">Mitarbeiter</th>
+                <th className="px-3 py-2 border border-black/30">Baustelle</th>
+                <th className="px-3 py-2 border border-black/30">Arbeit</th>
+                <th className="px-3 py-2 border border-black/30">Hinweis</th>
+              </tr>
+            </thead>
+            <tbody>
+              {t.einsaetze.length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-4 text-[#6e6e73] border border-black/30">Keine Einsätze geplant.</td></tr>
+              )}
+              {t.einsaetze.map((e, n) => (
+                <tr key={e.id} className="align-top" data-testid="tagesplan-einsatz">
+                  <td className="px-3 py-3 border border-black/30 font-bold text-[#6e6e73]">{n + 1}</td>
+                  <td className="px-3 py-3 border border-black/30 font-bold">
+                    {e.fahrzeuge.length > 0 ? e.fahrzeuge.map((f, k) => <div key={k}>{f}</div>) : <span className="text-[#86868b] font-normal">–</span>}
+                    {e.geraete.map((g, k) => <div key={'g' + k} className="font-normal text-xl text-[#6e6e73]">{g}</div>)}
+                  </td>
+                  <td className="px-3 py-3 border border-black/30">
+                    {e.mitarbeiter.length > 0
+                      ? e.mitarbeiter.map((m, k) => <div key={k}><b>{m.name}</b>{m.rolle && ROLLE[m.rolle] ? <span className="text-xl text-[#6e6e73]"> ({ROLLE[m.rolle]})</span> : null}</div>)
+                      : <span className="text-[#86868b]">–</span>}
+                  </td>
+                  <td className="px-3 py-3 border border-black/30">
+                    <div className="font-bold">{e.baustelle ?? 'Baustelle'}</div>
+                    <div className="text-xl text-[#6e6e73]">{e.adresse ?? 'Keine Adresse'}</div>
+                  </td>
+                  <td className="px-3 py-3 border border-black/30">
+                    <div className="font-semibold">{ART[e.art] ?? e.art}</div>
+                    {e.start_zeit && <div className="text-xl tabular-nums text-[#6e6e73]">{e.start_zeit}{e.ende_zeit ? `–${e.ende_zeit}` : ''} Uhr</div>}
+                  </td>
+                  <td className="px-3 py-3 border border-black/30 text-xl text-red-800">{e.hinweis ?? ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
       ))}
       <footer className="mt-10 text-right"><button onClick={abmelden} className="text-sm text-[#86868b] underline">Abmelden</button></footer>
