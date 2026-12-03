@@ -99,3 +99,14 @@ describe('istBeendet', () => {
     expect(istBeendet({}, '2026-12-03')).toBe(false);
   });
 });
+
+describe('offener Abwesenheitsantrag', () => {
+  const basis = { einsatz: { id: null, datum: '2026-12-07', start_zeit: null, ende_zeit: null }, ressourcen: [{ typ: 'mitarbeiter', id: 'm1', rolle: null }], mitarbeiter: [{ id: 'm1', name: 'Max' }], fahrzeuge: [], sperren: [], andere: [] } as any;
+  it('genehmigt = Konflikt, offen = nur Warnung', () => {
+    const a = (status: string) => pruefeEinsatz({ ...basis, abwesenheiten: [{ employee_id: 'm1', start_date: '2026-12-07', end_date: '2026-12-08', status }] });
+    expect(a('approved').some((b) => b.schwere === 'konflikt' && b.regel === 'abwesenheit')).toBe(true);
+    const o = a('pending');
+    expect(o.some((b) => b.schwere === 'konflikt')).toBe(false);
+    expect(o.some((b) => b.schwere === 'warnung' && b.regel === 'abwesenheit_offen')).toBe(true);
+  });
+});

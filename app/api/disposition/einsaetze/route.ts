@@ -51,7 +51,7 @@ async function ladePruefDaten(datum: string, projectId: string, eigeneId: string
     rest(`projects?select=zufahrt_max_hoehe_m,zufahrt_max_breite_m,zufahrt_max_laenge_m,zufahrt_max_gewicht_t,beginn:data->step1->>projektbeginn,ende:data->step1->>projektende,verlaengert:data->>mietVerlaengertBis&id=eq.${projectId}&limit=1`).then((r) => r.json()),
     rest('employees?select=id,first_name,last_name,fuehrerschein_klassen&limit=2000').then((r) => r.json()),
     rest('vehicles?select=id,name,zulaessiges_gesamtgewicht_kg,hoehe_m,breite_m,laenge_m&limit=500').then((r) => r.json()),
-    rest(`absences?select=employee_id,start_date,end_date&status=neq.rejected&start_date=lte.${datum}&end_date=gte.${datum}`).then((r) => r.json()),
+    rest(`absences?select=employee_id,start_date,end_date,status&status=neq.rejected&start_date=lte.${datum}&end_date=gte.${datum}`).then((r) => r.json()),
     rest(`dispo_sperren?select=vehicle_id,geraet,von,bis&von=lte.${datum}&bis=gte.${datum}`).then((r) => r.json()),
     rest(`dispo_einsaetze?select=id,datum,start_zeit,ende_zeit,dispo_einsatz_ressourcen(typ,employee_id,vehicle_id,geraet,rolle)&datum=eq.${datum}&status=not.in.(abgesagt,verschoben)`).then((r) => r.json()),
   ]);
@@ -98,7 +98,7 @@ export async function GET(req: NextRequest) {
       rest(`dispo_einsaetze?select=*,projects(name,adresse),dispo_einsatz_ressourcen(*),dispo_materialbewegungen(id,menge,richtung,status,inventory(name))&datum=gte.${start}&datum=lte.${end}&order=datum.asc,start_zeit.asc`).then((r) => r.json()),
       rest('employees?select=id,first_name,last_name,kolonne_id,fuehrerschein_klassen&order=last_name.asc&limit=2000').then((r) => r.json()),
       rest('vehicles?select=id,name,license_plate,typ,zulaessiges_gesamtgewicht_kg,hoehe_m,breite_m,laenge_m,achslast_kg,achsen,schadstoffklasse,maut_pro_km_cent,is_active&order=name.asc&limit=500').then((r) => r.json()),
-      rest(`absences?select=employee_id,start_date,end_date,type&status=neq.rejected&start_date=lte.${end}&end_date=gte.${start}`).then((r) => r.json()),
+      rest(`absences?select=employee_id,start_date,end_date,type,status&status=neq.rejected&start_date=lte.${end}&end_date=gte.${start}`).then((r) => r.json()),
       rest(`dispo_sperren?select=*&von=lte.${end}&bis=gte.${start}`).then((r) => r.json()),
       rest('dispo_aufgaben?select=*,projects(name)&status=neq.erledigt&order=created_at.desc&limit=100').then((r) => r.json()),
       rest('kolonnen?select=id,name,bauleiter_id&order=name.asc&limit=200').then((r) => r.json()),
