@@ -335,7 +335,7 @@ export default function DashboardPage() {
               <KpiCard label="Geplante Touren" value={stats.toursPlanned} color="text-violet-600" href="/touren" />
               <KpiCard label="Stunden (7 Tage)" value={stats.hoursThisWeek.toLocaleString("de-DE")} color="text-emerald-600" href="/zeiterfassung" />
               <KpiCard label="Abwesend heute" value={stats.absentToday} color={stats.absentToday > 0 ? "text-red-600" : "text-emerald-600"} href="/planung" />
-              <KpiCard label="Offene Anträge" value={stats.pendingAbsences} color={stats.pendingAbsences > 0 ? "text-[#e8590c]" : "text-[#86868b]"} href="/planung" />
+              <KpiCard label="Offene Anträge" value={stats.pendingAbsences} color={stats.pendingAbsences > 0 ? "text-[#e8590c]" : "text-[#86868b]"} href="/disposition?bereich=mitarbeiter&tab=absences" />
             </div>
           </Section>
         )}

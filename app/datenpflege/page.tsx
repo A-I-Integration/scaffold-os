@@ -59,7 +59,7 @@ const SECTIONS: Section[] = [
     // Projekt dort sofort aufgeklappt an, wenn es noch ein offener
     // Auftrag ohne Team ist – ist es bereits vollständig verplant, landet
     // man auf der allgemeinen Planungs-Übersicht (kein Deep-Link dafür).
-    openHref: r => `/planung?tab=overview&project_id=${r.id}`,
+    openHref: r => `/disposition?bereich=mitarbeiter&tab=overview&project_id=${r.id}`,
   },
   {
     key: 'inventory', table: 'inventory', title: 'Lager-Artikel', icon: '📦',

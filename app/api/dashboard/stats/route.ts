@@ -189,7 +189,7 @@ export async function GET() {
         title: `${pendingAbsenceRows.length} Abwesenheits-Antrag${pendingAbsenceRows.length === 1 ? '' : 'e'} offen`,
         // FIX (Bug-Report): verlinkte vorher auf /planung (Übersicht) –
         // Genehmigen passiert aber im Abwesenheiten-Tab, also direkt dorthin.
-        message: 'Krank/Urlaub wartet auf Genehmigung', action: '/planung?tab=absences', actionLabel: 'Planung öffnen',
+        message: 'Krank/Urlaub wartet auf Genehmigung', action: '/disposition?bereich=mitarbeiter&tab=absences', actionLabel: 'Planung öffnen',
       });
     }
     if (avgMargin > 0 && avgMargin < 15 && activeProjects.length > 0) {

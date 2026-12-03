@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import PlanungInhalt from '@/components/disposition/PlanungInhalt'
+import TourenInhalt from '@/components/disposition/TourenInhalt'
 import { imBaustellenZeitraum } from '@/lib/disposition/konflikte'
 import { PHASEN, PHASEN_LABEL, SONDERZUSTAENDE, EINSATZ_ARTEN, ART_LABEL, STATUS_LABEL } from '@/lib/disposition/konstanten'
 
@@ -21,7 +23,7 @@ interface Aufgabe { id: string; art: string; text: string; status: string; creat
 interface Baustelle { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null; beginn?: string | null; ende?: string | null; verlaengert?: string | null }
 interface Befund { schwere: 'konflikt' | 'warnung'; regel: string; text: string }
 
-const TABS = [['plan', 'Plan'], ['baustellen', 'Baustellen'], ['ressourcen', 'Ressourcen'], ['fahrten', 'Fahrten'], ['aufgaben', 'Aufgaben']] as const
+const TABS = [['plan', 'Plan'], ['baustellen', 'Baustellen'], ['ressourcen', 'Ressourcen'], ['fahrten', 'Fahrten'], ['touren', 'Touren'], ['mitarbeiter', 'Mitarbeiter & Abwesenheiten'], ['aufgaben', 'Aufgaben']] as const
 type Tab = typeof TABS[number][0]
 const WOCHENTAGE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -31,6 +33,11 @@ const uhr = (e: Einsatz) => (e.start_zeit ? e.start_zeit.slice(0, 5) : '') + (e.
 
 export default function DispositionPage() {
   const [tab, setTab] = useState<Tab>('plan')
+  // Direktlinks (?bereich=touren) und die alten Adressen /planung, /touren, /wochenplanung landen hier
+  useEffect(() => {
+    const b = new URLSearchParams(window.location.search).get('bereich')
+    if (TABS.some(([k]) => k === b)) setTab(b as Tab)
+  }, [])
   const [wocheStart, setWocheStart] = useState(() => montag(new Date()))
   const [einsaetze, setEinsaetze] = useState<Einsatz[]>([])
   const [ma, setMa] = useState<Mitarbeiter[]>([])
@@ -139,6 +146,8 @@ export default function DispositionPage() {
 
         {tab === 'ressourcen' && <RessourcenTab tage={tage} ma={ma} fz={fz} einsaetze={einsaetze} abw={abw} sperren={sperren} />}
         {tab === 'baustellen' && <BaustellenTab baustellen={baustellen} onChange={lade} setFehler={setFehler} />}
+        {tab === 'touren' && <div data-testid="dispo-touren" className="-mx-4 md:-mx-6 bg-white rounded-xl overflow-hidden"><TourenInhalt /></div>}
+        {tab === 'mitarbeiter' && <div data-testid="dispo-mitarbeiter" className="-mx-4 md:-mx-6 bg-white rounded-xl overflow-hidden"><PlanungInhalt /></div>}
         {tab === 'fahrten' && <FahrtenTab fz={fz} maName={maName} onChange={lade} setFehler={setFehler} />}
         {tab === 'aufgaben' && <AufgabenTab aufgaben={aufgaben} baustellen={baustellen} onChange={lade} setFehler={setFehler} />}
       </div>
