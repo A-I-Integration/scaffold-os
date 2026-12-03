@@ -14,14 +14,14 @@ interface Res { id: string; typ: 'mitarbeiter' | 'fahrzeug' | 'geraet'; employee
 interface Einsatz { id: string; project_id: string; kolonne_id?: string | null; art: string; datum: string; start_zeit: string | null; ende_zeit: string | null; status: string; hindernis: string | null; notiz: string | null; projects?: { name: string; adresse: string | null } | null; dispo_einsatz_ressourcen: Res[] }
 interface Mitarbeiter { id: string; first_name: string; last_name: string; kolonne_id?: string | null }
 interface Kolonne { id: string; name: string }
-interface Fahrzeug { id: string; name: string; license_plate: string | null; is_active: boolean | null }
+interface Fahrzeug { id: string; name: string; license_plate: string | null; is_active: boolean | null; zulaessiges_gesamtgewicht_kg?: number | null; hoehe_m?: number | null; breite_m?: number | null; laenge_m?: number | null; achslast_kg?: number | null; achsen?: number | null; maut_pro_km_cent?: number | null }
 interface Abw { employee_id: string; start_date: string; end_date: string; type: string }
 interface Sperre { vehicle_id: string | null; geraet: string | null; von: string; bis: string; grund: string | null }
 interface Aufgabe { id: string; art: string; text: string; status: string; created_at: string; project_id: string | null; projects?: { name: string } | null }
 interface Baustelle { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null; beginn?: string | null; ende?: string | null; verlaengert?: string | null }
 interface Befund { schwere: 'konflikt' | 'warnung'; regel: string; text: string }
 
-const TABS = [['plan', 'Plan'], ['baustellen', 'Baustellen'], ['ressourcen', 'Ressourcen'], ['aufgaben', 'Aufgaben']] as const
+const TABS = [['plan', 'Plan'], ['baustellen', 'Baustellen'], ['ressourcen', 'Ressourcen'], ['fahrten', 'Fahrten'], ['aufgaben', 'Aufgaben']] as const
 type Tab = typeof TABS[number][0]
 const WOCHENTAGE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -137,6 +137,7 @@ export default function DispositionPage() {
 
         {tab === 'ressourcen' && <RessourcenTab tage={tage} ma={ma} fz={fz} einsaetze={einsaetze} abw={abw} sperren={sperren} />}
         {tab === 'baustellen' && <BaustellenTab baustellen={baustellen} onChange={lade} setFehler={setFehler} />}
+        {tab === 'fahrten' && <FahrtenTab fz={fz} maName={maName} onChange={lade} setFehler={setFehler} />}
         {tab === 'aufgaben' && <AufgabenTab aufgaben={aufgaben} baustellen={baustellen} onChange={lade} setFehler={setFehler} />}
       </div>
       {dialog && <EinsatzDialog dialog={dialog} baustellen={baustellen} ma={ma} fz={fz} kolonnen={kolonnen} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); lade() }} />}
@@ -367,6 +368,80 @@ function EinsatzDialog({ dialog, baustellen, ma, fz, kolonnen, onClose, onSaved 
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+interface FahrtErgebnis {
+  fahrzeug: { id: string; name: string; maut_pro_km_cent: number | null }
+  stopps: { einsatz_id: string; art: string; start_zeit: string | null; ende_zeit: string | null; projekt: string | null; adresse: string | null }[]
+  fahrer_ids: string[]; befunde: Befund[]; km: number | null; minuten: number | null; maut_schaetzung_eur: number | null; hinweise: string[]
+}
+const eur = (n: number) => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })
+
+function FahrtenTab({ fz, maName, onChange, setFehler }: { fz: Fahrzeug[]; maName: Map<string, string>; onChange: () => void; setFehler: (s: string) => void }) {
+  const [datum, setDatum] = useState(() => iso(new Date()))
+  const [fahrten, setFahrten] = useState<FahrtErgebnis[] | null>(null)
+  const [hinweis, setHinweis] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  const berechne = useCallback(async () => {
+    setLaeuft(true); setFehler('')
+    try {
+      const r = await fetch(`/api/disposition/fahrten?datum=${datum}`, { cache: 'no-store' }).then((x) => x.json())
+      if (!r.success) throw new Error(r.error)
+      setFahrten(r.fahrten); setHinweis(r.hinweis)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Berechnung fehlgeschlagen') }
+    setLaeuft(false)
+  }, [datum, setFehler])
+  return (
+    <div data-testid="dispo-fahrten" className="space-y-4">
+      <div className="flex items-end gap-2 flex-wrap">
+        <label className="text-xs">Tag<input type="date" value={datum} onChange={(e) => { setDatum(e.target.value); setFahrten(null) }} className="block border rounded px-2 py-1.5 mt-0.5 bg-white" /></label>
+        <button onClick={berechne} disabled={laeuft} className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-sm disabled:opacity-50" data-testid="dispo-fahrten-berechnen">{laeuft ? 'Berechnet…' : 'Fahrten berechnen'}</button>
+      </div>
+      {fahrten && fahrten.length === 0 && <p className="text-sm text-[#86868b]">An diesem Tag ist noch kein Fahrzeug einem Einsatz zugeordnet.</p>}
+      {fahrten?.map((f) => (
+        <div key={f.fahrzeug.id} className="bg-white rounded-xl border border-black/5 p-3 text-sm">
+          <div className="flex items-center gap-3 flex-wrap">
+            <b>{f.fahrzeug.name}</b>
+            <span className="text-xs text-[#6e6e73]">Fahrer: {f.fahrer_ids.length ? f.fahrer_ids.map((id) => maName.get(id) ?? 'Mitarbeiter').join(', ') : 'nicht eingeteilt'}</span>
+            <span className="ml-auto text-xs">{f.km != null ? `${f.km} km` : 'Strecke offen'}{f.minuten != null ? ` · ca. ${Math.floor(f.minuten / 60)} h ${f.minuten % 60} min` : ''}{f.maut_schaetzung_eur != null ? ` · Maut ca. ${eur(f.maut_schaetzung_eur)}` : f.fahrzeug.maut_pro_km_cent == null ? ' · Maut: kein Satz hinterlegt' : ''}</span>
+          </div>
+          <ol className="mt-2 space-y-1 text-xs list-decimal pl-5">
+            {f.stopps.map((s) => <li key={s.einsatz_id}><b>{s.start_zeit?.slice(0, 5) ?? '–'}</b> {ART_LABEL[s.art] ?? s.art} · {s.projekt ?? 'Baustelle'} <span className="text-[#6e6e73]">{s.adresse ?? 'Keine Adresse'}</span></li>)}
+          </ol>
+          {f.befunde.map((b, i) => <div key={i} className={`mt-1 text-xs rounded px-2 py-1 ${b.schwere === 'konflikt' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'}`}>{b.text}</div>)}
+          {f.hinweise.map((h, i) => <div key={i} className="mt-1 text-xs text-[#6e6e73]">{h}</div>)}
+        </div>
+      ))}
+      {hinweis && <p className="text-xs text-[#6e6e73]" data-testid="dispo-fahrten-hinweis">{hinweis}</p>}
+      <FahrzeugDaten fz={fz} onChange={onChange} setFehler={setFehler} />
+    </div>
+  )
+}
+
+function FahrzeugDaten({ fz, onChange, setFehler }: { fz: Fahrzeug[]; onChange: () => void; setFehler: (s: string) => void }) {
+  const FELDER: [keyof Fahrzeug, string][] = [['hoehe_m', 'Höhe m'], ['breite_m', 'Breite m'], ['laenge_m', 'Länge m'], ['zulaessiges_gesamtgewicht_kg', 'zul. Gew. kg'], ['achslast_kg', 'Achslast kg'], ['achsen', 'Achsen'], ['maut_pro_km_cent', 'Maut ct/km']]
+  const [werte, setWerte] = useState<Record<string, Record<string, string>>>({})
+  const wert = (f: Fahrzeug, k: keyof Fahrzeug) => werte[f.id]?.[k] ?? (f[k] == null ? '' : String(f[k]))
+  async function speichern(f: Fahrzeug) {
+    const body: Record<string, unknown> = { id: f.id }
+    for (const [k] of FELDER) if (werte[f.id]?.[k] !== undefined) body[k] = werte[f.id][k]
+    const r = await fetch('/api/disposition/fahrzeuge', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json())
+    if (!r.success) setFehler(r.error); else { setWerte((w) => { const n = { ...w }; delete n[f.id]; return n }); onChange() }
+  }
+  return (
+    <div className="bg-white rounded-xl border border-black/5 overflow-x-auto" data-testid="dispo-fahrzeugdaten">
+      <div className="p-3 text-sm font-semibold">Fahrzeugdaten für Zufahrts-Prüfung und Maut-Schätzung</div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#6e6e73]"><th className="p-2">Fahrzeug</th>{FELDER.map(([, l]) => <th key={l} className="p-2">{l}</th>)}<th /></tr></thead>
+        <tbody>{fz.filter((f) => f.is_active !== false).map((f) => (
+          <tr key={f.id} className="border-t border-black/5">
+            <td className="p-2 font-medium whitespace-nowrap">{f.name}</td>
+            {FELDER.map(([k, l]) => <td key={k} className="p-1"><input aria-label={`${f.name} ${l}`} value={wert(f, k)} inputMode="decimal" onChange={(e) => setWerte((w) => ({ ...w, [f.id]: { ...w[f.id], [k]: e.target.value } }))} className="border rounded px-1.5 py-1 w-20" /></td>)}
+            <td className="p-1"><button disabled={!werte[f.id]} onClick={() => speichern(f)} className="px-2 py-1 rounded-lg bg-blue-600 text-white disabled:opacity-40">Speichern</button></td>
+          </tr>))}</tbody>
+      </table>
     </div>
   )
 }
