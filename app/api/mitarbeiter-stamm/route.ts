@@ -21,6 +21,11 @@ const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': '
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fehler = (text: string, status = 400) => NextResponse.json({ success: false, error: text }, { status });
 const MA_FELDER = 'id,first_name,last_name,email,phone,role,status,weekly_hours,fuehrerschein_klassen,license_expires,user_id';
+// zeitkonto_ab kommt per SQL (phase-zeitkonto.sql); fehlt die Spalte noch, wird ohne sie gelesen
+const mitKonto = async (pfad: (felder: string) => string) => {
+  const r = await fetch(pfad(`${MA_FELDER},zeitkonto_ab`), { headers });
+  return r.ok ? r : fetch(pfad(MA_FELDER), { headers });
+};
 const ROLLEN = ['monteur', 'fahrer', 'teamleiter', 'bauleiter'];
 const STATUS = ['active', 'inactive', 'on_leave'];
 
@@ -39,13 +44,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, fristen: sammleStammFristen(await m.json(), await p.json()) });
     }
     if (!id) {
-      const res = await fetch(`${url}/rest/v1/employees?select=${MA_FELDER}&order=last_name.asc`, { headers });
+      const res = await mitKonto((f) => `${url}/rest/v1/employees?select=${f}&order=last_name.asc`);
       if (!res.ok) throw new Error(await res.text());
       return NextResponse.json({ success: true, mitarbeiter: await res.json() });
     }
     if (!UUID.test(id)) return fehler('employee_id ungültig');
     const [m, p, sk] = await Promise.all([
-      fetch(`${url}/rest/v1/employees?id=eq.${id}&select=${MA_FELDER}`, { headers }),
+      mitKonto((f) => `${url}/rest/v1/employees?id=eq.${id}&select=${f}`),
       fetch(`${url}/rest/v1/employee_personal?employee_id=eq.${id}&select=*`, { headers }),
       fetch(`${url}/rest/v1/employee_skills?employee_id=eq.${id}&select=id,skill_name,level`, { headers }),
     ]);
@@ -112,13 +117,21 @@ export async function POST(req: NextRequest) {
       if (!neu.ok) throw new Error(await neu.text());
       employeeId = (await neu.json())[0].id;
     }
+    // Arbeitszeitkonto ab: eigener Schritt, damit das Speichern auch ohne die neue Spalte funktioniert
+    let kontoHinweis: string | undefined
+    if (b.zeitkonto_ab !== undefined) {
+      const ka = String(b.zeitkonto_ab || '').trim()
+      if (ka && !istIsoDatum(ka)) return fehler('Arbeitszeitkonto ab: kein gültiges Datum.')
+      const kr = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}`, { method: 'PATCH', headers, body: JSON.stringify({ zeitkonto_ab: ka || null }) })
+      if (!kr.ok && ka) kontoHinweis = 'Arbeitszeitkonto konnte nicht gespeichert werden (SQL phase-zeitkonto fehlt noch).'
+    }
     const sp = await fetch(`${url}/rest/v1/employee_personal?on_conflict=employee_id`, {
       method: 'POST',
       headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=representation' },
       body: JSON.stringify({ employee_id: employeeId, ...p.daten, updated_by: rolle.userId, updated_at: new Date().toISOString() }),
     });
     if (!sp.ok) throw new Error(await sp.text());
-    return NextResponse.json({ success: true, employee_id: employeeId, personal: (await sp.json())[0] });
+    return NextResponse.json({ success: true, employee_id: employeeId, personal: (await sp.json())[0], hinweis: kontoHinweis });
   } catch (err) {
     return serverErrorResponse(err, 'mitarbeiter-stamm/POST');
   }

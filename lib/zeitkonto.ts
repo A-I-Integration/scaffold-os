@@ -3,7 +3,11 @@
 //
 // Je Tag: Ist = gebuchte Netto-Stunden, Soll = Wochenstunden ÷ 5 an jedem Werktag (Mo–Fr).
 // Annahmen (bewusst einfach, im Reiter sichtbar):
-//  • Das Konto beginnt am ersten Tag mit einer Zeitbuchung des Mitarbeiters (davor entsteht kein Minus).
+//  • Plus-/Minusstunden gibt es nur mit eingerichtetem Arbeitszeitkonto: Der Betrieb trägt je Mitarbeiter das Datum „Arbeitszeitkonto ab“ ein.
+//    Ohne Konto zeigt der Stundenzettel nur Ist und Soll, aber keinen Saldo (Arbeitsmangel ist Sache des Betriebs, § 615 BGB).
+//    Ab dem Datum zählt jeder Werktag mit Soll, auch ohne Buchung. Davor entsteht kein Minus.
+//  • Grenzen laut TV Mindestlohn Gerüstbau § 2 Abs. 2: Arbeitszeitschuld höchstens 30 Stunden, Guthaben höchstens 150 Stunden,
+//    Ausgleichszeitraum höchstens 12 Monate. Beides wird nur angezeigt/gewarnt, nichts wird abgeschnitten.
 //  • Genehmigter Urlaub, Krankheit, Schulung und „Sonstiges“ setzen das Soll des Tages auf 0 (kein Minus).
 //    Gleitzeit-Tage und Schlechtwetter-Anträge bekommen keine automatische Gutschrift: Das Soll bleibt.
 //  • Feiertage sind nicht hinterlegt: ein Feiertag unter der Woche zählt als Werktag mit Soll.
@@ -33,6 +37,8 @@ export interface KontoEingabe {
   bis: string
   /** heutiges Datum (Berlin) */
   heute: string
+  /** Datum, ab dem das Arbeitszeitkonto geführt wird; leer = kein Konto, kein Saldo */
+  kontoAb?: string | null
 }
 export interface KontoErgebnis {
   tage: KontoTag[]
@@ -41,13 +47,33 @@ export interface KontoErgebnis {
   monat: { ist_min: number; soll_min: number; saldo_min: number }
   gesamt_min: number
   konto_start: string | null
+  /** gibt es ein Arbeitszeitkonto? Wenn nein, sind Saldo und Übertrag 0 und werden nicht angezeigt. */
+  aktiv: boolean
+  /** Ende des laufenden Ausgleichszeitraums (12 Monate ab Kontobeginn, fortlaufend) */
+  ausgleich_bis: string | null
+  schuld_ueber_grenze: boolean
+  guthaben_ueber_grenze: boolean
+}
+
+/** Höchstgrenzen in Minuten (TV Mindestlohn Gerüstbau § 2 Abs. 2) */
+export const MAX_SCHULD_MIN = 30 * 60
+export const MAX_GUTHABEN_MIN = 150 * 60
+
+const monatePlus = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10) }
+
+/** Ende des Ausgleichszeitraums (12 Monate), der den Tag „bezug“ enthält. */
+export function ausgleichszeitraumEnde(kontoAb: string, bezug: string): string {
+  let ende = monatePlus(kontoAb, 12)
+  while (ende <= bezug) ende = monatePlus(ende, 12)
+  return tagPlus(ende, -1)
 }
 
 export function berechneZeitkonto(e: KontoEingabe): KontoErgebnis {
   const sollTag = sollMinutenJeTag(e.wochenstunden)
   const istJeTag = new Map<string, number>()
   for (const b of e.buchungen) istJeTag.set(b.work_date, (istJeTag.get(b.work_date) ?? 0) + Math.round(zahl(b.hours) * 60))
-  const start = [...istJeTag.keys()].sort()[0] ?? null
+  const start = e.kontoAb && /^\d{4}-\d{2}-\d{2}$/.test(e.kontoAb) ? e.kontoAb : null
+  const aktiv = !!start
   const frei = (tag: string): string | null => {
     const a = e.abwesenheiten.find((x) => (x.status === 'approved' || x.type === 'sick') && (SOLL_NULL_ARTEN as readonly string[]).includes(x.type) && x.start_date <= tag && tag <= x.end_date)
     return a ? a.type : null
@@ -56,18 +82,26 @@ export function berechneZeitkonto(e: KontoEingabe): KontoErgebnis {
     const ist = istJeTag.get(datum) ?? 0
     const laeuft = datum >= e.heute
     const abw = frei(datum)
-    const soll = !start || datum < start || laeuft || !istWerktag(datum) || abw ? 0 : sollTag
-    return { datum, ist_min: ist, soll_min: soll, saldo_min: laeuft ? 0 : ist - soll, laeuft: datum === e.heute, abwesenheit: abw }
+    // Ohne Konto wird das Soll nur zur Anzeige geführt, ein Saldo entsteht nicht
+    const sollGilt = !laeuft && istWerktag(datum) && !abw
+    const soll = sollGilt ? sollTag : 0
+    const imKonto = aktiv && datum >= (start as string)
+    return { datum, ist_min: ist, soll_min: soll, saldo_min: imKonto && !laeuft ? ist - soll : 0, laeuft: datum === e.heute, abwesenheit: abw }
   }
-  // Übertrag: alle Tage ab Kontobeginn bis zum Tag vor dem Monat
   let uebertrag = 0
-  if (start && start < e.von) {
-    for (let d = start; d < e.von; d = tagPlus(d, 1)) uebertrag += tag(d).saldo_min
+  if (aktiv && (start as string) < e.von) {
+    for (let d = start as string; d < e.von; d = tagPlus(d, 1)) uebertrag += tag(d).saldo_min
   }
   const tage: KontoTag[] = []
   for (let d = e.von; d <= e.bis; d = tagPlus(d, 1)) tage.push(tag(d))
   const monat = tage.reduce((s, t) => ({ ist_min: s.ist_min + t.ist_min, soll_min: s.soll_min + t.soll_min, saldo_min: s.saldo_min + t.saldo_min }), { ist_min: 0, soll_min: 0, saldo_min: 0 })
-  return { tage, uebertrag_min: uebertrag, monat, gesamt_min: uebertrag + monat.saldo_min, konto_start: start }
+  const gesamt = uebertrag + monat.saldo_min
+  return {
+    tage, uebertrag_min: uebertrag, monat, gesamt_min: gesamt, konto_start: start, aktiv,
+    ausgleich_bis: aktiv ? ausgleichszeitraumEnde(start as string, e.von) : null,
+    schuld_ueber_grenze: aktiv && gesamt < -MAX_SCHULD_MIN,
+    guthaben_ueber_grenze: aktiv && gesamt > MAX_GUTHABEN_MIN,
+  }
 }
 
 /** „+1:30“ / „−0:45“ */
