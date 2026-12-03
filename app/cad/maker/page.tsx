@@ -10,7 +10,7 @@ import type { GeladenesBild } from '@/lib/angebot-3d-ansicht'
 import { GERUEST_SYSTEME, findeSystem, STANDARD_SYSTEM_ID } from '@/lib/calculations/geruest-systeme'
 import { erzeugeAufbauSchritte } from '@/lib/geruest/aufbau-schritte'
 import { makerFormGrundriss, makerGewicht, makerGrundriss, makerVorlage, makerZuGebaeude, pruefeMakerEingabe, MAKER_MAX_WAENDE, MAKER_VORLAGEN, type MakerEingabe, type MakerForm, type MakerVorlageId } from '@/lib/geruest/maker'
-import { pruefeMakerBeschreibung } from '@/lib/geruest/maker-text'
+import { pruefeMakerBeschreibung, pruefeMakerSkizze } from '@/lib/geruest/maker-text'
 import { rundKantenLaengeM, vornRundKantenLaengeM } from '@/lib/calculations/cad-umriss'
 import { bildZuordnung, ladeBildIndex } from '@/lib/export/artikelbilder'
 
@@ -29,6 +29,19 @@ interface ZeileWand { laenge: string; ecke: 'aussen' | 'innen'; geruest: boolean
 const zeilenAus = (w: { laengeM: number; ecke: 'aussen' | 'innen'; geruest: boolean; feldfolgeM?: number[]; feldfolgeEndeM?: number[] }[]): ZeileWand[] => w.map((x) => ({ laenge: String(x.laengeM).replace('.', ','), ecke: x.ecke, geruest: x.geruest, ...(x.feldfolgeM && x.feldfolgeM.length ? { folge: x.feldfolgeM } : {}), ...(x.feldfolgeEndeM && x.feldfolgeEndeM.length ? { folgeEnde: x.feldfolgeEndeM } : {}) }))
 const de = (n: number, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d })
 const zahl = (t: string) => { const n = Number(t.replace(',', '.')); return t.trim() === '' ? NaN : n }
+
+/** Foto auf höchstens 1600 px verkleinern und als JPEG-Datenadresse liefern (kleine Anfrage, schnelle Auswertung). */
+async function bildVerkleinern(datei: File): Promise<string> {
+  const url = URL.createObjectURL(datei)
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, fehler) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fehler(new Error('Bild')); i.src = url })
+    const f = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight))
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * f)); c.height = Math.max(1, Math.round(img.naturalHeight * f))
+    const g = c.getContext('2d'); if (!g) throw new Error('Bild')
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height)
+    return c.toDataURL('image/jpeg', 0.85)
+  } finally { URL.revokeObjectURL(url) }
+}
 
 export default function GeruestMakerSeite() {
   const [systemId, setSystemId] = useState(STANDARD_SYSTEM_ID)
@@ -80,6 +93,21 @@ export default function GeruestMakerSeite() {
       if (!p.ok) { setBeschrMeldung(p.grund); return }
       setBeschrVorschau({ eingabe: p.eingabe, zeilen: p.zeilen })
     } catch { setBeschrMeldung('Keine Verbindung. Bitte noch einmal versuchen.') }
+    finally { setBeschrLaedt(false) }
+  }
+  // Skizze oder Foto → Eingabefelder (Zahlen nur, wenn sie als Beschriftung auf dem Bild stehen; Vorschau, dann Übernehmen)
+  const skizzeLesen = async (datei: File | undefined) => {
+    if (!datei || beschrLaedt) return
+    setBeschrLaedt(true); setBeschrVorschau(null); setBeschrMeldung(null)
+    try {
+      const bild = await bildVerkleinern(datei)
+      const r = await fetch('/api/ki-maker-skizze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bild }) })
+      const j = await r.json().catch(() => ({}))
+      if (!j.success) { setBeschrMeldung(j.grund || j.error || 'Das Bild konnte nicht gelesen werden.'); return }
+      const p = pruefeMakerSkizze(j.roh, eingabe)
+      if (!p.ok) { setBeschrMeldung(p.grund); return }
+      setBeschrVorschau({ eingabe: p.eingabe, zeilen: [...p.zeilen, ...(p.belege?.length ? [`Gelesene Beschriftungen: ${p.belege.join(' · ')}`] : [])] })
+    } catch { setBeschrMeldung('Das Bild konnte nicht gelesen werden. Bitte ein anderes Foto versuchen.') }
     finally { setBeschrLaedt(false) }
   }
   const beschreibungUebernehmen = () => {
@@ -204,6 +232,11 @@ export default function GeruestMakerSeite() {
             onKeyDown={(e) => { if (e.key === 'Enter') void beschreibungLesen() }} aria-label='Gerüst beschreiben'
             placeholder='z. B. „Haus 12 × 8 m, Höhe 9 m, MJ Uni-Connect, mit Treppe“' data-testid='maker-beschreibung-text' />
           <button type='button' className='px-3 py-2 rounded-lg bg-slate-800 text-white text-sm disabled:opacity-50' disabled={beschrLaedt || beschr.trim().length < 5} onClick={() => void beschreibungLesen()}>{beschrLaedt ? 'Liest …' : 'Vorschau'}</button>
+          <label className={`px-3 py-2 rounded-lg border text-sm cursor-pointer ${beschrLaedt ? 'opacity-50 pointer-events-none' : ''}`}>
+            Skizze / Foto lesen
+            <input type='file' accept='image/jpeg,image/png,image/webp' className='sr-only' data-testid='maker-skizze-datei' aria-label='Skizze oder Foto auswählen'
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void skizzeLesen(f) }} />
+          </label>
         </div>
         {beschrVorschau && (
           <div className='rounded-lg border border-orange-300 bg-orange-50 p-3 text-sm' data-testid='maker-beschreibung-vorschau'>
@@ -217,7 +250,7 @@ export default function GeruestMakerSeite() {
         )}
         {beschrMeldung && <p className='text-sm text-amber-900' data-testid='maker-beschreibung-meldung'>{beschrMeldung}</p>}
         {(model?.warnings ?? []).filter((w) => w.code.startsWith('FELDFOLGE')).map((w) => <p key={w.message} className='text-sm text-amber-900' data-testid='maker-feldfolge-hinweis'>{w.message}</p>)}
-        <p className='text-[11px] text-[#6e6e73]'>Die KI liest nur System, Grundriss (Rechteck, Seiten oder rund), Höhe, Breite und Treppe aus dem Text. Es wird erst nach „Übernehmen“ eingetragen; das Gerüst rechnet danach wie immer der Maker.</p>
+        <p className='text-[11px] text-[#6e6e73]'>Die KI liest nur System, Grundriss (Rechteck, Seiten oder rund), Höhe, Breite und Treppe aus dem Text. Bei einer Skizze oder einem Foto werden nur Zahlen übernommen, die als Beschriftung auf dem Bild stehen. Es wird erst nach „Übernehmen“ eingetragen; das Gerüst rechnet danach wie immer der Maker.</p>
       </section>
 
       <div className='mt-4 grid gap-4 lg:grid-cols-[340px_1fr]'>
