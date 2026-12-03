@@ -86,7 +86,7 @@ export default function MaterialverkaufTab() {
     if (k) { setKundeName(k.name); setKundeAdresse([k.street, [k.zip, k.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')); if (k.contact_person && !ansprech) setAnsprech(k.contact_person); }
   };
   const kundeAnlegen = async () => {
-    const r = await fetch('/api/kunden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nk) });
+    const r = await fetch('/api/kunden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...nk, kundenart: 'material' }) });
     const j = await r.json().catch(() => ({}));
     if (!j.success) { setMeldung({ ok: false, text: j.error || 'Der Kunde konnte nicht angelegt werden.' }); return; }
     const k: Kunde = j.kunde ?? j.customer;

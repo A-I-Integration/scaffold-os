@@ -12,6 +12,7 @@
 //                         automatische rote Kennzeichnung bei Zahlungsverzug
 // ============================================================
 
+import KundenMaterialverkaeufe from '@/components/kunden/KundenMaterialverkaeufe'
 import LandAuswahl from '@/components/LandAuswahl';
 import { kundenAnschrift } from '@/lib/land';
 import AngebotRueckmeldungHinweis from '@/components/AngebotRueckmeldungHinweis'
@@ -83,6 +84,7 @@ interface Kunde {
   // das Sammelkonto (siehe components/rechnungen/RechnungenInhalt.tsx buildDatevEXTF).
   datev_konto: string | null
   kundentyp?: 'gewerblich' | 'privat'
+  kundenart?: 'bau' | 'material' | 'beides'
   ust_id?: string | null
   leitweg_id?: string | null
   bauleister_nachweis_bis?: string | null
@@ -154,14 +156,16 @@ const fmtTimestamp = (d: string | null) => (d ? new Date(d).toLocaleDateString('
 
 const LEER_POSITION = { bezeichnung: '', menge: '1', einheit: 'Stk.', einzelpreis: '' }
 // Der Reiter heißt jetzt „Faktura“ (Schlüssel bleibt 'rechnungen', damit alte Links ?tab=rechnungen weiter funktionieren).
-const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails'] as const
+const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'verkaeufe'] as const
 type Tab = typeof TABS[number]
 // Zwei Ebenen: Kunde (Übersicht aller Baustellen, Stammdaten, alle Rechnungen/Mails) und Baustelle (alles zu genau diesem Projekt)
 // Alle Reiter gibt es auch auf Kundenebene: Reiter, die zu genau einer Baustelle gehören (Leistungsverzeichnis, Mappe, Zeiten), fragen dort die Baustelle ab.
 const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'emails']
+// Materialkunden haben keine Projekte: statt Baustellen gibt es Materialverkäufe, Rechnungen (mit Zahlungen) und E-Mails.
+const MATERIAL_TABS: Tab[] = ['verkaeufe', 'kunde', 'rechnungen', 'emails']
 const BAUSTELLEN_TABS: Tab[] = ['kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails']
 const TAB_LABEL: Record<Tab, string> = {
-  baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', lv: 'Leistungsverzeichnis', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails',
+  verkaeufe: 'Materialverkäufe', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', lv: 'Leistungsverzeichnis', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails',
 }
 
 // Gleicher Namensabgleich wie auf der Kunden-Übersicht (app/kunden/page.tsx):
@@ -880,7 +884,9 @@ export default function KundenDetailPage() {
   const baustelle = baustelleParam ? projects.find((p) => p.id === baustelleParam) : undefined
   const freigaben = useFreigabeStatus(projects.map((p) => p.id))
   const projektSicht = baustelle ? [baustelle] : projects
-  const aktiveTabs = baustelle ? BAUSTELLEN_TABS : KUNDEN_TABS
+  const kundenart = kunde?.kundenart || 'bau'
+  const kundenTabs: Tab[] = kundenart === 'material' ? MATERIAL_TABS : kundenart === 'beides' ? ['baustellen', 'verkaeufe', ...KUNDEN_TABS.slice(1)] : KUNDEN_TABS
+  const aktiveTabs = baustelle ? BAUSTELLEN_TABS : kundenTabs
   const tabAktiv: Tab = aktiveTabs.includes(tab) ? tab : (baustelle ? 'aufmass' : aktiveTabs[0])
   const waehleBaustelle = (pid: string | null, ziel?: Tab) => {
     setTab(pid ? (ziel ?? 'aufmass') : 'baustellen')
@@ -999,6 +1005,7 @@ export default function KundenDetailPage() {
       <div className="flex-1 bg-white border-x border-b mx-0 px-4 sm:px-5 py-4" style={{ borderColor: WIN.rand }}>
 
         {/* ═══════════ TAB: KUNDE ═══════════ */}
+        {tabAktiv === 'verkaeufe' && <KundenMaterialverkaeufe customerId={kunde.id} />}
         {tabAktiv === 'baustellen' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
@@ -1071,6 +1078,14 @@ export default function KundenDetailPage() {
               />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Kundenart</label>
+                <select value={kundeForm.kundenart || 'bau'} onChange={(e) => setKundeForm({ ...kundeForm, kundenart: e.target.value as 'bau' | 'material' | 'beides' })} className={inputCls} data-testid="kunde-kundenart">
+                  <option value="bau">Baukunde (Projekte / Baustellen)</option>
+                  <option value="material">Materialkunde (Materialverkauf)</option>
+                  <option value="beides">Beides</option>
+                </select>
+              </div>
               <div>
                 <label className="block text-xs text-[#86868b] mb-1">Kundentyp</label>
                 <select value={kundeForm.kundentyp || 'gewerblich'} onChange={(e) => setKundeForm({ ...kundeForm, kundentyp: e.target.value as 'gewerblich' | 'privat' })} className={inputCls}>

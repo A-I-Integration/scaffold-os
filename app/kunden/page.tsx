@@ -44,6 +44,7 @@ interface Kunde {
   // vergebene Einzeldebitoren-Kontonummer.
   datev_konto: string | null;
   kundentyp?: 'gewerblich' | 'privat';
+  kundenart?: 'bau' | 'material' | 'beides';
   ust_id?: string | null;
   leitweg_id?: string | null;
   bauleister_nachweis_bis?: string | null;
@@ -52,7 +53,7 @@ interface Kunde {
 
 const LEER_FORM = {
   name: '', contact_person: '', email: '', phone: '',
-  street: '', zip: '', city: '', land: 'Deutschland', notes: '', datev_konto: '', kundentyp: 'gewerblich', ust_id: '', leitweg_id: '', bauleister_nachweis_bis: '',
+  street: '', zip: '', city: '', land: 'Deutschland', notes: '', datev_konto: '', kundentyp: 'gewerblich', kundenart: 'bau', ust_id: '', leitweg_id: '', bauleister_nachweis_bis: '',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -94,6 +95,7 @@ export default function KundenPage() {
   type SortKey = 'name' | 'ort' | 'kontakt' | 'rechnungen' | 'offen' | 'angelegt';
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortAuf, setSortAuf] = useState(true);
+  const [reiter, setReiter] = useState<'bau' | 'material'>('bau');
   const [nurOffen, setNurOffen] = useState(false);
   const [inaktivZeigen, setInaktivZeigen] = useState(false);
   const [aktivZeile, setAktivZeile] = useState<string | null>(null);
@@ -147,7 +149,7 @@ export default function KundenPage() {
   function neuAnlegen() {
     setSelectedId(null);
     setNeu(true);
-    setForm({ ...LEER_FORM });
+    setForm({ ...LEER_FORM, kundenart: reiter });
   }
 
   async function speichern() {
@@ -276,7 +278,12 @@ export default function KundenPage() {
       default: return k.name.toLowerCase();
     }
   };
+  // Baukunden = bau + beides, Materialkunden = material + beides (Beides erscheint in beiden Reitern)
+  const imReiter = (k: Kunde, r: 'bau' | 'material') => (k.kundenart || 'bau') === 'beides' || (k.kundenart || 'bau') === r;
+  const anzahlBau = kunden.filter((k) => (inaktivZeigen || k.is_active) && imReiter(k, 'bau')).length;
+  const anzahlMaterial = kunden.filter((k) => (inaktivZeigen || k.is_active) && imReiter(k, 'material')).length;
   const gefiltert = kunden
+    .filter((k) => imReiter(k, reiter))
     .filter((k) => inaktivZeigen || k.is_active)
     .filter((k) =>
       !q ||
@@ -336,6 +343,21 @@ export default function KundenPage() {
         <div className="flex items-baseline gap-3">
           <h1 className="text-[16px] font-bold">Kunden / Adressen</h1>
           <span className="text-[12px]">Klick auf Spaltenkopf sortiert · Pfeile wählen · Enter oder Doppelklick öffnet · „/“ sucht</span>
+        </div>
+
+        <div className="flex gap-1" role="tablist" data-testid="kunden-reiter">
+          {([['bau', 'Baukunden', anzahlBau], ['material', 'Materialkunden', anzahlMaterial]] as const).map(([key, label, n]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={reiter === key}
+              data-testid={`kunden-reiter-${key}`}
+              onClick={() => { setReiter(key); setAktivZeile(null); }}
+              className={`px-3 py-1 text-[13px] border ${reiter === key ? 'bg-white font-bold' : 'bg-[#e8e8e8]'}`}
+              style={{ borderColor: '#b8b8b8' }}
+            >{label} ({n})</button>
+          ))}
         </div>
 
         {/* Hinweis, falls die Kundenstamm-Migration noch fehlt */}
@@ -479,6 +501,14 @@ export default function KundenPage() {
                     <div>
                       <label className="block text-[12px] mb-0.5">DATEV-Kontonummer (Einzeldebitor, optional)</label>
                       <input value={form.datev_konto} onChange={(e) => setForm({ ...form, datev_konto: e.target.value })} className={inputCls} placeholder="z. B. 10001 – sonst Sammelkonto" />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] mb-0.5">Kundenart</label>
+                      <select value={form.kundenart} onChange={(e) => setForm({ ...form, kundenart: e.target.value })} className={inputCls} data-testid="kunde-kundenart">
+                        <option value="bau">Baukunde (Projekte / Baustellen)</option>
+                        <option value="material">Materialkunde (Materialverkauf)</option>
+                        <option value="beides">Beides</option>
+                      </select>
                     </div>
                     <div>
                       <label className="block text-[12px] mb-0.5">Kundentyp</label>
