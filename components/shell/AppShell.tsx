@@ -82,7 +82,7 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
 
         {gruppen.map((g) => {
           const istAuftragsweg = !!g.nummer
-          const festeGruppe = g.key === 'betrieb' || g.key === 'personal' // eigene Bereiche neben dem Auftragsweg: immer offen, mit eigener Überschrift
+          const festeGruppe = g.key === 'betrieb' || g.key === 'personal' || g.key === 'lager' // eigene Bereiche neben dem Auftragsweg: immer offen, mit eigener Überschrift
           const hatAktiv = aktuell?.gruppe.key === g.key
           const aufgeklappt = offen[g.key] ?? hatAktiv // Gruppe der aktuellen Seite ist standardmäßig offen
           return (
