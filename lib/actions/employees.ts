@@ -93,28 +93,29 @@ export async function getEmployees(): Promise<EmployeeWithSkills[]> {
 
   const today = getTodayDate();
 
-  const result: EmployeeWithSkills[] = [];
-  for (const emp of (employees || [])) {
-    const { data: skills } = await supabase
-      .from('employee_skills')
-      .select('*')
-      .eq('employee_id', emp.id);
-
-    const { data: absences } = await supabase
-      .from('absences')
-      .select('*')
-      .eq('employee_id', emp.id)
-      .lte('start_date', today)
-      .gte('end_date', today)
-      .eq('status', 'approved');
-
-    result.push({
-      ...emp,
-      skills: skills || [],
-      full_name: `${emp.first_name} ${emp.last_name}`,
-      is_available_today: !(absences && absences.length > 0),
-    });
+  // Zwei gebündelte Abfragen statt zwei Abfragen je Mitarbeiter (vorher sequentiell, bremste Disposition-Tabs)
+  const ids = (employees || []).map((e) => e.id);
+  const [skillsRes, absRes] = ids.length === 0
+    ? [{ data: [] as any[] }, { data: [] as any[] }]
+    : await Promise.all([
+        supabase.from('employee_skills').select('*').in('employee_id', ids),
+        supabase.from('absences').select('employee_id').in('employee_id', ids)
+          .lte('start_date', today).gte('end_date', today).eq('status', 'approved'),
+      ]);
+  const skillsByEmp = new Map<string, any[]>();
+  for (const sk of (skillsRes.data || [])) {
+    const l = skillsByEmp.get(sk.employee_id) || [];
+    l.push(sk);
+    skillsByEmp.set(sk.employee_id, l);
   }
+  const abwesend = new Set((absRes.data || []).map((a: any) => a.employee_id));
+
+  const result: EmployeeWithSkills[] = (employees || []).map((emp) => ({
+    ...emp,
+    skills: skillsByEmp.get(emp.id) || [],
+    full_name: `${emp.first_name} ${emp.last_name}`,
+    is_available_today: !abwesend.has(emp.id),
+  }));
 
   return result;
 }
@@ -719,12 +720,17 @@ export async function getEmployeeStats(): Promise<EmployeeStats> {
   const supabase = await createClient();
   const today = getTodayDate();
 
-  const { data: allEmployees } = await supabase.from('employees').select('status');
-  const { data: active } = await supabase.from('employees').select('id').eq('status', 'active');
-  const { data: onLeave } = await supabase.from('employees').select('id').eq('status', 'on_leave');
-  const { data: pendingVacations } = await supabase.from('absences').select('id').eq('type', 'vacation').eq('status', 'pending');
-  const { data: sickToday } = await supabase.from('absences').select('id').eq('type', 'sick').lte('start_date', today).gte('end_date', today).eq('status', 'approved');
-  const { data: plannedTours } = await supabase.from('tour_plans').select('id').eq('status', 'planned');
+  const [
+    { data: allEmployees }, { data: active }, { data: onLeave },
+    { data: pendingVacations }, { data: sickToday }, { data: plannedTours },
+  ] = await Promise.all([
+    supabase.from('employees').select('status'),
+    supabase.from('employees').select('id').eq('status', 'active'),
+    supabase.from('employees').select('id').eq('status', 'on_leave'),
+    supabase.from('absences').select('id').eq('type', 'vacation').eq('status', 'pending'),
+    supabase.from('absences').select('id').eq('type', 'sick').lte('start_date', today).gte('end_date', today).eq('status', 'approved'),
+    supabase.from('tour_plans').select('id').eq('status', 'planned'),
+  ]);
 
   return {
     totalEmployees: allEmployees?.length || 0,

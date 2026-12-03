@@ -87,6 +87,7 @@ function PlanungContent() {
     setLoading(true);
     setError(null);
     try {
+      const kontoPromise = fetch('/api/urlaubskonto?alle=1', { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
       const [empData, absData, tourData, statsData] = await Promise.all([
         getEmployees(),
         getAbsences(),
@@ -98,11 +99,8 @@ function PlanungContent() {
       setTours(tourData);
       setStats(statsData);
       // Urlaubskonto (Anspruch, genommen, unbezahlt); ein Fehler hier blockiert die Planung nicht
-      try {
-        const r = await fetch('/api/urlaubskonto?alle=1', { cache: 'no-store' });
-        const j = await r.json();
-        if (j.success) setUrlaubKonten(j.konten || []);
-      } catch { /* Planung bleibt nutzbar */ }
+      const kj = await kontoPromise;
+      if (kj?.success) setUrlaubKonten(kj.konten || []);
     } catch (err: any) {
       setError(err.message);
     } finally {
