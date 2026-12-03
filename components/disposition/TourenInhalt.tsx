@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import TourenEinfach from './TourenEinfach';
 import { getEmployees } from '@/lib/actions/employees';
 import type { EmployeeWithSkills } from '@/types/employees';
 import { formatUhrzeit, formatDauer, fahrtdauerMinuten } from '@/lib/touren/hof';
@@ -57,6 +58,7 @@ function fmtTime(iso: string | null) {
 
 export default function TourenInhalt() {
   const [tab, setTab] = useState<Tab>('touren');
+  const [einfach, setEinfach] = useState(true);
   const [tours, setTours] = useState<Tour[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
@@ -333,12 +335,25 @@ export default function TourenInhalt() {
     );
   }
 
+  if (einfach) {
+    return (
+      <TourenEinfach
+        tours={tours}
+        heute={today}
+        onStatus={(id, status) => { const t = tours.find((x) => x.id === id); if (t) setTourStatus(t, status); }}
+        onErweitert={() => setEinfach(false)}
+        onAktualisieren={loadAll}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-white text-[#1d1d1f]">
       <div className="max-w-6xl mx-auto p-6">
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-3xl font-bold text-[#e8590c]">🗺️ Touren & Disposition</h1>
+            <button onClick={() => setEinfach(true)} className="text-xs underline underline-offset-2 text-[#6e6e73] mt-1" data-testid="dispo-touren-einfach-zurueck">← Zurück zur einfachen Ansicht</button>
             <p className="text-[#86868b] text-sm mt-1">Tagesplanung und Tour-Überwachung</p>
             {/* Versions-Stempel: nur sichtbar, wenn dieser Build geladen ist.
                 Fehlt er, lieg Chrome-Cache/Service Worker dazwischen. */}
