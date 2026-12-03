@@ -64,6 +64,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
   {
     key: 'ausfuehrung', nummer: 4, label: 'Ausführung',
     eintraege: [
+      { href: '/disposition', label: 'Disposition', icon: CalendarClock, roles: BAU, stichwoerter: 'planung wochenplanung touren einsatz fuhrpark lkw' },
       { href: '/planung', label: 'Planung', icon: CalendarClock, roles: BAU },
       { href: '/wochenplanung', label: 'Wochenplanung', icon: CalendarClock, roles: BAU },
       { href: '/touren', label: 'Touren', icon: Truck, roles: BUERO },

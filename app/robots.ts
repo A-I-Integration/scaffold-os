@@ -23,6 +23,7 @@ export default function robots(): MetadataRoute.Robots {
         '/touren',
         '/meine-touren',
         '/planung',
+        '/disposition',
         '/prognose',
         '/rechnungen',
         '/mitarbeiter',
