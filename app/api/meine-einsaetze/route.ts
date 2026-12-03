@@ -25,26 +25,35 @@ export async function GET(req: NextRequest) {
     if (!erlaubt.allowed) return NextResponse.json({ success: false, error: erlaubt.error || 'Keine Berechtigung.' }, { status: 403 });
 
     // 1) Einsätze, in denen ich eingeteilt bin
-    const sel = 'id,art,datum,start_zeit,ende_zeit,status,notiz,hindernis,created_at,projects(name,adresse),dispo_einsatz_ressourcen(typ,rolle,geraet,employee_id,vehicle_id)';
+    const sel = 'id,art,datum,start_zeit,ende_zeit,status,notiz,hindernis,created_at,tour_id,projects(name,adresse),dispo_einsatz_ressourcen(typ,rolle,geraet,employee_id,vehicle_id)';
     const eigene = await fetch(`${url}/rest/v1/dispo_einsatz_ressourcen?select=einsatz_id&typ=eq.mitarbeiter&employee_id=eq.${employeeId}&limit=2000`, { headers });
     if (!eigene.ok) throw new Error(await eigene.text());
     const ids = [...new Set(((await eigene.json()) as { einsatz_id: string }[]).map((r) => r.einsatz_id))];
     if (ids.length === 0) return NextResponse.json({ success: true, einsaetze: [] });
-    const [er, ma, fz] = await Promise.all([
+    const [er, ma, fz, mr] = await Promise.all([
       fetch(`${url}/rest/v1/dispo_einsaetze?select=${sel}&id=in.(${ids.join(',')})&datum=gte.${von}&datum=lte.${bis}&status=not.in.(abgesagt,verschoben)&order=datum.asc,start_zeit.asc.nullslast`, { headers }),
       fetch(`${url}/rest/v1/employees?select=id,first_name,last_name&limit=2000`, { headers }),
       fetch(`${url}/rest/v1/vehicles?select=id,name,license_plate&limit=500`, { headers }),
+      // Packliste: Material, das zur Baustelle mitgenommen wird (Disposition → Plan → Material)
+      fetch(`${url}/rest/v1/dispo_materialbewegungen?select=einsatz_id,menge,richtung,status,inventory:inventory_id(name)&einsatz_id=in.(${ids.join(',')})&richtung=eq.zur_baustelle&status=neq.storniert&limit=2000`, { headers }),
     ]);
     if (!er.ok) throw new Error(await er.text());
     const rows: any[] = await er.json();
     const maName = new Map<string, string>(((ma.ok ? await ma.json() : []) as any[]).map((m) => [m.id, `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim()]));
     const fzName = new Map<string, string>(((fz.ok ? await fz.json() : []) as any[]).map((f) => [f.id, f.license_plate ? `${f.name} (${f.license_plate})` : f.name]));
 
+    const material = new Map<string, { name: string; menge: number }[]>();
+    for (const m of ((mr.ok ? await mr.json() : []) as any[])) {
+      const l = material.get(m.einsatz_id) ?? [];
+      l.push({ name: m.inventory?.name ?? 'Artikel', menge: m.menge });
+      material.set(m.einsatz_id, l);
+    }
     const einsaetze = rows.map((e) => {
       const r: any[] = e.dispo_einsatz_ressourcen ?? [];
       const ich = r.find((x) => x.typ === 'mitarbeiter' && x.employee_id === employeeId);
       return {
-        id: e.id, art: e.art, datum: e.datum,
+        id: e.id, art: e.art, datum: e.datum, tour_id: e.tour_id ?? null,
+        material: material.get(e.id) ?? [],
         start_zeit: e.start_zeit ? String(e.start_zeit).slice(0, 5) : null,
         ende_zeit: e.ende_zeit ? String(e.ende_zeit).slice(0, 5) : null,
         status: e.status,
