@@ -12,6 +12,7 @@ export interface FahrtEinsatz {
   project_id: string; projekt_name: string | null; adresse: string | null;
   zufahrt: Zufahrt | null;
   fahrzeug_ids: string[]; fahrer_ids: string[];
+  tour_id?: string | null;
 }
 export interface FahrzeugFahrt {
   fahrzeug: FahrzeugKurz & { maut_pro_km_cent?: number | null; achslast_kg?: number | null };

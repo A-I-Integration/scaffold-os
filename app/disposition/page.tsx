@@ -378,11 +378,12 @@ function EinsatzDialog({ dialog, baustellen, ma, fz, kolonnen, onClose, onSaved 
 interface FahrtErgebnis {
   fahrzeug: { id: string; name: string; maut_pro_km_cent: number | null }
   stopps: { einsatz_id: string; art: string; start_zeit: string | null; ende_zeit: string | null; projekt: string | null; adresse: string | null }[]
-  fahrer_ids: string[]; befunde: Befund[]; km: number | null; minuten: number | null; maut_schaetzung_eur: number | null; hinweise: string[]
+  fahrer_ids: string[]; befunde: Befund[]; tour_id: string | null; km: number | null; minuten: number | null; maut_schaetzung_eur: number | null; hinweise: string[]
 }
 const eur = (n: number) => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })
 
 function FahrtenTab({ fz, maName, onChange, setFehler }: { fz: Fahrzeug[]; maName: Map<string, string>; onChange: () => void; setFehler: (s: string) => void }) {
+  const [meldung, setMeldung] = useState('')
   const [datum, setDatum] = useState(() => iso(new Date()))
   const [fahrten, setFahrten] = useState<FahrtErgebnis[] | null>(null)
   const [hinweis, setHinweis] = useState('')
@@ -396,6 +397,11 @@ function FahrtenTab({ fz, maName, onChange, setFehler }: { fz: Fahrzeug[]; maNam
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Berechnung fehlgeschlagen') }
     setLaeuft(false)
   }, [datum, setFehler])
+  async function tourAnlegen(fahrzeugId: string) {
+    setMeldung(''); setFehler('')
+    const r = await fetch('/api/disposition/tour-anlegen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datum, fahrzeug_id: fahrzeugId }) }).then((x) => x.json())
+    if (!r.success) setFehler(r.error); else { setMeldung('Tour angelegt. Sie steht jetzt bei den Touren und in „Meine Touren“ der Fahrer.'); berechne(); onChange() }
+  }
   return (
     <div data-testid="dispo-fahrten" className="space-y-4">
       <div className="flex items-end gap-2 flex-wrap">
@@ -415,8 +421,14 @@ function FahrtenTab({ fz, maName, onChange, setFehler }: { fz: Fahrzeug[]; maNam
           </ol>
           {f.befunde.map((b, i) => <div key={i} className={`mt-1 text-xs rounded px-2 py-1 ${b.schwere === 'konflikt' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'}`}>{b.text}</div>)}
           {f.hinweise.map((h, i) => <div key={i} className="mt-1 text-xs text-[#6e6e73]">{h}</div>)}
+          <div className="mt-2">
+            {f.tour_id
+              ? <span className="text-xs px-2 py-1 rounded-lg bg-emerald-50 text-emerald-800" data-testid="dispo-tour-da">Tour ist angelegt</span>
+              : <button onClick={() => tourAnlegen(f.fahrzeug.id)} disabled={f.befunde.some((b) => b.schwere === 'konflikt')} className="text-xs px-3 py-1.5 rounded-lg bg-blue-600 text-white disabled:opacity-50" data-testid="dispo-tour-anlegen">Tour für den Fahrer anlegen</button>}
+          </div>
         </div>
       ))}
+      {meldung && <div className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm px-3 py-2" role="status">{meldung}</div>}
       {hinweis && <p className="text-xs text-[#6e6e73]" data-testid="dispo-fahrten-hinweis">{hinweis}</p>}
       <FahrzeugDaten fz={fz} onChange={onChange} setFehler={setFehler} />
     </div>
