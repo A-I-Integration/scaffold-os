@@ -4,7 +4,7 @@ vi.mock('@/lib/auth', () => ({
   pruefeRolle: vi.fn(async () => ({ ok: true, userId: 'u1', role: 'admin' })),
   serverErrorResponse: () => new Response('{"success":false}', { status: 500 }),
 }));
-import { PUT, PATCH } from '../route';
+import { PUT, PATCH, GET } from '../route';
 
 const E = '11111111-1111-4111-8111-111111111111';
 const A = '22222222-2222-4222-8222-222222222222';
@@ -62,5 +62,20 @@ describe('PATCH Status', () => {
     expect((await patch({ id: A, status: 'zurueck_bestaetigt' })).status).toBe(400);
     db({ dispo_materialbewegungen: [{ id: A, einsatz_id: E, richtung: 'von_baustelle', status: 'unterwegs' }] });
     expect((await patch({ id: A, status: 'zurueck_bestaetigt' })).status).toBe(200);
+  });
+});
+
+describe('GET Vorschlag', () => {
+  it('schlägt aus der Aufmaß-Materialliste vor und zieht Bestand und Geplantes ab', async () => {
+    db({
+      dispo_einsaetze: [{ id: E, art: 'aufbau', project_id: 'p' }],
+      projects: [{ ml: [{ name: 'Rahmen', quantity: 56, articleNumber: 'R-1' }, { name: 'Unbekannt', quantity: 2 }] }],
+      inventory: [{ id: A, name: 'Rahmen', sku: 'R-1', unit: 'Stk', quantity: 500 }],
+      site_stock: [{ inventory_id: A, quantity: 6 }],
+      dispo_materialbewegungen: [{ inventory_id: A, menge: 10, richtung: 'zur_baustelle', status: 'geplant', einsatz_id: 'anderer', dispo_einsaetze: { status: 'geplant' } }],
+    });
+    const j = await (await GET(new Request(`http://x/api/disposition/material?vorschlag=${E}`) as never)).json();
+    expect(j.zeilen).toEqual([{ inventory_id: A, name: 'Rahmen', menge: 40, richtung: 'zur_baustelle' }]);
+    expect(j.nichtGefunden).toEqual(['Unbekannt']);
   });
 });

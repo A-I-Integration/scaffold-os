@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { hatKonflikt } from '@/lib/disposition/konflikte';
+import { schlageMaterialVor } from '@/lib/disposition/material-vorschlag';
 import { pruefeMaterial, uebergangErlaubt, type MatZeile, type Richtung } from '@/lib/disposition/material';
 
 // ============================================================
 // SCAFFOLD OS – Disposition: Material je Einsatz
 // GET  ?suche=text                  → Lagerartikel zum Auswählen (Name/Artikelnummer, Bestand, Gewicht)
 // GET  ?einsatz_id=…                → Materialzeilen des Einsatzes
+// GET  ?vorschlag=EINSATZ_ID        → Vorschlag: Aufbau/Lieferung aus der Aufmaß-Materialliste, Abbau aus dem Baustellenbestand
 // PUT  { einsatz_id, zeilen:[{inventory_id,menge,richtung}], ausnahme_begruendung? }
 //      ersetzt die noch GEPLANTEN Zeilen (bereits verladene bleiben). Prüft Lager, Rückführung, Nutzlast.
 //      Konflikt → 409; Warnung → 409, bis eine Begründung da ist (wird protokolliert).
@@ -30,6 +32,28 @@ export async function GET(req: NextRequest) {
   const auth = await pruefeRolle(ROLLEN); if (!auth.ok) return auth.response;
   const p = new URL(req.url).searchParams;
   try {
+    const vorschlag = p.get('vorschlag');
+    if (vorschlag) {
+      if (!UUID.test(vorschlag)) return fehler('Einsatz fehlt.');
+      const e = (await rest(`dispo_einsaetze?select=id,art,project_id&id=eq.${vorschlag}&limit=1`).then((r) => r.json()))[0];
+      if (!e) return fehler('Einsatz nicht gefunden.', 404);
+      const [proj, lager, bestand, geplant] = await Promise.all([
+        rest(`projects?select=ml:data->kiResult->materialList&id=eq.${e.project_id}&limit=1`).then((r) => r.json()),
+        rest('inventory?select=id,name,sku,unit,quantity&is_active=eq.true&limit=5000').then((r) => r.json()),
+        rest(`site_stock?select=inventory_id,quantity&project_id=eq.${e.project_id}`).then((r) => r.json()),
+        rest(`dispo_materialbewegungen?select=inventory_id,menge,richtung,status,einsatz_id,dispo_einsaetze!inner(project_id,status)&dispo_einsaetze.project_id=eq.${e.project_id}&status=neq.storniert`).then((r) => r.json()),
+      ]);
+      const baustellenbestand: Record<string, number> = {}, geplantZur: Record<string, number> = {}, geplantVon: Record<string, number> = {};
+      for (const s of bestand as { inventory_id: string; quantity: number }[]) baustellenbestand[s.inventory_id] = Number(s.quantity) || 0;
+      for (const g of geplant as { inventory_id: string; menge: number; richtung: string; einsatz_id: string; dispo_einsaetze?: { status: string } | null }[]) {
+        if (g.einsatz_id === e.id || g.dispo_einsaetze?.status === 'abgesagt') continue; // eigene, noch offene Zeilen werden ersetzt
+        if (g.richtung === 'zur_baustelle') geplantZur[g.inventory_id] = (geplantZur[g.inventory_id] ?? 0) + g.menge;
+        else if (g.richtung === 'von_baustelle') geplantVon[g.inventory_id] = (geplantVon[g.inventory_id] ?? 0) + g.menge;
+      }
+      const ml = Array.isArray(proj[0]?.ml) ? proj[0].ml : [];
+      const v = schlageMaterialVor({ art: e.art, materialList: ml, lager, baustellenbestand, geplantZur, geplantVon });
+      return NextResponse.json({ success: true, ...v, hatMaterialliste: ml.length > 0 });
+    }
     const einsatz = p.get('einsatz_id');
     if (einsatz) {
       if (!UUID.test(einsatz)) return fehler('Einsatz fehlt.');
