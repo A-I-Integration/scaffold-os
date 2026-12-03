@@ -30,6 +30,8 @@ export interface Einbettung {
   kunde: { id: string; name: string; adresse: string; ansprech?: string | null }
   /** Nach Speichern/Abrechnen mit der Verkaufs-ID, nach Verwerfen mit null. */
   onGeaendert?: (verkaufId: string | null) => void
+  /** Rechnung wurde gerade erstellt bzw. „Zur Rechnung“ geklickt: dorthin wechseln (PDF, Drucken, Bearbeiten, Senden, Zahlung). */
+  onRechnung?: () => void
 }
 
 export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbettung } = {}) {
@@ -154,6 +156,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
       setMeldung({ ok: !j.warnung, text: j.warnung || `Rechnung ${j.rechnung?.invoice_number ?? ''} erstellt, Material aus dem Lager ausgebucht.` });
       await laden();
       einbettung?.onGeaendert?.(vid);
+      if (!j.warnung) einbettung?.onRechnung?.();
     } finally { setLaedt(false); }
   };
   const verwerfen = async () => {
@@ -182,6 +185,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-semibold">{nummer || 'Neuer Materialverkauf'}</h3>
             <span className={`text-xs px-2 py-0.5 rounded-full ${status === 'abgerechnet' ? 'bg-green-100 text-green-900' : 'bg-gray-100 text-gray-700'}`}>{status === 'abgerechnet' ? `Abgerechnet · Rechnung ${rechnungNr ?? ''}` : status === 'abrechnung' ? 'Wird abgerechnet' : 'Entwurf'}</span>
+            {einbettung && status === 'abgerechnet' && <button type="button" className="px-3 py-1 rounded-lg bg-[#e8590c] text-white text-sm" onClick={() => einbettung.onRechnung?.()} data-testid="mv-zur-rechnung">Zur Rechnung: PDF, Drucken, Bearbeiten</button>}
             {!einbettung && <button type="button" className="ml-auto text-sm underline" onClick={() => setOffen(null)}>Schließen</button>}
           </div>
 
@@ -262,7 +266,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
                   <button type="button" className="px-3 py-1.5 rounded-lg bg-[#e8590c] text-white text-sm disabled:opacity-50" disabled={laedt || zeilen.length === 0 || !ortId || !kundeName.trim()} onClick={() => setBestaetigen(true)} data-testid="mv-abrechnen">Rechnung erstellen und ausbuchen</button>
                 ) : (
                   <span className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-1.5 text-sm" data-testid="mv-bestaetigung">
-                    Es wird eine Rechnung über {eur(centZuEuro(summen.bruttoCent))} erstellt und das Material aus „{ortName ?? 'Lager'}" ausgebucht.
+                    <strong>Noch nicht ausgeführt.</strong> Es wird eine Rechnung über {eur(centZuEuro(summen.bruttoCent))} erstellt und das Material aus „{ortName ?? 'Lager'}" ausgebucht.
                     <button type="button" className="px-2 py-1 rounded bg-[#e8590c] text-white" onClick={abrechnen} data-testid="mv-bestaetigen">Ja, ausführen</button>
                     <button type="button" className="underline" onClick={() => setBestaetigen(false)}>Abbrechen</button>
                   </span>

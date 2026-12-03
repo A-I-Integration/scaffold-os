@@ -1127,6 +1127,7 @@ export default function KundenDetailPage() {
                   if (vid === null) waehleVerkauf(null)
                   else if (verkaufParam === 'neu') router.replace(`/kunden/${id}?verkauf=${vid}`)
                 },
+                onRechnung: () => setTab('rechnungen'),
               }}
             />
           )
