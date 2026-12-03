@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     if (!erlaubt.allowed) return NextResponse.json({ success: false, error: erlaubt.error || 'Keine Berechtigung.' }, { status: 403 });
 
     // 1) Einsätze, in denen ich eingeteilt bin
-    const sel = 'id,art,datum,start_zeit,ende_zeit,status,notiz,hindernis,created_at,tour_id,projects(name,adresse),dispo_einsatz_ressourcen(typ,rolle,geraet,employee_id,vehicle_id)';
+    const sel = 'id,project_id,art,datum,start_zeit,ende_zeit,status,notiz,hindernis,created_at,tour_id,projects(name,adresse),dispo_einsatz_ressourcen(typ,rolle,geraet,employee_id,vehicle_id)';
     const eigene = await fetch(`${url}/rest/v1/dispo_einsatz_ressourcen?select=einsatz_id&typ=eq.mitarbeiter&employee_id=eq.${employeeId}&limit=2000`, { headers });
     if (!eigene.ok) throw new Error(await eigene.text());
     const ids = [...new Set(((await eigene.json()) as { einsatz_id: string }[]).map((r) => r.einsatz_id))];
@@ -48,12 +48,22 @@ export async function GET(req: NextRequest) {
       l.push({ name: m.inventory?.name ?? 'Artikel', menge: m.menge });
       material.set(m.einsatz_id, l);
     }
+    // Aufbauplan: neueste Datei der Baustelle in der Kategorie „Aufbauplan“ (Baustellenmappe), öffentlicher Bucket wie dort
+    const aufbauplan = new Map<string, { name: string; url: string }>();
+    const pids = [...new Set(rows.map((e) => e.project_id).filter((x) => typeof x === 'string' && UUID.test(x)))];
+    if (pids.length > 0) {
+      const pr = await fetch(`${url}/rest/v1/project_media?select=project_id,file_name,storage_path,created_at&project_id=in.(${pids.join(',')})&metadata->>kategorie=eq.Aufbauplan&order=created_at.desc&limit=200`, { headers });
+      for (const m of ((pr.ok ? await pr.json() : []) as any[])) {
+        if (!aufbauplan.has(m.project_id)) aufbauplan.set(m.project_id, { name: m.file_name, url: `${url}/storage/v1/object/public/project-media/${m.storage_path}` });
+      }
+    }
     const einsaetze = rows.map((e) => {
       const r: any[] = e.dispo_einsatz_ressourcen ?? [];
       const ich = r.find((x) => x.typ === 'mitarbeiter' && x.employee_id === employeeId);
       return {
         id: e.id, art: e.art, datum: e.datum, tour_id: e.tour_id ?? null,
         material: material.get(e.id) ?? [],
+        aufbauplan: aufbauplan.get(e.project_id) ?? null,
         start_zeit: e.start_zeit ? String(e.start_zeit).slice(0, 5) : null,
         ende_zeit: e.ende_zeit ? String(e.ende_zeit).slice(0, 5) : null,
         status: e.status,
