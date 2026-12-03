@@ -24,12 +24,12 @@ export async function GET(req: NextRequest) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) return NextResponse.json({ success: false, error: 'datum (JJJJ-MM-TT) erforderlich' }, { status: 400 });
   try {
     const [rows, fahrzeuge, firma] = await Promise.all([
-      rest(`dispo_einsaetze?select=id,art,start_zeit,ende_zeit,project_id,projects(name,adresse,lat,lng,zufahrt_max_hoehe_m,zufahrt_max_breite_m,zufahrt_max_laenge_m,zufahrt_max_gewicht_t),dispo_einsatz_ressourcen(typ,employee_id,vehicle_id,rolle)&datum=eq.${datum}&status=not.in.(abgesagt,verschoben)`),
+      rest(`dispo_einsaetze?select=id,art,start_zeit,ende_zeit,project_id,tour_id,projects(name,adresse,lat,lng,zufahrt_max_hoehe_m,zufahrt_max_breite_m,zufahrt_max_laenge_m,zufahrt_max_gewicht_t),dispo_einsatz_ressourcen(typ,employee_id,vehicle_id,rolle)&datum=eq.${datum}&status=not.in.(abgesagt,verschoben)`),
       rest('vehicles?select=id,name,license_plate,zulaessiges_gesamtgewicht_kg,hoehe_m,breite_m,laenge_m,achslast_kg,maut_pro_km_cent&limit=500'),
       rest('company_settings?select=street,zip,city&limit=1').catch(() => []),
     ]);
     const einsaetze: FahrtEinsatz[] = rows.map((e: any) => ({
-      id: e.id, art: e.art, start_zeit: e.start_zeit, ende_zeit: e.ende_zeit, project_id: e.project_id,
+      id: e.id, art: e.art, start_zeit: e.start_zeit, ende_zeit: e.ende_zeit, project_id: e.project_id, tour_id: e.tour_id ?? null,
       projekt_name: e.projects?.name ?? null, adresse: e.projects?.adresse ?? null, zufahrt: e.projects ?? null,
       fahrzeug_ids: (e.dispo_einsatz_ressourcen || []).filter((r: any) => r.typ === 'fahrzeug').map((r: any) => r.vehicle_id),
       fahrer_ids: (e.dispo_einsatz_ressourcen || []).filter((r: any) => r.typ === 'mitarbeiter' && r.rolle === 'fahrer').map((r: any) => r.employee_id),
@@ -73,7 +73,7 @@ export async function GET(req: NextRequest) {
       ergebnis.push({
         fahrzeug: { id: f.fahrzeug.id, name: f.fahrzeug.name, maut_pro_km_cent: f.fahrzeug.maut_pro_km_cent ?? null },
         stopps: stopps.map((s) => ({ einsatz_id: s.id, art: s.art, start_zeit: s.start_zeit, ende_zeit: s.ende_zeit, projekt: s.projekt_name, adresse: s.adresse })),
-        fahrer_ids: f.fahrer_ids, befunde: f.befunde,
+        fahrer_ids: f.fahrer_ids, befunde: f.befunde, tour_id: stopps.find((s) => s.tour_id)?.tour_id ?? null,
         km, minuten, maut_schaetzung_eur: mautSchaetzung(km, f.fahrzeug.maut_pro_km_cent),
         hinweise: [
           ...(hof ? [] : ['Kein Hof-Standort im Firmenprofil: Strecke ohne Hin- und Rückfahrt zum Hof.']),
