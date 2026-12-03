@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pruefeEinsatz, ueberschneiden, hatKonflikt, imBaustellenZeitraum, wirksamesEnde, type PruefEingabe } from '../konflikte';
+import { pruefeEinsatz, ueberschneiden, hatKonflikt, imBaustellenZeitraum, istBeendet, wirksamesEnde, type PruefEingabe } from '../konflikte';
 
 const basis = (o: Partial<PruefEingabe> = {}): PruefEingabe => ({
   einsatz: { id: 'e1', datum: '2026-12-07', start_zeit: '07:00', ende_zeit: '12:00' },
@@ -88,5 +88,14 @@ describe('Baustellen-Zeitraum', () => {
     expect(b.map((x) => x.regel)).toEqual(['zeitraum']);
     expect(hatKonflikt(b)).toBe(true);
     expect(pruefeEinsatz(basis({ zeitraum: { beginn: null, ende: null } }))).toEqual([]);
+  });
+});
+
+describe('istBeendet', () => {
+  it('endet am eingetragenen Datum, wenn nicht verlängert', () => {
+    expect(istBeendet({ ende: '2026-11-30' }, '2026-12-03')).toBe(true);
+    expect(istBeendet({ ende: '2026-12-03' }, '2026-12-03')).toBe(false);
+    expect(istBeendet({ ende: '2026-11-30', verlaengert: '2026-12-20' }, '2026-12-03')).toBe(false);
+    expect(istBeendet({}, '2026-12-03')).toBe(false);
   });
 });
