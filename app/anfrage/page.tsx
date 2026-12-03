@@ -12,7 +12,7 @@ import { HardHat, ArrowLeft, CheckCircle2, Send, Building2, Rocket } from 'lucid
 //   /anfrage?art=nutzung  → „Software nutzen" (Direkt-Nutzung)
 //   /anfrage?art=pilot    → „Pilotprojekt" (Infos + Testphase)
 //
-// Die Anfrage geht per E-Mail (Resend) an AI Integration –
+// Die Anfrage geht per E-Mail (Resend) an SCAFFOLD OS –
 // es wird KEIN Konto angelegt und NICHTS in der Datenbank
 // gespeichert (Registrierung bleibt geschlossen).
 // ============================================================
@@ -215,7 +215,7 @@ export default function AnfragePage() {
         <AnfrageFormular />
       </Suspense>
       <footer className="pt-8 text-center text-[#86868b] text-sm">
-        powered by <span className="font-semibold text-[#86868b]">AI Integration</span>
+        <span className="font-semibold text-[#86868b]">SCAFFOLD OS GmbH i. G.</span>
       </footer>
     </div>
   );

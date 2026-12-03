@@ -43,8 +43,8 @@ export default function AgbPage() {
               SCAFFOLD OS geschäftlich nutzen.
             </p>
             <p>
-              Vertragspartner ist AI Integration, Inhaberin Michelle Merola,
-              Ölbachstr. 48, 48691 Vreden. SCAFFOLD OS ist ein Produkt von AI Integration.
+              Vertragspartner ist die SCAFFOLD OS GmbH i. G., Geschäftsführerin Michelle Merola,
+              Ölbachstr. 48, 48691 Vreden.
             </p>
           </Section>
 
@@ -148,7 +148,7 @@ export default function AgbPage() {
             <p>
               Support: Montag bis Freitag von 08:00 bis 15:00 Uhr über{' '}
               <a href="mailto:info@scaffoldos.de" className="text-[#e8590c] hover:text-[#e8590c]">info@scaffoldos.de</a>{' '}
-              und 0151 77266265. Eine bestimmte Reaktions- oder Lösungszeit wird nicht
+              und 0151 72266265. Eine bestimmte Reaktions- oder Lösungszeit wird nicht
               garantiert, sofern nicht individuell vereinbart.
             </p>
           </Section>

@@ -38,11 +38,11 @@ export default function DatenschutzPage() {
         <div className="space-y-8 text-[#424245] leading-relaxed">
           <Section title="1. Verantwortlicher">
             <p>
-              AI Integration, Inhaberin Michelle Merola,
-              Ölbachstr. 48, 48691 Vreden. SCAFFOLD OS ist ein Produkt von AI Integration.
+              SCAFFOLD OS GmbH i. G., Geschäftsführerin Michelle Merola,
+              Ölbachstr. 48, 48691 Vreden.
             </p>
             <p>
-              Kontakt: <a href="mailto:info@scaffoldos.de" className="text-[#e8590c] hover:text-[#e8590c]">info@scaffoldos.de</a>, Telefon: 0151 77266265.
+              Kontakt: <a href="mailto:info@scaffoldos.de" className="text-[#e8590c] hover:text-[#e8590c]">info@scaffoldos.de</a>, Telefon: 0151 72266265.
             </p>
           </Section>
 

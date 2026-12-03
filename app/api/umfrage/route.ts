@@ -6,7 +6,7 @@ import { oeffentlichRateLimitPruefen } from '@/lib/rate-limit';
 // SCAFFOLD OS – Eignungs-Umfrage (öffentlich, ohne Login)
 //
 // Nimmt die Antworten von /eignungscheck entgegen und schickt sie
-// als E-Mail via Resend an AI Integration – genau wie /api/anfrage.
+// als E-Mail via Resend an SCAFFOLD OS – genau wie /api/anfrage.
 // Es wird NICHTS in der Datenbank gespeichert.
 //
 // Env-Vars: RESEND_API_KEY (Pflicht), ANFRAGE_EMPFAENGER (optional,

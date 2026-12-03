@@ -227,7 +227,7 @@ export default function WechselnPage() {
           <span className="text-black/10">·</span>
           <Link href="/agb" className="hover:text-[#1d1d1f] transition-colors">AGB</Link>
         </div>
-        powered by <span className="font-semibold text-[#6e6e73]">AI Integration</span>
+        <span className="font-semibold text-[#6e6e73]">SCAFFOLD OS GmbH i. G.</span>
       </footer>
     </div>
   );
