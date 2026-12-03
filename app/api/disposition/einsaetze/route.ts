@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
   if (!DATUM.test(start) || !DATUM.test(end)) return fehler('start und end (JJJJ-MM-TT) erforderlich');
   try {
     const [einsaetze, mitarbeiter, fahrzeuge, abwesenheiten, sperren, aufgaben, kolonnen] = await Promise.all([
-      rest(`dispo_einsaetze?select=*,projects(name,adresse),dispo_einsatz_ressourcen(*)&datum=gte.${start}&datum=lte.${end}&order=datum.asc,start_zeit.asc`).then((r) => r.json()),
+      rest(`dispo_einsaetze?select=*,projects(name,adresse),dispo_einsatz_ressourcen(*),dispo_materialbewegungen(id,menge,richtung,status,inventory(name))&datum=gte.${start}&datum=lte.${end}&order=datum.asc,start_zeit.asc`).then((r) => r.json()),
       rest('employees?select=id,first_name,last_name,kolonne_id,fuehrerschein_klassen&order=last_name.asc&limit=2000').then((r) => r.json()),
       rest('vehicles?select=id,name,license_plate,typ,zulaessiges_gesamtgewicht_kg,hoehe_m,breite_m,laenge_m,achslast_kg,achsen,schadstoffklasse,maut_pro_km_cent,is_active&order=name.asc&limit=500').then((r) => r.json()),
       rest(`absences?select=employee_id,start_date,end_date,type&status=neq.rejected&start_date=lte.${end}&end_date=gte.${start}`).then((r) => r.json()),
