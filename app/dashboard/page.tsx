@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { starteNeuesAufmass } from "@/lib/aufmass-projekt-session";
 import MieteEndeCard from "@/components/dashboard/MieteEndeCard";
+import GenehmigungenCard from "@/components/dashboard/GenehmigungenCard";
 import GeruestStatusCard from "@/components/dashboard/GeruestStatusCard";
 import {
   RefreshCw, Plus, AlertTriangle, CalendarDays, Euro, Users, Warehouse,
@@ -293,6 +294,7 @@ export default function DashboardPage() {
         {/* Mietende in Kürze (blendet sich selbst aus, wenn nichts ansteht) */}
         <MieteEndeCard />
         <GeruestStatusCard />
+        <GenehmigungenCard />
 
         {/* ═══ 1) ALERTS – Wichtigstes zuerst ═══ */}
         {alerts.length > 0 && (

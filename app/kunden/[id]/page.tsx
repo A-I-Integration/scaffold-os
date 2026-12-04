@@ -12,6 +12,7 @@
 //                         automatische rote Kennzeichnung bei Zahlungsverzug
 // ============================================================
 
+import GenehmigungenBlock from '@/components/GenehmigungenBlock'
 import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab'
 import MaterialAngebotPanel from '@/components/kunden/MaterialAngebotPanel'
 import LandAuswahl from '@/components/LandAuswahl';
@@ -164,18 +165,18 @@ const fmtTimestamp = (d: string | null) => (d ? new Date(d).toLocaleDateString('
 
 const LEER_POSITION = { bezeichnung: '', menge: '1', einheit: 'Stk.', einzelpreis: '' }
 // Der Reiter heißt jetzt „Faktura“ (Schlüssel bleibt 'rechnungen', damit alte Links ?tab=rechnungen weiter funktionieren).
-const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'mverkauf'] as const
+const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'mverkauf'] as const
 type Tab = typeof TABS[number]
 // Zwei Ebenen: Kunde (Übersicht aller Baustellen, Stammdaten, alle Rechnungen/Mails) und Baustelle (alles zu genau diesem Projekt)
 // Alle Reiter gibt es auch auf Kundenebene: Reiter, die zu genau einer Baustelle gehören (Leistungsverzeichnis, Mappe, Zeiten), fragen dort die Baustelle ab.
-const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'emails']
+const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'emails']
 // Materialkunden haben keine Projekte: statt Baustellen gibt es Materialverkäufe, Rechnungen (mit Zahlungen) und E-Mails.
 const MATERIAL_TABS: Tab[] = ['baustellen', 'kunde', 'rechnungen', 'emails']
 // Ebene eines einzelnen Materialverkaufs (wie die Baustelle): Verkauf bearbeiten, Angebot, Rechnung samt Abwicklung.
 const VERKAUF_TABS: Tab[] = ['mverkauf', 'angebote', 'rechnungen']
-const BAUSTELLEN_TABS: Tab[] = ['kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails']
+const BAUSTELLEN_TABS: Tab[] = ['kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails']
 const TAB_LABEL: Record<Tab, string> = {
-  mverkauf: 'Materialverkauf', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', lv: 'Leistungsverzeichnis', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails',
+  mverkauf: 'Materialverkauf', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', lv: 'Leistungsverzeichnis', genehmigungen: 'Genehmigungen', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails',
 }
 
 // Gleicher Namensabgleich wie auf der Kunden-Übersicht (app/kunden/page.tsx):
@@ -1510,6 +1511,8 @@ export default function KundenDetailPage() {
         {tabAktiv === 'mappe' && !baustelle && baustellenWahl('mappe')}
         {tabAktiv === 'mappe' && baustelle && <Baustellenmappe projectId={baustelle.id} projektName={baustelle.name || 'Baustelle'} adresse={baustelle.adresse} />}
 
+        {tabAktiv === 'genehmigungen' && !baustelle && baustellenWahl('genehmigungen')}
+        {tabAktiv === 'genehmigungen' && baustelle && <GenehmigungenBlock key={baustelle.id} projectId={baustelle.id} />}
         {tabAktiv === 'zeiten' && !baustelle && baustellenWahl('zeiten')}
         {tabAktiv === 'bauphasen' && !baustelle && baustellenWahl('bauphasen')}
         {tabAktiv === 'bauphasen' && baustelle && <BauphasenBlock key={`${baustelle.id}-${bauphasenStand}`} onRechnungStellen={(phaseId) => { setSchlussStart({ art: 'abschlag', prozent: undefined }); setSchlussPhaseId(phaseId); setSchlussProjectId(baustelle.id) }} kunde={{ id: kunde.id, name: kunde.name, email: kunde.email }} project={baustelle} startOffen />}

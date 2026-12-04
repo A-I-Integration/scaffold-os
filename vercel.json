@@ -23,6 +23,10 @@
     {
       "path": "/api/cron/personal-fristen",
       "schedule": "15 7 * * *"
+    },
+    {
+      "path": "/api/cron/genehmigungen",
+      "schedule": "30 7 * * *"
     }
   ]
 }
