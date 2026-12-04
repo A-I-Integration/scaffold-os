@@ -39,6 +39,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/buchhaltung':      ['admin', 'disponent'],
   '/mietabrechnung':   ['admin', 'disponent'],
   '/auftragsliste':    ['admin', 'disponent'],
+  '/monatsabrechnung': ['admin', 'disponent'],  // Rechnungen zum Monatsende; das Umsatz-Cockpit darin liefert die API nur an Admin aus
   '/rechnung-erfassen': ['admin', 'disponent'],
   // Bisher nur im Menü versteckt, per Adresse für jeden Eingeloggten offen (Prüfung 4): gleiche Rollen wie im Menü
   // (components/shell/nav-config.ts); der Test __tests__/pruefung/seiten-rollen.test.ts hält beides in Einklang.

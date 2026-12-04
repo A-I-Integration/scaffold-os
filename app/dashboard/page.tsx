@@ -8,6 +8,7 @@ import MieteEndeCard from "@/components/dashboard/MieteEndeCard";
 import GenehmigungenCard from "@/components/dashboard/GenehmigungenCard";
 import AnfrageAbgabeCard from "@/components/dashboard/AnfrageAbgabeCard";
 import AufgabenCard from "@/components/dashboard/AufgabenCard";
+import MonatsabrechnungCard from "@/components/dashboard/MonatsabrechnungCard";
 import GeruestStatusCard from "@/components/dashboard/GeruestStatusCard";
 import {
   RefreshCw, Plus, AlertTriangle, CalendarDays, Euro, Users, Warehouse,
@@ -299,6 +300,7 @@ export default function DashboardPage() {
         <GenehmigungenCard />
         <AnfrageAbgabeCard />
         <AufgabenCard />
+        <MonatsabrechnungCard />
 
         {/* ═══ 1) ALERTS – Wichtigstes zuerst ═══ */}
         {alerts.length > 0 && (
