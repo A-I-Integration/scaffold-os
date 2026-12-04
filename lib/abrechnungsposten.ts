@@ -24,6 +24,8 @@ export interface Abrechnungsposten {
   abgerechnet_invoice_id: string | null
   abgerechnet_invoice_number: string | null
   abgerechnet_am: string | null
+  /** Status der Rechnung, mit der abgerechnet wurde (offen, bezahlt, ueberfaellig, storniert); nur bei abgerechneten Posten */
+  rechnung_status?: string | null
   created_at: string
 }
 
@@ -81,15 +83,26 @@ export function aufRechnungVorhanden(uebernommen: { id: string; bezeichnung: str
 }
 
 export type GebuehrStatus = 'offen' | 'abgerechnet' | 'verworfen'
-export interface GebuehrAnzeige { id: string; netto: number; status: GebuehrStatus; rechnung_nr: string | null }
+export interface GebuehrAnzeige { id: string; netto: number; status: GebuehrStatus; rechnung_nr: string | null; zahlung: ZahlStand }
+
+/** Weg eines Postens: noch nicht in einer Rechnung → in Rechnung (Zahlung offen) → bezahlt. Storniert = Rechnung wurde storniert, Posten muss neu abgerechnet werden. */
+export type ZahlStand = 'offen' | 'in_rechnung' | 'bezahlt' | 'storniert' | 'verworfen'
+export function zahlStand(p: Pick<Abrechnungsposten, 'status'> & { rechnung_status?: string | null }): ZahlStand {
+  if (p.status === 'verworfen') return 'verworfen'
+  if (p.status === 'offen') return 'offen'
+  if (p.rechnung_status === 'bezahlt') return 'bezahlt'
+  if (p.rechnung_status === 'storniert') return 'storniert'
+  return 'in_rechnung'
+}
+export const ZAHL_TEXT: Record<ZahlStand, string> = { offen: 'noch nicht abgerechnet', in_rechnung: 'in Rechnung – Zahlung offen', bezahlt: 'bezahlt', storniert: 'Rechnung storniert – neu abrechnen', verworfen: 'verworfen' }
 
 /** Zeile der Genehmigungsgebühr für die Anzeige an der Genehmigung (nimmt je Genehmigung den aktuellsten nicht verworfenen Posten, sonst den neuesten). */
-export function gebuehrAnzeige(posten: Pick<Abrechnungsposten, 'id' | 'menge' | 'einzelpreis' | 'status' | 'abgerechnet_invoice_number' | 'created_at'>[]): GebuehrAnzeige | null {
+export function gebuehrAnzeige(posten: (Pick<Abrechnungsposten, 'id' | 'menge' | 'einzelpreis' | 'status' | 'abgerechnet_invoice_number' | 'created_at'> & { rechnung_status?: string | null })[]): GebuehrAnzeige | null {
   if (!posten.length) return null
   const neueste = (l: typeof posten) => [...l].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
   const aktiv = posten.filter((p) => p.status !== 'verworfen')
   const p = aktiv.length ? neueste(aktiv) : neueste(posten)
-  return { id: p.id, netto: postenNetto(p), status: p.status, rechnung_nr: p.abgerechnet_invoice_number || null }
+  return { id: p.id, netto: postenNetto(p), status: p.status, rechnung_nr: p.abgerechnet_invoice_number || null, zahlung: zahlStand(p) }
 }
 
 /** Anzahl offener Genehmigungsgebühren je Baustelle (für „Noch keine Rechnung“ in der Monatsabrechnung). */

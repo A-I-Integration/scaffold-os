@@ -18,7 +18,7 @@ export default function AbzurechnenUebernahme({ projectId, uebernommen, onUebern
   useEffect(() => {
     let aktiv = true
     fetch(`/api/abrechnungsposten?project_id=${projectId}`, { cache: 'no-store' }).then((r) => r.json())
-      .then((j) => { if (aktiv && j.success) setOffen((j.posten || []).filter((p: Abrechnungsposten) => p.status === 'offen')) }).catch(() => undefined)
+      .then((j) => { if (aktiv && j.success) { const o = (j.posten || []).filter((p: Abrechnungsposten) => p.status === 'offen'); setOffen(o); setWahl(o.filter((p: Abrechnungsposten) => p.kategorie === 'genehmigung').map((p: Abrechnungsposten) => p.id)) } }).catch(() => undefined)
     return () => { aktiv = false }
   }, [projectId])
   const frei = offen.filter((p) => !uebernommen.includes(p.id))

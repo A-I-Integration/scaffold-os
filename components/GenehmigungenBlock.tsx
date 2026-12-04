@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import { fmtEur } from '@/lib/invoice-pdf'
+import type { ZahlStand } from '@/lib/abrechnungsposten'
 import { GENEHMIGUNG_ARTEN, STATUS_TEXT, artLabel, restText, type GStatus } from '@/lib/genehmigungen'
 
 // ============================================================
@@ -14,7 +15,7 @@ interface G {
   id: string; project_id: string; art: string; behoerde: string | null; aktenzeichen: string | null
   gueltig_von: string | null; gueltig_bis: string; notiz: string | null; url: string | null; file_name: string | null
   erledigt: boolean; status: GStatus; tage: number
-  gebuehr?: { id: string; netto: number; status: 'offen' | 'abgerechnet' | 'verworfen'; rechnung_nr: string | null } | null
+  gebuehr?: { id: string; netto: number; status: 'offen' | 'abgerechnet' | 'verworfen'; rechnung_nr: string | null; zahlung: ZahlStand } | null
 }
 interface Form { id?: string; art: string; behoerde: string; aktenzeichen: string; gueltig_von: string; gueltig_bis: string; notiz: string }
 const LEER: Form = { art: 'sondernutzung', behoerde: '', aktenzeichen: '', gueltig_von: '', gueltig_bis: '', notiz: '' }
@@ -147,9 +148,10 @@ export default function GenehmigungenBlock({ projectId }: { projectId: string })
                 {g.gebuehr && g.gebuehr.status !== 'verworfen' ? (
                   <p>
                     <span className="font-semibold">Gebühr {fmtEur(g.gebuehr.netto)} netto</span>{' · '}
-                    {g.gebuehr.status === 'abgerechnet'
-                      ? <span className="text-[#2c6e45] font-semibold">abgerechnet{g.gebuehr.rechnung_nr ? ` mit Rechnung ${g.gebuehr.rechnung_nr}` : ''}</span>
-                      : <span className="text-[#8a5a12] font-semibold">noch nicht abgerechnet (siehe „Noch abzurechnen“)</span>}
+                    {g.gebuehr.zahlung === 'bezahlt' && <span className="text-[#2c6e45] font-semibold">bezahlt{g.gebuehr.rechnung_nr ? ` (Rechnung ${g.gebuehr.rechnung_nr})` : ''}</span>}
+                    {g.gebuehr.zahlung === 'in_rechnung' && <span className="text-[#8a5a12] font-semibold">in Rechnung{g.gebuehr.rechnung_nr ? ` ${g.gebuehr.rechnung_nr}` : ''} · Zahlung noch offen</span>}
+                    {g.gebuehr.zahlung === 'storniert' && <span className="text-[#a02626] font-semibold">Rechnung{g.gebuehr.rechnung_nr ? ` ${g.gebuehr.rechnung_nr}` : ''} storniert – unter „Noch abzurechnen“ wieder öffnen</span>}
+                    {g.gebuehr.zahlung === 'offen' && <span className="text-[#8a5a12] font-semibold">noch nicht abgerechnet (siehe „Noch abzurechnen“)</span>}
                   </p>
                 ) : gebuehrForm?.id === g.id ? (
                   <div className="flex flex-wrap items-end gap-2">

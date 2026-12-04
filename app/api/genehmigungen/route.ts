@@ -69,10 +69,14 @@ export async function GET(req: NextRequest) {
     const gebuehren = new Map<string, any>();
     if (darfAbrechnen && rows.length) {
       try {
-        const pr = await fetch(`${url}/rest/v1/abrechnungsposten?genehmigung_id=in.(${rows.map((g) => g.id).join(',')})&select=id,genehmigung_id,menge,einzelpreis,status,abgerechnet_invoice_number,created_at`, { headers });
+        const pr = await fetch(`${url}/rest/v1/abrechnungsposten?genehmigung_id=in.(${rows.map((g) => g.id).join(',')})&select=id,genehmigung_id,menge,einzelpreis,status,abgerechnet_invoice_id,abgerechnet_invoice_number,created_at`, { headers });
         if (pr.ok) {
           const je = new Map<string, any[]>();
-          for (const x of (await pr.json()) as any[]) je.set(x.genehmigung_id, [...(je.get(x.genehmigung_id) || []), x]);
+          const plist = (await pr.json()) as any[];
+          const rids = [...new Set(plist.map((x) => x.abgerechnet_invoice_id).filter(Boolean))];
+          const stat = new Map<string, string>();
+          if (rids.length) { const ir = await fetch(`${url}/rest/v1/invoices?id=in.(${rids.join(',')})&select=id,status`, { headers }); if (ir.ok) for (const i of (await ir.json()) as any[]) stat.set(i.id, i.status); }
+          for (const x of plist) je.set(x.genehmigung_id, [...(je.get(x.genehmigung_id) || []), { ...x, rechnung_status: x.abgerechnet_invoice_id ? stat.get(x.abgerechnet_invoice_id) ?? null : null }]);
           for (const [gid, l] of je) gebuehren.set(gid, gebuehrAnzeige(l));
         }
       } catch { /* Spalte noch nicht vorhanden: ohne Gebühren-Anzeige weiter */ }

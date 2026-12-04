@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { alsRechnungsPositionen, aufRechnungVorhanden, gebuehrAnzeige, offeneGenehmigungsgebuehren, postenNetto, pruefePosten, summierePosten } from '../abrechnungsposten'
+import { alsRechnungsPositionen, aufRechnungVorhanden, gebuehrAnzeige, offeneGenehmigungsgebuehren, zahlStand, postenNetto, pruefePosten, summierePosten } from '../abrechnungsposten'
 
 describe('pruefePosten', () => {
   it('akzeptiert Mindestangaben, Standard: Menge 1, Stk., sonstiges', () => {
@@ -62,5 +62,21 @@ describe('Genehmigungsgebühr als Posten', () => {
       { project_id: 'a', kategorie: 'genehmigung', status: 'abgerechnet' }, { project_id: 'a', kategorie: 'material', status: 'offen' }, { project_id: 'b', kategorie: 'genehmigung', status: 'verworfen' },
     ])
     expect(m.get('a')).toBe(2); expect(m.has('b')).toBe(false)
+  })
+})
+
+describe('Weg bis zum Zahlungseingang', () => {
+  it('offen → in Rechnung → bezahlt; Storno und verworfen', () => {
+    expect(zahlStand({ status: 'offen' })).toBe('offen')
+    expect(zahlStand({ status: 'abgerechnet', rechnung_status: 'offen' })).toBe('in_rechnung')
+    expect(zahlStand({ status: 'abgerechnet', rechnung_status: 'ueberfaellig' })).toBe('in_rechnung')
+    expect(zahlStand({ status: 'abgerechnet', rechnung_status: null })).toBe('in_rechnung')
+    expect(zahlStand({ status: 'abgerechnet', rechnung_status: 'bezahlt' })).toBe('bezahlt')
+    expect(zahlStand({ status: 'abgerechnet', rechnung_status: 'storniert' })).toBe('storniert')
+    expect(zahlStand({ status: 'verworfen' })).toBe('verworfen')
+  })
+  it('Anzeige an der Genehmigung kennt den Zahlstand', () => {
+    const a = gebuehrAnzeige([{ id: '1', menge: 1, einzelpreis: 120, status: 'abgerechnet', abgerechnet_invoice_number: 'R-7', created_at: '2026-12-01', rechnung_status: 'bezahlt' }])
+    expect(a).toMatchObject({ zahlung: 'bezahlt', rechnung_nr: 'R-7' })
   })
 })

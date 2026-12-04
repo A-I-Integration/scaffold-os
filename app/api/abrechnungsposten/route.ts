@@ -40,7 +40,15 @@ export async function GET(req: NextRequest) {
       if (tabelleFehlt(t)) return NextResponse.json({ success: true, posten: [], tabelleFehlt: true, hinweis: TABELLE_FEHLT }, { headers: { 'Cache-Control': 'no-store' } })
       throw new Error(t)
     }
-    return NextResponse.json({ success: true, posten: await res.json() }, { headers: { 'Cache-Control': 'no-store' } })
+    const posten = (await res.json()) as Record<string, any>[]
+    // Status der Rechnungen, mit denen abgerechnet wurde (bezahlt? storniert?)
+    const rids = [...new Set(posten.map((x) => x.abgerechnet_invoice_id).filter((x): x is string => typeof x === 'string'))]
+    const stat = new Map<string, string>()
+    if (rids.length) {
+      const ir = await fetch(`${url}/rest/v1/invoices?id=in.(${rids.join(',')})&select=id,status`, { headers })
+      if (ir.ok) for (const i of (await ir.json()) as { id: string; status: string }[]) stat.set(i.id, i.status)
+    }
+    return NextResponse.json({ success: true, posten: posten.map((x) => ({ ...x, rechnung_status: x.abgerechnet_invoice_id ? stat.get(x.abgerechnet_invoice_id) ?? null : null })) }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) { return serverErrorResponse(err, 'abrechnungsposten GET') }
 }
 
@@ -110,8 +118,18 @@ export async function PATCH(req: NextRequest) {
     if (!e) return fehler('Eintrag nicht gefunden.', 404)
 
     if (body?.status === 'verworfen' || body?.status === 'offen') {
-      if (e.status === 'abgerechnet') return fehler('Ein bereits abgerechneter Posten lässt sich nicht ändern.', 409)
-      const up = await fetch(`${url}/rest/v1/abrechnungsposten?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ status: body.status }) })
+      let patch: Record<string, unknown> = { status: body.status }
+      if (e.status === 'abgerechnet') {
+        // Nur wenn die Rechnung storniert wurde, darf der Posten wieder geöffnet werden (zum erneuten Abrechnen)
+        let storniert = false
+        if (body.status === 'offen' && e.abgerechnet_invoice_id) {
+          const ir = await fetch(`${url}/rest/v1/invoices?id=eq.${e.abgerechnet_invoice_id}&select=status`, { headers })
+          if (ir.ok) storniert = (await ir.json())?.[0]?.status === 'storniert'
+        }
+        if (!storniert) return fehler('Ein bereits abgerechneter Posten lässt sich nicht ändern (nur nach einer Stornierung der Rechnung wieder öffnen).', 409)
+        patch = { status: 'offen', abgerechnet_invoice_id: null, abgerechnet_invoice_number: null, abgerechnet_am: null }
+      }
+      const up = await fetch(`${url}/rest/v1/abrechnungsposten?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify(patch) })
       if (!up.ok) throw new Error(await up.text())
       return NextResponse.json({ success: true })
     }

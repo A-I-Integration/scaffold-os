@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { KATEGORIEN, KATEGORIE_LABEL, postenNetto, summierePosten, type Abrechnungsposten, type PostenKategorie } from '@/lib/abrechnungsposten'
+import { KATEGORIEN, KATEGORIE_LABEL, ZAHL_TEXT, postenNetto, summierePosten, zahlStand, type Abrechnungsposten, type PostenKategorie } from '@/lib/abrechnungsposten'
 import { fmtEur, fmtDate, TYPE_LABEL, type Invoice } from '@/lib/invoice-pdf'
 
 // Reiter „Noch abzurechnen“ einer Baustelle: von Hand erfasste Posten, die noch in eine Rechnung gehören
@@ -45,7 +45,9 @@ export default function NochAbzurechnen({ projectId, rechnungen, onRechnungStell
   const rechnungsNr = useMemo(() => new Map(rechnungen.map((r) => [r.id, `${TYPE_LABEL[r.invoice_type as keyof typeof TYPE_LABEL] || 'Rechnung'} ${r.invoice_number}`])), [rechnungen])
   const bezugsWahl = useMemo(() => rechnungen.filter((r) => r.status !== 'storniert'), [rechnungen])
   const offene = posten.filter((p) => p.status === 'offen')
-  const erledigt = posten.filter((p) => p.status !== 'offen')
+  // Abgerechnet, aber Rechnung noch nicht bezahlt (oder storniert): bleibt sichtbar, bis das Geld da ist
+  const wartetAufZahlung = posten.filter((p) => ['in_rechnung', 'storniert'].includes(zahlStand(p)))
+  const erledigt = posten.filter((p) => p.status === 'verworfen' || zahlStand(p) === 'bezahlt')
   const summe = summierePosten(posten)
 
   // Offene Posten gruppiert: je Rechnung (Bezug), sonst allgemein zur Baustelle
@@ -86,7 +88,7 @@ export default function NochAbzurechnen({ projectId, rechnungen, onRechnungStell
         <p className="font-medium text-[#1d1d1f]">{p.bezeichnung}</p>
         <p className="text-xs text-[#86868b]">
           {KATEGORIE_LABEL[p.kategorie]} · {Number(p.menge).toLocaleString('de-DE')} {p.einheit} × {fmtEur(Number(p.einzelpreis))}
-          {p.status === 'abgerechnet' && <> · abgerechnet mit {p.abgerechnet_invoice_number || 'Rechnung'}{p.abgerechnet_am ? ` am ${fmtDate(p.abgerechnet_am)}` : ''}</>}
+          {p.status === 'abgerechnet' && <> · mit {p.abgerechnet_invoice_number || 'Rechnung'}{p.abgerechnet_am ? ` am ${fmtDate(p.abgerechnet_am)}` : ''} abgerechnet · <strong>{ZAHL_TEXT[zahlStand(p)]}</strong></>}
           {p.status === 'verworfen' && ' · verworfen'}
         </p>
         {p.notiz && <p className="text-xs text-[#86868b]">{p.notiz}</p>}
@@ -97,6 +99,7 @@ export default function NochAbzurechnen({ projectId, rechnungen, onRechnungStell
           <button type="button" className={btnSecondary} onClick={() => oeffneBearbeiten(p)}>Ändern</button>
           <button type="button" className={btnSecondary} onClick={() => aendereStatus(p.id, 'verworfen')}>Verwerfen</button>
         </>}
+        {zahlStand(p) === 'storniert' && <button type="button" className={btnSecondary} onClick={() => aendereStatus(p.id, 'offen')}>Wieder öffnen</button>}
         {p.status === 'verworfen' && <>
           <button type="button" className={btnSecondary} onClick={() => aendereStatus(p.id, 'offen')}>Wieder öffnen</button>
           <button type="button" className={btnSecondary} onClick={() => loeschen(p)}>Löschen</button>
@@ -113,7 +116,7 @@ export default function NochAbzurechnen({ projectId, rechnungen, onRechnungStell
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/10 bg-white p-4">
         <div>
           <p className="text-sm font-semibold text-[#1d1d1f]">Noch abzurechnen</p>
-          <p className="text-xs text-[#86868b]">{summe.anzahl ? `${summe.anzahl} offene Posten · ${fmtEur(summe.netto)} netto` : 'Keine offenen Posten.'}</p>
+          <p className="text-xs text-[#86868b]">{summe.anzahl ? `${summe.anzahl} offene Posten · ${fmtEur(summe.netto)} netto` : 'Keine offenen Posten.'}{wartetAufZahlung.length ? ` · ${wartetAufZahlung.length} abgerechnet, Zahlung offen` : ''}</p>
         </div>
         <div className="flex gap-2">
           {summe.anzahl > 0 && onRechnungStellen && <button type="button" className={btnSecondary} onClick={onRechnungStellen}>Rechnung dazu erstellen</button>}
@@ -162,6 +165,15 @@ export default function NochAbzurechnen({ projectId, rechnungen, onRechnungStell
           <ul className="divide-y divide-black/5">{liste.map(zeile)}</ul>
         </section>
       ))}
+      {wartetAufZahlung.length > 0 && (
+        <section className="rounded-xl border border-black/10 bg-white overflow-hidden" data-testid="abz-zahlung-offen">
+          <header className="flex items-center justify-between bg-black/[0.03] px-3 py-2 text-xs font-semibold text-[#1d1d1f]">
+            <span>Abgerechnet – Zahlung noch offen</span>
+            <span className="tabular-nums">{fmtEur(summierePosten(wartetAufZahlung, 'abgerechnet').netto)} netto</span>
+          </header>
+          <ul className="divide-y divide-black/5">{wartetAufZahlung.map(zeile)}</ul>
+        </section>
+      )}
       {!laedt && !offene.length && !hinweis && <p className="text-sm text-[#86868b]">Noch nichts erfasst. Mit „+ Posten erfassen“ lässt sich z. B. ein Zuschlag für die Lage der Baustelle von Hand eintragen.</p>}
 
       {erledigt.length > 0 && (
