@@ -5,6 +5,7 @@ import { serverErrorResponse } from '@/lib/auth';
 import { UUID_MUSTER, bereinigeText, mappeUrl } from '@/lib/baustellenmappe';
 import { STATUS, bereinigeName, istStatus, statusHinweis, uebergangErlaubt, type AbschnittStatus } from '@/lib/geruest-abschnitte';
 import { erzeugeAushangPdf } from '@/lib/export/aushang-pdf';
+import { kundennummerZu } from '@/lib/kundennummer-server';
 
 // ============================================================
 // SCAFFOLD OS – Gerüstabschnitte einer Baustelle (Status, Freigabe, Aushang-Historie)
@@ -121,7 +122,7 @@ export async function POST(req: NextRequest) {
       // Aushang für jeden Status außer „abgebaut“: grün bei Freigabe, sonst Verbotsaushang (Sperre, Umbau, Abbau)
       if (nach !== 'abgebaut') {
         const [pRes, cRes, lRes] = await Promise.all([
-          fetch(`${url}/rest/v1/projects?id=eq.${a.project_id}&select=name,adresse`, { headers }),
+          fetch(`${url}/rest/v1/projects?id=eq.${a.project_id}&select=name,adresse,customer_id`, { headers }),
           fetch(`${url}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=company_name,phone`, { headers }),
           fetch(`${url}/rest/v1/project_mappe_links?project_id=eq.${a.project_id}&revoked_at=is.null&select=token&order=created_at.desc&limit=1`, { headers }),
         ]);
@@ -130,7 +131,7 @@ export async function POST(req: NextRequest) {
         const token = lRes.ok ? (await lRes.json())?.[0]?.token : null;
         const qrUrl = token ? mappeUrl(req.nextUrl.origin, token) : null;
         const pdf = erzeugeAushangPdf({
-          baustelle: pr?.name || 'Baustelle', adresse: pr?.adresse, abschnitt: a.bezeichnung,
+          baustelle: pr?.name || 'Baustelle', adresse: pr?.adresse, kundennummer: await kundennummerZu(pr?.customer_id), abschnitt: a.bezeichnung,
           flaechen: a.eingeruestete_flaechen, verwendungszweck: a.verwendungszweck, geplanteArbeiten: a.geplante_arbeiten,
           status: nach, befaehigtePerson: befaehigte ?? u.name, freigegebenAm: berlin(jetzt), firma: firma?.company_name, telefon: firma?.phone,
           qrDataUrl: qrUrl ? await QRCode.toDataURL(qrUrl, { width: 400, margin: 1 }) : null, qrText: qrUrl ? 'Unterlagen der Baustelle' : null,

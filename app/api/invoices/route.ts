@@ -11,6 +11,7 @@ import { schreibeHistorie } from '@/lib/abrechnung-historie';
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand';
 import { normalisiereNachtraege } from '@/lib/nachtrag';
 import { ergaenzeProjektnummer } from '@/lib/cad/projektnummer-sperre';
+import { ergaenzeKundennummer, kundennummerZu } from '@/lib/kundennummer-server';
 import { nutzdatenHash } from '@/lib/idempotenz-hash';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -109,7 +110,7 @@ export async function GET(req: NextRequest) {
       if (!r1.ok) throw new Error(await r1.text());
       const eine = await r1.json();
       if (!eine?.length) return NextResponse.json({ success: false, error: 'Rechnung nicht gefunden.' }, { status: 404 });
-      return NextResponse.json({ success: true, invoice: (await ergaenzeProjektnummer([eine[0]]))[0] });
+      return NextResponse.json({ success: true, invoice: (await ergaenzeKundennummer(await ergaenzeProjektnummer([eine[0]])))[0] });
     }
     // Nur die Rechnungen eines Projekts: ?project_id=<uuid>
     const projektId = req.nextUrl.searchParams.get('project_id');
@@ -118,7 +119,7 @@ export async function GET(req: NextRequest) {
     let rows: Record<string, any>[];
     try { rows = await ladeAlleRechnungen({ url, headers }, projektId ? `&project_id=eq.${projektId}` : ''); }
     catch (e) { if (e instanceof ListeZuGross) return NextResponse.json({ success: false, code: 'LISTE_ZU_GROSS', error: e.message }, { status: 413 }); throw e; }
-    return NextResponse.json({ success: true, invoices: await ergaenzeProjektnummer(rows) });
+    return NextResponse.json({ success: true, invoices: await ergaenzeKundennummer((await ergaenzeProjektnummer(rows)) as { customer_id?: string | null }[]) });
   } catch (err: any) {
     return serverErrorResponse(err);
   }
@@ -607,7 +608,7 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
       invoice_type: rows[0]?.invoice_type || 'standard',
     });
 
-    return NextResponse.json({ success: true, invoice: rows[0], override_verwendet: overrideVerwendet, ...(kopfWarnung ? { warnung: kopfWarnung } : {}), ...(aufmassWarnung ? { aufmass_warnung: aufmassWarnung } : {}), ...(vorhaltungWarnung ? { vorhaltung_warnung: vorhaltungWarnung } : {}), ...(steuerWarnungen.length ? { steuer_warnungen: steuerWarnungen } : {}), ...(regieWarnung ? { regie_warnung: regieWarnung } : {}), ...(regieHinweis ? { regie_hinweis: regieHinweis } : {}) });
+    return NextResponse.json({ success: true, invoice: { ...rows[0], customer_number: await kundennummerZu(rows[0]?.customer_id) }, override_verwendet: overrideVerwendet, ...(kopfWarnung ? { warnung: kopfWarnung } : {}), ...(aufmassWarnung ? { aufmass_warnung: aufmassWarnung } : {}), ...(vorhaltungWarnung ? { vorhaltung_warnung: vorhaltungWarnung } : {}), ...(steuerWarnungen.length ? { steuer_warnungen: steuerWarnungen } : {}), ...(regieWarnung ? { regie_warnung: regieWarnung } : {}), ...(regieHinweis ? { regie_hinweis: regieHinweis } : {}) });
   } catch (err: any) {
     return serverErrorResponse(err);
   }
@@ -648,7 +649,7 @@ export async function POST(req: NextRequest) {
     const r = await fetch(`${url}/rest/v1/invoices?id=eq.${encodeURIComponent(String(start.invoice_id))}&select=*`, { headers });
     const rows = r.ok ? await r.json() : [];
     if (!rows?.[0]) return NextResponse.json({ success: false, code: 'GELOESCHT', error: 'Die zum Schlüssel gehörende Rechnung existiert nicht mehr.' }, { status: 409 });
-    const antwort = { success: true, invoice: rows[0] };
+    const antwort = { success: true, invoice: { ...rows[0], customer_number: await kundennummerZu(rows[0]?.customer_id) } };
     await fetch(`${url}/rest/v1/rpc/faktura_idempotenz_ende`, { method: 'POST', headers, body: JSON.stringify({ p_schluessel: key, p_antwort: antwort, p_http_status: 200 }) }).catch(() => {});
     return NextResponse.json(antwort, { headers: { 'Idempotent-Replay': 'true' } });
   }

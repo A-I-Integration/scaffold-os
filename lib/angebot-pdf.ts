@@ -38,6 +38,8 @@ export interface AngebotPdfEingabe {
   kiResult: KIAnalysis | null;
   s1: any; s2: any; s3: any;
   projektnummer: string | null;
+  /** Kundennummer, sofern bekannt; steht neben der Projektnummer */
+  kundennummer?: string | null;
   companyProfile: any;
   preisModus: 'ki' | 'festpreis' | 'pauschale' | 'lv';
   /** Nur im Modus 'lv': Positionen aus dem eingelesenen Leistungsverzeichnis */
@@ -58,7 +60,7 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
   doc.setFontSize(22); doc.text('ANGEBOT', pageWidth - 14, 18, { align: 'right' });
   doc.setFontSize(9); doc.text('KI-gestützte Gerüstbau-Kalkulation', pageWidth - 14, 26, { align: 'right' });
-  zeichneProjektnummer(doc, projektnummer);
+  zeichneProjektnummer(doc, projektnummer, e.kundennummer);
   // Phase 87: Absender in der Kopfleiste (gleiche Daten wie Rechnung)
   if (companyProfile) {
     doc.setFontSize(8); doc.setFont('helvetica', 'normal');

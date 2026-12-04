@@ -1,3 +1,4 @@
+import { kundennummerZu } from '@/lib/kundennummer-server'
 import { generateMahnungPDF, generateZahlungserinnerungPDF, type Invoice } from '@/lib/invoice-pdf'
 import { sperreFuerExterneVerwendung, markiereVersandFehler, erwarteteProjektnummer, FEHLVERSAND_NICHT_PROTOKOLLIERT, SperreFehler } from '@/lib/cad/projektnummer-sperre'
 import { ladeBelegForderung } from '@/lib/forderung-server'
@@ -77,7 +78,7 @@ export async function sendeMahnschritt(
     // Projektnummer des verknüpften CAD-Projekts: steht auf dem Schreiben und wird mit dem Versand gesperrt
     let projektnummer: string | null
     try { projektnummer = await erwarteteProjektnummer(inv.project_id) } catch (e) { if (e instanceof SperreFehler) return { ok: false, error: e.message }; throw e }
-    inv = { ...inv, projektnummer } as Invoice
+    inv = { ...inv, projektnummer, customer_number: await kundennummerZu(inv.customer_id) } as Invoice
     const cfg = einstellungen ?? await ladeMahnEinstellungen()
     const tage = tageUeberfaellig(inv.due_date)
     const doc = aktion === 'erinnerung'

@@ -41,6 +41,8 @@ export interface Invoice {
   /** Projektnummer des verknüpften CAD-Projekts (vom Server ergänzt); steht auf dem Dokument, sofern vorhanden */
   projektnummer?: string | null;
   customer_name: string;
+  /** Kundennummer des Kunden (vom Server ergänzt, nicht in der Rechnungstabelle gespeichert); steht auf dem Dokument, sofern vorhanden */
+  customer_number?: string | null;
   customer_address: string | null;
   positions: Position[];
   net_amount: number;
@@ -184,10 +186,11 @@ export async function holePdfBase64FuerVersand(
 
 // ─── §14-UStG-Rechnungs-PDF im Angebots-Design ───
 /** Projektnummer rechts unter der Kopfleiste, auf allen ausgehenden Dokumenten gleich */
-export function zeichneProjektnummer(doc: jsPDF, projektnummer: string | null | undefined) {
-  if (!projektnummer) return;
+export function zeichneProjektnummer(doc: jsPDF, projektnummer: string | null | undefined, kundennummer?: string | null) {
+  const teile = [kundennummer ? `Kundennummer: ${kundennummer}` : '', projektnummer ? `Projektnummer: ${projektnummer}` : ''].filter(Boolean);
+  if (teile.length === 0) return;
   doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.setTextColor(71, 85, 105);
-  doc.text(`Projektnummer: ${projektnummer}`, doc.internal.pageSize.getWidth() - 14, 40, { align: 'right' });
+  doc.text(teile.join('   '), doc.internal.pageSize.getWidth() - 14, 40, { align: 'right' });
   doc.setFont('helvetica', 'normal');
 }
 
@@ -209,7 +212,7 @@ export function generateInvoicePDF(inv: Invoice) {
     doc.setFontSize(7); doc.setTextColor(100, 116, 139);
     doc.text(senderLine, 14, 40);
   }
-  zeichneProjektnummer(doc, inv.projektnummer);
+  zeichneProjektnummer(doc, inv.projektnummer, inv.customer_number);
 
   let y = 45;
   // Empfänger-Box
@@ -397,7 +400,7 @@ export function generateMahnungPDF(inv: Invoice, stufe: 1 | 2, mahnkosten?: { pa
 
   const senderLine = [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • ');
   if (senderLine) { doc.setFontSize(7); doc.setTextColor(100, 116, 139); doc.text(senderLine, 14, 40); }
-  zeichneProjektnummer(doc, inv.projektnummer);
+  zeichneProjektnummer(doc, inv.projektnummer, inv.customer_number);
 
   let y = 50;
   doc.setFillColor(248, 250, 252); doc.rect(14, y, 90, 30, 'F');
@@ -451,7 +454,7 @@ export function generateZahlungserinnerungPDF(inv: Invoice) {
 
   const senderLine = [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • ');
   if (senderLine) { doc.setFontSize(7); doc.setTextColor(100, 116, 139); doc.text(senderLine, 14, 40); }
-  zeichneProjektnummer(doc, inv.projektnummer);
+  zeichneProjektnummer(doc, inv.projektnummer, inv.customer_number);
 
   let y = 50;
   doc.setFillColor(248, 250, 252); doc.rect(14, y, 90, 30, 'F');

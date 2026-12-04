@@ -20,7 +20,7 @@ export interface AushangDaten {
   /** Status, für den der Aushang gilt; ohne Angabe „freigegeben“ */
   status?: Exclude<AbschnittStatus, 'abgebaut'>
   /** Wer den Status gemeldet hat (bei „freigegeben“ die befähigte Person) */
-  baustelle: string; adresse?: string | null; abschnitt: string
+  baustelle: string; adresse?: string | null; kundennummer?: string | null; abschnitt: string
   flaechen?: string | null; verwendungszweck?: string | null; geplanteArbeiten?: string | null
   befaehigtePerson: string; freigegebenAm: string // z. B. „05.11.2026, 08:33 Uhr“
   firma?: string | null; telefon?: string | null
@@ -47,6 +47,7 @@ export function erzeugeAushangPdf(d: AushangDaten): Uint8Array {
   }
   zeile('Baustelle', d.baustelle)
   zeile('Adresse', d.adresse)
+  zeile('Kundennummer', d.kundennummer)
   zeile('Gerüstabschnitt', d.abschnitt)
   zeile('Eingerüstete Flächen', d.flaechen)
   zeile('Verwendungszweck', d.verwendungszweck)

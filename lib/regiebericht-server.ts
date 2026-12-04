@@ -29,14 +29,14 @@ export async function pdfFuer(b: Record<string, any>, rolle: string, mitPreisen 
   const h = sbHeaders();
   const [p, k, c] = await Promise.all([
     fetch(`${sbUrl()}/rest/v1/projects?id=eq.${b.project_id}&select=name,adresse`, { headers: h }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    b.customer_id ? fetch(`${sbUrl()}/rest/v1/customers?id=eq.${b.customer_id}&select=name`, { headers: h }).then((r) => (r.ok ? r.json() : [])).catch(() => []) : Promise.resolve([]),
+    b.customer_id ? fetch(`${sbUrl()}/rest/v1/customers?id=eq.${b.customer_id}&select=name,kundennummer`, { headers: h }).then((r) => (r.ok ? r.json() : fetch(`${sbUrl()}/rest/v1/customers?id=eq.${b.customer_id}&select=name`, { headers: h }).then((r2) => (r2.ok ? r2.json() : [])))).catch(() => []) : Promise.resolve([]),
     fetch(`${sbUrl()}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=company_name,street,zip,city`, { headers: h }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
   ]);
   const n = fuerRolle(b, rolle);
   return erzeugeRegiebericht({
     nummer: n.nummer, datum: n.datum, anlass: n.anlass, beschreibung: n.beschreibung, stunden: n.stunden, material: n.material, fotos: n.fotos,
     unterschrieben_von: n.unterschrieben_von, unterschrift: n.unterschrift, unterschrieben_am: n.unterschrieben_am,
-    projektName: p?.[0]?.name, baustelle: p?.[0]?.adresse, kundeName: k?.[0]?.name, firma: c?.[0] ?? null,
+    projektName: p?.[0]?.name, baustelle: p?.[0]?.adresse, kundeName: k?.[0]?.name, kundennummer: k?.[0]?.kundennummer ?? null, firma: c?.[0] ?? null,
     mitPreisen: mitPreisen && PREIS_ROLLEN.includes(rolle),
   });
 }
