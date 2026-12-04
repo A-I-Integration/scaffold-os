@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
+import CockpitZugriff from '@/components/CockpitZugriff'
 import type { MietVorschlag, OhneRechnung, Cockpit } from '@/lib/monatsabrechnung'
 
 // ============================================================
 // SCAFFOLD OS – Monatsabrechnung (Admin + Disposition): welche Rechnungen müssen noch geschrieben werden?
 //  1. Miete: Vorschlag „ganzer Monat" je Auftrag, mit OK wird die Rechnung (noch nicht versendet) angelegt.
 //  2. Gerüst gestellt, noch keine Rechnung: mit Hinweis, was fehlt, und Knopf „Aufgabe zuweisen".
-//  3. Cockpit (nur Admin): Umsatz des Monats.
+//  3. Cockpit (nur freigeschaltete Personen): Umsatz des Monats; die Freigabe verwalten Freigeschaltete (bei der Ersteinrichtung jeder Admin).
 // ============================================================
 
 interface Daten { monat: string; erster: string; letzter: string; miete: MietVorschlag[]; ohneRechnung: OhneRechnung[]; regieHinweis: string | null; istAdmin: boolean; cockpit?: Cockpit }
@@ -80,9 +81,11 @@ export default function MonatsabrechnungSeite() {
       {fehler && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{fehler}</div>}
       {meldung && <div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{meldung}</div>}
 
+      {d.istAdmin && <CockpitZugriff onGeaendert={laden} />}
+
       {d.cockpit && (
         <section className="rounded-xl border border-slate-200 bg-white p-4" data-testid="cockpit">
-          <h2 className="mb-3 font-semibold">Umsatz-Cockpit {monatsName(d.monat)} <span className="text-xs font-normal text-slate-500">(netto, nur für Admin sichtbar)</span></h2>
+          <h2 className="mb-3 font-semibold">Umsatz-Cockpit {monatsName(d.monat)} <span className="text-xs font-normal text-slate-500">(netto, nur für freigeschaltete Personen)</span></h2>
           <dl className="grid gap-3 sm:grid-cols-4 text-sm">
             <div><dt className="text-slate-500">Bereits fakturiert</dt><dd className="text-xl font-semibold">{eur(d.cockpit.fakturiert)}</dd><dd className="text-xs text-slate-500">davon Miete {eur(d.cockpit.fakturiertMiete)}</dd></div>
             <div><dt className="text-slate-500">Miete noch fällig</dt><dd className="text-xl font-semibold">{eur(d.cockpit.mieteFaellig)}</dd></div>

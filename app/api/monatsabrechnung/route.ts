@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { ladeAlleRechnungen, ListeZuGross } from '@/lib/forderung-server';
+import { ladeCockpitFreigaben } from '@/lib/cockpit-zugriff-server';
 import { baueMietVorschlaege, baueOhneRechnung, baueCockpit, monatsGrenzen } from '@/lib/monatsabrechnung';
 
 // ============================================================
 // SCAFFOLD OS – Monatsabrechnung
 // GET → { miete: [...], ohneRechnung: [...], monat, cockpit? }
 // Büro (Admin + Disposition) sieht Miete und „Gerüst gestellt, noch keine Rechnung".
-// Das Umsatz-Cockpit (Beträge) wird NUR für die Rolle Admin berechnet und ausgeliefert.
+// Das Umsatz-Cockpit (Beträge) wird NUR für Benutzer mit Freigabe (Tabelle cockpit_zugriff) berechnet und ausgeliefert.
 // Rechnungen werden nicht hier angelegt, sondern über POST /api/invoices (alle Rechnungsregeln gelten dort).
 // ============================================================
 
@@ -49,7 +50,8 @@ export async function GET() {
     const miete = baueMietVorschlaege(projekte, heute);
     const ohneRechnung = baueOhneRechnung(projekte, rechnungen, offeneRegie, heute, kran);
     const antwort: Record<string, unknown> = { success: true, ...monatsGrenzen(heute), heute, miete, ohneRechnung, regieHinweis, istAdmin: rolle === 'admin' };
-    if (rolle === 'admin') antwort.cockpit = baueCockpit(rechnungen, miete, ohneRechnung, heute);
+    const freigaben = await ladeCockpitFreigaben({ url, headers });
+    if (freigaben?.has(user.id)) antwort.cockpit = baueCockpit(rechnungen, miete, ohneRechnung, heute);
     return NextResponse.json(antwort);
   } catch (err) { return serverErrorResponse(err, 'monatsabrechnung GET'); }
 }
