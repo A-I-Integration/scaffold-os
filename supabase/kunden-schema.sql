@@ -3,7 +3,7 @@
 -- ============================================================
 -- Echtes Schema, exportiert aus der Master-Instanz (pg_dump
 -- --schema-only --no-owner --no-privileges --schema=public) und bereinigt
--- mit scripts/kunden-schema-bereinigen.mjs (Stand 2026-11-08):
+-- mit scripts/kunden-schema-bereinigen.mjs (Stand 2026-12-04):
 --   * Supabase-Interna (auth, storage-Tabellen, realtime, vault,
 --     extensions) nicht enthalten – bringt jede neue Instanz selbst mit
 --   * Master-Tabellen (tenants, subscriptions) entfernt – die
@@ -28,6 +28,133 @@ SET row_security = off;
 --
 
 COMMENT ON SCHEMA public IS 'standard public schema';
+
+--
+-- Name: abrechnung_historie_unveraenderbar(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.abrechnung_historie_unveraenderbar() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN RAISE EXCEPTION 'abrechnung_historie ist nur zum Anhängen da'; END; $$;
+
+--
+-- Name: altfeld_anpassen(uuid, uuid, text, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.altfeld_anpassen(p_inventory uuid, p_lagerort uuid, p_zustand text, p_delta integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare
+  v_typ text;
+  v_projekt uuid;
+  v_spalte text;
+  r record;
+  v_rest integer;
+  v_abzug integer;
+begin
+  if p_delta = 0 then return; end if;
+  select typ, project_id into v_typ, v_projekt from public.lagerorte where id = p_lagerort;
+
+  if v_typ in ('standort', 'lagerbereich', 'lagerplatz') and p_zustand = 'frei' then
+    update public.inventory set quantity = greatest(0, quantity + p_delta) where id = p_inventory;
+    return;
+  end if;
+
+  if v_typ = 'baustelle' and p_zustand in ('frei', 'reserviert') then
+    v_spalte := case when p_zustand = 'frei' then 'quantity' else 'reserved_quantity' end;
+    if p_delta > 0 then
+      select id into r from public.site_stock where inventory_id = p_inventory and project_id = v_projekt order by created_at nulls last, id limit 1;
+      if r.id is null then
+        insert into public.site_stock (inventory_id, project_id, quantity, reserved_quantity)
+        values (p_inventory, v_projekt, case when v_spalte = 'quantity' then p_delta else 0 end, case when v_spalte = 'reserved_quantity' then p_delta else 0 end);
+      else
+        execute format('update public.site_stock set %I = %I + $1 where id = $2', v_spalte, v_spalte) using p_delta, r.id;
+      end if;
+    else
+      v_rest := -p_delta;
+      for r in select id from public.site_stock where inventory_id = p_inventory and project_id = v_projekt order by created_at nulls last, id loop
+        exit when v_rest <= 0;
+        execute format('select least(%I, $1) from public.site_stock where id = $2', v_spalte) into v_abzug using v_rest, r.id;
+        v_abzug := greatest(coalesce(v_abzug, 0), 0);
+        if v_abzug > 0 then
+          execute format('update public.site_stock set %I = %I - $1 where id = $2', v_spalte, v_spalte) using v_abzug, r.id;
+          v_rest := v_rest - v_abzug;
+        end if;
+      end loop;
+    end if;
+  end if;
+end $_$;
+
+--
+-- Name: aufmass_zuordnen(uuid, text, text, jsonb, text, text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aufmass_zuordnen(p_project uuid, p_za_id text, p_aktion text, p_erwartet jsonb DEFAULT NULL::jsonb, p_token text DEFAULT NULL::text, p_invoice_id text DEFAULT NULL::text, p_invoice_number text DEFAULT NULL::text, p_neu_invoice_id text DEFAULT NULL::text, p_heute text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql
+    AS $$
+declare
+  d jsonb; arr jsonb; el jsonb; idx integer; n integer; ziel text;
+begin
+  select data into d from public.projects where id = p_project for update;
+  if not found then return 'projekt_fehlt'; end if;
+  arr := coalesce(d -> 'zwischenaufmasse', '[]'::jsonb);
+  if jsonb_typeof(arr) <> 'array' then return 'nicht_gefunden'; end if;
+
+  if p_aktion in ('freigeben_rechnung', 'ersetzen') then
+    select (o - 1)::int, e into idx, el from jsonb_array_elements(arr) with ordinality as t(e, o) where e ->> 'rechnungId' = p_invoice_id limit 1;
+  else
+    select (o - 1)::int, e into idx, el from jsonb_array_elements(arr) with ordinality as t(e, o) where e ->> 'id' = p_za_id limit 1;
+  end if;
+  if el is null then return 'nicht_gefunden'; end if;
+
+  if p_aktion in ('abschliessen', 'ersetzen') then
+    ziel := case when p_aktion = 'abschliessen' then p_invoice_id else p_neu_invoice_id end;
+    if ziel is null or not exists (select 1 from public.invoices where id::text = ziel and project_id = p_project) then return 'rechnung_ungueltig'; end if;
+    if exists (select 1 from jsonb_array_elements(arr) x where x ->> 'rechnungId' = ziel)
+       or exists (select 1 from jsonb_array_elements(coalesce(d -> 'vorhaltePerioden', '[]'::jsonb)) x where x ->> 'rechnungId' = ziel) then
+      return 'rechnung_doppelt';
+    end if;
+  end if;
+
+  if p_aktion = 'reservieren' then
+    if el ? 'rechnungId' then return 'bereits_abgerechnet'; end if;
+    if el ? 'reserviertAm' and (el ->> 'reserviertAm')::timestamptz > now() - interval '15 minutes' then return 'reserviert'; end if;
+    if (el - 'reserviertAm' - 'reserviertToken') is distinct from p_erwartet then return 'geaendert'; end if;
+    el := el || jsonb_build_object('reserviertAm', to_jsonb(now()), 'reserviertToken', p_token);
+  elsif p_aktion = 'abschliessen' then
+    if el ->> 'reserviertToken' is distinct from p_token then return 'keine_reservierung'; end if;
+    el := (el - 'reserviertAm' - 'reserviertToken') || jsonb_build_object('rechnungId', p_invoice_id, 'rechnungNr', coalesce(p_invoice_number, ''), 'abgerechnetAm', p_heute);
+  elsif p_aktion = 'freigeben' then
+    if el ->> 'reserviertToken' is distinct from p_token then return 'keine_reservierung'; end if;
+    el := el - 'reserviertAm' - 'reserviertToken';
+  elsif p_aktion = 'freigeben_rechnung' then
+    el := el - 'rechnungId' - 'rechnungNr' - 'abgerechnetAm';
+  elsif p_aktion = 'ersetzen' then
+    el := el || jsonb_build_object('rechnungId', p_neu_invoice_id, 'rechnungNr', coalesce(p_invoice_number, ''));
+  else
+    return 'aktion_unbekannt';
+  end if;
+
+  update public.projects
+     set data = jsonb_set(d, array['zwischenaufmasse', idx::text], el, false), aufmass_version = aufmass_version + 1
+   where id = p_project;
+  get diagnostics n = row_count;
+  return case when n = 1 then 'ok' else 'fehler' end;
+end;
+$$;
+
+--
+-- Name: beleg_unveraenderlich(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.beleg_unveraenderlich() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  raise exception 'Materialbelege sind unveränderlich. Fehlbuchungen werden storniert (storniere_beleg), nicht geändert oder gelöscht.';
+end $$;
 
 --
 -- Name: besucher_statistik(integer); Type: FUNCTION; Schema: public; Owner: -
@@ -74,6 +201,294 @@ CREATE FUNCTION public.besucher_statistik(p_tage integer DEFAULT 30) RETURNS jso
   );
 $$;
 
+--
+-- Name: buche_beleg(text, jsonb, uuid, uuid, text, text, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.buche_beleg(p_bewegungsart text, p_positionen jsonb, p_user uuid DEFAULT NULL::uuid, p_project uuid DEFAULT NULL::uuid, p_bemerkung text DEFAULT NULL::text, p_referenz_typ text DEFAULT NULL::text, p_referenz_id uuid DEFAULT NULL::uuid, p_storno_von uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_art public.bewegungsarten%rowtype;
+  v_beleg uuid;
+  v_nr text;
+  p record;
+  v_menge integer;
+  v_haben integer;
+begin
+  select * into v_art from public.bewegungsarten where code = p_bewegungsart and aktiv;
+  if not found then raise exception 'Unbekannte Bewegungsart: %', p_bewegungsart; end if;
+  if v_art.nur_intern and p_storno_von is null then raise exception 'Die Bewegungsart % ist nur über storniere_beleg() möglich.', p_bewegungsart; end if;
+  if p_positionen is null or jsonb_typeof(p_positionen) <> 'array' or jsonb_array_length(p_positionen) = 0 then
+    raise exception 'Ein Beleg braucht mindestens eine Position.';
+  end if;
+
+  -- Positionen prüfen und in eine Arbeitstabelle legen
+  create temporary table if not exists _pos (
+    nr integer, inventory_id uuid, menge integer, von_lagerort uuid, von_zustand text, nach_lagerort uuid, nach_zustand text, bemerkung text
+  ) on commit drop;
+  delete from _pos where true;
+  insert into _pos
+  select ordinality::integer,
+         (e->>'inventory_id')::uuid, (e->>'menge')::integer,
+         nullif(e->>'von_lagerort', '')::uuid, case when nullif(e->>'von_lagerort', '') is null then null else coalesce(nullif(e->>'von_zustand', ''), 'frei') end,
+         nullif(e->>'nach_lagerort', '')::uuid, case when nullif(e->>'nach_lagerort', '') is null then null else coalesce(nullif(e->>'nach_zustand', ''), 'frei') end,
+         e->>'bemerkung'
+  from jsonb_array_elements(p_positionen) with ordinality as t(e, ordinality);
+
+  for p in select * from _pos order by nr loop
+    if p.inventory_id is null or p.menge is null or p.menge <= 0 then
+      raise exception 'Position %: Artikel und eine Menge größer 0 sind Pflicht.', p.nr;
+    end if;
+    if v_art.braucht_von and p.von_lagerort is null then raise exception 'Position %: Quell-Lagerort fehlt.', p.nr; end if;
+    if not v_art.braucht_von and p.von_lagerort is not null then raise exception 'Position %: % hat keinen Quell-Lagerort.', p.nr, v_art.name; end if;
+    if v_art.braucht_nach and p.nach_lagerort is null then raise exception 'Position %: Ziel-Lagerort fehlt.', p.nr; end if;
+    if not v_art.braucht_nach and p.nach_lagerort is not null then raise exception 'Position %: % hat keinen Ziel-Lagerort.', p.nr, v_art.name; end if;
+    if v_art.lagerort_regel = 'gleich' and p.von_lagerort is distinct from p.nach_lagerort then raise exception 'Position %: Quelle und Ziel müssen derselbe Lagerort sein.', p.nr; end if;
+    if v_art.lagerort_regel = 'verschieden' and p.von_lagerort = p.nach_lagerort then raise exception 'Position %: Quelle und Ziel müssen verschiedene Lagerorte sein.', p.nr; end if;
+    if v_art.zustand_regel = 'gleich' and p.von_zustand is distinct from p.nach_zustand then raise exception 'Position %: Der Zustand darf sich bei % nicht ändern.', p.nr, v_art.name; end if;
+    if v_art.zustand_regel = 'verschieden' and p.von_zustand = p.nach_zustand then raise exception 'Position %: Der Zustand muss sich ändern.', p.nr; end if;
+    if p.von_lagerort is not null and not exists (select 1 from public.lagerorte where id = p.von_lagerort and aktiv) then raise exception 'Position %: Quell-Lagerort unbekannt oder gesperrt.', p.nr; end if;
+    if p.nach_lagerort is not null and not exists (select 1 from public.lagerorte where id = p.nach_lagerort and aktiv) then raise exception 'Position %: Ziel-Lagerort unbekannt oder gesperrt.', p.nr; end if;
+  end loop;
+
+  v_nr := 'MB-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('public.materialbeleg_nr_seq')::text, 6, '0');
+  insert into public.materialbelege (belegnummer, bewegungsart, gebucht_von, project_id, referenz_typ, referenz_id, bemerkung, storno_von)
+  values (v_nr, p_bewegungsart, p_user, p_project, p_referenz_typ, p_referenz_id, p_bemerkung, p_storno_von)
+  returning id into v_beleg;
+
+  -- 1. Abgänge in fester Reihenfolge (verhindert Verklemmungen zwischen gleichzeitigen Buchungen)
+  for p in select inventory_id, von_lagerort, von_zustand, sum(menge)::integer as menge from _pos
+           where von_lagerort is not null group by 1, 2, 3 order by 1, 2, 3 loop
+    select menge into v_haben from public.bestand
+      where inventory_id = p.inventory_id and lagerort_id = p.von_lagerort and zustand = p.von_zustand for update;
+    if v_haben is null or v_haben < p.menge then
+      raise exception 'Nicht genug Bestand: Artikel %, Lagerort %, Zustand %: vorhanden %, benötigt %.',
+        (select sku from public.inventory where id = p.inventory_id), (select schluessel from public.lagerorte where id = p.von_lagerort),
+        p.von_zustand, coalesce(v_haben, 0), p.menge using errcode = 'check_violation';
+    end if;
+    update public.bestand set menge = menge - p.menge, updated_at = now()
+      where inventory_id = p.inventory_id and lagerort_id = p.von_lagerort and zustand = p.von_zustand;
+  end loop;
+
+  -- 2. Zugänge
+  for p in select inventory_id, nach_lagerort, nach_zustand, sum(menge)::integer as menge from _pos
+           where nach_lagerort is not null group by 1, 2, 3 order by 1, 2, 3 loop
+    insert into public.bestand (inventory_id, lagerort_id, zustand, menge)
+    values (p.inventory_id, p.nach_lagerort, p.nach_zustand, p.menge)
+    on conflict (inventory_id, lagerort_id, zustand) do update set menge = public.bestand.menge + excluded.menge, updated_at = now();
+  end loop;
+
+  insert into public.materialbeleg_positionen (beleg_id, inventory_id, menge, von_lagerort, von_zustand, nach_lagerort, nach_zustand, bemerkung)
+  select v_beleg, inventory_id, menge, von_lagerort, von_zustand, nach_lagerort, nach_zustand, bemerkung from _pos order by nr;
+
+  return v_beleg;
+end $$;
+
+--
+-- Name: buche_lager(text, jsonb, uuid, uuid, text, text, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.buche_lager(p_bewegungsart text, p_positionen jsonb, p_user uuid DEFAULT NULL::uuid, p_project uuid DEFAULT NULL::uuid, p_bemerkung text DEFAULT NULL::text, p_referenz_typ text DEFAULT NULL::text, p_referenz_id uuid DEFAULT NULL::uuid, p_storno_von uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_beleg uuid;
+  r record;
+begin
+  v_beleg := public.buche_beleg(p_bewegungsart, p_positionen, p_user, p_project, p_bemerkung, p_referenz_typ, p_referenz_id, p_storno_von);
+  perform set_config('lager.sync', '1', true);
+  for r in select inventory_id, von_lagerort, von_zustand, nach_lagerort, nach_zustand, menge
+           from public.materialbeleg_positionen where beleg_id = v_beleg order by inventory_id, id loop
+    if r.von_lagerort is not null then perform public.altfeld_anpassen(r.inventory_id, r.von_lagerort, r.von_zustand, -r.menge); end if;
+    if r.nach_lagerort is not null then perform public.altfeld_anpassen(r.inventory_id, r.nach_lagerort, r.nach_zustand, r.menge); end if;
+  end loop;
+  perform set_config('lager.sync', '', true);
+  return v_beleg;
+end $$;
+
+--
+-- Name: buchhaltung_pruefe_buchung(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.buchhaltung_pruefe_buchung() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE s bigint; h bigint;
+BEGIN
+  SELECT COALESCE(SUM((p->>'betragCent')::bigint) FILTER (WHERE p->>'seite' = 'S'), 0),
+         COALESCE(SUM((p->>'betragCent')::bigint) FILTER (WHERE p->>'seite' = 'H'), 0)
+    INTO s, h FROM jsonb_array_elements(NEW.positionen) p;
+  IF s <> h OR s = 0 THEN RAISE EXCEPTION 'Buchung nicht ausgeglichen (Soll %, Haben % Cent)', s, h; END IF;
+  RETURN NEW;
+END $$;
+
+--
+-- Name: buchhaltung_unveraenderlich(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.buchhaltung_unveraenderlich() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN RAISE EXCEPTION 'Gebuchte Buchungen sind unveränderlich – bitte stornieren und neu buchen.'; END $$;
+
+--
+-- Name: cad_projekt_loeschen_pruefen(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cad_projekt_loeschen_pruefen() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  if old.projektnummer_gesperrt_am is not null then
+    raise exception 'projekt_gesperrt_loeschen: Die Projektnummer wurde extern verwendet. Das Projekt kann nicht gelöscht werden, bitte archivieren.' using errcode = 'P0001';
+  end if;
+  return old;
+end $$;
+
+--
+-- Name: cad_projektnummer_extern_verwenden(uuid, text, text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cad_projektnummer_extern_verwenden(p_project_id uuid, p_typ text, p_dokument_id text, p_user uuid, p_projektnummer text) RETURNS uuid
+    LANGUAGE plpgsql
+    AS $$
+declare r record; v_id uuid; v_anzahl integer; v_nr text := btrim(coalesce(p_projektnummer, ''));
+begin
+  if v_nr = '' then return null; end if;
+  select id, projektnummer, projektnummer_gesperrt_am into r from public.cad_projekte where project_id = p_project_id and projektnummer = v_nr for update;
+  if not found then
+    select count(*) into v_anzahl from public.cad_projekte where project_id = p_project_id;
+    if v_anzahl > 0 then
+      raise exception 'projektnummer_abweichend: Die Projektnummer im Dokument stimmt nicht mehr mit dem Projekt überein.' using errcode = 'P0001';
+    end if;
+    return null;
+  end if;
+  if r.projektnummer_gesperrt_am is null then
+    update public.cad_projekte set projektnummer_gesperrt_am = now() where id = r.id;
+    insert into public.cad_projektnummer_log (cad_projekt_id, art, alt, neu, geaendert_von) values (r.id, 'sperre', r.projektnummer, r.projektnummer, p_user);
+  end if;
+  insert into public.cad_projektnummer_verwendung (cad_projekt_id, projektnummer, dokumenttyp, dokument_id, verwendet_von, ereignis)
+    values (r.id, r.projektnummer, p_typ, p_dokument_id, p_user, 'verwendung') returning id into v_id;
+  return v_id;
+end $$;
+
+--
+-- Name: cad_projektnummer_korrigieren(uuid, text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cad_projektnummer_korrigieren(p_cad_projekt_id uuid, p_neu text, p_grund text, p_user uuid) RETURNS text
+    LANGUAGE plpgsql
+    AS $$
+declare r record;
+begin
+  if p_grund is null or char_length(btrim(p_grund)) < 10 then
+    raise exception 'grund_fehlt: Bitte eine Begründung mit mindestens 10 Zeichen angeben.' using errcode = 'P0001';
+  end if;
+  select id, projektnummer, projektnummer_gesperrt_am into r from public.cad_projekte where id = p_cad_projekt_id for update;
+  if not found then raise exception 'nicht_gefunden: Projekt nicht gefunden.' using errcode = 'P0001'; end if;
+  if r.projektnummer_gesperrt_am is null then raise exception 'nicht_gesperrt: Die Projektnummer ist nicht gesperrt und kann normal geändert werden.' using errcode = 'P0001'; end if;
+  perform set_config('scaffold.projektnummer_korrektur', 'ja', true);
+  update public.cad_projekte set projektnummer = btrim(p_neu), geaendert_von = p_user, updated_at = now() where id = p_cad_projekt_id;
+  insert into public.cad_projektnummer_log (cad_projekt_id, art, alt, neu, grund, geaendert_von) values (p_cad_projekt_id, 'korrektur', r.projektnummer, btrim(p_neu), btrim(p_grund), p_user);
+  perform set_config('scaffold.projektnummer_korrektur', '', true);
+  return btrim(p_neu);
+end $$;
+
+--
+-- Name: cad_projektnummer_protokoll(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cad_projektnummer_protokoll() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  if old.projektnummer is distinct from new.projektnummer and coalesce(current_setting('scaffold.projektnummer_korrektur', true), '') <> 'ja' then
+    insert into public.cad_projektnummer_log (cad_projekt_id, art, alt, neu, geaendert_von) values (new.id, 'aenderung', old.projektnummer, new.projektnummer, new.geaendert_von);
+  end if;
+  return new;
+end $$;
+
+--
+-- Name: cad_projektnummer_sperre_pruefen(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cad_projektnummer_sperre_pruefen() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  if old.projektnummer_gesperrt_am is not null and new.projektnummer_gesperrt_am is distinct from old.projektnummer_gesperrt_am then
+    raise exception 'sperre_nicht_aufhebbar: Die Sperre der Projektnummer kann nicht aufgehoben werden.' using errcode = 'P0001';
+  end if;
+  if old.projektnummer_gesperrt_am is not null and new.projektnummer is distinct from old.projektnummer
+     and coalesce(current_setting('scaffold.projektnummer_korrektur', true), '') <> 'ja' then
+    raise exception 'projektnummer_gesperrt: Die Projektnummer wurde bereits in einem externen Dokument verwendet.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+
+--
+-- Name: cad_projektnummer_vergeben(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cad_projektnummer_vergeben() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  if new.projektnummer is null or btrim(new.projektnummer) = '' then
+    new.projektnummer := 'CAD-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('public.cad_projektnummer_seq')::text, 4, '0');
+  end if;
+  return new;
+end $$;
+
+--
+-- Name: cad_projektnummer_versand_fehlgeschlagen(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cad_projektnummer_versand_fehlgeschlagen(p_ereignis_id uuid, p_fehler text) RETURNS uuid
+    LANGUAGE plpgsql
+    AS $$
+declare r record; v_id uuid;
+begin
+  select * into r from public.cad_projektnummer_verwendung where id = p_ereignis_id and ereignis = 'verwendung';
+  if not found then return null; end if;
+  insert into public.cad_projektnummer_verwendung (cad_projekt_id, projektnummer, dokumenttyp, dokument_id, verwendet_von, ereignis, bezug_id, fehler)
+    values (r.cad_projekt_id, r.projektnummer, r.dokumenttyp, r.dokument_id, r.verwendet_von, 'versand_fehlgeschlagen', r.id, left(coalesce(p_fehler, 'unbekannt'), 500))
+    returning id into v_id;
+  return v_id;
+end $$;
+
+--
+-- Name: cad_protokoll_unveraenderbar(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cad_protokoll_unveraenderbar() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  raise exception 'protokoll_unveraenderbar: % auf % ist nicht erlaubt', tg_op, tg_table_name using errcode = 'P0001';
+end $$;
+
+--
+-- Name: cad_verknuepfung_protokollieren(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cad_verknuepfung_protokollieren() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  if tg_op = 'INSERT' then
+    if new.project_id is not null then
+      insert into public.cad_projekt_verknuepfung_log (cad_projekt_id, alt_project_id, neu_project_id, geaendert_von) values (new.id, null, new.project_id, new.geaendert_von);
+    end if;
+  elsif new.project_id is distinct from old.project_id then
+    insert into public.cad_projekt_verknuepfung_log (cad_projekt_id, alt_project_id, neu_project_id, geaendert_von) values (new.id, old.project_id, new.project_id, new.geaendert_von);
+  end if;
+  return new;
+end $$;
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -114,9 +529,16 @@ CREATE TABLE public.invoices (
     mahnung_pausiert boolean DEFAULT false NOT NULL,
     mahnung_pause_grund text,
     erinnerung_am date,
+    steuerfall text,
+    customer_privat boolean DEFAULT false NOT NULL,
+    customer_ust_id text,
+    leitweg_id text,
+    grundstuecksbezug boolean DEFAULT true NOT NULL,
+    bauabschnitt text,
     CONSTRAINT invoices_invoice_type_check CHECK ((invoice_type = ANY (ARRAY['standard'::text, 'abschlag'::text, 'schluss'::text, 'gutschrift'::text]))),
     CONSTRAINT invoices_pruef_status_check CHECK (((pruef_status IS NULL) OR (pruef_status = ANY (ARRAY['akzeptiert'::text, 'aenderung'::text, 'abgelehnt'::text])))),
-    CONSTRAINT invoices_status_check CHECK ((status = ANY (ARRAY['offen'::text, 'bezahlt'::text, 'ueberfaellig'::text, 'storniert'::text])))
+    CONSTRAINT invoices_status_check CHECK ((status = ANY (ARRAY['offen'::text, 'bezahlt'::text, 'ueberfaellig'::text, 'storniert'::text]))),
+    CONSTRAINT invoices_steuerfall_check CHECK (((steuerfall IS NULL) OR (steuerfall = ANY (ARRAY['regel'::text, '13b'::text, 'kleinunternehmer'::text, 'lu_tva'::text, 'ig_lieferung'::text]))))
 );
 
 --
@@ -214,6 +636,412 @@ END;
 $$;
 
 --
+-- Name: faktura_anlegen_idempotent(text, text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_anlegen_idempotent(p_schluessel text, p_hash text, p_ziel text, p_args jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    AS $$
+DECLARE z faktura_idempotenz%ROWTYPE; v_args text; v_json jsonb; v_id uuid;
+BEGIN
+  IF p_ziel NOT IN ('create_invoice', 'create_invoice_as_new_version', 'rechnung_anlegen_zugeordnet') THEN RAISE EXCEPTION 'ziel_ungueltig'; END IF;
+  IF p_hash IS NULL OR p_hash = '' THEN RETURN jsonb_build_object('ok', false, 'code', 'HASH_FEHLT'); END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_schluessel, 0));
+  SELECT * INTO z FROM faktura_idempotenz WHERE schluessel = p_schluessel FOR UPDATE;
+  IF NOT FOUND THEN
+    INSERT INTO faktura_idempotenz (schluessel, art, nutzdaten_hash, lease_bis) VALUES (p_schluessel, 'rechnung_anlegen', p_hash, now() + interval '2 minutes');
+    SELECT * INTO z FROM faktura_idempotenz WHERE schluessel = p_schluessel FOR UPDATE;
+  END IF;
+  IF z.herkunft IS NOT NULL OR z.nutzdaten_hash IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'ALTER_SCHLUESSEL', 'invoice_id', z.invoice_id); END IF;
+  IF z.nutzdaten_hash <> p_hash THEN RETURN jsonb_build_object('ok', false, 'code', 'KEY_KONFLIKT'); END IF;
+  IF z.invoice_id IS NOT NULL THEN
+    SELECT to_jsonb(i) INTO v_json FROM invoices i WHERE i.id = z.invoice_id;
+    IF v_json IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'GELOESCHT'); END IF;
+    RETURN jsonb_build_object('ok', true, 'neu', false, 'invoice', v_json);
+  END IF;
+
+  SELECT string_agg(format('%I => %L', k, p_args ->> k), ', ') INTO v_args FROM jsonb_object_keys(p_args) AS k;
+  EXECUTE format('SELECT to_jsonb(r) FROM public.%I(%s) AS r', p_ziel, v_args) INTO v_json;
+  v_id := (v_json ->> 'id')::uuid;
+  UPDATE faktura_idempotenz SET status = 'angelegt', invoice_id = v_id, aktualisiert_am = now() WHERE schluessel = p_schluessel;
+  RETURN jsonb_build_object('ok', true, 'neu', true, 'invoice', v_json);
+END; $$;
+
+--
+-- Name: faktura_gutschrift_trigger(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_gutschrift_trigger() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF TG_OP IN ('UPDATE', 'DELETE') AND OLD.invoice_type = 'gutschrift' THEN PERFORM faktura_status_abgleichen(OLD.reference_invoice_number); END IF;
+  IF TG_OP IN ('INSERT', 'UPDATE') AND NEW.invoice_type = 'gutschrift'
+     AND (TG_OP = 'INSERT' OR OLD.invoice_type IS DISTINCT FROM 'gutschrift' OR NEW.reference_invoice_number IS DISTINCT FROM OLD.reference_invoice_number) THEN
+    PERFORM faktura_status_abgleichen(NEW.reference_invoice_number);
+  END IF;
+  RETURN NULL;
+END; $$;
+
+--
+-- Name: faktura_gutschriften_summe(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_gutschriften_summe(p_nummer text) RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT COALESCE(SUM(abs(gross_amount)), 0) FROM invoices
+  WHERE invoice_type = 'gutschrift' AND status <> 'storniert' AND p_nummer IS NOT NULL AND reference_invoice_number = p_nummer;
+$$;
+
+--
+-- Name: faktura_idempotenz_bereinigen(integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_idempotenz_bereinigen(p_fertig_tage integer DEFAULT 90, p_leer_tage integer DEFAULT 7) RETURNS jsonb
+    LANGUAGE plpgsql
+    AS $$
+DECLARE a integer; b integer; c integer; d integer; e integer;
+BEGIN
+  p_fertig_tage := GREATEST(COALESCE(p_fertig_tage, 90), 1); p_leer_tage := GREATEST(COALESCE(p_leer_tage, 7), 1);
+  DELETE FROM faktura_idempotenz WHERE status = 'fertig' AND herkunft IS NULL AND nutzdaten_hash IS NOT NULL AND aktualisiert_am < now() - make_interval(days => p_fertig_tage);
+  GET DIAGNOSTICS a = ROW_COUNT;
+  DELETE FROM faktura_idempotenz WHERE status = 'angelegt' AND herkunft IS NULL AND nutzdaten_hash IS NOT NULL AND aktualisiert_am < now() - make_interval(days => p_fertig_tage);
+  GET DIAGNOSTICS b = ROW_COUNT;
+  DELETE FROM faktura_idempotenz WHERE status = 'laeuft' AND invoice_id IS NULL AND herkunft IS NULL AND nutzdaten_hash IS NOT NULL
+     AND COALESCE(lease_bis, aktualisiert_am) < now() AND aktualisiert_am < now() - make_interval(days => p_leer_tage);
+  GET DIAGNOSTICS c = ROW_COUNT;
+  DELETE FROM faktura_idempotenz z WHERE z.status = 'fertig' AND (z.herkunft IS NOT NULL OR z.nutzdaten_hash IS NULL) AND z.invoice_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM invoices i WHERE i.id = z.invoice_id) AND z.aktualisiert_am < now() - make_interval(days => p_fertig_tage);
+  GET DIAGNOSTICS d = ROW_COUNT;
+  SELECT count(*) INTO e FROM faktura_idempotenz WHERE herkunft IS NOT NULL OR nutzdaten_hash IS NULL;
+  RETURN jsonb_build_object('fertig', a, 'angelegt', b, 'leer', c, 'altbestand_geprueft', d, 'altbestand_bleibt', e);
+END; $$;
+
+--
+-- Name: faktura_idempotenz_ende(text, jsonb, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_idempotenz_ende(p_schluessel text, p_antwort jsonb, p_http_status integer) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF p_http_status BETWEEN 200 AND 299 THEN
+    UPDATE faktura_idempotenz SET status = 'fertig', antwort = p_antwort, http_status = p_http_status, aktualisiert_am = now() WHERE schluessel = p_schluessel;
+  ELSE
+    DELETE FROM faktura_idempotenz WHERE schluessel = p_schluessel AND invoice_id IS NULL AND status = 'laeuft';
+  END IF;
+END; $$;
+
+--
+-- Name: faktura_idempotenz_start(text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_idempotenz_start(p_schluessel text, p_art text, p_hash text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql
+    AS $$
+DECLARE z faktura_idempotenz%ROWTYPE; n integer;
+BEGIN
+  IF p_hash IS NULL OR p_hash = '' THEN RETURN jsonb_build_object('zustand', 'hash_fehlt'); END IF;
+  INSERT INTO faktura_idempotenz (schluessel, art, nutzdaten_hash, lease_bis)
+  VALUES (p_schluessel, p_art, p_hash, now() + interval '2 minutes') ON CONFLICT (schluessel) DO NOTHING;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n = 1 THEN RETURN jsonb_build_object('zustand', 'neu'); END IF;
+  SELECT * INTO z FROM faktura_idempotenz WHERE schluessel = p_schluessel FOR UPDATE;
+  -- Altbestand (ohne Hash): nie für beliebige neue Nutzdaten als Wiederholung akzeptieren, nie automatisch neu ausführen
+  IF z.herkunft IS NOT NULL OR z.nutzdaten_hash IS NULL THEN
+    IF z.status = 'fertig' THEN RETURN jsonb_build_object('zustand', 'alt_fertig', 'invoice_id', z.invoice_id); END IF;
+    RETURN jsonb_build_object('zustand', 'alt_unklar', 'invoice_id', z.invoice_id);
+  END IF;
+  IF z.nutzdaten_hash <> p_hash THEN RETURN jsonb_build_object('zustand', 'konflikt'); END IF;
+  IF z.status = 'fertig' THEN RETURN jsonb_build_object('zustand', 'fertig', 'antwort', z.antwort, 'http_status', z.http_status); END IF;
+  IF z.status = 'angelegt' OR z.invoice_id IS NOT NULL THEN RETURN jsonb_build_object('zustand', 'angelegt', 'invoice_id', z.invoice_id); END IF;
+  IF COALESCE(z.lease_bis, z.aktualisiert_am + interval '2 minutes') > now() THEN RETURN jsonb_build_object('zustand', 'laeuft'); END IF;
+  UPDATE faktura_idempotenz SET lease_bis = now() + interval '2 minutes', versuche = versuche + 1, aktualisiert_am = now() WHERE schluessel = p_schluessel;
+  RETURN jsonb_build_object('zustand', 'wiederaufnahme');
+END; $$;
+
+--
+-- Name: faktura_offen_berechne(numeric, numeric, text, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_offen_berechne(p_gross numeric, p_paid numeric, p_status text, p_gutschriften numeric, OUT offen numeric, OUT gutschrift numeric, OUT guthaben numeric) RETURNS record
+    LANGUAGE plpgsql IMMUTABLE
+    AS $$
+DECLARE
+  gross numeric := COALESCE(p_gross, 0);
+  p numeric := COALESCE(p_paid, 0);
+  g numeric := COALESCE(p_gutschriften, 0);
+  bezahlt numeric; rest numeric; ueberzahlung numeric := 0;
+BEGIN
+  IF gross < 0 THEN bezahlt := 0;
+  ELSIF p_status = 'bezahlt' THEN bezahlt := CASE WHEN p > 0 THEN LEAST(p, gross) ELSE gross END;
+  ELSE bezahlt := LEAST(GREATEST(p, 0), gross);
+  END IF;
+  IF p_status <> 'bezahlt' AND gross >= 0 AND p > gross + 0.005 THEN ueberzahlung := p - gross; END IF;
+  rest := GREATEST(0, round(gross - bezahlt, 2));
+  gutschrift := LEAST(g, rest);
+  offen := round(rest - gutschrift, 2);
+  guthaben := round((g - gutschrift) + ueberzahlung, 2);
+END; $$;
+
+--
+-- Name: faktura_status_abgleichen(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_status_abgleichen(p_nummer text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE inv invoices%ROWTYPE; f record; soll text;
+BEGIN
+  IF p_nummer IS NULL OR p_nummer = '' THEN RETURN; END IF;
+  SELECT * INTO inv FROM invoices WHERE invoice_number = p_nummer AND invoice_type <> 'gutschrift' AND status <> 'storniert' ORDER BY created_at LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
+  SELECT * INTO f FROM faktura_offen_berechne(inv.gross_amount, inv.paid_amount, inv.status, faktura_gutschriften_summe(p_nummer));
+  soll := CASE WHEN inv.paid_amount > 0 AND f.offen <= 0.01 THEN 'bezahlt' WHEN inv.status = 'bezahlt' AND f.offen > 0.01 THEN 'offen' ELSE inv.status END;
+  IF soll <> inv.status THEN
+    UPDATE invoices SET status = soll, updated_at = now() WHERE id = inv.id;
+    INSERT INTO abrechnung_historie (aktion, invoice_id, invoice_number, project_id, grund, details)
+    VALUES ('status_geaendert', inv.id, inv.invoice_number, inv.project_id, 'Status nach Änderung an Gutschriften abgeglichen',
+            jsonb_build_object('status', jsonb_build_object('von', inv.status, 'auf', soll), 'offen', f.offen, 'gutschrift', f.gutschrift));
+  END IF;
+END; $$;
+
+--
+-- Name: faktura_status_setzen(uuid, text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_status_setzen(p_invoice_id uuid, p_ziel text, p_user uuid DEFAULT NULL::uuid, p_grund text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  inv invoices%ROWTYPE; f record; g numeric; erg jsonb; manuell numeric; st_neu text; regulaer integer; entfernt jsonb;
+BEGIN
+  IF p_ziel NOT IN ('bezahlt', 'offen') THEN RETURN jsonb_build_object('ok', false, 'code', 'ZIEL_UNGUELTIG'); END IF;
+  SELECT * INTO inv FROM invoices WHERE id = p_invoice_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NICHT_GEFUNDEN'); END IF;
+  IF inv.status = 'storniert' THEN
+    RETURN jsonb_build_object('ok', false, 'code', CASE WHEN p_ziel = 'bezahlt' THEN 'ZAHLUNG_AUF_STORNIERT' ELSE 'STORNIERT_FINAL' END);
+  END IF;
+  IF inv.invoice_type = 'gutschrift' THEN
+    IF p_ziel = 'offen' THEN RETURN jsonb_build_object('ok', true, 'status', inv.status, 'gebucht', 0); END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'GUTSCHRIFT_KEINE_ZAHLUNG');
+  END IF;
+
+  IF p_ziel = 'bezahlt' THEN
+    g := faktura_gutschriften_summe(inv.invoice_number);
+    SELECT * INTO f FROM faktura_offen_berechne(inv.gross_amount, inv.paid_amount, inv.status, g);
+    IF f.offen > 0.01 THEN
+      erg := faktura_zahlung_buchen(p_invoice_id, f.offen, CURRENT_DATE, 'Als bezahlt markiert' || COALESCE(': ' || p_grund, ''), NULL, 'manuell_bezahlt');
+      IF NOT COALESCE((erg ->> 'ok')::boolean, false) THEN RETURN erg; END IF;
+      INSERT INTO abrechnung_historie (aktion, invoice_id, invoice_number, project_id, user_id, grund, details)
+      VALUES ('zahlung_geaendert', inv.id, inv.invoice_number, inv.project_id, p_user, COALESCE(p_grund, 'Manuell als bezahlt markiert'),
+              jsonb_build_object('status', jsonb_build_object('von', inv.status, 'auf', 'bezahlt'),
+                                 'bezahlt', jsonb_build_object('von', inv.paid_amount, 'auf', (erg ->> 'paid_amount')::numeric), 'gebucht', f.offen, 'gutschrift', f.gutschrift));
+      RETURN jsonb_build_object('ok', true, 'status', 'bezahlt', 'gebucht', f.offen, 'paid_amount', (erg ->> 'paid_amount')::numeric);
+    END IF;
+    st_neu := CASE WHEN inv.paid_amount > 0 THEN 'bezahlt' ELSE inv.status END;
+    IF st_neu <> inv.status THEN
+      UPDATE invoices SET status = st_neu, updated_at = now() WHERE id = inv.id;
+      INSERT INTO abrechnung_historie (aktion, invoice_id, invoice_number, project_id, user_id, grund, details)
+      VALUES ('status_geaendert', inv.id, inv.invoice_number, inv.project_id, p_user, COALESCE(p_grund, 'Manuell als bezahlt markiert (nichts mehr offen)'),
+              jsonb_build_object('status', jsonb_build_object('von', inv.status, 'auf', st_neu)));
+    END IF;
+    RETURN jsonb_build_object('ok', true, 'status', st_neu, 'gebucht', 0, 'ausgeglichen', inv.paid_amount <= 0);
+  END IF;
+
+  -- p_ziel = 'offen'
+  SELECT count(*) INTO regulaer FROM invoice_payments WHERE invoice_id = inv.id AND quelle IS DISTINCT FROM 'manuell_bezahlt';
+  SELECT COALESCE(SUM(amount), 0) INTO manuell FROM invoice_payments WHERE invoice_id = inv.id AND quelle = 'manuell_bezahlt';
+  IF regulaer > 0 THEN                                                       -- reguläre Zahlungen werden NIE gelöscht oder verändert
+    INSERT INTO abrechnung_historie (aktion, invoice_id, invoice_number, project_id, user_id, grund, details)
+    VALUES ('status_geaendert', inv.id, inv.invoice_number, inv.project_id, p_user, 'Zurücksetzen auf offen abgelehnt',
+            jsonb_build_object('abgelehnt', 'ZAHLUNGEN_VORHANDEN', 'regulaere_zahlungen', regulaer, 'bezahlt', inv.paid_amount));
+    RETURN jsonb_build_object('ok', false, 'code', 'ZAHLUNGEN_VORHANDEN');
+  END IF;
+  IF abs(COALESCE(inv.paid_amount, 0) - manuell) > 0.01 THEN                 -- bezahlter Betrag nicht durch manuelle Zahlungszeilen erklärt: nichts verlieren
+    INSERT INTO abrechnung_historie (aktion, invoice_id, invoice_number, project_id, user_id, grund, details)
+    VALUES ('status_geaendert', inv.id, inv.invoice_number, inv.project_id, p_user, 'Zurücksetzen auf offen abgelehnt',
+            jsonb_build_object('abgelehnt', 'ZAHLUNG_ABWEICHUNG', 'bezahlt', inv.paid_amount, 'summe_zahlungszeilen', manuell));
+    RETURN jsonb_build_object('ok', false, 'code', 'ZAHLUNG_ABWEICHUNG', 'paid_amount', inv.paid_amount, 'summe_zahlungen', manuell);
+  END IF;
+  IF inv.status = 'offen' AND COALESCE(inv.paid_amount, 0) = 0 AND manuell = 0 THEN RETURN jsonb_build_object('ok', true, 'status', 'offen', 'gebucht', 0); END IF;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', id, 'amount', amount, 'payment_date', payment_date)), '[]'::jsonb) INTO entfernt
+    FROM invoice_payments WHERE invoice_id = inv.id AND quelle = 'manuell_bezahlt';
+  DELETE FROM invoice_payments WHERE invoice_id = inv.id AND quelle = 'manuell_bezahlt';
+  UPDATE invoices SET paid_amount = 0, status = 'offen', updated_at = now() WHERE id = inv.id;
+  INSERT INTO abrechnung_historie (aktion, invoice_id, invoice_number, project_id, user_id, grund, details)
+  VALUES ('status_geaendert', inv.id, inv.invoice_number, inv.project_id, p_user, COALESCE(p_grund, 'Manuell auf offen gesetzt'),
+          jsonb_build_object('status', jsonb_build_object('von', inv.status, 'auf', 'offen'),
+                             'bezahlt', jsonb_build_object('von', inv.paid_amount, 'auf', 0), 'zurueckgenommen', manuell, 'zahlungen', entfernt));
+  RETURN jsonb_build_object('ok', true, 'status', 'offen', 'zurueckgenommen', manuell);
+END; $$;
+
+--
+-- Name: faktura_zahlung_buchen(uuid, numeric, date, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_zahlung_buchen(p_invoice_id uuid, p_amount numeric, p_payment_date date, p_note text, p_request_key text, p_quelle text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  inv invoices%ROWTYPE; alt invoice_payments%ROWTYPE; f record; neu_paid numeric; voll boolean; g numeric;
+BEGIN
+  IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'BETRAG_UNGUELTIG'); END IF;
+  SELECT * INTO inv FROM invoices WHERE id = p_invoice_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NICHT_GEFUNDEN'); END IF;
+
+  IF p_request_key IS NOT NULL THEN
+    SELECT * INTO alt FROM invoice_payments WHERE request_key = p_request_key;
+    IF FOUND THEN
+      IF alt.invoice_id <> p_invoice_id OR alt.amount <> round(p_amount, 2) OR (p_payment_date IS NOT NULL AND alt.payment_date <> p_payment_date) THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'KEY_KONFLIKT');          -- derselbe Schlüssel, andere Nutzdaten
+      END IF;
+      RETURN jsonb_build_object('ok', true, 'wiederholt', true, 'paid_amount', inv.paid_amount, 'vollstaendig_bezahlt', inv.status = 'bezahlt');
+    END IF;
+  END IF;
+
+  IF inv.status = 'storniert' THEN RETURN jsonb_build_object('ok', false, 'code', 'ZAHLUNG_AUF_STORNIERT'); END IF;
+
+  g := faktura_gutschriften_summe(inv.invoice_number);
+  SELECT * INTO f FROM faktura_offen_berechne(inv.gross_amount, inv.paid_amount, inv.status, g);
+  IF p_amount - f.offen > 0.01 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UEBER_OFFEN', 'offen', f.offen, 'gutschrift', f.gutschrift);
+  END IF;
+
+  neu_paid := round(inv.paid_amount + p_amount, 2);
+  voll := f.offen - p_amount <= 0.01;
+  INSERT INTO invoice_payments (invoice_id, amount, payment_date, note, request_key, quelle)
+  VALUES (p_invoice_id, p_amount, COALESCE(p_payment_date, CURRENT_DATE), p_note, p_request_key, p_quelle);
+  UPDATE invoices SET paid_amount = neu_paid,
+                      status = CASE WHEN voll THEN 'bezahlt' WHEN status = 'bezahlt' THEN 'offen' ELSE status END,
+                      updated_at = now()
+   WHERE id = p_invoice_id;
+  RETURN jsonb_build_object('ok', true, 'paid_amount', neu_paid, 'vollstaendig_bezahlt', voll);
+END; $$;
+
+--
+-- Name: faktura_zahlung_loeschen(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.faktura_zahlung_loeschen(p_payment_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  pay invoice_payments%ROWTYPE; inv invoices%ROWTYPE; f record; neu_paid numeric; neuer_status text; g numeric;
+BEGIN
+  SELECT * INTO pay FROM invoice_payments WHERE id = p_payment_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NICHT_GEFUNDEN'); END IF;
+  SELECT * INTO inv FROM invoices WHERE id = pay.invoice_id FOR UPDATE;
+  SELECT * INTO pay FROM invoice_payments WHERE id = p_payment_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NICHT_GEFUNDEN'); END IF;
+  DELETE FROM invoice_payments WHERE id = p_payment_id;
+  IF NOT FOUND OR inv.id IS NULL THEN RETURN jsonb_build_object('ok', true); END IF;
+
+  neu_paid := GREATEST(0, round(inv.paid_amount - pay.amount, 2));
+  neuer_status := inv.status;
+  IF inv.status <> 'storniert' THEN
+    g := faktura_gutschriften_summe(inv.invoice_number);
+    SELECT * INTO f FROM faktura_offen_berechne(inv.gross_amount, neu_paid, CASE WHEN inv.status = 'bezahlt' THEN 'offen' ELSE inv.status END, g);
+    neuer_status := CASE WHEN neu_paid > 0 AND f.offen <= 0.01 THEN 'bezahlt' WHEN inv.status = 'bezahlt' THEN 'offen' ELSE inv.status END;
+  END IF;
+  UPDATE invoices SET paid_amount = neu_paid, status = neuer_status, updated_at = now() WHERE id = inv.id;
+  RETURN jsonb_build_object('ok', true, 'paid_amount', neu_paid, 'status', neuer_status);
+END; $$;
+
+--
+-- Name: invoice_archive_unveraenderbar(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.invoice_archive_unveraenderbar() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'invoice_archive ist unveraenderbar (GoBD): % nicht erlaubt', TG_OP; END; $$;
+
+--
+-- Name: katalog_artikel_schutz(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.katalog_artikel_schutz() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_rolle text;
+begin
+  if tg_op = 'INSERT' then
+    if new.freigabestatus <> 'nicht_freigegeben' then
+      raise exception 'Neue Katalogartikel müssen als nicht freigegeben angelegt werden.';
+    end if;
+    return new;
+  end if;
+
+  -- Originalwerte sind unveränderlich
+  if new.hersteller_id is distinct from old.hersteller_id
+     or new.system_id is distinct from old.system_id
+     or new.dokument_id is distinct from old.dokument_id
+     or new.artikelnummer_original is distinct from old.artikelnummer_original
+     or new.attribute_roh is distinct from old.attribute_roh then
+    raise exception 'Hersteller, System, Dokument, Original-Artikelnummer und Rohwerte sind unveränderlich.';
+  end if;
+
+  -- Freigabe: nur Admin, nur nach Prüfung, nur mit geklärter Gewichtsart
+  if new.freigabestatus = 'freigegeben' and old.freigabestatus is distinct from 'freigegeben' then
+    select role into v_rolle from public.profiles where id = new.freigegeben_von;
+    if v_rolle is distinct from 'admin' then
+      raise exception 'Gewichte dürfen nur von einem Admin freigegeben werden.';
+    end if;
+    if new.pruefstatus <> 'geprueft' then
+      raise exception 'Freigabe nur für geprüfte Artikel.';
+    end if;
+    if new.gewicht_referenz_kg is not null and new.gewichtsart = 'herstellerangabe_unklar' then
+      raise exception 'Bitte zuerst die Gewichtsart klären (ca., nenn).';
+    end if;
+    new.freigegeben_am := now();
+  end if;
+
+  -- Wird ein freigegebenes Gewicht (oder seine Art) geändert, fällt die Freigabe weg
+  if old.freigabestatus = 'freigegeben' and new.freigabestatus = 'freigegeben'
+     and (new.gewicht_referenz_kg is distinct from old.gewicht_referenz_kg or new.gewichtsart is distinct from old.gewichtsart) then
+    new.freigabestatus := 'nicht_freigegeben';
+    new.freigegeben_von := null;
+    new.freigegeben_am := null;
+    new.pruefstatus := 'ungeprueft';
+  end if;
+
+  new.updated_at := now();
+  return new;
+end $$;
+
+--
+-- Name: katalog_artikel_verlauf(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.katalog_artikel_verlauf() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_aktion text;
+begin
+  if tg_op = 'INSERT' then
+    insert into public.katalog_artikel_historie (artikel_id, geaendert_von, aktion, vorher, nachher)
+    values (new.id, coalesce(auth.uid(), new.created_by), 'angelegt', null, to_jsonb(new));
+    return new;
+  end if;
+  v_aktion := case
+    when new.freigabestatus = 'freigegeben' and old.freigabestatus <> 'freigegeben' then 'freigegeben'
+    when new.freigabestatus <> 'freigegeben' and old.freigabestatus = 'freigegeben' then 'freigabe_entzogen'
+    else 'geaendert' end;
+  if to_jsonb(new) - 'updated_at' is distinct from to_jsonb(old) - 'updated_at' then
+    insert into public.katalog_artikel_historie (artikel_id, geaendert_von, aktion, vorher, nachher)
+    values (new.id, coalesce(auth.uid(), new.freigegeben_von), v_aktion, to_jsonb(old), to_jsonb(new));
+  end if;
+  return new;
+end $$;
+
+--
 -- Name: ki_jobs_cleanup(integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -229,6 +1057,148 @@ begin
   get diagnostics geloescht = row_count;
   return geloescht;
 end $$;
+
+--
+-- Name: lager_gleiche_artikel_ab(uuid, integer, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.lager_gleiche_artikel_ab(p_inventory uuid, p_ziel integer, p_hinweis text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_ziel integer := greatest(coalesce(p_ziel, 0), 0);
+  v_ist integer;
+  v_rest integer;
+  v_haupt uuid;
+  v_pos jsonb := '[]'::jsonb;
+  r record;
+  v_nimm integer;
+begin
+  select coalesce(sum(b.menge), 0) into v_ist from public.bestand b join public.lagerorte l on l.id = b.lagerort_id
+   where b.inventory_id = p_inventory and b.zustand = 'frei' and l.typ in ('standort', 'lagerbereich', 'lagerplatz');
+  if v_ziel = v_ist then return; end if;
+
+  if v_ziel > v_ist then
+    select id into v_haupt from public.lagerorte where schluessel = 'HAUPTLAGER';
+    perform public.buche_beleg('IP', jsonb_build_array(jsonb_build_object('inventory_id', p_inventory, 'menge', v_ziel - v_ist, 'nach_lagerort', v_haupt, 'nach_zustand', 'frei')),
+                               null, null, 'Altweg: ' || p_hinweis);
+  else
+    v_rest := v_ist - v_ziel;
+    for r in select b.lagerort_id, b.menge from public.bestand b join public.lagerorte l on l.id = b.lagerort_id
+              where b.inventory_id = p_inventory and b.zustand = 'frei' and b.menge > 0 and l.typ in ('standort', 'lagerbereich', 'lagerplatz')
+              order by b.menge desc, b.lagerort_id loop
+      exit when v_rest <= 0;
+      v_nimm := least(v_rest, r.menge);
+      v_pos := v_pos || jsonb_build_object('inventory_id', p_inventory, 'menge', v_nimm, 'von_lagerort', r.lagerort_id, 'von_zustand', 'frei');
+      v_rest := v_rest - v_nimm;
+    end loop;
+    perform public.buche_beleg('IM', v_pos, null, null, 'Altweg: ' || p_hinweis);
+  end if;
+end $$;
+
+--
+-- Name: lager_gleiche_baustelle_ab(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.lager_gleiche_baustelle_ab(p_inventory uuid, p_project uuid, p_hinweis text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_frei integer;
+  v_res integer;
+  v_ort uuid;
+  v_zustand text;
+  v_ist integer;
+  v_ziel integer;
+begin
+  if p_inventory is null or p_project is null then return; end if;
+  select greatest(coalesce(sum(quantity), 0), 0), greatest(coalesce(sum(reserved_quantity), 0), 0) into v_frei, v_res
+    from public.site_stock where inventory_id = p_inventory and project_id = p_project;
+  select id into v_ort from public.lagerorte where typ = 'baustelle' and project_id = p_project;
+  if v_ort is null then
+    if v_frei = 0 and v_res = 0 then return; end if;
+    if not exists (select 1 from public.projects where id = p_project) then return; end if;
+    v_ort := public.lagerort_fuer_projekt(p_project);
+  end if;
+  foreach v_zustand in array array['frei', 'reserviert'] loop
+    v_ziel := case when v_zustand = 'frei' then v_frei else v_res end;
+    select coalesce(menge, 0) into v_ist from public.bestand where inventory_id = p_inventory and lagerort_id = v_ort and zustand = v_zustand;
+    v_ist := coalesce(v_ist, 0);
+    if v_ziel > v_ist then
+      perform public.buche_beleg('IP', jsonb_build_array(jsonb_build_object('inventory_id', p_inventory, 'menge', v_ziel - v_ist, 'nach_lagerort', v_ort, 'nach_zustand', v_zustand)),
+                                 null, p_project, 'Altweg: ' || p_hinweis);
+    elsif v_ziel < v_ist then
+      perform public.buche_beleg('IM', jsonb_build_array(jsonb_build_object('inventory_id', p_inventory, 'menge', v_ist - v_ziel, 'von_lagerort', v_ort, 'von_zustand', v_zustand)),
+                                 null, p_project, 'Altweg: ' || p_hinweis);
+    end if;
+  end loop;
+end $$;
+
+--
+-- Name: lagerort_fuer_projekt(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.lagerort_fuer_projekt(p_project uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_id uuid;
+  v_name text;
+begin
+  select id into v_id from public.lagerorte where typ = 'baustelle' and project_id = p_project;
+  if v_id is not null then return v_id; end if;
+  select coalesce(name, p_project::text) into v_name from public.projects where id = p_project;
+  if not found then raise exception 'Projekt % nicht gefunden.', p_project; end if;
+  insert into public.lagerorte (schluessel, name, typ, project_id)
+  values ('BST-' || p_project::text, 'Baustelle ' || v_name, 'baustelle', p_project)
+  on conflict do nothing;
+  select id into v_id from public.lagerorte where typ = 'baustelle' and project_id = p_project;
+  return v_id;
+end $$;
+
+--
+-- Name: material_sales_schutz(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.material_sales_schutz() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  if tg_op = 'DELETE' then
+    if old.status <> 'entwurf' then raise exception 'Ein abgerechneter Materialverkauf kann nicht gelöscht werden.'; end if;
+    return old;
+  end if;
+  if old.status = 'abgerechnet' and (
+       new.positions is distinct from old.positions or new.customer_name is distinct from old.customer_name or new.customer_id is distinct from old.customer_id
+       or new.netto is distinct from old.netto or new.brutto is distinct from old.brutto or new.tax_rate is distinct from old.tax_rate
+       or new.lagerort_id is distinct from old.lagerort_id or new.verkaufsdatum is distinct from old.verkaufsdatum) then
+    raise exception 'Ein abgerechneter Materialverkauf kann nicht mehr geändert werden.';
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+
+--
+-- Name: nachtraege_setzen(uuid, integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.nachtraege_setzen(p_project uuid, p_erwartet integer, p_neu jsonb) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+declare
+  n integer;
+begin
+  update public.projects
+     set data = jsonb_set(coalesce(data, '{}'::jsonb), '{nachtraege}', coalesce(p_neu, '[]'::jsonb), true),
+         nachtraege_version = nachtraege_version + 1
+   where id = p_project and nachtraege_version = p_erwartet;
+  get diagnostics n = row_count;
+  return n = 1;
+end;
+$$;
 
 --
 -- Name: next_delivery_note_number(); Type: FUNCTION; Schema: public; Owner: -
@@ -273,6 +1243,92 @@ END;
 $$;
 
 --
+-- Name: rechnung_anlegen_zugeordnet(text, text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.rechnung_anlegen_zugeordnet(p_art text, p_za_id text, p_token text, p_params jsonb) RETURNS public.invoices
+    LANGUAGE plpgsql
+    AS $$
+declare
+  v_row invoices; v_projekt uuid; v_erg text;
+begin
+  v_projekt := (p_params ->> 'p_project_id')::uuid;
+  if v_projekt is null or p_art not in ('aufmass', 'vorhaltung') then raise exception 'zuordnung_ungueltig'; end if;
+
+  v_row := public.create_invoice(
+    p_prefix := p_params ->> 'p_prefix',
+    p_project_id := v_projekt,
+    p_customer_id := nullif(p_params ->> 'p_customer_id', '')::uuid,
+    p_customer_name := p_params ->> 'p_customer_name',
+    p_customer_address := p_params ->> 'p_customer_address',
+    p_positions := p_params -> 'p_positions',
+    p_net_amount := (p_params ->> 'p_net_amount')::numeric,
+    p_tax_rate := (p_params ->> 'p_tax_rate')::numeric,
+    p_tax_amount := (p_params ->> 'p_tax_amount')::numeric,
+    p_gross_amount := (p_params ->> 'p_gross_amount')::numeric,
+    p_invoice_date := (p_params ->> 'p_invoice_date')::date,
+    p_due_date := (p_params ->> 'p_due_date')::date,
+    p_notes := p_params ->> 'p_notes',
+    p_company_snapshot := nullif(p_params -> 'p_company_snapshot', 'null'::jsonb),
+    p_invoice_type := p_params ->> 'p_invoice_type',
+    p_reference_invoice_number := p_params ->> 'p_reference_invoice_number'
+  );
+
+  if p_art = 'aufmass' then
+    v_erg := public.aufmass_zuordnen(v_projekt, p_za_id, 'abschliessen', null, p_token, v_row.id::text, v_row.invoice_number, null, to_char(current_date, 'YYYY-MM-DD'));
+  else
+    v_erg := public.vorhaltung_zuordnen(v_projekt, 'abschliessen', null, null, p_token, v_row.id::text, v_row.invoice_number, null);
+  end if;
+  if v_erg <> 'ok' then raise exception 'zuordnung_fehlgeschlagen:%', v_erg; end if;
+  return v_row;
+end;
+$$;
+
+--
+-- Name: storniere_beleg(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.storniere_beleg(p_beleg uuid, p_user uuid DEFAULT NULL::uuid, p_grund text DEFAULT NULL::text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_orig public.materialbelege%rowtype;
+  v_pos jsonb;
+begin
+  select * into v_orig from public.materialbelege where id = p_beleg;
+  if not found then raise exception 'Beleg nicht gefunden.'; end if;
+  if v_orig.storno_von is not null then raise exception 'Ein Storno-Beleg kann nicht storniert werden.'; end if;
+  if exists (select 1 from public.materialbelege where storno_von = p_beleg) then raise exception 'Beleg % ist bereits storniert.', v_orig.belegnummer; end if;
+  select jsonb_agg(jsonb_build_object('inventory_id', inventory_id, 'menge', menge,
+           'von_lagerort', nach_lagerort, 'von_zustand', nach_zustand, 'nach_lagerort', von_lagerort, 'nach_zustand', von_zustand))
+    into v_pos from public.materialbeleg_positionen where beleg_id = p_beleg;
+  return public.buche_beleg('ST', v_pos, p_user, v_orig.project_id, coalesce(p_grund, 'Storno von ' || v_orig.belegnummer), v_orig.referenz_typ, v_orig.referenz_id, p_beleg);
+end $$;
+
+--
+-- Name: storniere_lager(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.storniere_lager(p_beleg uuid, p_user uuid DEFAULT NULL::uuid, p_grund text DEFAULT NULL::text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_orig public.materialbelege%rowtype;
+  v_pos jsonb;
+begin
+  select * into v_orig from public.materialbelege where id = p_beleg;
+  if not found then raise exception 'Beleg nicht gefunden.'; end if;
+  if v_orig.storno_von is not null then raise exception 'Ein Storno-Beleg kann nicht storniert werden.'; end if;
+  if exists (select 1 from public.materialbelege where storno_von = p_beleg) then raise exception 'Beleg % ist bereits storniert.', v_orig.belegnummer; end if;
+  select jsonb_agg(jsonb_build_object('inventory_id', inventory_id, 'menge', menge,
+           'von_lagerort', nach_lagerort, 'von_zustand', nach_zustand, 'nach_lagerort', von_lagerort, 'nach_zustand', von_zustand))
+    into v_pos from public.materialbeleg_positionen where beleg_id = p_beleg;
+  return public.buche_lager('ST', v_pos, p_user, v_orig.project_id, coalesce(p_grund, 'Storno von ' || v_orig.belegnummer), v_orig.referenz_typ, v_orig.referenz_id, p_beleg);
+end $$;
+
+--
 -- Name: touch_subscriptions_updated_at(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -282,6 +1338,47 @@ CREATE FUNCTION public.touch_subscriptions_updated_at() RETURNS trigger
 begin
   new.updated_at = now();
   return new;
+end $$;
+
+--
+-- Name: trg_inventory_spiegeln(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.trg_inventory_spiegeln() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if current_setting('lager.sync', true) = '1' then return null; end if;
+  begin
+    perform public.lager_gleiche_artikel_ab(new.id, new.quantity, 'inventory.quantity geändert');
+  exception when others then
+    raise warning 'Lager-Spiegelung (inventory %) fehlgeschlagen: %', new.id, sqlerrm;
+  end;
+  return null;
+end $$;
+
+--
+-- Name: trg_site_stock_spiegeln(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.trg_site_stock_spiegeln() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if current_setting('lager.sync', true) = '1' then return null; end if;
+  begin
+    if tg_op in ('UPDATE', 'DELETE') then
+      perform public.lager_gleiche_baustelle_ab(old.inventory_id, old.project_id, 'site_stock geändert');
+    end if;
+    if tg_op in ('INSERT', 'UPDATE') and (tg_op = 'INSERT' or new.inventory_id is distinct from old.inventory_id or new.project_id is distinct from old.project_id) then
+      perform public.lager_gleiche_baustelle_ab(new.inventory_id, new.project_id, 'site_stock geändert');
+    end if;
+  exception when others then
+    raise warning 'Lager-Spiegelung (site_stock) fehlgeschlagen: %', sqlerrm;
+  end;
+  return null;
 end $$;
 
 --
@@ -298,6 +1395,115 @@ END;
 $$;
 
 --
+-- Name: vorhaltung_zuordnen(uuid, text, jsonb, text, text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.vorhaltung_zuordnen(p_project uuid, p_aktion text, p_periode jsonb DEFAULT NULL::jsonb, p_erwartet_bis text DEFAULT NULL::text, p_token text DEFAULT NULL::text, p_invoice_id text DEFAULT NULL::text, p_invoice_number text DEFAULT NULL::text, p_neu_invoice_id text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql
+    AS $_$
+declare
+  d jsonb; arr jsonb; neu jsonb := '[]'::jsonb; e jsonb; gefunden boolean := false; maxbis text := null; n integer; ziel text;
+begin
+  select data into d from public.projects where id = p_project for update;
+  if not found then return 'projekt_fehlt'; end if;
+  arr := coalesce(d -> 'vorhaltePerioden', '[]'::jsonb);
+  if jsonb_typeof(arr) <> 'array' then arr := '[]'::jsonb; end if;
+
+  for e in select * from jsonb_array_elements(arr) loop
+    if e ? 'reserviertAm' and not (e ? 'rechnungId') and (e ->> 'reserviertAm')::timestamptz < now() - interval '15 minutes' then
+      continue;
+    end if;
+    neu := neu || jsonb_build_array(e);
+  end loop;
+  arr := neu; neu := '[]'::jsonb;
+
+  if p_aktion in ('abschliessen', 'ersetzen') then
+    ziel := case when p_aktion = 'abschliessen' then p_invoice_id else p_neu_invoice_id end;
+    if ziel is null or not exists (select 1 from public.invoices where id::text = ziel and project_id = p_project) then return 'rechnung_ungueltig'; end if;
+    if exists (select 1 from jsonb_array_elements(arr) x where x ->> 'rechnungId' = ziel)
+       or exists (select 1 from jsonb_array_elements(coalesce(d -> 'zwischenaufmasse', '[]'::jsonb)) x where x ->> 'rechnungId' = ziel) then
+      return 'rechnung_doppelt';
+    end if;
+  end if;
+
+  if p_aktion = 'reservieren' then
+    if p_periode is null or p_token is null
+       or coalesce(p_periode ->> 'von', '') !~ '^\d{4}-\d{2}-\d{2}$' or coalesce(p_periode ->> 'bis', '') !~ '^\d{4}-\d{2}-\d{2}$'
+       or (p_periode ->> 'von') >= (p_periode ->> 'bis')
+       or coalesce((p_periode ->> 'intervalle')::numeric, 0) < 1 or coalesce((p_periode ->> 'netto')::numeric, -1) < 0 then
+      return 'ungueltig';
+    end if;
+    for e in select * from jsonb_array_elements(arr) loop
+      if (e ->> 'von') < (p_periode ->> 'bis') and (e ->> 'bis') > (p_periode ->> 'von') then
+        return case when e ? 'rechnungId' then 'ueberschneidung' else 'reserviert' end;
+      end if;
+      if maxbis is null or (e ->> 'bis') > maxbis then maxbis := e ->> 'bis'; end if;
+    end loop;
+    if maxbis is distinct from p_erwartet_bis then return 'geaendert'; end if;
+    arr := arr || jsonb_build_array(p_periode || jsonb_build_object('id', p_token, 'reserviertAm', to_jsonb(now()), 'erstelltAm', to_jsonb(now())));
+  elsif p_aktion = 'abschliessen' then
+    for e in select * from jsonb_array_elements(arr) loop
+      if e ->> 'id' = p_token and e ? 'reserviertAm' and not (e ? 'rechnungId') then
+        gefunden := true;
+        e := (e - 'reserviertAm') || jsonb_build_object('rechnungId', p_invoice_id, 'rechnungNr', coalesce(p_invoice_number, ''));
+      end if;
+      neu := neu || jsonb_build_array(e);
+    end loop;
+    if not gefunden then return 'keine_reservierung'; end if;
+    arr := neu;
+  elsif p_aktion = 'freigeben' then
+    for e in select * from jsonb_array_elements(arr) loop
+      if e ->> 'id' = p_token and e ? 'reserviertAm' and not (e ? 'rechnungId') then gefunden := true; continue; end if;
+      neu := neu || jsonb_build_array(e);
+    end loop;
+    if not gefunden then return 'keine_reservierung'; end if;
+    arr := neu;
+  elsif p_aktion = 'freigeben_rechnung' then
+    for e in select * from jsonb_array_elements(arr) loop
+      if e ->> 'rechnungId' = p_invoice_id then gefunden := true; continue; end if;
+      neu := neu || jsonb_build_array(e);
+    end loop;
+    if not gefunden then return 'nicht_gefunden'; end if;
+    arr := neu;
+  elsif p_aktion = 'ersetzen' then
+    for e in select * from jsonb_array_elements(arr) loop
+      if e ->> 'rechnungId' = p_invoice_id then
+        gefunden := true;
+        e := e || jsonb_build_object('rechnungId', p_neu_invoice_id, 'rechnungNr', coalesce(p_invoice_number, ''));
+      end if;
+      neu := neu || jsonb_build_array(e);
+    end loop;
+    if not gefunden then return 'nicht_gefunden'; end if;
+    arr := neu;
+  else
+    return 'aktion_unbekannt';
+  end if;
+
+  update public.projects
+     set data = jsonb_set(d, '{vorhaltePerioden}', arr, true), aufmass_version = aufmass_version + 1
+   where id = p_project;
+  get diagnostics n = row_count;
+  return case when n = 1 then 'ok' else 'fehler' end;
+end;
+$_$;
+
+--
+-- Name: abrechnung_historie; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.abrechnung_historie (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    aktion text NOT NULL,
+    invoice_id uuid,
+    invoice_number text,
+    project_id uuid,
+    user_id uuid,
+    grund text,
+    details jsonb
+);
+
+--
 -- Name: abrechnung_m2; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -310,6 +1516,32 @@ CREATE TABLE public.abrechnung_m2 (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT abrechnung_m2_art_check CHECK ((art = ANY (ARRAY['grundpreis'::text, 'aufpreis'::text]))),
     CONSTRAINT abrechnung_m2_preis_m2_check CHECK (((preis_m2 >= (0)::numeric) AND (preis_m2 <= (10000)::numeric)))
+);
+
+--
+-- Name: abrechnungsposten; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.abrechnungsposten (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid NOT NULL,
+    bezug_invoice_id uuid,
+    kategorie text DEFAULT 'sonstiges'::text NOT NULL,
+    bezeichnung text NOT NULL,
+    menge numeric(12,3) DEFAULT 1 NOT NULL,
+    einheit text DEFAULT 'Stk.'::text NOT NULL,
+    einzelpreis numeric(12,2) DEFAULT 0 NOT NULL,
+    notiz text,
+    status text DEFAULT 'offen'::text NOT NULL,
+    abgerechnet_invoice_id uuid,
+    abgerechnet_invoice_number text,
+    abgerechnet_am date,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT abrechnungsposten_einzelpreis_check CHECK ((einzelpreis >= (0)::numeric)),
+    CONSTRAINT abrechnungsposten_kategorie_check CHECK ((kategorie = ANY (ARRAY['baulage'::text, 'zusatzleistung'::text, 'material'::text, 'standzeit'::text, 'sonstiges'::text]))),
+    CONSTRAINT abrechnungsposten_menge_check CHECK ((menge > (0)::numeric)),
+    CONSTRAINT abrechnungsposten_status_check CHECK ((status = ANY (ARRAY['offen'::text, 'abgerechnet'::text, 'verworfen'::text])))
 );
 
 --
@@ -330,6 +1562,57 @@ CREATE TABLE public.absences (
     created_by uuid,
     approved_by uuid,
     approved_at timestamp with time zone
+);
+
+--
+-- Name: anfrage_zugaenge; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.anfrage_zugaenge (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    token text NOT NULL,
+    customer_id uuid,
+    bezeichnung text,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_by uuid
+);
+
+--
+-- Name: aufgaben; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.aufgaben (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    titel text NOT NULL,
+    beschreibung text,
+    zugewiesen_an uuid,
+    faellig date,
+    bezug_art text DEFAULT 'allgemein'::text NOT NULL,
+    bezug_id uuid,
+    bezug_label text,
+    erledigt boolean DEFAULT false NOT NULL,
+    erledigt_am timestamp with time zone,
+    erledigt_von uuid,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    erinnerungen jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+--
+-- Name: bestand; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bestand (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    inventory_id uuid NOT NULL,
+    lagerort_id uuid NOT NULL,
+    zustand text NOT NULL,
+    menge integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT bestand_menge_check CHECK ((menge >= 0)),
+    CONSTRAINT bestand_zustand_check CHECK ((zustand = ANY (ARRAY['frei'::text, 'reserviert'::text, 'gesperrt'::text, 'in_pruefung'::text, 'defekt'::text, 'reparatur'::text])))
 );
 
 --
@@ -358,6 +1641,180 @@ ALTER TABLE public.besuche ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+--
+-- Name: betriebskalender; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.betriebskalender (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    art text NOT NULL,
+    bezeichnung text NOT NULL,
+    von date NOT NULL,
+    bis date NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT betriebskalender_art_check CHECK ((art = ANY (ARRAY['feiertag'::text, 'betriebsferien'::text]))),
+    CONSTRAINT betriebskalender_check CHECK ((bis >= von))
+);
+
+--
+-- Name: bewegungsarten; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bewegungsarten (
+    code text NOT NULL,
+    name text NOT NULL,
+    braucht_von boolean NOT NULL,
+    braucht_nach boolean NOT NULL,
+    lagerort_regel text DEFAULT 'egal'::text NOT NULL,
+    zustand_regel text DEFAULT 'egal'::text NOT NULL,
+    nur_intern boolean DEFAULT false NOT NULL,
+    sortierung integer DEFAULT 0 NOT NULL,
+    aktiv boolean DEFAULT true NOT NULL,
+    CONSTRAINT bewegungsarten_lagerort_regel_check CHECK ((lagerort_regel = ANY (ARRAY['egal'::text, 'gleich'::text, 'verschieden'::text]))),
+    CONSTRAINT bewegungsarten_zustand_regel_check CHECK ((zustand_regel = ANY (ARRAY['egal'::text, 'gleich'::text, 'verschieden'::text])))
+);
+
+--
+-- Name: buchhaltung_buchungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.buchhaltung_buchungen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    belegdatum date NOT NULL,
+    belegnummer text NOT NULL,
+    buchungstext text NOT NULL,
+    beleg_ref text,
+    storno_von uuid,
+    positionen jsonb NOT NULL,
+    CONSTRAINT buchhaltung_buchungen_belegnummer_check CHECK ((length(btrim(belegnummer)) > 0)),
+    CONSTRAINT buchhaltung_buchungen_buchungstext_check CHECK ((length(btrim(buchungstext)) > 0)),
+    CONSTRAINT buchhaltung_buchungen_positionen_check CHECK (((jsonb_typeof(positionen) = 'array'::text) AND (jsonb_array_length(positionen) >= 2)))
+);
+
+--
+-- Name: buchhaltung_konten; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.buchhaltung_konten (
+    nummer text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    name text NOT NULL,
+    art text NOT NULL,
+    aktiv boolean DEFAULT true NOT NULL,
+    CONSTRAINT buchhaltung_konten_art_check CHECK ((art = ANY (ARRAY['bestand'::text, 'aufwand'::text, 'ertrag'::text]))),
+    CONSTRAINT buchhaltung_konten_name_check CHECK ((length(btrim(name)) > 0)),
+    CONSTRAINT buchhaltung_konten_nummer_check CHECK ((nummer ~ '^[0-9]{3,8}$'::text))
+);
+
+--
+-- Name: cad_projekt_staende; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cad_projekt_staende (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cad_projekt_id uuid NOT NULL,
+    revision integer NOT NULL,
+    name text NOT NULL,
+    daten jsonb NOT NULL,
+    gespeichert_von uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: cad_projekt_verknuepfung_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cad_projekt_verknuepfung_log (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cad_projekt_id uuid NOT NULL,
+    alt_project_id uuid,
+    neu_project_id uuid,
+    geaendert_von uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: cad_projekte; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cad_projekte (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid,
+    name text NOT NULL,
+    daten jsonb NOT NULL,
+    revision integer DEFAULT 1 NOT NULL,
+    erstellt_von uuid,
+    geaendert_von uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    customer_id uuid,
+    projektnummer text NOT NULL,
+    status text DEFAULT 'entwurf'::text NOT NULL,
+    projektnummer_gesperrt_am timestamp with time zone,
+    CONSTRAINT cad_projekte_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 200))),
+    CONSTRAINT cad_projekte_revision_check CHECK ((revision >= 1)),
+    CONSTRAINT cad_projekte_status_check CHECK ((status = ANY (ARRAY['entwurf'::text, 'in_bearbeitung'::text, 'pruefung_erforderlich'::text, 'freigegeben'::text, 'abgeschlossen'::text, 'archiviert'::text])))
+);
+
+--
+-- Name: cad_projektnummer_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cad_projektnummer_log (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cad_projekt_id uuid NOT NULL,
+    alt text,
+    neu text,
+    geaendert_von uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    art text DEFAULT 'aenderung'::text NOT NULL,
+    grund text,
+    CONSTRAINT cad_projektnummer_log_art_check CHECK ((art = ANY (ARRAY['aenderung'::text, 'sperre'::text, 'korrektur'::text])))
+);
+
+--
+-- Name: cad_projektnummer_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.cad_projektnummer_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: cad_projektnummer_verwendung; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cad_projektnummer_verwendung (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cad_projekt_id uuid NOT NULL,
+    projektnummer text NOT NULL,
+    dokumenttyp text NOT NULL,
+    dokument_id text,
+    verwendet_von uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    ereignis text DEFAULT 'verwendung'::text NOT NULL,
+    bezug_id uuid,
+    fehler text,
+    CONSTRAINT cad_projektnummer_verwendung_dokumenttyp_check CHECK ((dokumenttyp = ANY (ARRAY['angebot'::text, 'angebot_link'::text, 'auftragsbestaetigung'::text, 'rechnung'::text, 'rechnung_pruefung'::text, 'mahnung'::text, 'auftragsstand_link'::text, 'sonstiges'::text]))),
+    CONSTRAINT cad_projektnummer_verwendung_ereignis_check CHECK ((ereignis = ANY (ARRAY['verwendung'::text, 'versand_fehlgeschlagen'::text])))
+);
+
+--
+-- Name: cockpit_zugriff; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cockpit_zugriff (
+    user_id uuid NOT NULL,
+    freigegeben_von uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 --
@@ -400,7 +1857,15 @@ CREATE TABLE public.company_settings (
     tour_letzter_start_min integer DEFAULT 900 NOT NULL,
     lv_firmenwerte jsonb,
     lv_standardpreise jsonb,
-    mahnung_erinnerung_tage integer
+    mahnung_erinnerung_tage integer,
+    ansprechpartner text,
+    calc_km_satz numeric(8,2),
+    benachrichtigung_chef_email text,
+    benachrichtigung_dispo_email text,
+    zahlungswarnung_aktiv boolean DEFAULT true NOT NULL,
+    zahlungswarnung_tage integer DEFAULT 3 NOT NULL,
+    dokument_layout jsonb,
+    CONSTRAINT company_settings_zahlungswarnung_tage_check CHECK (((zahlungswarnung_tage >= 0) AND (zahlungswarnung_tage <= 30)))
 );
 
 --
@@ -497,7 +1962,24 @@ CREATE TABLE public.customers (
     city text,
     notes text,
     is_active boolean DEFAULT true,
-    datev_konto text
+    datev_konto text,
+    alt_nummer text,
+    kundentyp text DEFAULT 'gewerblich'::text NOT NULL,
+    ust_id text,
+    leitweg_id text,
+    bauleister_nachweis_bis date,
+    preis_modus text DEFAULT 'standard'::text NOT NULL,
+    festpreis_m2 numeric(10,2),
+    festpreis_pauschale numeric(12,2),
+    fahrt_nach_km boolean DEFAULT false NOT NULL,
+    fahrt_satz_pro_km numeric(8,2),
+    land text,
+    kundenart text DEFAULT 'bau'::text NOT NULL,
+    kundennummer text,
+    CONSTRAINT customers_festpreis_positiv_check CHECK ((((festpreis_m2 IS NULL) OR (festpreis_m2 >= (0)::numeric)) AND ((festpreis_pauschale IS NULL) OR (festpreis_pauschale >= (0)::numeric)) AND ((fahrt_satz_pro_km IS NULL) OR (fahrt_satz_pro_km >= (0)::numeric)))),
+    CONSTRAINT customers_kundenart_check CHECK ((kundenart = ANY (ARRAY['bau'::text, 'material'::text, 'beides'::text]))),
+    CONSTRAINT customers_kundentyp_check CHECK ((kundentyp = ANY (ARRAY['gewerblich'::text, 'privat'::text]))),
+    CONSTRAINT customers_preis_modus_check CHECK ((preis_modus = ANY (ARRAY['standard'::text, 'festpreis_m2'::text, 'festpreis_pauschale'::text])))
 );
 
 --
@@ -559,6 +2041,129 @@ CREATE TABLE public.demo_ip_sperre (
 COMMENT ON TABLE public.demo_ip_sperre IS 'Demo-Gate: pro Internet-Anschluss (IP) nur ein Demo-Login. first_login_at nur zur Nachvollziehbarkeit.';
 
 --
+-- Name: dispo_aenderungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dispo_aenderungen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    einsatz_id uuid,
+    project_id uuid,
+    aktion text NOT NULL,
+    alt jsonb,
+    neu jsonb,
+    grund text,
+    user_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: dispo_aufgaben; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dispo_aufgaben (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid,
+    einsatz_id uuid,
+    art text DEFAULT 'meldung'::text NOT NULL,
+    text text NOT NULL,
+    status text DEFAULT 'offen'::text NOT NULL,
+    gemeldet_von uuid,
+    erledigt_von uuid,
+    erledigt_am timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT dispo_aufgaben_art_check CHECK ((art = ANY (ARRAY['meldung'::text, 'hindernis'::text, 'nachbestellung'::text, 'umplanung'::text, 'sonstiges'::text]))),
+    CONSTRAINT dispo_aufgaben_status_check CHECK ((status = ANY (ARRAY['offen'::text, 'in_arbeit'::text, 'erledigt'::text])))
+);
+
+--
+-- Name: dispo_ausnahmen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dispo_ausnahmen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    einsatz_id uuid,
+    regel text NOT NULL,
+    begruendung text NOT NULL,
+    user_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: dispo_einsaetze; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dispo_einsaetze (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid NOT NULL,
+    art text DEFAULT 'aufbau'::text NOT NULL,
+    datum date NOT NULL,
+    start_zeit time without time zone,
+    ende_zeit time without time zone,
+    status text DEFAULT 'geplant'::text NOT NULL,
+    tour_id uuid,
+    kolonne_id uuid,
+    hindernis text,
+    notiz text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT dispo_einsaetze_art_check CHECK ((art = ANY (ARRAY['aufbau'::text, 'abbau'::text, 'umbau'::text, 'lieferung'::text, 'abholung'::text, 'service'::text, 'aufmass'::text, 'sonstiges'::text]))),
+    CONSTRAINT dispo_einsaetze_status_check CHECK ((status = ANY (ARRAY['geplant'::text, 'bestaetigt'::text, 'unterwegs'::text, 'vor_ort'::text, 'erledigt'::text, 'verschoben'::text, 'abgesagt'::text])))
+);
+
+--
+-- Name: dispo_einsatz_ressourcen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dispo_einsatz_ressourcen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    einsatz_id uuid NOT NULL,
+    typ text NOT NULL,
+    employee_id uuid,
+    vehicle_id uuid,
+    geraet text,
+    rolle text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT dispo_einsatz_ressourcen_typ_check CHECK ((typ = ANY (ARRAY['mitarbeiter'::text, 'fahrzeug'::text, 'geraet'::text]))),
+    CONSTRAINT dispo_ressource_passt CHECK ((((typ = 'mitarbeiter'::text) AND (employee_id IS NOT NULL)) OR ((typ = 'fahrzeug'::text) AND (vehicle_id IS NOT NULL)) OR ((typ = 'geraet'::text) AND (geraet IS NOT NULL))))
+);
+
+--
+-- Name: dispo_materialbewegungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dispo_materialbewegungen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    einsatz_id uuid NOT NULL,
+    inventory_id uuid NOT NULL,
+    menge integer NOT NULL,
+    richtung text NOT NULL,
+    status text DEFAULT 'geplant'::text NOT NULL,
+    bestaetigt_am timestamp with time zone,
+    bestaetigt_von uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT dispo_materialbewegungen_menge_check CHECK ((menge > 0)),
+    CONSTRAINT dispo_materialbewegungen_richtung_check CHECK ((richtung = ANY (ARRAY['zur_baustelle'::text, 'von_baustelle'::text, 'umlagerung'::text]))),
+    CONSTRAINT dispo_materialbewegungen_status_check CHECK ((status = ANY (ARRAY['geplant'::text, 'verladen'::text, 'unterwegs'::text, 'geliefert'::text, 'zurueck_bestaetigt'::text, 'storniert'::text])))
+);
+
+--
+-- Name: dispo_sperren; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dispo_sperren (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    vehicle_id uuid,
+    geraet text,
+    von date NOT NULL,
+    bis date NOT NULL,
+    grund text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT dispo_sperre_zeitraum CHECK ((bis >= von)),
+    CONSTRAINT dispo_sperre_ziel CHECK (((vehicle_id IS NOT NULL) OR (geraet IS NOT NULL)))
+);
+
+--
 -- Name: drivers; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -574,6 +2179,45 @@ CREATE TABLE public.drivers (
     current_vehicle_id uuid,
     is_active boolean DEFAULT true,
     employee_id uuid
+);
+
+--
+-- Name: eingangsrechnungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.eingangsrechnungen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid NOT NULL,
+    lieferant text NOT NULL,
+    subcontractor_id uuid,
+    art text DEFAULT 'material'::text NOT NULL,
+    rechnungsnummer text,
+    rechnungsdatum date,
+    faellig_am date,
+    netto numeric(12,2) NOT NULL,
+    ust_satz numeric(5,2) DEFAULT 19 NOT NULL,
+    ust_betrag numeric(12,2) DEFAULT 0 NOT NULL,
+    brutto numeric(12,2) NOT NULL,
+    status text DEFAULT 'offen'::text NOT NULL,
+    bezahlt_am date,
+    notiz text,
+    storage_path text,
+    file_name text,
+    file_type text,
+    size_bytes bigint,
+    bestaetigt_am timestamp with time zone,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    iban text,
+    leistungsdatum date,
+    kundennummer text,
+    positionen jsonb,
+    CONSTRAINT eingangsrechnungen_art_check CHECK ((art = ANY (ARRAY['nachunternehmer'::text, 'material'::text, 'sonstiges'::text]))),
+    CONSTRAINT eingangsrechnungen_brutto_check CHECK ((brutto >= (0)::numeric)),
+    CONSTRAINT eingangsrechnungen_netto_check CHECK ((netto >= (0)::numeric)),
+    CONSTRAINT eingangsrechnungen_status_check CHECK ((status = ANY (ARRAY['offen'::text, 'bezahlt'::text]))),
+    CONSTRAINT eingangsrechnungen_ust_betrag_check CHECK ((ust_betrag >= (0)::numeric)),
+    CONSTRAINT eingangsrechnungen_ust_satz_check CHECK (((ust_satz >= (0)::numeric) AND (ust_satz <= (100)::numeric)))
 );
 
 --
@@ -642,6 +2286,103 @@ COMMENT ON COLUMN public.email_log.sent_by IS 'Nutzer, der die Mail ausgelöst h
 COMMENT ON COLUMN public.email_log.sent_from IS 'Absender-Adresse bzw. Weg (z. B. Resend oder eigenes Postfach).';
 
 --
+-- Name: employee_documents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_documents (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    employee_id uuid NOT NULL,
+    kategorie text NOT NULL,
+    bezeichnung text NOT NULL,
+    ausgestellt_am date,
+    gueltig_bis date,
+    file_path text,
+    file_name text,
+    notiz text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT employee_documents_kategorie_check CHECK ((kategorie = ANY (ARRAY['personalien'::text, 'lehrgang'::text, 'g_untersuchung'::text, 'fuehrerschein'::text, 'sonstiges'::text])))
+);
+
+--
+-- Name: employee_konditionen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_konditionen (
+    employee_id uuid NOT NULL,
+    kuendigungsfrist text,
+    probezeit_ende date,
+    notiz text,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: employee_personal; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_personal (
+    employee_id uuid NOT NULL,
+    geburtsname text,
+    geburtsdatum date,
+    geburtsort text,
+    staatsangehoerigkeit text,
+    strasse text,
+    plz text,
+    ort text,
+    telefon_privat text,
+    notfall_name text,
+    notfall_telefon text,
+    sv_nummer text,
+    steuer_id text,
+    steuerklasse smallint,
+    kinderfreibetraege numeric(3,1),
+    konfession text,
+    krankenkasse text,
+    iban text,
+    bic text,
+    eintrittsdatum date,
+    austrittsdatum date,
+    beschaeftigungsart text,
+    taetigkeit text,
+    notiz text,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    land text,
+    ausweisart text,
+    ausweis_gueltig_bis date,
+    reisepass_gueltig_bis date,
+    CONSTRAINT employee_personal_ausweisart_check CHECK ((ausweisart = ANY (ARRAY['personalausweis'::text, 'reisepass'::text, 'aufenthaltstitel'::text, 'duldung'::text]))),
+    CONSTRAINT employee_personal_beschaeftigungsart_check CHECK ((beschaeftigungsart = ANY (ARRAY['vollzeit'::text, 'teilzeit'::text, 'minijob'::text, 'aushilfe'::text, 'azubi'::text]))),
+    CONSTRAINT employee_personal_kinderfreibetraege_check CHECK ((kinderfreibetraege >= (0)::numeric)),
+    CONSTRAINT employee_personal_konfession_check CHECK ((konfession = ANY (ARRAY['keine'::text, 'ev'::text, 'rk'::text, 'sonstige'::text]))),
+    CONSTRAINT employee_personal_steuerklasse_check CHECK (((steuerklasse >= 1) AND (steuerklasse <= 6)))
+);
+
+--
+-- Name: employee_pfaendungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_pfaendungen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    employee_id uuid NOT NULL,
+    glaeubiger text NOT NULL,
+    aktenzeichen text,
+    rang integer DEFAULT 1 NOT NULL,
+    unterhaltspersonen integer DEFAULT 0 NOT NULL,
+    gueltig_ab date NOT NULL,
+    gueltig_bis date,
+    forderung_offen numeric(12,2),
+    notiz text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT employee_pfaendungen_check CHECK (((gueltig_bis IS NULL) OR (gueltig_bis >= gueltig_ab))),
+    CONSTRAINT employee_pfaendungen_forderung_offen_check CHECK (((forderung_offen IS NULL) OR (forderung_offen >= (0)::numeric))),
+    CONSTRAINT employee_pfaendungen_rang_check CHECK ((rang >= 1)),
+    CONSTRAINT employee_pfaendungen_unterhaltspersonen_check CHECK (((unterhaltspersonen >= 0) AND (unterhaltspersonen <= 5)))
+);
+
+--
 -- Name: employee_skills; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -653,6 +2394,56 @@ CREATE TABLE public.employee_skills (
     level text DEFAULT 'basic'::text,
     certified_until date,
     certificate_number text
+);
+
+--
+-- Name: employee_sonderzahlungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_sonderzahlungen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    employee_id uuid NOT NULL,
+    art text NOT NULL,
+    bezeichnung text,
+    betrag numeric(10,2),
+    monat text NOT NULL,
+    notiz text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    menge numeric(10,2),
+    satz numeric(8,4),
+    CONSTRAINT employee_sonderzahlungen_betrag_check CHECK (((betrag IS NULL) OR (betrag > (0)::numeric))),
+    CONSTRAINT employee_sonderzahlungen_monat_check CHECK ((monat ~ '^\d{4}-\d{2}$'::text))
+);
+
+--
+-- Name: employee_urlaubsanspruch; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_urlaubsanspruch (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    employee_id uuid NOT NULL,
+    tage_pro_jahr numeric(4,1) NOT NULL,
+    gueltig_ab date NOT NULL,
+    notiz text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT employee_urlaubsanspruch_tage_pro_jahr_check CHECK (((tage_pro_jahr > (0)::numeric) AND (tage_pro_jahr <= (90)::numeric)))
+);
+
+--
+-- Name: employee_wages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_wages (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    employee_id uuid NOT NULL,
+    stundenlohn numeric(8,2) NOT NULL,
+    gueltig_ab date NOT NULL,
+    notiz text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT employee_wages_stundenlohn_check CHECK (((stundenlohn > (0)::numeric) AND (stundenlohn <= (500)::numeric)))
 );
 
 --
@@ -681,7 +2472,9 @@ CREATE TABLE public.employees (
     updated_by uuid,
     user_id uuid,
     kolonne_id uuid,
-    fuehrerschein_klassen text[] DEFAULT '{}'::text[]
+    fuehrerschein_klassen text[] DEFAULT '{}'::text[],
+    zeitkonto_ab date,
+    befaehigte_person boolean DEFAULT false NOT NULL
 );
 
 --
@@ -689,6 +2482,256 @@ CREATE TABLE public.employees (
 --
 
 COMMENT ON COLUMN public.employees.fuehrerschein_klassen IS 'Führerschein-Klassen des Mitarbeiters, z.B. {B,BE,C1}, fuer Fahrzeug-Berechtigungspruefung';
+
+--
+-- Name: externe_anfragen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.externe_anfragen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    nummer text,
+    zugang_id uuid,
+    customer_id uuid,
+    absender_name text NOT NULL,
+    absender_firma text,
+    absender_email text,
+    absender_telefon text,
+    baustelle_name text,
+    baustelle_adresse text,
+    land text,
+    wunschtermin text,
+    beschreibung text,
+    status text DEFAULT 'entwurf'::text NOT NULL,
+    eingereicht_am timestamp with time zone,
+    interne_notiz text,
+    uebernahme_gestartet_am timestamp with time zone,
+    uebernommen_art text,
+    uebernommen_customer_id uuid,
+    uebernommen_project_id uuid,
+    uebernommen_von uuid,
+    uebernommen_am timestamp with time zone,
+    benachrichtigt_am timestamp with time zone,
+    benachrichtigung_fehler text,
+    benachrichtigung_versuche integer DEFAULT 0 NOT NULL,
+    abgabedatum date,
+    abgabe_uhrzeit text,
+    abgabe_erinnerungen jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+--
+-- Name: externe_anfragen_dateien; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.externe_anfragen_dateien (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    anfrage_id uuid NOT NULL,
+    dateiname text NOT NULL,
+    mime text,
+    groesse bigint,
+    storage_path text NOT NULL,
+    geprueft boolean DEFAULT false NOT NULL
+);
+
+--
+-- Name: externe_anfragen_protokoll; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.externe_anfragen_protokoll (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    zeitpunkt timestamp with time zone DEFAULT now() NOT NULL,
+    anfrage_id uuid NOT NULL,
+    benutzer_id uuid,
+    benutzer_name text,
+    aktion text NOT NULL,
+    von_status text,
+    nach_status text,
+    text text
+);
+
+--
+-- Name: fahrzeug_dokumente; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fahrzeug_dokumente (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    fahrzeug_id uuid NOT NULL,
+    frist_id uuid,
+    file_name text NOT NULL,
+    file_type text DEFAULT ''::text NOT NULL,
+    size_bytes bigint DEFAULT 0 NOT NULL,
+    storage_path text NOT NULL,
+    bestaetigt_am timestamp with time zone,
+    uploaded_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: fahrzeug_fristen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fahrzeug_fristen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    fahrzeug_id uuid NOT NULL,
+    art text NOT NULL,
+    bezeichnung text DEFAULT ''::text NOT NULL,
+    letzte_pruefung date,
+    intervall_monate integer,
+    faellig_am date NOT NULL,
+    notiz text DEFAULT ''::text NOT NULL,
+    erinnerung_fuer date,
+    erinnerung_t14 date,
+    erinnerung_t7 date,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fahrzeug_fristen_intervall_monate_check CHECK (((intervall_monate IS NULL) OR ((intervall_monate >= 1) AND (intervall_monate <= 120))))
+);
+
+--
+-- Name: fahrzeuge; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fahrzeuge (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    kennzeichen text NOT NULL,
+    bezeichnung text DEFAULT ''::text NOT NULL,
+    art text DEFAULT 'lkw'::text NOT NULL,
+    gesamtgewicht_kg integer,
+    erstzulassung date,
+    notiz text DEFAULT ''::text NOT NULL,
+    aktiv boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    kategorie text DEFAULT 'fahrzeug'::text NOT NULL,
+    CONSTRAINT fahrzeuge_kategorie_check CHECK ((kategorie = ANY (ARRAY['fahrzeug'::text, 'geraet'::text, 'mitarbeiter'::text, 'betrieb'::text, 'material'::text])))
+);
+
+--
+-- Name: faktura_idempotenz; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.faktura_idempotenz (
+    schluessel text NOT NULL,
+    art text NOT NULL,
+    status text DEFAULT 'laeuft'::text NOT NULL,
+    antwort jsonb,
+    http_status integer,
+    erstellt_am timestamp with time zone DEFAULT now() NOT NULL,
+    aktualisiert_am timestamp with time zone DEFAULT now() NOT NULL,
+    nutzdaten_hash text,
+    lease_bis timestamp with time zone,
+    invoice_id uuid,
+    versuche integer DEFAULT 1 NOT NULL,
+    herkunft text,
+    CONSTRAINT faktura_idempotenz_status_check CHECK ((status = ANY (ARRAY['laeuft'::text, 'angelegt'::text, 'fertig'::text])))
+);
+
+--
+-- Name: faktura_migration_protokoll; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.faktura_migration_protokoll (
+    id bigint NOT NULL,
+    phase text NOT NULL,
+    aktion text NOT NULL,
+    anzahl integer NOT NULL,
+    details jsonb,
+    erstellt_am timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: faktura_migration_protokoll_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.faktura_migration_protokoll_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: faktura_migration_protokoll_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.faktura_migration_protokoll_id_seq OWNED BY public.faktura_migration_protokoll.id;
+
+--
+-- Name: geruest_abschnitt_ereignisse; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.geruest_abschnitt_ereignisse (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    abschnitt_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    von_status text,
+    nach_status text NOT NULL,
+    durch_name text,
+    befaehigte_person text,
+    notiz text,
+    aushang_path text,
+    aushang_name text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: geruest_abschnitte; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.geruest_abschnitte (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid NOT NULL,
+    bezeichnung text NOT NULL,
+    status text DEFAULT 'in_aufbau'::text NOT NULL,
+    eingeruestete_flaechen text,
+    verwendungszweck text,
+    geplante_arbeiten text,
+    freigegeben_von text,
+    freigegeben_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    CONSTRAINT geruest_abschnitte_status_check CHECK ((status = ANY (ARRAY['in_aufbau'::text, 'freigegeben'::text, 'gesperrt'::text, 'in_umbau'::text, 'im_abbau'::text, 'abgebaut'::text])))
+);
+
+--
+-- Name: geruestsysteme; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.geruestsysteme (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    hersteller_id uuid NOT NULL,
+    schluessel text NOT NULL,
+    name text NOT NULL,
+    zulassungen jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: gewicht_messungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gewicht_messungen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    material_id uuid NOT NULL,
+    inventory_id uuid,
+    messart text NOT NULL,
+    gewicht_ist_kg numeric(12,3) NOT NULL,
+    stueckzahl integer,
+    mehrdeutig boolean DEFAULT false NOT NULL,
+    gestell_id text,
+    lkw_id text,
+    lagerort text,
+    project_id uuid,
+    gemessen_am timestamp with time zone DEFAULT now() NOT NULL,
+    quelle text,
+    freigegeben_fuer_berechnung boolean DEFAULT false NOT NULL,
+    created_by uuid,
+    CONSTRAINT gewicht_messungen_gewicht_ist_kg_check CHECK ((gewicht_ist_kg > (0)::numeric)),
+    CONSTRAINT gewicht_messungen_messart_check CHECK ((messart = ANY (ARRAY['einzelteil'::text, 'gestell'::text, 'lkw'::text]))),
+    CONSTRAINT gewicht_messungen_stueckzahl_check CHECK (((stueckzahl IS NULL) OR (stueckzahl > 0)))
+);
 
 --
 -- Name: gps_tracking; Type: TABLE; Schema: public; Owner: -
@@ -708,6 +2751,17 @@ CREATE TABLE public.gps_tracking (
 );
 
 --
+-- Name: hersteller; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.hersteller (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    schluessel text NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
 -- Name: impact_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -718,6 +2772,62 @@ CREATE TABLE public.impact_events (
     einheit text,
     meta jsonb DEFAULT '{}'::jsonb,
     created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: import_laeufe; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.import_laeufe (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    art text NOT NULL,
+    status text DEFAULT 'trockenlauf'::text NOT NULL,
+    hersteller_id uuid,
+    dateiname text,
+    sha256 text,
+    angelegt_von uuid,
+    gesamt integer DEFAULT 0 NOT NULL,
+    neu integer DEFAULT 0 NOT NULL,
+    dubletten integer DEFAULT 0 NOT NULL,
+    fehler integer DEFAULT 0 NOT NULL,
+    unsicher integer DEFAULT 0 NOT NULL,
+    protokoll jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT import_laeufe_art_check CHECK ((art = ANY (ARRAY['bestand'::text, 'csv'::text, 'excel'::text, 'pdf'::text]))),
+    CONSTRAINT import_laeufe_status_check CHECK ((status = ANY (ARRAY['trockenlauf'::text, 'abgeschlossen'::text, 'abgebrochen'::text])))
+);
+
+--
+-- Name: import_protokolle; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.import_protokolle (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    art text NOT NULL,
+    quelle text,
+    dateiname text,
+    angelegt_von uuid,
+    gesamt integer DEFAULT 0 NOT NULL,
+    importiert integer DEFAULT 0 NOT NULL,
+    uebersprungen integer DEFAULT 0 NOT NULL,
+    fehler jsonb DEFAULT '[]'::jsonb NOT NULL,
+    hinweise jsonb DEFAULT '[]'::jsonb NOT NULL
+);
+
+--
+-- Name: import_zeilen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.import_zeilen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    import_lauf_id uuid NOT NULL,
+    zeile integer NOT NULL,
+    roh jsonb NOT NULL,
+    ergebnis text NOT NULL,
+    meldungen jsonb DEFAULT '[]'::jsonb NOT NULL,
+    katalog_artikel_id uuid,
+    CONSTRAINT import_zeilen_ergebnis_check CHECK ((ergebnis = ANY (ARRAY['neu'::text, 'dublette'::text, 'fehler'::text, 'unsicher'::text])))
 );
 
 --
@@ -744,7 +2854,8 @@ CREATE TABLE public.inventory (
     is_active boolean DEFAULT true,
     created_by uuid,
     updated_by uuid,
-    weight_kg numeric(10,2) DEFAULT 0
+    weight_kg numeric(10,2) DEFAULT 0,
+    katalog_artikel_id uuid
 );
 
 --
@@ -762,6 +2873,22 @@ CREATE TABLE public.inventory_transactions (
     reference_type text,
     reference_id uuid,
     created_by uuid
+);
+
+--
+-- Name: invoice_archive; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.invoice_archive (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    invoice_id uuid NOT NULL,
+    invoice_number text NOT NULL,
+    format text NOT NULL,
+    xml text NOT NULL,
+    sha256 text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    CONSTRAINT invoice_archive_format_check CHECK ((format = ANY (ARRAY['zugferd'::text, 'xrechnung'::text])))
 );
 
 --
@@ -794,6 +2921,50 @@ CREATE TABLE public.invoice_counters (
 );
 
 --
+-- Name: invoice_dispatches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.invoice_dispatches (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    invoice_id uuid,
+    invoice_number text NOT NULL,
+    customer_id uuid,
+    project_id uuid,
+    kind text DEFAULT 'rechnung'::text NOT NULL,
+    to_email text DEFAULT ''::text NOT NULL,
+    subject text DEFAULT ''::text NOT NULL,
+    status text NOT NULL,
+    error text,
+    format text,
+    dokument_hash text,
+    attachment_name text,
+    resend_id text,
+    sent_by uuid,
+    CONSTRAINT invoice_dispatches_format_check CHECK ((format = ANY (ARRAY['zugferd'::text, 'pdf'::text, 'xrechnung'::text]))),
+    CONSTRAINT invoice_dispatches_kind_check CHECK ((kind = ANY (ARRAY['rechnung'::text, 'mahnung'::text]))),
+    CONSTRAINT invoice_dispatches_status_check CHECK ((status = ANY (ARRAY['versendet'::text, 'fehlgeschlagen'::text])))
+);
+
+--
+-- Name: invoice_drafts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.invoice_drafts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    project_id uuid,
+    customer_id uuid,
+    customer_name text DEFAULT ''::text NOT NULL,
+    invoice_type text DEFAULT 'standard'::text NOT NULL,
+    netto_vorschau numeric(12,2) DEFAULT 0 NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT invoice_drafts_invoice_type_check CHECK ((invoice_type = ANY (ARRAY['standard'::text, 'abschlag'::text, 'schluss'::text])))
+);
+
+--
 -- Name: invoice_freigabe_override; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -823,6 +2994,8 @@ CREATE TABLE public.invoice_payments (
     amount numeric(12,2) NOT NULL,
     payment_date date DEFAULT CURRENT_DATE NOT NULL,
     note text,
+    request_key text,
+    quelle text,
     CONSTRAINT invoice_payments_amount_check CHECK ((amount > (0)::numeric))
 );
 
@@ -859,6 +3032,87 @@ CREATE TABLE public.invoice_pruefungen (
     kommentar text,
     geprueft_am timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT invoice_pruefungen_entscheidung_check CHECK ((entscheidung = ANY (ARRAY['akzeptiert'::text, 'aenderung'::text, 'abgelehnt'::text])))
+);
+
+--
+-- Name: katalog_artikel; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.katalog_artikel (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    hersteller_id uuid NOT NULL,
+    system_id uuid,
+    dokument_id uuid,
+    import_lauf_id uuid,
+    artikelnummer_original text NOT NULL,
+    artikelnummer_basis text NOT NULL,
+    artikelnummer_suffix text,
+    artikelnummer_normalisiert text NOT NULL,
+    bezeichnung text,
+    gruppe_original text,
+    kategorie_id uuid,
+    kategorie_sicherheit text DEFAULT 'unbekannt'::text NOT NULL,
+    systemart text DEFAULT 'systemkomponente'::text NOT NULL,
+    laenge_m numeric(10,3),
+    breite_m numeric(10,3),
+    hoehe_m numeric(10,3),
+    durchmesser_mm numeric(10,2),
+    material text,
+    gewicht_referenz_kg numeric(10,3),
+    gewichtsart text DEFAULT 'herstellerangabe_unklar'::text NOT NULL,
+    mengeneinheit text DEFAULT 'Stk'::text NOT NULL,
+    listenpreis_netto numeric(12,2),
+    attribute_roh jsonb DEFAULT '{}'::jsonb NOT NULL,
+    quelle_seiten integer[],
+    quelle_seite_status text DEFAULT 'unbekannt'::text NOT NULL,
+    pruefstatus text DEFAULT 'ungeprueft'::text NOT NULL,
+    freigabestatus text DEFAULT 'nicht_freigegeben'::text NOT NULL,
+    freigegeben_von uuid,
+    freigegeben_am timestamp with time zone,
+    aktiv boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    CONSTRAINT katalog_artikel_freigabestatus_check CHECK ((freigabestatus = ANY (ARRAY['nicht_freigegeben'::text, 'freigegeben'::text]))),
+    CONSTRAINT katalog_artikel_gewicht_referenz_kg_check CHECK (((gewicht_referenz_kg IS NULL) OR (gewicht_referenz_kg > (0)::numeric))),
+    CONSTRAINT katalog_artikel_gewichtsart_check CHECK ((gewichtsart = ANY (ARRAY['ca'::text, 'nenn'::text, 'ist'::text, 'herstellerangabe_unklar'::text]))),
+    CONSTRAINT katalog_artikel_kategorie_sicherheit_check CHECK ((kategorie_sicherheit = ANY (ARRAY['sicher'::text, 'unsicher'::text, 'unbekannt'::text]))),
+    CONSTRAINT katalog_artikel_pruefstatus_check CHECK ((pruefstatus = ANY (ARRAY['ungeprueft'::text, 'in_pruefung'::text, 'geprueft'::text, 'abgelehnt'::text]))),
+    CONSTRAINT katalog_artikel_quelle_seite_status_check CHECK ((quelle_seite_status = ANY (ARRAY['eindeutig'::text, 'mehrere'::text, 'nicht_gefunden'::text, 'unbekannt'::text]))),
+    CONSTRAINT katalog_artikel_systemart_check CHECK ((systemart = ANY (ARRAY['systemkomponente'::text, 'systemfreies_zubehoer'::text])))
+);
+
+--
+-- Name: katalog_artikel_historie; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.katalog_artikel_historie (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    artikel_id uuid NOT NULL,
+    geaendert_am timestamp with time zone DEFAULT now() NOT NULL,
+    geaendert_von uuid,
+    aktion text NOT NULL,
+    vorher jsonb,
+    nachher jsonb,
+    CONSTRAINT katalog_artikel_historie_aktion_check CHECK ((aktion = ANY (ARRAY['angelegt'::text, 'geaendert'::text, 'freigegeben'::text, 'freigabe_entzogen'::text])))
+);
+
+--
+-- Name: katalog_dokumente; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.katalog_dokumente (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    hersteller_id uuid NOT NULL,
+    system_id uuid,
+    dateiname text NOT NULL,
+    sha256 text NOT NULL,
+    seiten integer,
+    version text,
+    version_quelle text,
+    stand text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT katalog_dokumente_version_quelle_check CHECK ((version_quelle = ANY (ARRAY['dokument'::text, 'dateiname'::text, 'code'::text])))
 );
 
 --
@@ -901,6 +3155,25 @@ CREATE TABLE public.kolonnen (
 COMMENT ON TABLE public.kolonnen IS 'Feste Gerüstbau-Teams (Kolonnen) mit einem Bauleiter – Bauleiter sehen/verwalten nur ihre eigene Kolonne, Admin/Disposition alle.';
 
 --
+-- Name: lagerorte; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.lagerorte (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    schluessel text NOT NULL,
+    name text NOT NULL,
+    typ text NOT NULL,
+    parent_id uuid,
+    project_id uuid,
+    fahrzeug_id uuid,
+    aktiv boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lagerorte_check CHECK (((typ = 'baustelle'::text) = (project_id IS NOT NULL))),
+    CONSTRAINT lagerorte_check1 CHECK (((typ = 'fahrzeug'::text) OR (fahrzeug_id IS NULL))),
+    CONSTRAINT lagerorte_typ_check CHECK ((typ = ANY (ARRAY['standort'::text, 'lagerbereich'::text, 'lagerplatz'::text, 'fahrzeug'::text, 'baustelle'::text, 'werkstatt'::text, 'sperrlager'::text])))
+);
+
+--
 -- Name: lead_termine; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -933,6 +3206,135 @@ CREATE TABLE public.leistungskatalog (
     preis numeric(12,2),
     sortierung integer DEFAULT 0 NOT NULL,
     is_active boolean DEFAULT true NOT NULL
+);
+
+--
+-- Name: lohn_saetze; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.lohn_saetze (
+    schluessel text NOT NULL,
+    wert numeric(10,4) NOT NULL,
+    gueltig_ab date NOT NULL,
+    updated_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lohn_saetze_wert_check CHECK ((wert >= (0)::numeric))
+);
+
+--
+-- Name: material_abschnitte; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.material_abschnitte (
+    project_id uuid NOT NULL,
+    abschnitte jsonb DEFAULT '[]'::jsonb NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid
+);
+
+--
+-- Name: material_kategorien; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.material_kategorien (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    schluessel text NOT NULL,
+    name text NOT NULL,
+    parent_id uuid,
+    sortierung integer DEFAULT 0 NOT NULL
+);
+
+--
+-- Name: materialverkauf_nr_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.materialverkauf_nr_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: material_sales; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.material_sales (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    nummer text DEFAULT ((('MV-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('public.materialverkauf_nr_seq'::regclass))::text, 5, '0'::text)) NOT NULL,
+    status text DEFAULT 'entwurf'::text NOT NULL,
+    customer_id uuid,
+    customer_name text NOT NULL,
+    customer_address text,
+    ansprechpartner text,
+    verkaufsdatum date DEFAULT CURRENT_DATE NOT NULL,
+    lagerort_id uuid,
+    uebergabe text DEFAULT 'abholung'::text NOT NULL,
+    zahlungsziel_tage integer DEFAULT 14 NOT NULL,
+    bemerkung text,
+    tax_rate numeric(5,2) DEFAULT 19 NOT NULL,
+    positions jsonb DEFAULT '[]'::jsonb NOT NULL,
+    netto numeric(12,2) DEFAULT 0 NOT NULL,
+    ust numeric(12,2) DEFAULT 0 NOT NULL,
+    brutto numeric(12,2) DEFAULT 0 NOT NULL,
+    invoice_id uuid,
+    invoice_number text,
+    beleg_id uuid,
+    abgerechnet_am timestamp with time zone,
+    CONSTRAINT material_sales_customer_name_check CHECK ((length(btrim(customer_name)) > 0)),
+    CONSTRAINT material_sales_positions_check CHECK ((jsonb_typeof(positions) = 'array'::text)),
+    CONSTRAINT material_sales_status_check CHECK ((status = ANY (ARRAY['entwurf'::text, 'abrechnung'::text, 'abgerechnet'::text]))),
+    CONSTRAINT material_sales_tax_rate_check CHECK ((tax_rate = ANY (ARRAY[(0)::numeric, (7)::numeric, (19)::numeric]))),
+    CONSTRAINT material_sales_uebergabe_check CHECK ((uebergabe = ANY (ARRAY['abholung'::text, 'lieferung'::text]))),
+    CONSTRAINT material_sales_zahlungsziel_tage_check CHECK (((zahlungsziel_tage >= 0) AND (zahlungsziel_tage <= 120)))
+);
+
+--
+-- Name: materialbeleg_nr_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.materialbeleg_nr_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: materialbeleg_positionen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.materialbeleg_positionen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    beleg_id uuid NOT NULL,
+    inventory_id uuid NOT NULL,
+    menge integer NOT NULL,
+    von_lagerort uuid,
+    von_zustand text,
+    nach_lagerort uuid,
+    nach_zustand text,
+    bemerkung text,
+    CONSTRAINT materialbeleg_positionen_menge_check CHECK ((menge > 0))
+);
+
+--
+-- Name: materialbelege; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.materialbelege (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    belegnummer text NOT NULL,
+    bewegungsart text NOT NULL,
+    gebucht_am timestamp with time zone DEFAULT now() NOT NULL,
+    gebucht_von uuid,
+    project_id uuid,
+    referenz_typ text,
+    referenz_id uuid,
+    bemerkung text,
+    storno_von uuid
 );
 
 --
@@ -977,6 +3379,46 @@ CREATE TABLE public.payroll_documents (
 );
 
 --
+-- Name: personal_erinnerungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.personal_erinnerungen (
+    schluessel text NOT NULL,
+    gueltig_bis date NOT NULL,
+    gesendet_am timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: pfaendung_grenzen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.pfaendung_grenzen (
+    gueltig_ab date NOT NULL,
+    grundbetrag numeric(10,2) NOT NULL,
+    erhoehung_erste numeric(10,2) NOT NULL,
+    erhoehung_weitere numeric(10,2) NOT NULL,
+    obergrenze numeric(10,2) NOT NULL,
+    bemerkung text
+);
+
+--
+-- Name: pfaendung_monate; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.pfaendung_monate (
+    employee_id uuid NOT NULL,
+    monat text NOT NULL,
+    netto numeric(10,2) NOT NULL,
+    betrag_manuell numeric(10,2),
+    begruendung text,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT pfaendung_monate_betrag_manuell_check CHECK (((betrag_manuell IS NULL) OR (betrag_manuell >= (0)::numeric))),
+    CONSTRAINT pfaendung_monate_monat_check CHECK ((monat ~ '^\d{4}-\d{2}$'::text)),
+    CONSTRAINT pfaendung_monate_netto_check CHECK ((netto >= (0)::numeric))
+);
+
+--
 -- Name: profiles; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -987,7 +3429,7 @@ CREATE TABLE public.profiles (
     role text NOT NULL,
     company text,
     created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
-    CONSTRAINT profiles_role_check CHECK ((role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'mitarbeiter'::text, 'lager'::text])))
+    CONSTRAINT profiles_role_check CHECK ((role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'mitarbeiter'::text, 'lager'::text, 'statiker'::text, 'tagesplan'::text])))
 );
 
 --
@@ -998,7 +3440,9 @@ CREATE TABLE public.project_access_tokens (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     project_id uuid NOT NULL,
     token text DEFAULT encode(extensions.gen_random_bytes(24), 'hex'::text) NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
+    created_at timestamp with time zone DEFAULT now(),
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone
 );
 
 --
@@ -1060,6 +3504,29 @@ COMMENT ON TABLE public.project_events IS 'Dokumentations-Log für den Gerüstba
 COMMENT ON COLUMN public.project_events.pruefung_details IS 'Nur bei type = pruefung_freigabe: strukturierte Angaben für das Prüfprotokoll-PDF (Gerüstklasse, Mängel, Kennzeichnung, Freigabe). Form: {geruestklasse, maengel_festgestellt, maengel_text, maengel_behoben, kennzeichnung_angebracht, freigegeben, freigegeben_durch, nutzungsende_geplant}.';
 
 --
+-- Name: project_genehmigungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.project_genehmigungen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid NOT NULL,
+    art text DEFAULT 'sondernutzung'::text NOT NULL,
+    behoerde text,
+    aktenzeichen text,
+    gueltig_von date,
+    gueltig_bis date NOT NULL,
+    notiz text,
+    storage_path text,
+    file_name text,
+    file_type text,
+    erledigt boolean DEFAULT false NOT NULL,
+    vorgaenger_id uuid,
+    erinnerungen jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid
+);
+
+--
 -- Name: project_mappe_links; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1080,6 +3547,17 @@ CREATE TABLE public.project_mappe_links (
 COMMENT ON TABLE public.project_mappe_links IS 'Öffentliche Links/QR-Codes auf die Baustellenmappe (siehe /baustelle/[token]). Nur Dokumente mit metadata.mappe = true, widerrufbar.';
 
 --
+-- Name: project_mappe_reiter; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.project_mappe_reiter (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
 -- Name: project_media; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1093,6 +3571,23 @@ CREATE TABLE public.project_media (
     uploaded_by uuid,
     session_id text,
     metadata jsonb DEFAULT '{}'::jsonb
+);
+
+--
+-- Name: project_meldungen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.project_meldungen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid NOT NULL,
+    art text NOT NULL,
+    am date,
+    zum date,
+    zusatz text,
+    aktiv boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    beendet_at timestamp with time zone
 );
 
 --
@@ -1163,7 +3658,22 @@ CREATE TABLE public.projects (
     user_id uuid DEFAULT gen_random_uuid(),
     adresse text,
     status text DEFAULT 'active'::text,
-    customer_id uuid
+    customer_id uuid,
+    alt_nummer text,
+    nachtraege_version integer DEFAULT 0 NOT NULL,
+    aufmass_version integer DEFAULT 0 NOT NULL,
+    land text,
+    dispo_phase text DEFAULT 'anfrage'::text NOT NULL,
+    dispo_sonderzustand text,
+    bauleiter_id uuid,
+    lat double precision,
+    lng double precision,
+    zufahrt_max_hoehe_m numeric(4,2),
+    zufahrt_max_breite_m numeric(4,2),
+    zufahrt_max_laenge_m numeric(5,2),
+    zufahrt_max_gewicht_t numeric(5,2),
+    zufahrt_notiz text,
+    CONSTRAINT projects_dispo_phase_check CHECK ((dispo_phase = ANY (ARRAY['anfrage'::text, 'angebot'::text, 'beauftragt'::text, 'aufmass'::text, 'planung'::text, 'aufbau'::text, 'standzeit'::text, 'umbau'::text, 'abbau'::text, 'abgeschlossen'::text, 'abgerechnet'::text])))
 );
 
 --
@@ -1190,6 +3700,36 @@ CREATE TABLE public.projekt_lv (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT projekt_lv_art_check CHECK ((art = ANY (ARRAY['auftrag'::text, 'bestellwerterhoehung'::text, 'teilabbau'::text, 'nachtrag'::text]))),
     CONSTRAINT projekt_lv_status_check CHECK ((status = ANY (ARRAY['entwurf'::text, 'gueltig'::text, 'abgerechnet'::text])))
+);
+
+--
+-- Name: regieberichte; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.regieberichte (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    nummer text NOT NULL,
+    project_id uuid NOT NULL,
+    customer_id uuid,
+    datum date DEFAULT CURRENT_DATE NOT NULL,
+    anlass text,
+    beschreibung text,
+    stunden jsonb DEFAULT '[]'::jsonb NOT NULL,
+    material jsonb DEFAULT '[]'::jsonb NOT NULL,
+    fotos jsonb DEFAULT '[]'::jsonb NOT NULL,
+    status text DEFAULT 'entwurf'::text NOT NULL,
+    unterschrieben_von text,
+    unterschrift text,
+    unterschrieben_am timestamp with time zone,
+    versendet_an text,
+    versendet_am timestamp with time zone,
+    zurueck_am timestamp with time zone,
+    rechnung_id uuid,
+    rechnung_nummer text,
+    abgerechnet_am timestamp with time zone,
+    erstellt_von uuid
 );
 
 --
@@ -1225,6 +3765,103 @@ CREATE TABLE public.site_stock (
     last_counted_at timestamp with time zone,
     created_by uuid,
     updated_by uuid
+);
+
+--
+-- Name: spesen_saetze; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.spesen_saetze (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    regelwerk text NOT NULL,
+    schluessel text NOT NULL,
+    wert numeric(10,2) NOT NULL,
+    gueltig_ab date NOT NULL,
+    bemerkung text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT spesen_saetze_regelwerk_check CHECK ((regelwerk = ANY (ARRAY['tarif'::text, 'steuer'::text, 'betrieb'::text]))),
+    CONSTRAINT spesen_saetze_wert_check CHECK ((wert >= (0)::numeric))
+);
+
+--
+-- Name: spesen_tage; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.spesen_tage (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    employee_id uuid NOT NULL,
+    work_date date NOT NULL,
+    einsatzart text DEFAULT 'heimfahrt'::text NOT NULL,
+    fruehstueck boolean DEFAULT false NOT NULL,
+    mittag boolean DEFAULT false NOT NULL,
+    abend boolean DEFAULT false NOT NULL,
+    abwesenheit_stunden numeric(5,2),
+    vorschlag_tarif numeric(8,2) DEFAULT 0 NOT NULL,
+    vorschlag_steuer numeric(8,2) DEFAULT 0 NOT NULL,
+    betrag_manuell numeric(8,2),
+    begruendung text,
+    notiz text,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT spesen_tage_betrag_manuell_check CHECK (((betrag_manuell IS NULL) OR (betrag_manuell >= (0)::numeric))),
+    CONSTRAINT spesen_tage_einsatzart_check CHECK ((einsatzart = ANY (ARRAY['heimfahrt'::text, 'auswaerts_voll'::text, 'auswaerts_anreise'::text, 'auswaerts_abreise'::text])))
+);
+
+--
+-- Name: statik_dokumente; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.statik_dokumente (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    project_id uuid NOT NULL,
+    art text NOT NULL,
+    file_name text NOT NULL,
+    storage_path text NOT NULL,
+    file_type text,
+    groesse_bytes bigint,
+    notiz text,
+    hochgeladen_von uuid,
+    hochgeladen_von_rolle text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT statik_dokumente_art_check CHECK ((art = ANY (ARRAY['entwurfsplan'::text, 'entwurfsstatik'::text, 'bestandsplan'::text, 'ausfuehrungsplan'::text, 'berechnung'::text, 'montageanweisung'::text, 'konformitaet'::text, 'bescheinigung'::text, 'verankerungsprotokoll'::text, 'sonstiges'::text]))),
+    CONSTRAINT statik_dokumente_hochgeladen_von_rolle_check CHECK ((hochgeladen_von_rolle = ANY (ARRAY['buero'::text, 'statiker'::text])))
+);
+
+--
+-- Name: statik_status; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.statik_status (
+    project_id uuid NOT NULL,
+    montagebeginn date,
+    eingereicht_am date,
+    freigegeben_am date,
+    konformitaet_am date,
+    bescheinigung_am date,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid
+);
+
+--
+-- Name: steuerberater_pakete; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.steuerberater_pakete (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    monat text NOT NULL,
+    empfaenger text NOT NULL,
+    token_hash text NOT NULL,
+    gueltig_bis timestamp with time zone NOT NULL,
+    widerrufen_am timestamp with time zone,
+    dateien jsonb DEFAULT '[]'::jsonb NOT NULL,
+    leer jsonb DEFAULT '[]'::jsonb NOT NULL,
+    mail_gesendet_am timestamp with time zone,
+    erstellt_von uuid,
+    erstellt_am timestamp with time zone DEFAULT now() NOT NULL,
+    abgerufen_am timestamp with time zone,
+    abrufe integer DEFAULT 0 NOT NULL,
+    CONSTRAINT steuerberater_pakete_monat_check CHECK ((monat ~ '^\d{4}-(0[1-9]|1[0-2])$'::text))
 );
 
 --
@@ -1476,6 +4113,62 @@ CREATE TABLE public.transport_orders (
 );
 
 --
+-- Name: v_bestand_abgleich; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_bestand_abgleich AS
+ WITH lager AS (
+         SELECT b.inventory_id,
+            sum(b.menge) FILTER (WHERE ((l.typ = ANY (ARRAY['standort'::text, 'lagerbereich'::text, 'lagerplatz'::text])) AND (b.zustand = 'frei'::text))) AS neu_lager_frei
+           FROM (public.bestand b
+             JOIN public.lagerorte l ON ((l.id = b.lagerort_id)))
+          GROUP BY b.inventory_id
+        ), baustelle AS (
+         SELECT site_stock.inventory_id,
+            site_stock.project_id,
+            (sum(site_stock.quantity))::integer AS quantity,
+            (sum(site_stock.reserved_quantity))::integer AS reserved_quantity
+           FROM public.site_stock
+          GROUP BY site_stock.inventory_id, site_stock.project_id
+        )
+ SELECT 'lager'::text AS bereich,
+    i.id AS inventory_id,
+    i.sku,
+    NULL::uuid AS project_id,
+    i.quantity AS alt_menge,
+    (COALESCE(lager.neu_lager_frei, (0)::bigint))::integer AS neu_menge,
+    (i.quantity - (COALESCE(lager.neu_lager_frei, (0)::bigint))::integer) AS differenz
+   FROM (public.inventory i
+     LEFT JOIN lager ON ((lager.inventory_id = i.id)))
+  WHERE (i.quantity <> COALESCE(lager.neu_lager_frei, (0)::bigint))
+UNION ALL
+ SELECT 'baustelle_frei'::text AS bereich,
+    s.inventory_id,
+    i.sku,
+    s.project_id,
+    s.quantity AS alt_menge,
+    COALESCE(b.menge, 0) AS neu_menge,
+    (s.quantity - COALESCE(b.menge, 0)) AS differenz
+   FROM (((baustelle s
+     JOIN public.inventory i ON ((i.id = s.inventory_id)))
+     LEFT JOIN public.lagerorte l ON (((l.typ = 'baustelle'::text) AND (l.project_id = s.project_id))))
+     LEFT JOIN public.bestand b ON (((b.inventory_id = s.inventory_id) AND (b.lagerort_id = l.id) AND (b.zustand = 'frei'::text))))
+  WHERE (s.quantity <> COALESCE(b.menge, 0))
+UNION ALL
+ SELECT 'baustelle_reserviert'::text AS bereich,
+    s.inventory_id,
+    i.sku,
+    s.project_id,
+    s.reserved_quantity AS alt_menge,
+    COALESCE(b.menge, 0) AS neu_menge,
+    (s.reserved_quantity - COALESCE(b.menge, 0)) AS differenz
+   FROM (((baustelle s
+     JOIN public.inventory i ON ((i.id = s.inventory_id)))
+     LEFT JOIN public.lagerorte l ON (((l.typ = 'baustelle'::text) AND (l.project_id = s.project_id))))
+     LEFT JOIN public.bestand b ON (((b.inventory_id = s.inventory_id) AND (b.lagerort_id = l.id) AND (b.zustand = 'reserviert'::text))))
+  WHERE (s.reserved_quantity <> COALESCE(b.menge, 0));
+
+--
 -- Name: vehicles; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1498,7 +4191,16 @@ CREATE TABLE public.vehicles (
     is_active boolean DEFAULT true,
     typ text,
     zulaessiges_gesamtgewicht_kg numeric(10,2),
-    nutzlast_kg numeric(10,2)
+    nutzlast_kg numeric(10,2),
+    hoehe_m numeric(4,2),
+    breite_m numeric(4,2),
+    laenge_m numeric(5,2),
+    achslast_kg integer,
+    achsen integer,
+    schadstoffklasse text,
+    maut_pro_km_cent numeric(6,2),
+    hat_kran boolean DEFAULT false NOT NULL,
+    anhaenger_kupplung boolean DEFAULT false NOT NULL
 );
 
 --
@@ -1514,11 +4216,79 @@ COMMENT ON COLUMN public.vehicles.zulaessiges_gesamtgewicht_kg IS 'Zulässiges G
 COMMENT ON COLUMN public.vehicles.nutzlast_kg IS 'Nutzlast in kg - für automatische Fahrzeug-Vorauswahl anhand Materialgewicht';
 
 --
+-- Name: zahlungswarnung_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.zahlungswarnung_log (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    invoice_id uuid NOT NULL,
+    stufe text NOT NULL,
+    gesendet_am timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT zahlungswarnung_log_stufe_check CHECK ((stufe = ANY (ARRAY['bald'::text, 'ueberfaellig'::text, 'ueberfaellig_14'::text])))
+);
+
+--
+-- Name: zeit_abschnitte; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.zeit_abschnitte (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    employee_id uuid NOT NULL,
+    work_date date NOT NULL,
+    art text NOT NULL,
+    start_time timestamp with time zone NOT NULL,
+    end_time timestamp with time zone NOT NULL,
+    project_id uuid,
+    note text,
+    quelle text DEFAULT 'manuell'::text NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT zeit_abschnitte_art_check CHECK ((art = ANY (ARRAY['baustelle'::text, 'fahrt_hof'::text, 'fahrt_zum_hof'::text, 'pause'::text, 'schlechtwetter'::text, 'fortbildung'::text, 'weiterfahrt'::text, 'arbeitszeit'::text, 'arbeitszeit_lager'::text]))),
+    CONSTRAINT zeit_abschnitte_check CHECK ((end_time > start_time)),
+    CONSTRAINT zeit_abschnitte_quelle_check CHECK ((quelle = ANY (ARRAY['manuell'::text, 'ortung'::text, 'knopf'::text, 'mitarbeiter'::text])))
+);
+
+--
+-- Name: zeit_lauf; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.zeit_lauf (
+    employee_id uuid NOT NULL,
+    art text NOT NULL,
+    start_time timestamp with time zone NOT NULL,
+    project_id uuid,
+    davor_art text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT zeit_lauf_art_check CHECK ((art = ANY (ARRAY['baustelle'::text, 'fahrt_hof'::text, 'fahrt_zum_hof'::text, 'pause'::text, 'schlechtwetter'::text, 'fortbildung'::text, 'weiterfahrt'::text, 'arbeitszeit'::text, 'arbeitszeit_lager'::text]))),
+    CONSTRAINT zeit_lauf_davor_art_check CHECK (((davor_art IS NULL) OR (davor_art = ANY (ARRAY['baustelle'::text, 'fahrt_hof'::text, 'fahrt_zum_hof'::text, 'weiterfahrt'::text, 'arbeitszeit'::text, 'arbeitszeit_lager'::text]))))
+);
+
+--
+-- Name: faktura_migration_protokoll id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.faktura_migration_protokoll ALTER COLUMN id SET DEFAULT nextval('public.faktura_migration_protokoll_id_seq'::regclass);
+
+--
+-- Name: abrechnung_historie abrechnung_historie_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.abrechnung_historie
+    ADD CONSTRAINT abrechnung_historie_pkey PRIMARY KEY (id);
+
+--
 -- Name: abrechnung_m2 abrechnung_m2_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.abrechnung_m2
     ADD CONSTRAINT abrechnung_m2_pkey PRIMARY KEY (id);
+
+--
+-- Name: abrechnungsposten abrechnungsposten_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.abrechnungsposten
+    ADD CONSTRAINT abrechnungsposten_pkey PRIMARY KEY (id);
 
 --
 -- Name: absences absences_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1528,11 +4298,123 @@ ALTER TABLE ONLY public.absences
     ADD CONSTRAINT absences_pkey PRIMARY KEY (id);
 
 --
+-- Name: anfrage_zugaenge anfrage_zugaenge_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.anfrage_zugaenge
+    ADD CONSTRAINT anfrage_zugaenge_pkey PRIMARY KEY (id);
+
+--
+-- Name: anfrage_zugaenge anfrage_zugaenge_token_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.anfrage_zugaenge
+    ADD CONSTRAINT anfrage_zugaenge_token_key UNIQUE (token);
+
+--
+-- Name: aufgaben aufgaben_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aufgaben
+    ADD CONSTRAINT aufgaben_pkey PRIMARY KEY (id);
+
+--
+-- Name: bestand bestand_inventory_id_lagerort_id_zustand_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bestand
+    ADD CONSTRAINT bestand_inventory_id_lagerort_id_zustand_key UNIQUE (inventory_id, lagerort_id, zustand);
+
+--
+-- Name: bestand bestand_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bestand
+    ADD CONSTRAINT bestand_pkey PRIMARY KEY (id);
+
+--
 -- Name: besuche besuche_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.besuche
     ADD CONSTRAINT besuche_pkey PRIMARY KEY (id);
+
+--
+-- Name: betriebskalender betriebskalender_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.betriebskalender
+    ADD CONSTRAINT betriebskalender_pkey PRIMARY KEY (id);
+
+--
+-- Name: bewegungsarten bewegungsarten_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bewegungsarten
+    ADD CONSTRAINT bewegungsarten_pkey PRIMARY KEY (code);
+
+--
+-- Name: buchhaltung_buchungen buchhaltung_buchungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.buchhaltung_buchungen
+    ADD CONSTRAINT buchhaltung_buchungen_pkey PRIMARY KEY (id);
+
+--
+-- Name: buchhaltung_konten buchhaltung_konten_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.buchhaltung_konten
+    ADD CONSTRAINT buchhaltung_konten_pkey PRIMARY KEY (nummer);
+
+--
+-- Name: cad_projekt_staende cad_projekt_staende_cad_projekt_id_revision_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cad_projekt_staende
+    ADD CONSTRAINT cad_projekt_staende_cad_projekt_id_revision_key UNIQUE (cad_projekt_id, revision);
+
+--
+-- Name: cad_projekt_staende cad_projekt_staende_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cad_projekt_staende
+    ADD CONSTRAINT cad_projekt_staende_pkey PRIMARY KEY (id);
+
+--
+-- Name: cad_projekt_verknuepfung_log cad_projekt_verknuepfung_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cad_projekt_verknuepfung_log
+    ADD CONSTRAINT cad_projekt_verknuepfung_log_pkey PRIMARY KEY (id);
+
+--
+-- Name: cad_projekte cad_projekte_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cad_projekte
+    ADD CONSTRAINT cad_projekte_pkey PRIMARY KEY (id);
+
+--
+-- Name: cad_projektnummer_log cad_projektnummer_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cad_projektnummer_log
+    ADD CONSTRAINT cad_projektnummer_log_pkey PRIMARY KEY (id);
+
+--
+-- Name: cad_projektnummer_verwendung cad_projektnummer_verwendung_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cad_projektnummer_verwendung
+    ADD CONSTRAINT cad_projektnummer_verwendung_pkey PRIMARY KEY (id);
+
+--
+-- Name: cockpit_zugriff cockpit_zugriff_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cockpit_zugriff
+    ADD CONSTRAINT cockpit_zugriff_pkey PRIMARY KEY (user_id);
 
 --
 -- Name: company_settings company_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1598,11 +4480,67 @@ ALTER TABLE ONLY public.demo_ip_sperre
     ADD CONSTRAINT demo_ip_sperre_pkey PRIMARY KEY (ip);
 
 --
+-- Name: dispo_aenderungen dispo_aenderungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_aenderungen
+    ADD CONSTRAINT dispo_aenderungen_pkey PRIMARY KEY (id);
+
+--
+-- Name: dispo_aufgaben dispo_aufgaben_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_aufgaben
+    ADD CONSTRAINT dispo_aufgaben_pkey PRIMARY KEY (id);
+
+--
+-- Name: dispo_ausnahmen dispo_ausnahmen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_ausnahmen
+    ADD CONSTRAINT dispo_ausnahmen_pkey PRIMARY KEY (id);
+
+--
+-- Name: dispo_einsaetze dispo_einsaetze_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_einsaetze
+    ADD CONSTRAINT dispo_einsaetze_pkey PRIMARY KEY (id);
+
+--
+-- Name: dispo_einsatz_ressourcen dispo_einsatz_ressourcen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_einsatz_ressourcen
+    ADD CONSTRAINT dispo_einsatz_ressourcen_pkey PRIMARY KEY (id);
+
+--
+-- Name: dispo_materialbewegungen dispo_materialbewegungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_materialbewegungen
+    ADD CONSTRAINT dispo_materialbewegungen_pkey PRIMARY KEY (id);
+
+--
+-- Name: dispo_sperren dispo_sperren_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_sperren
+    ADD CONSTRAINT dispo_sperren_pkey PRIMARY KEY (id);
+
+--
 -- Name: drivers drivers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.drivers
     ADD CONSTRAINT drivers_pkey PRIMARY KEY (id);
+
+--
+-- Name: eingangsrechnungen eingangsrechnungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eingangsrechnungen
+    ADD CONSTRAINT eingangsrechnungen_pkey PRIMARY KEY (id);
 
 --
 -- Name: email_accounts email_accounts_employee_id_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1626,11 +4564,74 @@ ALTER TABLE ONLY public.email_log
     ADD CONSTRAINT email_log_pkey PRIMARY KEY (id);
 
 --
+-- Name: employee_documents employee_documents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_documents
+    ADD CONSTRAINT employee_documents_pkey PRIMARY KEY (id);
+
+--
+-- Name: employee_konditionen employee_konditionen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_konditionen
+    ADD CONSTRAINT employee_konditionen_pkey PRIMARY KEY (employee_id);
+
+--
+-- Name: employee_personal employee_personal_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_personal
+    ADD CONSTRAINT employee_personal_pkey PRIMARY KEY (employee_id);
+
+--
+-- Name: employee_pfaendungen employee_pfaendungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_pfaendungen
+    ADD CONSTRAINT employee_pfaendungen_pkey PRIMARY KEY (id);
+
+--
 -- Name: employee_skills employee_skills_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.employee_skills
     ADD CONSTRAINT employee_skills_pkey PRIMARY KEY (id);
+
+--
+-- Name: employee_sonderzahlungen employee_sonderzahlungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_sonderzahlungen
+    ADD CONSTRAINT employee_sonderzahlungen_pkey PRIMARY KEY (id);
+
+--
+-- Name: employee_urlaubsanspruch employee_urlaubsanspruch_employee_id_gueltig_ab_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_urlaubsanspruch
+    ADD CONSTRAINT employee_urlaubsanspruch_employee_id_gueltig_ab_key UNIQUE (employee_id, gueltig_ab);
+
+--
+-- Name: employee_urlaubsanspruch employee_urlaubsanspruch_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_urlaubsanspruch
+    ADD CONSTRAINT employee_urlaubsanspruch_pkey PRIMARY KEY (id);
+
+--
+-- Name: employee_wages employee_wages_employee_id_gueltig_ab_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_wages
+    ADD CONSTRAINT employee_wages_employee_id_gueltig_ab_key UNIQUE (employee_id, gueltig_ab);
+
+--
+-- Name: employee_wages employee_wages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_wages
+    ADD CONSTRAINT employee_wages_pkey PRIMARY KEY (id);
 
 --
 -- Name: employees employees_email_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1647,6 +4648,104 @@ ALTER TABLE ONLY public.employees
     ADD CONSTRAINT employees_pkey PRIMARY KEY (id);
 
 --
+-- Name: externe_anfragen_dateien externe_anfragen_dateien_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.externe_anfragen_dateien
+    ADD CONSTRAINT externe_anfragen_dateien_pkey PRIMARY KEY (id);
+
+--
+-- Name: externe_anfragen externe_anfragen_nummer_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.externe_anfragen
+    ADD CONSTRAINT externe_anfragen_nummer_key UNIQUE (nummer);
+
+--
+-- Name: externe_anfragen externe_anfragen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.externe_anfragen
+    ADD CONSTRAINT externe_anfragen_pkey PRIMARY KEY (id);
+
+--
+-- Name: externe_anfragen_protokoll externe_anfragen_protokoll_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.externe_anfragen_protokoll
+    ADD CONSTRAINT externe_anfragen_protokoll_pkey PRIMARY KEY (id);
+
+--
+-- Name: fahrzeug_dokumente fahrzeug_dokumente_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fahrzeug_dokumente
+    ADD CONSTRAINT fahrzeug_dokumente_pkey PRIMARY KEY (id);
+
+--
+-- Name: fahrzeug_fristen fahrzeug_fristen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fahrzeug_fristen
+    ADD CONSTRAINT fahrzeug_fristen_pkey PRIMARY KEY (id);
+
+--
+-- Name: fahrzeuge fahrzeuge_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fahrzeuge
+    ADD CONSTRAINT fahrzeuge_pkey PRIMARY KEY (id);
+
+--
+-- Name: faktura_idempotenz faktura_idempotenz_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.faktura_idempotenz
+    ADD CONSTRAINT faktura_idempotenz_pkey PRIMARY KEY (schluessel);
+
+--
+-- Name: faktura_migration_protokoll faktura_migration_protokoll_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.faktura_migration_protokoll
+    ADD CONSTRAINT faktura_migration_protokoll_pkey PRIMARY KEY (id);
+
+--
+-- Name: geruest_abschnitt_ereignisse geruest_abschnitt_ereignisse_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geruest_abschnitt_ereignisse
+    ADD CONSTRAINT geruest_abschnitt_ereignisse_pkey PRIMARY KEY (id);
+
+--
+-- Name: geruest_abschnitte geruest_abschnitte_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geruest_abschnitte
+    ADD CONSTRAINT geruest_abschnitte_pkey PRIMARY KEY (id);
+
+--
+-- Name: geruestsysteme geruestsysteme_hersteller_id_schluessel_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geruestsysteme
+    ADD CONSTRAINT geruestsysteme_hersteller_id_schluessel_key UNIQUE (hersteller_id, schluessel);
+
+--
+-- Name: geruestsysteme geruestsysteme_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geruestsysteme
+    ADD CONSTRAINT geruestsysteme_pkey PRIMARY KEY (id);
+
+--
+-- Name: gewicht_messungen gewicht_messungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gewicht_messungen
+    ADD CONSTRAINT gewicht_messungen_pkey PRIMARY KEY (id);
+
+--
 -- Name: gps_tracking gps_tracking_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1654,11 +4753,46 @@ ALTER TABLE ONLY public.gps_tracking
     ADD CONSTRAINT gps_tracking_pkey PRIMARY KEY (id);
 
 --
+-- Name: hersteller hersteller_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hersteller
+    ADD CONSTRAINT hersteller_pkey PRIMARY KEY (id);
+
+--
+-- Name: hersteller hersteller_schluessel_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hersteller
+    ADD CONSTRAINT hersteller_schluessel_key UNIQUE (schluessel);
+
+--
 -- Name: impact_events impact_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.impact_events
     ADD CONSTRAINT impact_events_pkey PRIMARY KEY (id);
+
+--
+-- Name: import_laeufe import_laeufe_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_laeufe
+    ADD CONSTRAINT import_laeufe_pkey PRIMARY KEY (id);
+
+--
+-- Name: import_protokolle import_protokolle_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_protokolle
+    ADD CONSTRAINT import_protokolle_pkey PRIMARY KEY (id);
+
+--
+-- Name: import_zeilen import_zeilen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_zeilen
+    ADD CONSTRAINT import_zeilen_pkey PRIMARY KEY (id);
 
 --
 -- Name: inventory inventory_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1682,6 +4816,20 @@ ALTER TABLE ONLY public.inventory_transactions
     ADD CONSTRAINT inventory_transactions_pkey PRIMARY KEY (id);
 
 --
+-- Name: invoice_archive invoice_archive_invoice_id_format_sha256_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_archive
+    ADD CONSTRAINT invoice_archive_invoice_id_format_sha256_key UNIQUE (invoice_id, format, sha256);
+
+--
+-- Name: invoice_archive invoice_archive_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_archive
+    ADD CONSTRAINT invoice_archive_pkey PRIMARY KEY (id);
+
+--
 -- Name: invoice_attachments invoice_attachments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1694,6 +4842,20 @@ ALTER TABLE ONLY public.invoice_attachments
 
 ALTER TABLE ONLY public.invoice_counters
     ADD CONSTRAINT invoice_counters_pkey PRIMARY KEY (year, prefix);
+
+--
+-- Name: invoice_dispatches invoice_dispatches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_dispatches
+    ADD CONSTRAINT invoice_dispatches_pkey PRIMARY KEY (id);
+
+--
+-- Name: invoice_drafts invoice_drafts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_drafts
+    ADD CONSTRAINT invoice_drafts_pkey PRIMARY KEY (id);
 
 --
 -- Name: invoice_freigabe_override invoice_freigabe_override_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1745,6 +4907,34 @@ ALTER TABLE ONLY public.invoices
     ADD CONSTRAINT invoices_pkey PRIMARY KEY (id);
 
 --
+-- Name: katalog_artikel_historie katalog_artikel_historie_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_artikel_historie
+    ADD CONSTRAINT katalog_artikel_historie_pkey PRIMARY KEY (id);
+
+--
+-- Name: katalog_artikel katalog_artikel_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_artikel
+    ADD CONSTRAINT katalog_artikel_pkey PRIMARY KEY (id);
+
+--
+-- Name: katalog_dokumente katalog_dokumente_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_dokumente
+    ADD CONSTRAINT katalog_dokumente_pkey PRIMARY KEY (id);
+
+--
+-- Name: katalog_dokumente katalog_dokumente_sha256_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_dokumente
+    ADD CONSTRAINT katalog_dokumente_sha256_key UNIQUE (sha256);
+
+--
 -- Name: ki_jobs ki_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1757,6 +4947,20 @@ ALTER TABLE ONLY public.ki_jobs
 
 ALTER TABLE ONLY public.kolonnen
     ADD CONSTRAINT kolonnen_pkey PRIMARY KEY (id);
+
+--
+-- Name: lagerorte lagerorte_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lagerorte
+    ADD CONSTRAINT lagerorte_pkey PRIMARY KEY (id);
+
+--
+-- Name: lagerorte lagerorte_schluessel_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lagerorte
+    ADD CONSTRAINT lagerorte_schluessel_key UNIQUE (schluessel);
 
 --
 -- Name: lead_termine lead_termine_datum_uhrzeit_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1780,6 +4984,69 @@ ALTER TABLE ONLY public.leistungskatalog
     ADD CONSTRAINT leistungskatalog_pkey PRIMARY KEY (id);
 
 --
+-- Name: lohn_saetze lohn_saetze_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lohn_saetze
+    ADD CONSTRAINT lohn_saetze_pkey PRIMARY KEY (schluessel, gueltig_ab);
+
+--
+-- Name: material_abschnitte material_abschnitte_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_abschnitte
+    ADD CONSTRAINT material_abschnitte_pkey PRIMARY KEY (project_id);
+
+--
+-- Name: material_kategorien material_kategorien_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_kategorien
+    ADD CONSTRAINT material_kategorien_pkey PRIMARY KEY (id);
+
+--
+-- Name: material_kategorien material_kategorien_schluessel_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_kategorien
+    ADD CONSTRAINT material_kategorien_schluessel_key UNIQUE (schluessel);
+
+--
+-- Name: material_sales material_sales_nummer_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_sales
+    ADD CONSTRAINT material_sales_nummer_key UNIQUE (nummer);
+
+--
+-- Name: material_sales material_sales_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_sales
+    ADD CONSTRAINT material_sales_pkey PRIMARY KEY (id);
+
+--
+-- Name: materialbeleg_positionen materialbeleg_positionen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbeleg_positionen
+    ADD CONSTRAINT materialbeleg_positionen_pkey PRIMARY KEY (id);
+
+--
+-- Name: materialbelege materialbelege_belegnummer_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbelege
+    ADD CONSTRAINT materialbelege_belegnummer_key UNIQUE (belegnummer);
+
+--
+-- Name: materialbelege materialbelege_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbelege
+    ADD CONSTRAINT materialbelege_pkey PRIMARY KEY (id);
+
+--
 -- Name: nwd_jobs nwd_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1799,6 +5066,27 @@ ALTER TABLE ONLY public.payroll_documents
 
 ALTER TABLE ONLY public.payroll_documents
     ADD CONSTRAINT payroll_documents_pkey PRIMARY KEY (id);
+
+--
+-- Name: personal_erinnerungen personal_erinnerungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.personal_erinnerungen
+    ADD CONSTRAINT personal_erinnerungen_pkey PRIMARY KEY (schluessel, gueltig_bis);
+
+--
+-- Name: pfaendung_grenzen pfaendung_grenzen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pfaendung_grenzen
+    ADD CONSTRAINT pfaendung_grenzen_pkey PRIMARY KEY (gueltig_ab);
+
+--
+-- Name: pfaendung_monate pfaendung_monate_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pfaendung_monate
+    ADD CONSTRAINT pfaendung_monate_pkey PRIMARY KEY (employee_id, monat);
 
 --
 -- Name: profiles profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1850,6 +5138,13 @@ ALTER TABLE ONLY public.project_events
     ADD CONSTRAINT project_events_pkey PRIMARY KEY (id);
 
 --
+-- Name: project_genehmigungen project_genehmigungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_genehmigungen
+    ADD CONSTRAINT project_genehmigungen_pkey PRIMARY KEY (id);
+
+--
 -- Name: project_mappe_links project_mappe_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1864,11 +5159,25 @@ ALTER TABLE ONLY public.project_mappe_links
     ADD CONSTRAINT project_mappe_links_token_key UNIQUE (token);
 
 --
+-- Name: project_mappe_reiter project_mappe_reiter_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_mappe_reiter
+    ADD CONSTRAINT project_mappe_reiter_pkey PRIMARY KEY (id);
+
+--
 -- Name: project_media project_media_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.project_media
     ADD CONSTRAINT project_media_pkey PRIMARY KEY (id);
+
+--
+-- Name: project_meldungen project_meldungen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_meldungen
+    ADD CONSTRAINT project_meldungen_pkey PRIMARY KEY (id);
 
 --
 -- Name: project_stand_links project_stand_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1927,6 +5236,20 @@ ALTER TABLE ONLY public.projekt_lv
     ADD CONSTRAINT projekt_lv_project_id_version_key UNIQUE (project_id, version);
 
 --
+-- Name: regieberichte regieberichte_nummer_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.regieberichte
+    ADD CONSTRAINT regieberichte_nummer_key UNIQUE (nummer);
+
+--
+-- Name: regieberichte regieberichte_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.regieberichte
+    ADD CONSTRAINT regieberichte_pkey PRIMARY KEY (id);
+
+--
 -- Name: schema_migrationen schema_migrationen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1939,6 +5262,62 @@ ALTER TABLE ONLY public.schema_migrationen
 
 ALTER TABLE ONLY public.site_stock
     ADD CONSTRAINT site_stock_pkey PRIMARY KEY (id);
+
+--
+-- Name: spesen_saetze spesen_saetze_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.spesen_saetze
+    ADD CONSTRAINT spesen_saetze_pkey PRIMARY KEY (id);
+
+--
+-- Name: spesen_saetze spesen_saetze_regelwerk_schluessel_gueltig_ab_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.spesen_saetze
+    ADD CONSTRAINT spesen_saetze_regelwerk_schluessel_gueltig_ab_key UNIQUE (regelwerk, schluessel, gueltig_ab);
+
+--
+-- Name: spesen_tage spesen_tage_employee_id_work_date_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.spesen_tage
+    ADD CONSTRAINT spesen_tage_employee_id_work_date_key UNIQUE (employee_id, work_date);
+
+--
+-- Name: spesen_tage spesen_tage_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.spesen_tage
+    ADD CONSTRAINT spesen_tage_pkey PRIMARY KEY (id);
+
+--
+-- Name: statik_dokumente statik_dokumente_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.statik_dokumente
+    ADD CONSTRAINT statik_dokumente_pkey PRIMARY KEY (id);
+
+--
+-- Name: statik_status statik_status_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.statik_status
+    ADD CONSTRAINT statik_status_pkey PRIMARY KEY (project_id);
+
+--
+-- Name: steuerberater_pakete steuerberater_pakete_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.steuerberater_pakete
+    ADD CONSTRAINT steuerberater_pakete_pkey PRIMARY KEY (id);
+
+--
+-- Name: steuerberater_pakete steuerberater_pakete_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.steuerberater_pakete
+    ADD CONSTRAINT steuerberater_pakete_token_hash_key UNIQUE (token_hash);
 
 --
 -- Name: subcontractor_entries subcontractor_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2032,16 +5411,224 @@ ALTER TABLE ONLY public.vehicles
     ADD CONSTRAINT vehicles_pkey PRIMARY KEY (id);
 
 --
+-- Name: zahlungswarnung_log zahlungswarnung_log_invoice_id_stufe_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zahlungswarnung_log
+    ADD CONSTRAINT zahlungswarnung_log_invoice_id_stufe_key UNIQUE (invoice_id, stufe);
+
+--
+-- Name: zahlungswarnung_log zahlungswarnung_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zahlungswarnung_log
+    ADD CONSTRAINT zahlungswarnung_log_pkey PRIMARY KEY (id);
+
+--
+-- Name: zeit_abschnitte zeit_abschnitte_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zeit_abschnitte
+    ADD CONSTRAINT zeit_abschnitte_pkey PRIMARY KEY (id);
+
+--
+-- Name: zeit_lauf zeit_lauf_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zeit_lauf
+    ADD CONSTRAINT zeit_lauf_pkey PRIMARY KEY (employee_id);
+
+--
+-- Name: abrechnung_historie_projekt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX abrechnung_historie_projekt_idx ON public.abrechnung_historie USING btree (project_id, created_at DESC);
+
+--
+-- Name: abrechnung_historie_rechnung_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX abrechnung_historie_rechnung_idx ON public.abrechnung_historie USING btree (invoice_id, created_at DESC);
+
+--
 -- Name: abrechnung_m2_art_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX abrechnung_m2_art_idx ON public.abrechnung_m2 USING btree (art, name);
 
 --
+-- Name: anfrage_zugaenge_customer_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX anfrage_zugaenge_customer_idx ON public.anfrage_zugaenge USING btree (customer_id);
+
+--
+-- Name: beleg_positionen_artikel_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX beleg_positionen_artikel_idx ON public.materialbeleg_positionen USING btree (inventory_id);
+
+--
+-- Name: beleg_positionen_beleg_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX beleg_positionen_beleg_idx ON public.materialbeleg_positionen USING btree (beleg_id);
+
+--
+-- Name: bestand_lagerort_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX bestand_lagerort_idx ON public.bestand USING btree (lagerort_id);
+
+--
+-- Name: cad_projekte_projektnummer_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX cad_projekte_projektnummer_uq ON public.cad_projekte USING btree (upper(projektnummer));
+
+--
+-- Name: customers_alt_nummer_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX customers_alt_nummer_idx ON public.customers USING btree (alt_nummer) WHERE (alt_nummer IS NOT NULL);
+
+--
+-- Name: customers_kundennummer_uniq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX customers_kundennummer_uniq ON public.customers USING btree (kundennummer) WHERE (kundennummer IS NOT NULL);
+
+--
+-- Name: dispo_aend_einsatz_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_aend_einsatz_idx ON public.dispo_aenderungen USING btree (einsatz_id);
+
+--
+-- Name: dispo_aufg_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_aufg_status_idx ON public.dispo_aufgaben USING btree (status);
+
+--
+-- Name: dispo_einsaetze_datum_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_einsaetze_datum_idx ON public.dispo_einsaetze USING btree (datum);
+
+--
+-- Name: dispo_einsaetze_project_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_einsaetze_project_idx ON public.dispo_einsaetze USING btree (project_id);
+
+--
+-- Name: dispo_einsaetze_tour_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_einsaetze_tour_idx ON public.dispo_einsaetze USING btree (tour_id) WHERE (tour_id IS NOT NULL);
+
+--
+-- Name: dispo_mat_einsatz_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_mat_einsatz_idx ON public.dispo_materialbewegungen USING btree (einsatz_id);
+
+--
+-- Name: dispo_mat_inventory_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_mat_inventory_idx ON public.dispo_materialbewegungen USING btree (inventory_id);
+
+--
+-- Name: dispo_res_einsatz_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_res_einsatz_idx ON public.dispo_einsatz_ressourcen USING btree (einsatz_id);
+
+--
+-- Name: dispo_res_employee_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_res_employee_idx ON public.dispo_einsatz_ressourcen USING btree (employee_id) WHERE (employee_id IS NOT NULL);
+
+--
+-- Name: dispo_res_vehicle_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dispo_res_vehicle_idx ON public.dispo_einsatz_ressourcen USING btree (vehicle_id) WHERE (vehicle_id IS NOT NULL);
+
+--
 -- Name: employees_kolonne_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX employees_kolonne_idx ON public.employees USING btree (kolonne_id) WHERE (kolonne_id IS NOT NULL);
+
+--
+-- Name: externe_anfragen_abgabedatum_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX externe_anfragen_abgabedatum_idx ON public.externe_anfragen USING btree (abgabedatum) WHERE (abgabedatum IS NOT NULL);
+
+--
+-- Name: externe_anfragen_customer_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX externe_anfragen_customer_idx ON public.externe_anfragen USING btree (customer_id);
+
+--
+-- Name: externe_anfragen_dateien_anfrage_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX externe_anfragen_dateien_anfrage_idx ON public.externe_anfragen_dateien USING btree (anfrage_id);
+
+--
+-- Name: externe_anfragen_protokoll_anfrage_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX externe_anfragen_protokoll_anfrage_idx ON public.externe_anfragen_protokoll USING btree (anfrage_id, zeitpunkt);
+
+--
+-- Name: externe_anfragen_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX externe_anfragen_status_idx ON public.externe_anfragen USING btree (status);
+
+--
+-- Name: fahrzeug_dokumente_fahrzeug_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fahrzeug_dokumente_fahrzeug_idx ON public.fahrzeug_dokumente USING btree (fahrzeug_id, created_at);
+
+--
+-- Name: fahrzeug_fristen_fahrzeug_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fahrzeug_fristen_fahrzeug_idx ON public.fahrzeug_fristen USING btree (fahrzeug_id, faellig_am);
+
+--
+-- Name: faktura_idempotenz_alter_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX faktura_idempotenz_alter_idx ON public.faktura_idempotenz USING btree (status, aktualisiert_am);
+
+--
+-- Name: gewicht_messungen_material_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gewicht_messungen_material_idx ON public.gewicht_messungen USING btree (material_id, gemessen_am DESC);
+
+--
+-- Name: gewicht_messungen_projekt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gewicht_messungen_projekt_idx ON public.gewicht_messungen USING btree (project_id);
+
+--
+-- Name: idx_abrechnungsposten_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_abrechnungsposten_projekt ON public.abrechnungsposten USING btree (project_id, status, created_at DESC);
 
 --
 -- Name: idx_absences_dates; Type: INDEX; Schema: public; Owner: -
@@ -2062,10 +5649,76 @@ CREATE INDEX idx_absences_employee ON public.absences USING btree (employee_id);
 CREATE INDEX idx_absences_type ON public.absences USING btree (type);
 
 --
+-- Name: idx_aufgaben_faellig; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_aufgaben_faellig ON public.aufgaben USING btree (faellig) WHERE (erledigt = false);
+
+--
+-- Name: idx_aufgaben_zugewiesen; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_aufgaben_zugewiesen ON public.aufgaben USING btree (zugewiesen_an) WHERE (erledigt = false);
+
+--
 -- Name: idx_besuche_tag; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_besuche_tag ON public.besuche USING btree (tag);
+
+--
+-- Name: idx_betriebskalender_von; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_betriebskalender_von ON public.betriebskalender USING btree (von);
+
+--
+-- Name: idx_buchhaltung_buchungen_datum; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_buchhaltung_buchungen_datum ON public.buchhaltung_buchungen USING btree (belegdatum, created_at);
+
+--
+-- Name: idx_cad_projekt_staende_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cad_projekt_staende_projekt ON public.cad_projekt_staende USING btree (cad_projekt_id, revision DESC);
+
+--
+-- Name: idx_cad_projekte_customer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cad_projekte_customer ON public.cad_projekte USING btree (customer_id) WHERE (customer_id IS NOT NULL);
+
+--
+-- Name: idx_cad_projekte_project; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cad_projekte_project ON public.cad_projekte USING btree (project_id) WHERE (project_id IS NOT NULL);
+
+--
+-- Name: idx_cad_projekte_updated; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cad_projekte_updated ON public.cad_projekte USING btree (updated_at DESC);
+
+--
+-- Name: idx_cad_projektnummer_log_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cad_projektnummer_log_projekt ON public.cad_projektnummer_log USING btree (cad_projekt_id, created_at DESC);
+
+--
+-- Name: idx_cad_projektnummer_verwendung_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cad_projektnummer_verwendung_projekt ON public.cad_projektnummer_verwendung USING btree (cad_projekt_id, created_at);
+
+--
+-- Name: idx_cad_verknuepfung_log_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cad_verknuepfung_log_projekt ON public.cad_projekt_verknuepfung_log USING btree (cad_projekt_id, created_at);
 
 --
 -- Name: idx_customer_contacts_customer; Type: INDEX; Schema: public; Owner: -
@@ -2104,6 +5757,12 @@ CREATE INDEX idx_delivery_notes_project ON public.delivery_notes USING btree (pr
 CREATE INDEX idx_drivers_employee_id ON public.drivers USING btree (employee_id);
 
 --
+-- Name: idx_eingangsrechnungen_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_eingangsrechnungen_projekt ON public.eingangsrechnungen USING btree (project_id, rechnungsdatum DESC);
+
+--
 -- Name: idx_email_log_customer; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2122,10 +5781,40 @@ CREATE INDEX idx_email_log_project_id ON public.email_log USING btree (project_i
 CREATE INDEX idx_email_log_sent_at ON public.email_log USING btree (sent_at);
 
 --
+-- Name: idx_employee_documents_employee; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_employee_documents_employee ON public.employee_documents USING btree (employee_id);
+
+--
+-- Name: idx_employee_documents_gueltig; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_employee_documents_gueltig ON public.employee_documents USING btree (gueltig_bis);
+
+--
+-- Name: idx_employee_pfaendungen_employee; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_employee_pfaendungen_employee ON public.employee_pfaendungen USING btree (employee_id);
+
+--
 -- Name: idx_employee_skills_employee; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_employee_skills_employee ON public.employee_skills USING btree (employee_id);
+
+--
+-- Name: idx_employee_sonderzahlungen_employee; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_employee_sonderzahlungen_employee ON public.employee_sonderzahlungen USING btree (employee_id, monat);
+
+--
+-- Name: idx_employee_wages_employee; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_employee_wages_employee ON public.employee_wages USING btree (employee_id, gueltig_ab DESC);
 
 --
 -- Name: idx_employees_role; Type: INDEX; Schema: public; Owner: -
@@ -2144,6 +5833,24 @@ CREATE INDEX idx_employees_status ON public.employees USING btree (status);
 --
 
 CREATE INDEX idx_employees_user_id ON public.employees USING btree (user_id);
+
+--
+-- Name: idx_geruest_abschnitte_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_geruest_abschnitte_projekt ON public.geruest_abschnitte USING btree (project_id);
+
+--
+-- Name: idx_geruest_ereignisse_abschnitt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_geruest_ereignisse_abschnitt ON public.geruest_abschnitt_ereignisse USING btree (abschnitt_id, created_at DESC);
+
+--
+-- Name: idx_geruest_ereignisse_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_geruest_ereignisse_projekt ON public.geruest_abschnitt_ereignisse USING btree (project_id, created_at DESC);
 
 --
 -- Name: idx_gps_vehicle_time; Type: INDEX; Schema: public; Owner: -
@@ -2188,6 +5895,30 @@ CREATE INDEX idx_inventory_status ON public.inventory USING btree (is_active);
 CREATE INDEX idx_invoice_attachments_invoice ON public.invoice_attachments USING btree (invoice_id, created_at);
 
 --
+-- Name: idx_invoice_dispatches_customer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_invoice_dispatches_customer ON public.invoice_dispatches USING btree (customer_id, created_at DESC);
+
+--
+-- Name: idx_invoice_dispatches_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_invoice_dispatches_invoice ON public.invoice_dispatches USING btree (invoice_id, created_at DESC);
+
+--
+-- Name: idx_invoice_dispatches_number; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_invoice_dispatches_number ON public.invoice_dispatches USING btree (invoice_number);
+
+--
+-- Name: idx_invoice_drafts_updated; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_invoice_drafts_updated ON public.invoice_drafts USING btree (updated_at DESC);
+
+--
 -- Name: idx_invoice_freigabe_override_project; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2228,6 +5959,18 @@ CREATE INDEX idx_ki_jobs_status ON public.ki_jobs USING btree (status, erstellt_
 --
 
 CREATE INDEX idx_lead_termine_datum ON public.lead_termine USING btree (datum);
+
+--
+-- Name: idx_material_sales_kunde; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_material_sales_kunde ON public.material_sales USING btree (customer_id);
+
+--
+-- Name: idx_material_sales_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_material_sales_status ON public.material_sales USING btree (status, created_at DESC);
 
 --
 -- Name: idx_nwd_jobs_urn; Type: INDEX; Schema: public; Owner: -
@@ -2290,10 +6033,28 @@ CREATE INDEX idx_project_events_status ON public.project_events USING btree (sta
 CREATE INDEX idx_project_events_type ON public.project_events USING btree (type);
 
 --
+-- Name: idx_project_genehmigungen_bis; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_project_genehmigungen_bis ON public.project_genehmigungen USING btree (gueltig_bis) WHERE (erledigt = false);
+
+--
+-- Name: idx_project_genehmigungen_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_project_genehmigungen_projekt ON public.project_genehmigungen USING btree (project_id);
+
+--
 -- Name: idx_project_mappe_links_project; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_project_mappe_links_project ON public.project_mappe_links USING btree (project_id);
+
+--
+-- Name: idx_project_mappe_reiter_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_project_mappe_reiter_projekt ON public.project_mappe_reiter USING btree (project_id);
 
 --
 -- Name: idx_project_media_session; Type: INDEX; Schema: public; Owner: -
@@ -2306,6 +6067,12 @@ CREATE INDEX idx_project_media_session ON public.project_media USING btree (sess
 --
 
 CREATE INDEX idx_project_media_source_format ON public.project_media USING btree (((metadata ->> 'source_format'::text))) WHERE (metadata ? 'source_format'::text);
+
+--
+-- Name: idx_project_meldungen_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_project_meldungen_projekt ON public.project_meldungen USING btree (project_id, aktiv);
 
 --
 -- Name: idx_project_stand_links_project; Type: INDEX; Schema: public; Owner: -
@@ -2342,6 +6109,18 @@ CREATE INDEX idx_site_stock_inventory ON public.site_stock USING btree (inventor
 --
 
 CREATE INDEX idx_site_stock_project ON public.site_stock USING btree (project_id);
+
+--
+-- Name: idx_spesen_tage_datum; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_spesen_tage_datum ON public.spesen_tage USING btree (work_date);
+
+--
+-- Name: idx_statik_dokumente_projekt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_statik_dokumente_projekt ON public.statik_dokumente USING btree (project_id, created_at DESC);
 
 --
 -- Name: idx_time_entries_date; Type: INDEX; Schema: public; Owner: -
@@ -2434,6 +6213,42 @@ CREATE INDEX idx_transport_orders_status ON public.transport_orders USING btree 
 CREATE INDEX idx_transport_orders_to ON public.transport_orders USING btree (to_project_id);
 
 --
+-- Name: idx_zeit_abschnitte_tag; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_zeit_abschnitte_tag ON public.zeit_abschnitte USING btree (work_date, employee_id);
+
+--
+-- Name: import_protokolle_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX import_protokolle_created_idx ON public.import_protokolle USING btree (created_at DESC);
+
+--
+-- Name: import_zeilen_lauf_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX import_zeilen_lauf_idx ON public.import_zeilen USING btree (import_lauf_id, ergebnis);
+
+--
+-- Name: inventory_katalog_artikel_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_katalog_artikel_idx ON public.inventory USING btree (katalog_artikel_id) WHERE (katalog_artikel_id IS NOT NULL);
+
+--
+-- Name: invoice_archive_invoice_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX invoice_archive_invoice_idx ON public.invoice_archive USING btree (invoice_id);
+
+--
+-- Name: invoices_bauabschnitt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX invoices_bauabschnitt_idx ON public.invoices USING btree (project_id, bauabschnitt);
+
+--
 -- Name: invoices_date_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2458,10 +6273,76 @@ CREATE INDEX invoices_project_idx ON public.invoices USING btree (project_id);
 CREATE INDEX invoices_status_idx ON public.invoices USING btree (status);
 
 --
+-- Name: katalog_artikel_eindeutig; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX katalog_artikel_eindeutig ON public.katalog_artikel USING btree (hersteller_id, COALESCE(system_id, '00000000-0000-0000-0000-000000000000'::uuid), artikelnummer_original, COALESCE(dokument_id, '00000000-0000-0000-0000-000000000000'::uuid));
+
+--
+-- Name: katalog_artikel_kategorie_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX katalog_artikel_kategorie_idx ON public.katalog_artikel USING btree (kategorie_id);
+
+--
+-- Name: katalog_artikel_nr_basis_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX katalog_artikel_nr_basis_idx ON public.katalog_artikel USING btree (artikelnummer_basis);
+
+--
+-- Name: katalog_artikel_nr_norm_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX katalog_artikel_nr_norm_idx ON public.katalog_artikel USING btree (artikelnummer_normalisiert);
+
+--
+-- Name: katalog_artikel_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX katalog_artikel_status_idx ON public.katalog_artikel USING btree (pruefstatus, freigabestatus);
+
+--
+-- Name: katalog_artikel_suche_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX katalog_artikel_suche_idx ON public.katalog_artikel USING gin (to_tsvector('german'::regconfig, ((COALESCE(bezeichnung, ''::text) || ' '::text) || COALESCE(gruppe_original, ''::text))));
+
+--
+-- Name: katalog_artikel_system_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX katalog_artikel_system_idx ON public.katalog_artikel USING btree (hersteller_id, system_id);
+
+--
+-- Name: katalog_historie_artikel_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX katalog_historie_artikel_idx ON public.katalog_artikel_historie USING btree (artikel_id, geaendert_am DESC);
+
+--
 -- Name: kolonnen_bauleiter_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX kolonnen_bauleiter_idx ON public.kolonnen USING btree (bauleiter_id) WHERE (bauleiter_id IS NOT NULL);
+
+--
+-- Name: lagerorte_baustelle_eindeutig; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX lagerorte_baustelle_eindeutig ON public.lagerorte USING btree (project_id) WHERE (typ = 'baustelle'::text);
+
+--
+-- Name: lagerorte_fahrzeug_eindeutig; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX lagerorte_fahrzeug_eindeutig ON public.lagerorte USING btree (fahrzeug_id) WHERE (fahrzeug_id IS NOT NULL);
+
+--
+-- Name: lagerorte_parent_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lagerorte_parent_idx ON public.lagerorte USING btree (parent_id);
 
 --
 -- Name: leistungskatalog_sortierung_idx; Type: INDEX; Schema: public; Owner: -
@@ -2470,10 +6351,52 @@ CREATE INDEX kolonnen_bauleiter_idx ON public.kolonnen USING btree (bauleiter_id
 CREATE INDEX leistungskatalog_sortierung_idx ON public.leistungskatalog USING btree (is_active, kategorie, sortierung, bezeichnung);
 
 --
+-- Name: materialbelege_ein_storno; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX materialbelege_ein_storno ON public.materialbelege USING btree (storno_von) WHERE (storno_von IS NOT NULL);
+
+--
+-- Name: materialbelege_projekt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX materialbelege_projekt_idx ON public.materialbelege USING btree (project_id, gebucht_am DESC);
+
+--
+-- Name: materialbelege_referenz_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX materialbelege_referenz_idx ON public.materialbelege USING btree (referenz_typ, referenz_id);
+
+--
+-- Name: projects_alt_nummer_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX projects_alt_nummer_idx ON public.projects USING btree (alt_nummer) WHERE (alt_nummer IS NOT NULL);
+
+--
 -- Name: projekt_lv_project_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX projekt_lv_project_idx ON public.projekt_lv USING btree (project_id, version DESC);
+
+--
+-- Name: regieberichte_project_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX regieberichte_project_idx ON public.regieberichte USING btree (project_id);
+
+--
+-- Name: regieberichte_rechnung_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX regieberichte_rechnung_idx ON public.regieberichte USING btree (rechnung_id);
+
+--
+-- Name: steuerberater_pakete_erstellt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX steuerberater_pakete_erstellt_idx ON public.steuerberater_pakete USING btree (erstellt_am DESC);
 
 --
 -- Name: sub_entries_datum_idx; Type: INDEX; Schema: public; Owner: -
@@ -2504,6 +6427,180 @@ CREATE INDEX taeglicher_einsatz_projekt_idx ON public.taeglicher_einsatz USING b
 --
 
 CREATE INDEX time_entries_project_idx ON public.time_entries USING btree (project_id) WHERE (project_id IS NOT NULL);
+
+--
+-- Name: uq_buchhaltung_storno_einmal; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_buchhaltung_storno_einmal ON public.buchhaltung_buchungen USING btree (storno_von) WHERE (storno_von IS NOT NULL);
+
+--
+-- Name: uq_invoice_payments_request_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_invoice_payments_request_key ON public.invoice_payments USING btree (request_key) WHERE (request_key IS NOT NULL);
+
+--
+-- Name: abrechnung_historie abrechnung_historie_schutz; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER abrechnung_historie_schutz BEFORE DELETE OR UPDATE ON public.abrechnung_historie FOR EACH ROW EXECUTE FUNCTION public.abrechnung_historie_unveraenderbar();
+
+--
+-- Name: invoices faktura_gutschrift_abgleich_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER faktura_gutschrift_abgleich_del AFTER DELETE ON public.invoices FOR EACH ROW WHEN ((old.invoice_type = 'gutschrift'::text)) EXECUTE FUNCTION public.faktura_gutschrift_trigger();
+
+--
+-- Name: invoices faktura_gutschrift_abgleich_ins; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER faktura_gutschrift_abgleich_ins AFTER INSERT ON public.invoices FOR EACH ROW WHEN ((new.invoice_type = 'gutschrift'::text)) EXECUTE FUNCTION public.faktura_gutschrift_trigger();
+
+--
+-- Name: invoices faktura_gutschrift_abgleich_upd; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER faktura_gutschrift_abgleich_upd AFTER UPDATE OF status, gross_amount, reference_invoice_number, invoice_type ON public.invoices FOR EACH ROW WHEN (((old.invoice_type = 'gutschrift'::text) OR (new.invoice_type = 'gutschrift'::text))) EXECUTE FUNCTION public.faktura_gutschrift_trigger();
+
+--
+-- Name: inventory inventory_spiegeln_aenderung; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_spiegeln_aenderung AFTER UPDATE OF quantity ON public.inventory FOR EACH ROW WHEN ((new.quantity IS DISTINCT FROM old.quantity)) EXECUTE FUNCTION public.trg_inventory_spiegeln();
+
+--
+-- Name: inventory inventory_spiegeln_neu; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_spiegeln_neu AFTER INSERT ON public.inventory FOR EACH ROW WHEN ((new.quantity > 0)) EXECUTE FUNCTION public.trg_inventory_spiegeln();
+
+--
+-- Name: invoice_archive invoice_archive_kein_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER invoice_archive_kein_truncate BEFORE TRUNCATE ON public.invoice_archive FOR EACH STATEMENT EXECUTE FUNCTION public.invoice_archive_unveraenderbar();
+
+--
+-- Name: invoice_archive invoice_archive_kein_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER invoice_archive_kein_update BEFORE DELETE OR UPDATE ON public.invoice_archive FOR EACH ROW EXECUTE FUNCTION public.invoice_archive_unveraenderbar();
+
+--
+-- Name: katalog_artikel katalog_artikel_schutz_trg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER katalog_artikel_schutz_trg BEFORE INSERT OR UPDATE ON public.katalog_artikel FOR EACH ROW EXECUTE FUNCTION public.katalog_artikel_schutz();
+
+--
+-- Name: katalog_artikel katalog_artikel_verlauf_trg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER katalog_artikel_verlauf_trg AFTER INSERT OR UPDATE ON public.katalog_artikel FOR EACH ROW EXECUTE FUNCTION public.katalog_artikel_verlauf();
+
+--
+-- Name: materialbeleg_positionen materialbeleg_positionen_schutz; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER materialbeleg_positionen_schutz BEFORE DELETE OR UPDATE ON public.materialbeleg_positionen FOR EACH ROW EXECUTE FUNCTION public.beleg_unveraenderlich();
+
+--
+-- Name: materialbelege materialbelege_schutz; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER materialbelege_schutz BEFORE DELETE OR UPDATE ON public.materialbelege FOR EACH ROW EXECUTE FUNCTION public.beleg_unveraenderlich();
+
+--
+-- Name: site_stock site_stock_spiegeln; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER site_stock_spiegeln AFTER INSERT OR DELETE OR UPDATE OF quantity, reserved_quantity, inventory_id, project_id ON public.site_stock FOR EACH ROW EXECUTE FUNCTION public.trg_site_stock_spiegeln();
+
+--
+-- Name: buchhaltung_buchungen trg_buchhaltung_pruefe; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_buchhaltung_pruefe BEFORE INSERT ON public.buchhaltung_buchungen FOR EACH ROW EXECUTE FUNCTION public.buchhaltung_pruefe_buchung();
+
+--
+-- Name: buchhaltung_buchungen trg_buchhaltung_unveraenderlich; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_buchhaltung_unveraenderlich BEFORE DELETE OR UPDATE ON public.buchhaltung_buchungen FOR EACH ROW EXECUTE FUNCTION public.buchhaltung_unveraenderlich();
+
+--
+-- Name: cad_projektnummer_log trg_cad_log_leeren; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_log_leeren BEFORE TRUNCATE ON public.cad_projektnummer_log FOR EACH STATEMENT EXECUTE FUNCTION public.cad_protokoll_unveraenderbar();
+
+--
+-- Name: cad_projektnummer_log trg_cad_log_unveraenderbar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_log_unveraenderbar BEFORE DELETE OR UPDATE ON public.cad_projektnummer_log FOR EACH ROW EXECUTE FUNCTION public.cad_protokoll_unveraenderbar();
+
+--
+-- Name: cad_projekte trg_cad_projekt_loeschen; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_projekt_loeschen BEFORE DELETE ON public.cad_projekte FOR EACH ROW EXECUTE FUNCTION public.cad_projekt_loeschen_pruefen();
+
+--
+-- Name: cad_projekte trg_cad_projektnummer_protokoll; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_projektnummer_protokoll AFTER UPDATE OF projektnummer ON public.cad_projekte FOR EACH ROW EXECUTE FUNCTION public.cad_projektnummer_protokoll();
+
+--
+-- Name: cad_projekte trg_cad_projektnummer_sperre; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_projektnummer_sperre BEFORE UPDATE ON public.cad_projekte FOR EACH ROW EXECUTE FUNCTION public.cad_projektnummer_sperre_pruefen();
+
+--
+-- Name: cad_projekte trg_cad_projektnummer_vergeben; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_projektnummer_vergeben BEFORE INSERT ON public.cad_projekte FOR EACH ROW EXECUTE FUNCTION public.cad_projektnummer_vergeben();
+
+--
+-- Name: cad_projekt_verknuepfung_log trg_cad_verknuepfung_log_leeren; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_verknuepfung_log_leeren BEFORE TRUNCATE ON public.cad_projekt_verknuepfung_log FOR EACH STATEMENT EXECUTE FUNCTION public.cad_protokoll_unveraenderbar();
+
+--
+-- Name: cad_projekt_verknuepfung_log trg_cad_verknuepfung_log_unveraenderbar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_verknuepfung_log_unveraenderbar BEFORE DELETE OR UPDATE ON public.cad_projekt_verknuepfung_log FOR EACH ROW EXECUTE FUNCTION public.cad_protokoll_unveraenderbar();
+
+--
+-- Name: cad_projekte trg_cad_verknuepfung_protokollieren; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_verknuepfung_protokollieren AFTER INSERT OR UPDATE OF project_id ON public.cad_projekte FOR EACH ROW EXECUTE FUNCTION public.cad_verknuepfung_protokollieren();
+
+--
+-- Name: cad_projektnummer_verwendung trg_cad_verwendung_leeren; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_verwendung_leeren BEFORE TRUNCATE ON public.cad_projektnummer_verwendung FOR EACH STATEMENT EXECUTE FUNCTION public.cad_protokoll_unveraenderbar();
+
+--
+-- Name: cad_projektnummer_verwendung trg_cad_verwendung_unveraenderbar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_cad_verwendung_unveraenderbar BEFORE DELETE OR UPDATE ON public.cad_projektnummer_verwendung FOR EACH ROW EXECUTE FUNCTION public.cad_protokoll_unveraenderbar();
+
+--
+-- Name: material_sales trg_material_sales_schutz; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_material_sales_schutz BEFORE DELETE OR UPDATE ON public.material_sales FOR EACH ROW EXECUTE FUNCTION public.material_sales_schutz();
 
 --
 -- Name: absences update_absences_updated_at; Type: TRIGGER; Schema: public; Owner: -
@@ -2542,6 +6639,27 @@ CREATE TRIGGER update_tour_plans_updated_at BEFORE UPDATE ON public.tour_plans F
 CREATE TRIGGER update_transport_orders_updated_at BEFORE UPDATE ON public.transport_orders FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 --
+-- Name: abrechnungsposten abrechnungsposten_abgerechnet_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.abrechnungsposten
+    ADD CONSTRAINT abrechnungsposten_abgerechnet_invoice_id_fkey FOREIGN KEY (abgerechnet_invoice_id) REFERENCES public.invoices(id) ON DELETE SET NULL;
+
+--
+-- Name: abrechnungsposten abrechnungsposten_bezug_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.abrechnungsposten
+    ADD CONSTRAINT abrechnungsposten_bezug_invoice_id_fkey FOREIGN KEY (bezug_invoice_id) REFERENCES public.invoices(id) ON DELETE SET NULL;
+
+--
+-- Name: abrechnungsposten abrechnungsposten_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.abrechnungsposten
+    ADD CONSTRAINT abrechnungsposten_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
 -- Name: absences absences_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2561,6 +6679,48 @@ ALTER TABLE ONLY public.absences
 
 ALTER TABLE ONLY public.absences
     ADD CONSTRAINT absences_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: bestand bestand_inventory_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bestand
+    ADD CONSTRAINT bestand_inventory_id_fkey FOREIGN KEY (inventory_id) REFERENCES public.inventory(id);
+
+--
+-- Name: bestand bestand_lagerort_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bestand
+    ADD CONSTRAINT bestand_lagerort_id_fkey FOREIGN KEY (lagerort_id) REFERENCES public.lagerorte(id);
+
+--
+-- Name: buchhaltung_buchungen buchhaltung_buchungen_storno_von_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.buchhaltung_buchungen
+    ADD CONSTRAINT buchhaltung_buchungen_storno_von_fkey FOREIGN KEY (storno_von) REFERENCES public.buchhaltung_buchungen(id);
+
+--
+-- Name: cad_projekt_staende cad_projekt_staende_cad_projekt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cad_projekt_staende
+    ADD CONSTRAINT cad_projekt_staende_cad_projekt_id_fkey FOREIGN KEY (cad_projekt_id) REFERENCES public.cad_projekte(id) ON DELETE CASCADE;
+
+--
+-- Name: cad_projekte cad_projekte_customer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cad_projekte
+    ADD CONSTRAINT cad_projekte_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE SET NULL;
+
+--
+-- Name: cad_projekte cad_projekte_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cad_projekte
+    ADD CONSTRAINT cad_projekte_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
 
 --
 -- Name: customer_contacts customer_contacts_customer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -2598,6 +6758,104 @@ ALTER TABLE ONLY public.delivery_notes
     ADD CONSTRAINT delivery_notes_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
 
 --
+-- Name: dispo_aenderungen dispo_aenderungen_einsatz_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_aenderungen
+    ADD CONSTRAINT dispo_aenderungen_einsatz_id_fkey FOREIGN KEY (einsatz_id) REFERENCES public.dispo_einsaetze(id) ON DELETE SET NULL;
+
+--
+-- Name: dispo_aenderungen dispo_aenderungen_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_aenderungen
+    ADD CONSTRAINT dispo_aenderungen_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
+
+--
+-- Name: dispo_aufgaben dispo_aufgaben_einsatz_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_aufgaben
+    ADD CONSTRAINT dispo_aufgaben_einsatz_id_fkey FOREIGN KEY (einsatz_id) REFERENCES public.dispo_einsaetze(id) ON DELETE SET NULL;
+
+--
+-- Name: dispo_aufgaben dispo_aufgaben_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_aufgaben
+    ADD CONSTRAINT dispo_aufgaben_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
+-- Name: dispo_ausnahmen dispo_ausnahmen_einsatz_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_ausnahmen
+    ADD CONSTRAINT dispo_ausnahmen_einsatz_id_fkey FOREIGN KEY (einsatz_id) REFERENCES public.dispo_einsaetze(id) ON DELETE CASCADE;
+
+--
+-- Name: dispo_einsaetze dispo_einsaetze_kolonne_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_einsaetze
+    ADD CONSTRAINT dispo_einsaetze_kolonne_id_fkey FOREIGN KEY (kolonne_id) REFERENCES public.kolonnen(id) ON DELETE SET NULL;
+
+--
+-- Name: dispo_einsaetze dispo_einsaetze_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_einsaetze
+    ADD CONSTRAINT dispo_einsaetze_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
+-- Name: dispo_einsaetze dispo_einsaetze_tour_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_einsaetze
+    ADD CONSTRAINT dispo_einsaetze_tour_id_fkey FOREIGN KEY (tour_id) REFERENCES public.tours(id) ON DELETE SET NULL;
+
+--
+-- Name: dispo_einsatz_ressourcen dispo_einsatz_ressourcen_einsatz_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_einsatz_ressourcen
+    ADD CONSTRAINT dispo_einsatz_ressourcen_einsatz_id_fkey FOREIGN KEY (einsatz_id) REFERENCES public.dispo_einsaetze(id) ON DELETE CASCADE;
+
+--
+-- Name: dispo_einsatz_ressourcen dispo_einsatz_ressourcen_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_einsatz_ressourcen
+    ADD CONSTRAINT dispo_einsatz_ressourcen_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: dispo_einsatz_ressourcen dispo_einsatz_ressourcen_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_einsatz_ressourcen
+    ADD CONSTRAINT dispo_einsatz_ressourcen_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id) ON DELETE CASCADE;
+
+--
+-- Name: dispo_materialbewegungen dispo_materialbewegungen_einsatz_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_materialbewegungen
+    ADD CONSTRAINT dispo_materialbewegungen_einsatz_id_fkey FOREIGN KEY (einsatz_id) REFERENCES public.dispo_einsaetze(id) ON DELETE CASCADE;
+
+--
+-- Name: dispo_materialbewegungen dispo_materialbewegungen_inventory_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_materialbewegungen
+    ADD CONSTRAINT dispo_materialbewegungen_inventory_id_fkey FOREIGN KEY (inventory_id) REFERENCES public.inventory(id) ON DELETE RESTRICT;
+
+--
+-- Name: dispo_sperren dispo_sperren_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dispo_sperren
+    ADD CONSTRAINT dispo_sperren_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id) ON DELETE CASCADE;
+
+--
 -- Name: drivers drivers_current_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2617,6 +6875,20 @@ ALTER TABLE ONLY public.drivers
 
 ALTER TABLE ONLY public.drivers
     ADD CONSTRAINT drivers_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+--
+-- Name: eingangsrechnungen eingangsrechnungen_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eingangsrechnungen
+    ADD CONSTRAINT eingangsrechnungen_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
+-- Name: eingangsrechnungen eingangsrechnungen_subcontractor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eingangsrechnungen
+    ADD CONSTRAINT eingangsrechnungen_subcontractor_id_fkey FOREIGN KEY (subcontractor_id) REFERENCES public.subcontractors(id) ON DELETE SET NULL;
 
 --
 -- Name: email_accounts email_accounts_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -2647,11 +6919,60 @@ ALTER TABLE ONLY public.email_log
     ADD CONSTRAINT email_log_sent_by_fkey FOREIGN KEY (sent_by) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 --
+-- Name: employee_documents employee_documents_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_documents
+    ADD CONSTRAINT employee_documents_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: employee_konditionen employee_konditionen_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_konditionen
+    ADD CONSTRAINT employee_konditionen_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: employee_personal employee_personal_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_personal
+    ADD CONSTRAINT employee_personal_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: employee_pfaendungen employee_pfaendungen_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_pfaendungen
+    ADD CONSTRAINT employee_pfaendungen_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
 -- Name: employee_skills employee_skills_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.employee_skills
     ADD CONSTRAINT employee_skills_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: employee_sonderzahlungen employee_sonderzahlungen_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_sonderzahlungen
+    ADD CONSTRAINT employee_sonderzahlungen_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: employee_urlaubsanspruch employee_urlaubsanspruch_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_urlaubsanspruch
+    ADD CONSTRAINT employee_urlaubsanspruch_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: employee_wages employee_wages_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_wages
+    ADD CONSTRAINT employee_wages_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
 
 --
 -- Name: employees employees_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -2682,6 +7003,90 @@ ALTER TABLE ONLY public.employees
     ADD CONSTRAINT employees_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id);
 
 --
+-- Name: externe_anfragen_dateien externe_anfragen_dateien_anfrage_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.externe_anfragen_dateien
+    ADD CONSTRAINT externe_anfragen_dateien_anfrage_id_fkey FOREIGN KEY (anfrage_id) REFERENCES public.externe_anfragen(id) ON DELETE CASCADE;
+
+--
+-- Name: externe_anfragen_protokoll externe_anfragen_protokoll_anfrage_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.externe_anfragen_protokoll
+    ADD CONSTRAINT externe_anfragen_protokoll_anfrage_id_fkey FOREIGN KEY (anfrage_id) REFERENCES public.externe_anfragen(id) ON DELETE CASCADE;
+
+--
+-- Name: fahrzeug_dokumente fahrzeug_dokumente_fahrzeug_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fahrzeug_dokumente
+    ADD CONSTRAINT fahrzeug_dokumente_fahrzeug_id_fkey FOREIGN KEY (fahrzeug_id) REFERENCES public.fahrzeuge(id) ON DELETE CASCADE;
+
+--
+-- Name: fahrzeug_dokumente fahrzeug_dokumente_frist_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fahrzeug_dokumente
+    ADD CONSTRAINT fahrzeug_dokumente_frist_id_fkey FOREIGN KEY (frist_id) REFERENCES public.fahrzeug_fristen(id) ON DELETE CASCADE;
+
+--
+-- Name: fahrzeug_fristen fahrzeug_fristen_fahrzeug_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fahrzeug_fristen
+    ADD CONSTRAINT fahrzeug_fristen_fahrzeug_id_fkey FOREIGN KEY (fahrzeug_id) REFERENCES public.fahrzeuge(id) ON DELETE CASCADE;
+
+--
+-- Name: geruest_abschnitt_ereignisse geruest_abschnitt_ereignisse_abschnitt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geruest_abschnitt_ereignisse
+    ADD CONSTRAINT geruest_abschnitt_ereignisse_abschnitt_id_fkey FOREIGN KEY (abschnitt_id) REFERENCES public.geruest_abschnitte(id) ON DELETE CASCADE;
+
+--
+-- Name: geruest_abschnitt_ereignisse geruest_abschnitt_ereignisse_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geruest_abschnitt_ereignisse
+    ADD CONSTRAINT geruest_abschnitt_ereignisse_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
+-- Name: geruest_abschnitte geruest_abschnitte_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geruest_abschnitte
+    ADD CONSTRAINT geruest_abschnitte_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
+-- Name: geruestsysteme geruestsysteme_hersteller_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geruestsysteme
+    ADD CONSTRAINT geruestsysteme_hersteller_id_fkey FOREIGN KEY (hersteller_id) REFERENCES public.hersteller(id);
+
+--
+-- Name: gewicht_messungen gewicht_messungen_inventory_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gewicht_messungen
+    ADD CONSTRAINT gewicht_messungen_inventory_id_fkey FOREIGN KEY (inventory_id) REFERENCES public.inventory(id);
+
+--
+-- Name: gewicht_messungen gewicht_messungen_material_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gewicht_messungen
+    ADD CONSTRAINT gewicht_messungen_material_id_fkey FOREIGN KEY (material_id) REFERENCES public.katalog_artikel(id);
+
+--
+-- Name: gewicht_messungen gewicht_messungen_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gewicht_messungen
+    ADD CONSTRAINT gewicht_messungen_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id);
+
+--
 -- Name: gps_tracking gps_tracking_driver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2696,11 +7101,39 @@ ALTER TABLE ONLY public.gps_tracking
     ADD CONSTRAINT gps_tracking_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id) ON DELETE CASCADE;
 
 --
+-- Name: import_laeufe import_laeufe_hersteller_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_laeufe
+    ADD CONSTRAINT import_laeufe_hersteller_id_fkey FOREIGN KEY (hersteller_id) REFERENCES public.hersteller(id);
+
+--
+-- Name: import_zeilen import_zeilen_import_lauf_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_zeilen
+    ADD CONSTRAINT import_zeilen_import_lauf_id_fkey FOREIGN KEY (import_lauf_id) REFERENCES public.import_laeufe(id);
+
+--
+-- Name: import_zeilen import_zeilen_katalog_artikel_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_zeilen
+    ADD CONSTRAINT import_zeilen_katalog_artikel_id_fkey FOREIGN KEY (katalog_artikel_id) REFERENCES public.katalog_artikel(id);
+
+--
 -- Name: inventory inventory_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.inventory
     ADD CONSTRAINT inventory_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id);
+
+--
+-- Name: inventory inventory_katalog_artikel_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory
+    ADD CONSTRAINT inventory_katalog_artikel_id_fkey FOREIGN KEY (katalog_artikel_id) REFERENCES public.katalog_artikel(id);
 
 --
 -- Name: inventory_transactions inventory_transactions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -2731,11 +7164,53 @@ ALTER TABLE ONLY public.inventory
     ADD CONSTRAINT inventory_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id);
 
 --
+-- Name: invoice_archive invoice_archive_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_archive
+    ADD CONSTRAINT invoice_archive_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.invoices(id) ON DELETE RESTRICT;
+
+--
 -- Name: invoice_attachments invoice_attachments_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.invoice_attachments
     ADD CONSTRAINT invoice_attachments_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.invoices(id) ON DELETE CASCADE;
+
+--
+-- Name: invoice_dispatches invoice_dispatches_customer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_dispatches
+    ADD CONSTRAINT invoice_dispatches_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE SET NULL;
+
+--
+-- Name: invoice_dispatches invoice_dispatches_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_dispatches
+    ADD CONSTRAINT invoice_dispatches_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.invoices(id) ON DELETE SET NULL;
+
+--
+-- Name: invoice_dispatches invoice_dispatches_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_dispatches
+    ADD CONSTRAINT invoice_dispatches_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
+
+--
+-- Name: invoice_drafts invoice_drafts_customer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_drafts
+    ADD CONSTRAINT invoice_drafts_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE SET NULL;
+
+--
+-- Name: invoice_drafts invoice_drafts_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_drafts
+    ADD CONSTRAINT invoice_drafts_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
 
 --
 -- Name: invoice_freigabe_override invoice_freigabe_override_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -2794,11 +7269,179 @@ ALTER TABLE ONLY public.invoices
     ADD CONSTRAINT invoices_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id);
 
 --
+-- Name: katalog_artikel katalog_artikel_dokument_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_artikel
+    ADD CONSTRAINT katalog_artikel_dokument_id_fkey FOREIGN KEY (dokument_id) REFERENCES public.katalog_dokumente(id);
+
+--
+-- Name: katalog_artikel katalog_artikel_hersteller_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_artikel
+    ADD CONSTRAINT katalog_artikel_hersteller_id_fkey FOREIGN KEY (hersteller_id) REFERENCES public.hersteller(id);
+
+--
+-- Name: katalog_artikel_historie katalog_artikel_historie_artikel_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_artikel_historie
+    ADD CONSTRAINT katalog_artikel_historie_artikel_id_fkey FOREIGN KEY (artikel_id) REFERENCES public.katalog_artikel(id) ON DELETE RESTRICT;
+
+--
+-- Name: katalog_artikel katalog_artikel_import_lauf_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_artikel
+    ADD CONSTRAINT katalog_artikel_import_lauf_id_fkey FOREIGN KEY (import_lauf_id) REFERENCES public.import_laeufe(id);
+
+--
+-- Name: katalog_artikel katalog_artikel_kategorie_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_artikel
+    ADD CONSTRAINT katalog_artikel_kategorie_id_fkey FOREIGN KEY (kategorie_id) REFERENCES public.material_kategorien(id);
+
+--
+-- Name: katalog_artikel katalog_artikel_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_artikel
+    ADD CONSTRAINT katalog_artikel_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.geruestsysteme(id);
+
+--
+-- Name: katalog_dokumente katalog_dokumente_hersteller_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_dokumente
+    ADD CONSTRAINT katalog_dokumente_hersteller_id_fkey FOREIGN KEY (hersteller_id) REFERENCES public.hersteller(id);
+
+--
+-- Name: katalog_dokumente katalog_dokumente_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.katalog_dokumente
+    ADD CONSTRAINT katalog_dokumente_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.geruestsysteme(id);
+
+--
 -- Name: kolonnen kolonnen_bauleiter_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.kolonnen
     ADD CONSTRAINT kolonnen_bauleiter_id_fkey FOREIGN KEY (bauleiter_id) REFERENCES public.employees(id) ON DELETE SET NULL;
+
+--
+-- Name: lagerorte lagerorte_fahrzeug_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lagerorte
+    ADD CONSTRAINT lagerorte_fahrzeug_id_fkey FOREIGN KEY (fahrzeug_id) REFERENCES public.vehicles(id);
+
+--
+-- Name: lagerorte lagerorte_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lagerorte
+    ADD CONSTRAINT lagerorte_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.lagerorte(id);
+
+--
+-- Name: lagerorte lagerorte_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lagerorte
+    ADD CONSTRAINT lagerorte_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id);
+
+--
+-- Name: material_abschnitte material_abschnitte_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_abschnitte
+    ADD CONSTRAINT material_abschnitte_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
+-- Name: material_kategorien material_kategorien_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_kategorien
+    ADD CONSTRAINT material_kategorien_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.material_kategorien(id);
+
+--
+-- Name: material_sales material_sales_beleg_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_sales
+    ADD CONSTRAINT material_sales_beleg_id_fkey FOREIGN KEY (beleg_id) REFERENCES public.materialbelege(id);
+
+--
+-- Name: material_sales material_sales_customer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_sales
+    ADD CONSTRAINT material_sales_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES public.customers(id);
+
+--
+-- Name: material_sales material_sales_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_sales
+    ADD CONSTRAINT material_sales_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.invoices(id);
+
+--
+-- Name: material_sales material_sales_lagerort_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.material_sales
+    ADD CONSTRAINT material_sales_lagerort_id_fkey FOREIGN KEY (lagerort_id) REFERENCES public.lagerorte(id);
+
+--
+-- Name: materialbeleg_positionen materialbeleg_positionen_beleg_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbeleg_positionen
+    ADD CONSTRAINT materialbeleg_positionen_beleg_id_fkey FOREIGN KEY (beleg_id) REFERENCES public.materialbelege(id);
+
+--
+-- Name: materialbeleg_positionen materialbeleg_positionen_inventory_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbeleg_positionen
+    ADD CONSTRAINT materialbeleg_positionen_inventory_id_fkey FOREIGN KEY (inventory_id) REFERENCES public.inventory(id);
+
+--
+-- Name: materialbeleg_positionen materialbeleg_positionen_nach_lagerort_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbeleg_positionen
+    ADD CONSTRAINT materialbeleg_positionen_nach_lagerort_fkey FOREIGN KEY (nach_lagerort) REFERENCES public.lagerorte(id);
+
+--
+-- Name: materialbeleg_positionen materialbeleg_positionen_von_lagerort_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbeleg_positionen
+    ADD CONSTRAINT materialbeleg_positionen_von_lagerort_fkey FOREIGN KEY (von_lagerort) REFERENCES public.lagerorte(id);
+
+--
+-- Name: materialbelege materialbelege_bewegungsart_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbelege
+    ADD CONSTRAINT materialbelege_bewegungsart_fkey FOREIGN KEY (bewegungsart) REFERENCES public.bewegungsarten(code);
+
+--
+-- Name: materialbelege materialbelege_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbelege
+    ADD CONSTRAINT materialbelege_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id);
+
+--
+-- Name: materialbelege materialbelege_storno_von_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.materialbelege
+    ADD CONSTRAINT materialbelege_storno_von_fkey FOREIGN KEY (storno_von) REFERENCES public.materialbelege(id);
 
 --
 -- Name: payroll_documents payroll_documents_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -2813,6 +7456,13 @@ ALTER TABLE ONLY public.payroll_documents
 
 ALTER TABLE ONLY public.payroll_documents
     ADD CONSTRAINT payroll_documents_uploaded_by_fkey FOREIGN KEY (uploaded_by) REFERENCES public.profiles(id);
+
+--
+-- Name: pfaendung_monate pfaendung_monate_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pfaendung_monate
+    ADD CONSTRAINT pfaendung_monate_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
 
 --
 -- Name: profiles profiles_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -2864,6 +7514,13 @@ ALTER TABLE ONLY public.project_events
     ADD CONSTRAINT project_events_tour_stop_id_fkey FOREIGN KEY (tour_stop_id) REFERENCES public.tour_stops(id) ON DELETE SET NULL;
 
 --
+-- Name: project_genehmigungen project_genehmigungen_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_genehmigungen
+    ADD CONSTRAINT project_genehmigungen_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
 -- Name: project_mappe_links project_mappe_links_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2871,11 +7528,25 @@ ALTER TABLE ONLY public.project_mappe_links
     ADD CONSTRAINT project_mappe_links_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 --
+-- Name: project_mappe_reiter project_mappe_reiter_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_mappe_reiter
+    ADD CONSTRAINT project_mappe_reiter_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
 -- Name: project_media project_media_uploaded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.project_media
     ADD CONSTRAINT project_media_uploaded_by_fkey FOREIGN KEY (uploaded_by) REFERENCES auth.users(id);
+
+--
+-- Name: project_meldungen project_meldungen_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_meldungen
+    ADD CONSTRAINT project_meldungen_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 --
 -- Name: project_stand_links project_stand_links_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -2939,6 +7610,27 @@ ALTER TABLE ONLY public.site_stock
 
 ALTER TABLE ONLY public.site_stock
     ADD CONSTRAINT site_stock_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id);
+
+--
+-- Name: spesen_tage spesen_tage_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.spesen_tage
+    ADD CONSTRAINT spesen_tage_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: statik_dokumente statik_dokumente_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.statik_dokumente
+    ADD CONSTRAINT statik_dokumente_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+--
+-- Name: statik_status statik_status_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.statik_status
+    ADD CONSTRAINT statik_status_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 --
 -- Name: subcontractor_entries subcontractor_entries_subcontractor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -3095,6 +7787,41 @@ ALTER TABLE ONLY public.transport_orders
     ADD CONSTRAINT transport_orders_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id);
 
 --
+-- Name: zahlungswarnung_log zahlungswarnung_log_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zahlungswarnung_log
+    ADD CONSTRAINT zahlungswarnung_log_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.invoices(id) ON DELETE CASCADE;
+
+--
+-- Name: zeit_abschnitte zeit_abschnitte_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zeit_abschnitte
+    ADD CONSTRAINT zeit_abschnitte_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: zeit_abschnitte zeit_abschnitte_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zeit_abschnitte
+    ADD CONSTRAINT zeit_abschnitte_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
+
+--
+-- Name: zeit_lauf zeit_lauf_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zeit_lauf
+    ADD CONSTRAINT zeit_lauf_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+--
+-- Name: zeit_lauf zeit_lauf_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zeit_lauf
+    ADD CONSTRAINT zeit_lauf_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
+
+--
 -- Name: project_media Allow authenticated delete; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -3122,25 +7849,37 @@ CREATE POLICY "Allow authenticated update" ON public.project_media FOR UPDATE TO
 -- Name: projects Enable insert for authenticated users only; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Enable insert for authenticated users only" ON public.projects FOR INSERT WITH CHECK (true);
+CREATE POLICY "Enable insert for authenticated users only" ON public.projects FOR INSERT TO authenticated WITH CHECK (true);
 
 --
 -- Name: projects Enable read access for all users; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Enable read access for all users" ON public.projects FOR SELECT USING (true);
+CREATE POLICY "Enable read access for all users" ON public.projects FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: profiles Users can read own profile; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users can read own profile" ON public.profiles FOR SELECT USING ((auth.uid() = id));
+CREATE POLICY "Users can read own profile" ON public.profiles FOR SELECT TO authenticated USING ((auth.uid() = id));
+
+--
+-- Name: abrechnung_historie; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.abrechnung_historie ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: abrechnung_m2; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.abrechnung_m2 ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: abrechnungsposten; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.abrechnungsposten ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: absences; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3152,7 +7891,7 @@ ALTER TABLE public.absences ENABLE ROW LEVEL SECURITY;
 -- Name: absences absences_delete_admin; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY absences_delete_admin ON public.absences FOR DELETE USING ((EXISTS ( SELECT 1
+CREATE POLICY absences_delete_admin ON public.absences FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = 'admin'::text)))));
 
@@ -3160,27 +7899,33 @@ CREATE POLICY absences_delete_admin ON public.absences FOR DELETE USING ((EXISTS
 -- Name: absences absences_insert_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY absences_insert_all ON public.absences FOR INSERT WITH CHECK (true);
+CREATE POLICY absences_insert_all ON public.absences FOR INSERT TO authenticated WITH CHECK (true);
 
 --
 -- Name: absences absences_select_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY absences_select_all ON public.absences FOR SELECT USING (true);
+CREATE POLICY absences_select_all ON public.absences FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: absences absences_update_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY absences_update_admin_disponent ON public.absences FOR UPDATE USING ((EXISTS ( SELECT 1
+CREATE POLICY absences_update_admin_disponent ON public.absences FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: anfrage_zugaenge; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.anfrage_zugaenge ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: tour_assignments assignments_delete_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY assignments_delete_admin_disponent ON public.tour_assignments FOR DELETE USING ((EXISTS ( SELECT 1
+CREATE POLICY assignments_delete_admin_disponent ON public.tour_assignments FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3188,7 +7933,7 @@ CREATE POLICY assignments_delete_admin_disponent ON public.tour_assignments FOR 
 -- Name: tour_assignments assignments_insert_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY assignments_insert_admin_disponent ON public.tour_assignments FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+CREATE POLICY assignments_insert_admin_disponent ON public.tour_assignments FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3196,15 +7941,35 @@ CREATE POLICY assignments_insert_admin_disponent ON public.tour_assignments FOR 
 -- Name: tour_assignments assignments_select_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY assignments_select_all ON public.tour_assignments FOR SELECT USING (true);
+CREATE POLICY assignments_select_all ON public.tour_assignments FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: tour_assignments assignments_update_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY assignments_update_admin_disponent ON public.tour_assignments FOR UPDATE USING ((EXISTS ( SELECT 1
+CREATE POLICY assignments_update_admin_disponent ON public.tour_assignments FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: aufgaben; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.aufgaben ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bestand; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bestand ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bestand bestand_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY bestand_lesen ON public.bestand FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
 
 --
 -- Name: besuche; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3213,16 +7978,78 @@ CREATE POLICY assignments_update_admin_disponent ON public.tour_assignments FOR 
 ALTER TABLE public.besuche ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: betriebskalender; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.betriebskalender ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bewegungsarten; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bewegungsarten ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bewegungsarten bewegungsarten_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY bewegungsarten_lesen ON public.bewegungsarten FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
+
+--
+-- Name: buchhaltung_buchungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.buchhaltung_buchungen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: buchhaltung_konten; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.buchhaltung_konten ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: cad_projekt_staende; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cad_projekt_staende ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: cad_projekt_verknuepfung_log; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cad_projekt_verknuepfung_log ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: cad_projekte; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cad_projekte ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: cad_projektnummer_log; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cad_projektnummer_log ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: cad_projektnummer_verwendung; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cad_projektnummer_verwendung ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: cockpit_zugriff; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cockpit_zugriff ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: company_settings; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.company_settings ENABLE ROW LEVEL SECURITY;
-
---
--- Name: company_settings company_settings_authenticated_all; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY company_settings_authenticated_all ON public.company_settings TO authenticated USING (true) WITH CHECK (true);
 
 --
 -- Name: customer_contacts; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3243,12 +8070,6 @@ ALTER TABLE public.customer_emails ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: customers customers_authenticated_all; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY customers_authenticated_all ON public.customers TO authenticated USING (true) WITH CHECK (true);
-
---
 -- Name: delivery_note_counters; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3267,16 +8088,64 @@ ALTER TABLE public.delivery_notes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.demo_ip_sperre ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: dispo_aenderungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dispo_aenderungen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: dispo_aufgaben; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dispo_aufgaben ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: dispo_ausnahmen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dispo_ausnahmen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: dispo_einsaetze; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dispo_einsaetze ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: dispo_einsatz_ressourcen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dispo_einsatz_ressourcen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: dispo_materialbewegungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dispo_materialbewegungen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: dispo_sperren; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dispo_sperren ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: drivers; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.drivers ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: drivers drivers_authenticated_all; Type: POLICY; Schema: public; Owner: -
+-- Name: drivers drivers_select_authenticated; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY drivers_authenticated_all ON public.drivers TO authenticated USING (true) WITH CHECK (true);
+CREATE POLICY drivers_select_authenticated ON public.drivers FOR SELECT TO authenticated USING (true);
+
+--
+-- Name: eingangsrechnungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.eingangsrechnungen ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: email_accounts; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3291,10 +8160,52 @@ ALTER TABLE public.email_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.email_log ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: employee_documents; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_documents ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employee_konditionen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_konditionen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employee_personal; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_personal ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employee_pfaendungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_pfaendungen ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: employee_skills; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.employee_skills ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employee_sonderzahlungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_sonderzahlungen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employee_urlaubsanspruch; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_urlaubsanspruch ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employee_wages; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_wages ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: employees; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3306,7 +8217,7 @@ ALTER TABLE public.employees ENABLE ROW LEVEL SECURITY;
 -- Name: employees employees_delete_admin; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY employees_delete_admin ON public.employees FOR DELETE USING ((EXISTS ( SELECT 1
+CREATE POLICY employees_delete_admin ON public.employees FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = 'admin'::text)))));
 
@@ -3314,7 +8225,7 @@ CREATE POLICY employees_delete_admin ON public.employees FOR DELETE USING ((EXIS
 -- Name: employees employees_insert_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY employees_insert_admin_disponent ON public.employees FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+CREATE POLICY employees_insert_admin_disponent ON public.employees FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3322,15 +8233,135 @@ CREATE POLICY employees_insert_admin_disponent ON public.employees FOR INSERT WI
 -- Name: employees employees_select_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY employees_select_all ON public.employees FOR SELECT USING (true);
+CREATE POLICY employees_select_all ON public.employees FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: employees employees_update_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY employees_update_admin_disponent ON public.employees FOR UPDATE USING ((EXISTS ( SELECT 1
+CREATE POLICY employees_update_admin_disponent ON public.employees FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: externe_anfragen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.externe_anfragen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: externe_anfragen_dateien; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.externe_anfragen_dateien ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: externe_anfragen_protokoll; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.externe_anfragen_protokoll ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fahrzeug_dokumente; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fahrzeug_dokumente ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fahrzeug_fristen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fahrzeug_fristen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fahrzeuge; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fahrzeuge ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: faktura_idempotenz; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.faktura_idempotenz ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: faktura_migration_protokoll; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.faktura_migration_protokoll ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: geruest_abschnitt_ereignisse; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.geruest_abschnitt_ereignisse ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: geruest_abschnitte; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.geruest_abschnitte ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: geruestsysteme; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.geruestsysteme ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: geruestsysteme geruestsysteme_aendern; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY geruestsysteme_aendern ON public.geruestsysteme FOR UPDATE USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: geruestsysteme geruestsysteme_anlegen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY geruestsysteme_anlegen ON public.geruestsysteme FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: geruestsysteme geruestsysteme_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY geruestsysteme_lesen ON public.geruestsysteme FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
+
+--
+-- Name: gewicht_messungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gewicht_messungen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: gewicht_messungen gewicht_messungen_anlegen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gewicht_messungen_anlegen ON public.gewicht_messungen FOR INSERT WITH CHECK (((freigegeben_fuer_berechnung = false) AND (EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text])))))));
+
+--
+-- Name: gewicht_messungen gewicht_messungen_freigeben; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gewicht_messungen_freigeben ON public.gewicht_messungen FOR UPDATE USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = 'admin'::text)))));
+
+--
+-- Name: gewicht_messungen gewicht_messungen_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gewicht_messungen_lesen ON public.gewicht_messungen FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
 
 --
 -- Name: gps_tracking; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3339,16 +8370,90 @@ CREATE POLICY employees_update_admin_disponent ON public.employees FOR UPDATE US
 ALTER TABLE public.gps_tracking ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: gps_tracking gps_tracking_authenticated_all; Type: POLICY; Schema: public; Owner: -
+-- Name: hersteller; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
-CREATE POLICY gps_tracking_authenticated_all ON public.gps_tracking TO authenticated USING (true) WITH CHECK (true);
+ALTER TABLE public.hersteller ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: hersteller hersteller_aendern; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY hersteller_aendern ON public.hersteller FOR UPDATE USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: hersteller hersteller_anlegen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY hersteller_anlegen ON public.hersteller FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: hersteller hersteller_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY hersteller_lesen ON public.hersteller FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
 
 --
 -- Name: impact_events; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.impact_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: import_laeufe; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.import_laeufe ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: import_laeufe import_laeufe_anlegen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY import_laeufe_anlegen ON public.import_laeufe FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: import_laeufe import_laeufe_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY import_laeufe_lesen ON public.import_laeufe FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: import_protokolle; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.import_protokolle ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: import_zeilen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.import_zeilen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: import_zeilen import_zeilen_anlegen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY import_zeilen_anlegen ON public.import_zeilen FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: import_zeilen import_zeilen_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY import_zeilen_lesen ON public.import_zeilen FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
 --
 -- Name: inventory; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3360,7 +8465,7 @@ ALTER TABLE public.inventory ENABLE ROW LEVEL SECURITY;
 -- Name: inventory inventory_delete_admin; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY inventory_delete_admin ON public.inventory FOR DELETE USING ((EXISTS ( SELECT 1
+CREATE POLICY inventory_delete_admin ON public.inventory FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = 'admin'::text)))));
 
@@ -3368,7 +8473,7 @@ CREATE POLICY inventory_delete_admin ON public.inventory FOR DELETE USING ((EXIS
 -- Name: inventory inventory_insert_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY inventory_insert_admin_disponent ON public.inventory FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+CREATE POLICY inventory_insert_admin_disponent ON public.inventory FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3376,7 +8481,7 @@ CREATE POLICY inventory_insert_admin_disponent ON public.inventory FOR INSERT WI
 -- Name: inventory inventory_select_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY inventory_select_all ON public.inventory FOR SELECT USING (true);
+CREATE POLICY inventory_select_all ON public.inventory FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: inventory_transactions; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3388,9 +8493,15 @@ ALTER TABLE public.inventory_transactions ENABLE ROW LEVEL SECURITY;
 -- Name: inventory inventory_update_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY inventory_update_admin_disponent ON public.inventory FOR UPDATE USING ((EXISTS ( SELECT 1
+CREATE POLICY inventory_update_admin_disponent ON public.inventory FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: invoice_archive; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.invoice_archive ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: invoice_attachments; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3403,6 +8514,18 @@ ALTER TABLE public.invoice_attachments ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.invoice_counters ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: invoice_dispatches; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.invoice_dispatches ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: invoice_drafts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.invoice_drafts ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: invoice_freigabe_override; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3435,10 +8558,78 @@ ALTER TABLE public.invoice_pruefungen ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: invoices invoices_authenticated_all; Type: POLICY; Schema: public; Owner: -
+-- Name: katalog_artikel; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
-CREATE POLICY invoices_authenticated_all ON public.invoices TO authenticated USING (true) WITH CHECK (true);
+ALTER TABLE public.katalog_artikel ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: katalog_artikel katalog_artikel_aendern; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY katalog_artikel_aendern ON public.katalog_artikel FOR UPDATE USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: katalog_artikel katalog_artikel_anlegen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY katalog_artikel_anlegen ON public.katalog_artikel FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: katalog_artikel_historie; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.katalog_artikel_historie ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: katalog_artikel_historie katalog_artikel_historie_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY katalog_artikel_historie_lesen ON public.katalog_artikel_historie FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: katalog_artikel katalog_artikel_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY katalog_artikel_lesen ON public.katalog_artikel FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
+
+--
+-- Name: katalog_dokumente; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.katalog_dokumente ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: katalog_dokumente katalog_dokumente_aendern; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY katalog_dokumente_aendern ON public.katalog_dokumente FOR UPDATE USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: katalog_dokumente katalog_dokumente_anlegen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY katalog_dokumente_anlegen ON public.katalog_dokumente FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: katalog_dokumente katalog_dokumente_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY katalog_dokumente_lesen ON public.katalog_dokumente FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
 
 --
 -- Name: ki_jobs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3453,6 +8644,20 @@ ALTER TABLE public.ki_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.kolonnen ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: lagerorte; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.lagerorte ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: lagerorte lagerorte_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY lagerorte_lesen ON public.lagerorte FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
+
+--
 -- Name: lead_termine; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3463,6 +8668,82 @@ ALTER TABLE public.lead_termine ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.leistungskatalog ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: lohn_saetze; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.lohn_saetze ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: material_abschnitte; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.material_abschnitte ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: material_kategorien; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.material_kategorien ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: material_kategorien material_kategorien_aendern; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY material_kategorien_aendern ON public.material_kategorien FOR UPDATE USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: material_kategorien material_kategorien_anlegen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY material_kategorien_anlegen ON public.material_kategorien FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: material_kategorien material_kategorien_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY material_kategorien_lesen ON public.material_kategorien FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
+
+--
+-- Name: material_sales; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.material_sales ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: materialbeleg_positionen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.materialbeleg_positionen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: materialbeleg_positionen materialbeleg_positionen_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY materialbeleg_positionen_lesen ON public.materialbeleg_positionen FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
+
+--
+-- Name: materialbelege; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.materialbelege ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: materialbelege materialbelege_lesen; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY materialbelege_lesen ON public.materialbelege FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.profiles
+  WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'lager'::text]))))));
 
 --
 -- Name: nwd_jobs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3477,6 +8758,24 @@ ALTER TABLE public.nwd_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.payroll_documents ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: personal_erinnerungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.personal_erinnerungen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: pfaendung_grenzen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.pfaendung_grenzen ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: pfaendung_monate; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.pfaendung_monate ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: profiles; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3486,27 +8785,21 @@ ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 -- Name: profiles profiles_delete_admin; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY profiles_delete_admin ON public.profiles FOR DELETE USING ((EXISTS ( SELECT 1
+CREATE POLICY profiles_delete_admin ON public.profiles FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles profiles_1
   WHERE ((profiles_1.id = auth.uid()) AND (profiles_1.role = 'admin'::text)))));
 
 --
--- Name: profiles profiles_insert_all; Type: POLICY; Schema: public; Owner: -
+-- Name: profiles profiles_select_authenticated; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY profiles_insert_all ON public.profiles FOR INSERT WITH CHECK (true);
-
---
--- Name: profiles profiles_select_all; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY profiles_select_all ON public.profiles FOR SELECT USING (true);
+CREATE POLICY profiles_select_authenticated ON public.profiles FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: profiles profiles_update_own; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY profiles_update_own ON public.profiles FOR UPDATE USING ((auth.uid() = id));
+CREATE POLICY profiles_update_own ON public.profiles FOR UPDATE TO authenticated USING ((auth.uid() = id)) WITH CHECK ((auth.uid() = id));
 
 --
 -- Name: project_access_tokens; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3527,10 +8820,22 @@ ALTER TABLE public.project_assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.project_events ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: project_genehmigungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.project_genehmigungen ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: project_mappe_links; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.project_mappe_links ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: project_mappe_reiter; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.project_mappe_reiter ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: project_media; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3563,6 +8868,12 @@ CREATE POLICY project_media_table_select ON public.project_media FOR SELECT TO a
 CREATE POLICY project_media_table_update ON public.project_media FOR UPDATE TO authenticated USING (true);
 
 --
+-- Name: project_meldungen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.project_meldungen ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: project_stand_links; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3593,6 +8904,12 @@ ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.projekt_lv ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: regieberichte; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.regieberichte ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: schema_migrationen; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3608,7 +8925,7 @@ ALTER TABLE public.site_stock ENABLE ROW LEVEL SECURITY;
 -- Name: site_stock site_stock_insert_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY site_stock_insert_admin_disponent ON public.site_stock FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+CREATE POLICY site_stock_insert_admin_disponent ON public.site_stock FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3616,19 +8933,19 @@ CREATE POLICY site_stock_insert_admin_disponent ON public.site_stock FOR INSERT 
 -- Name: site_stock site_stock_select_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY site_stock_select_all ON public.site_stock FOR SELECT USING (true);
+CREATE POLICY site_stock_select_all ON public.site_stock FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: site_stock site_stock_update_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY site_stock_update_all ON public.site_stock FOR UPDATE USING (true);
+CREATE POLICY site_stock_update_all ON public.site_stock FOR UPDATE TO authenticated USING (true);
 
 --
 -- Name: employee_skills skills_delete_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY skills_delete_admin_disponent ON public.employee_skills FOR DELETE USING ((EXISTS ( SELECT 1
+CREATE POLICY skills_delete_admin_disponent ON public.employee_skills FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3636,7 +8953,7 @@ CREATE POLICY skills_delete_admin_disponent ON public.employee_skills FOR DELETE
 -- Name: employee_skills skills_insert_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY skills_insert_admin_disponent ON public.employee_skills FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+CREATE POLICY skills_insert_admin_disponent ON public.employee_skills FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3644,15 +8961,45 @@ CREATE POLICY skills_insert_admin_disponent ON public.employee_skills FOR INSERT
 -- Name: employee_skills skills_select_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY skills_select_all ON public.employee_skills FOR SELECT USING (true);
+CREATE POLICY skills_select_all ON public.employee_skills FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: employee_skills skills_update_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY skills_update_admin_disponent ON public.employee_skills FOR UPDATE USING ((EXISTS ( SELECT 1
+CREATE POLICY skills_update_admin_disponent ON public.employee_skills FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
+
+--
+-- Name: spesen_saetze; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.spesen_saetze ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: spesen_tage; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.spesen_tage ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: statik_dokumente; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.statik_dokumente ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: statik_status; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.statik_status ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: steuerberater_pakete; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.steuerberater_pakete ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: subcontractor_entries; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3679,12 +9026,6 @@ ALTER TABLE public.taeglicher_einsatz ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.time_entries ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: time_entries time_entries_authenticated_all; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY time_entries_authenticated_all ON public.time_entries TO authenticated USING (true) WITH CHECK (true);
-
---
 -- Name: tour_assignments; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3703,28 +9044,16 @@ ALTER TABLE public.tour_plans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tour_stops ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: tour_stops tour_stops_authenticated_all; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tour_stops_authenticated_all ON public.tour_stops TO authenticated USING (true) WITH CHECK (true);
-
---
 -- Name: tours; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.tours ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: tours tours_authenticated_all; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tours_authenticated_all ON public.tours TO authenticated USING (true) WITH CHECK (true);
-
---
 -- Name: tour_plans tours_delete_admin; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY tours_delete_admin ON public.tour_plans FOR DELETE USING ((EXISTS ( SELECT 1
+CREATE POLICY tours_delete_admin ON public.tour_plans FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = 'admin'::text)))));
 
@@ -3732,7 +9061,7 @@ CREATE POLICY tours_delete_admin ON public.tour_plans FOR DELETE USING ((EXISTS 
 -- Name: tour_plans tours_insert_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY tours_insert_admin_disponent ON public.tour_plans FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+CREATE POLICY tours_insert_admin_disponent ON public.tour_plans FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3740,13 +9069,13 @@ CREATE POLICY tours_insert_admin_disponent ON public.tour_plans FOR INSERT WITH 
 -- Name: tour_plans tours_select_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY tours_select_all ON public.tour_plans FOR SELECT USING (true);
+CREATE POLICY tours_select_all ON public.tour_plans FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: tour_plans tours_update_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY tours_update_admin_disponent ON public.tour_plans FOR UPDATE USING ((EXISTS ( SELECT 1
+CREATE POLICY tours_update_admin_disponent ON public.tour_plans FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3754,7 +9083,7 @@ CREATE POLICY tours_update_admin_disponent ON public.tour_plans FOR UPDATE USING
 -- Name: inventory_transactions transactions_insert_system; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY transactions_insert_system ON public.inventory_transactions FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+CREATE POLICY transactions_insert_system ON public.inventory_transactions FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3762,13 +9091,13 @@ CREATE POLICY transactions_insert_system ON public.inventory_transactions FOR IN
 -- Name: inventory_transactions transactions_select_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY transactions_select_all ON public.inventory_transactions FOR SELECT USING (true);
+CREATE POLICY transactions_select_all ON public.inventory_transactions FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: transport_orders transport_delete_admin; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY transport_delete_admin ON public.transport_orders FOR DELETE USING ((EXISTS ( SELECT 1
+CREATE POLICY transport_delete_admin ON public.transport_orders FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = 'admin'::text)))));
 
@@ -3776,7 +9105,7 @@ CREATE POLICY transport_delete_admin ON public.transport_orders FOR DELETE USING
 -- Name: transport_orders transport_insert_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY transport_insert_admin_disponent ON public.transport_orders FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
+CREATE POLICY transport_insert_admin_disponent ON public.transport_orders FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3790,13 +9119,13 @@ ALTER TABLE public.transport_orders ENABLE ROW LEVEL SECURITY;
 -- Name: transport_orders transport_select_all; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY transport_select_all ON public.transport_orders FOR SELECT USING (true);
+CREATE POLICY transport_select_all ON public.transport_orders FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: transport_orders transport_update_admin_disponent; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY transport_update_admin_disponent ON public.transport_orders FOR UPDATE USING ((EXISTS ( SELECT 1
+CREATE POLICY transport_update_admin_disponent ON public.transport_orders FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.profiles
   WHERE ((profiles.id = auth.uid()) AND (profiles.role = ANY (ARRAY['admin'::text, 'disponent'::text]))))));
 
@@ -3807,10 +9136,22 @@ CREATE POLICY transport_update_admin_disponent ON public.transport_orders FOR UP
 ALTER TABLE public.vehicles ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: vehicles vehicles_authenticated_all; Type: POLICY; Schema: public; Owner: -
+-- Name: zahlungswarnung_log; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
-CREATE POLICY vehicles_authenticated_all ON public.vehicles TO authenticated USING (true) WITH CHECK (true);
+ALTER TABLE public.zahlungswarnung_log ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: zeit_abschnitte; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.zeit_abschnitte ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: zeit_lauf; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.zeit_lauf ENABLE ROW LEVEL SECURITY;
 
 --
 -- PostgreSQL database dump complete
@@ -3868,101 +9209,7 @@ insert into storage.buckets (id, name, public)
 values ('project-media', 'project-media', true)
 on conflict (id) do update set public = true;
 
--- ============================================================
--- ANHANG: phase-statiker.sql
--- (idempotent; läuft nach allen Tabellen, damit Schleifen über alle Tabellen auch die neuen erfassen)
--- ============================================================
--- ============================================================
--- SCAFFOLD OS – Statiker-Rolle (externe Ingenieurbüros)
---
--- Im Supabase SQL Editor ausführen (einmal). Kann gefahrlos wiederholt
--- werden. Es wird nichts gelöscht, außer dass die Rollen-Prüfung der
--- Tabelle "profiles" durch eine Version ersetzt wird, die zusätzlich
--- die Rolle "statiker" erlaubt.
---
--- Was das SQL macht:
---  1) Rolle "statiker" in der Rollen-Prüfung von profiles erlauben
---  2) Tabelle project_statiker: welcher Statiker darf welches Projekt sehen
---  3) Hilfsfunktion is_statiker() (liest das Flag aus dem Login-Token)
---  4) Für ALLE Tabellen mit aktivem Zeilenschutz (RLS): eine zusätzliche
---     "restriktive" Regel, die Statiker-Logins den direkten Datenbank-
---     Zugriff aus dem Browser verbietet. Normale Logins bleiben unberührt.
---     Auf "profiles" darf ein Statiker nur die eigene Zeile lesen.
---
--- Wichtig: Die App sperrt Statiker zusätzlich selbst (proxy.ts). Die
--- Regeln hier sind die zweite Sicherung, falls jemand die Datenbank
--- direkt mit dem öffentlichen Schlüssel anspricht.
--- ============================================================
-
--- 1) Rolle "statiker" erlauben -----------------------------------------
-ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_role_check;
-ALTER TABLE public.profiles ADD CONSTRAINT profiles_role_check
-  CHECK (role = ANY (ARRAY['admin'::text, 'disponent'::text, 'bauleiter'::text, 'mitarbeiter'::text, 'lager'::text, 'statiker'::text]));
-
--- 2) Freigaben: Statiker <-> Projekt ------------------------------------
-CREATE TABLE IF NOT EXISTS public.project_statiker (
-  project_id uuid NOT NULL REFERENCES public.projects(id) ON DELETE CASCADE,
-  user_id    uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  created_by uuid,
-  PRIMARY KEY (project_id, user_id)
-);
-CREATE INDEX IF NOT EXISTS idx_project_statiker_user ON public.project_statiker (user_id);
-ALTER TABLE public.project_statiker ENABLE ROW LEVEL SECURITY;
--- Bewusst KEINE Regel für normale Logins: nur der Server (Service-Schlüssel) liest/schreibt hier.
-COMMENT ON TABLE public.project_statiker IS 'Freigabe: welcher Statiker-Login darf welches CAD-Projekt (nur lesend, ohne Preise) sehen.';
-
--- 3) Hilfsfunktion ---------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.is_statiker()
-RETURNS boolean
-LANGUAGE sql
-STABLE
-AS $$
-  SELECT COALESCE((auth.jwt() -> 'app_metadata' ->> 'statiker')::boolean, false)
-$$;
-
--- 4) Direkten Datenbank-Zugriff für Statiker sperren -------------------
-DO $$
-DECLARE
-  t record;
-BEGIN
-  FOR t IN
-    SELECT c.relname AS tabelle
-    FROM pg_class c
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public'
-      AND c.relkind = 'r'
-      AND c.relrowsecurity
-      AND c.relname NOT IN ('profiles', 'project_statiker')
-  LOOP
-    EXECUTE format('DROP POLICY IF EXISTS no_statiker ON public.%I', t.tabelle);
-    EXECUTE format(
-      'CREATE POLICY no_statiker ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING (NOT public.is_statiker()) WITH CHECK (NOT public.is_statiker())',
-      t.tabelle
-    );
-  END LOOP;
-END $$;
-
--- profiles: Statiker darf nur die eigene Zeile lesen (die App braucht das beim Login)
-DROP POLICY IF EXISTS no_statiker ON public.profiles;
-CREATE POLICY no_statiker ON public.profiles AS RESTRICTIVE FOR ALL TO authenticated
-  USING (NOT public.is_statiker() OR id = auth.uid())
-  WITH CHECK (NOT public.is_statiker());
-
--- Dateispeicher (Fotos, Dokumente): gleiche Sperre. Falls die Datenbank das
--- Ändern dieser Tabelle nicht erlaubt, läuft der Rest trotzdem durch.
-DO $$
-BEGIN
-  EXECUTE 'DROP POLICY IF EXISTS no_statiker ON storage.objects';
-  EXECUTE 'CREATE POLICY no_statiker ON storage.objects AS RESTRICTIVE FOR ALL TO authenticated USING (NOT public.is_statiker()) WITH CHECK (NOT public.is_statiker())';
-EXCEPTION WHEN OTHERS THEN
-  RAISE NOTICE 'storage.objects konnte nicht angepasst werden: %', SQLERRM;
-END $$;
-
--- Hinweis: Tabellen, die NACH diesem Lauf neu angelegt werden, bekommen die
--- Sperre nicht automatisch. Dann dieses SQL einfach noch einmal ausführen.
-
 -- Basis-Eintrag im Protokoll: Stand, mit dem diese Instanz angelegt wurde (Basis-Eintrag, damit spätere phase-N-Dateien eindeutig nachvollziehbar sind)
 insert into public.schema_migrationen (name, bemerkung)
-values ('kunden-schema-2026-11-08', 'Instanz aus supabase/kunden-schema.sql angelegt')
+values ('kunden-schema-2026-12-04', 'Instanz aus supabase/kunden-schema.sql angelegt')
 on conflict (name) do nothing;
