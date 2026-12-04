@@ -92,8 +92,9 @@ export async function POST(req: NextRequest) {
     });
     if (!linkRes.ok) throw new Error(`Supabase: ${await linkRes.text()}`);
     const linkData = await linkRes.json();
-    const actionLink = linkData?.properties?.action_link;
-    if (!actionLink) throw new Error('Kein Login-Link erhalten.');
+    // Je nach Supabase-Version liegt der Link oben oder unter "properties"
+    const actionLink = linkData?.action_link ?? linkData?.properties?.action_link;
+    if (!actionLink) throw new Error(`Kein Login-Link erhalten (Antwortfelder: ${Object.keys(linkData || {}).join(', ') || 'leer'}).`);
 
     // Audit-Trail: Eintrag ins provision_log des Kunden
     const log = Array.isArray(t.provision_log) ? t.provision_log : [];
