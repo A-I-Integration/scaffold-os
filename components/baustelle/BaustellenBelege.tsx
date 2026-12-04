@@ -6,6 +6,7 @@ import { ANHANG_BUCKET, ERLAUBTE_TYPEN, groesseText, pruefeAnhang } from '@/lib/
 import { ARTEN, ART_LABEL, berechneBrutto, ibanFormat, parseBetrag, summiereEingang, type Eingangsrechnung, type EingangsArt, type EingangsPosition } from '@/lib/eingangsrechnung'
 import { erzeugeVorschau, leseEingangsDatei } from '@/lib/eingangsrechnung-pdf'
 import { leseRechnung, type LeseErgebnis, type LeseFeld } from '@/lib/eingangsrechnung-lesen'
+import { speichereDokument } from '@/lib/dokument-layout-pdf'
 import { generateInvoicePDF, fmtEur, fmtDate, TYPE_LABEL, type Invoice } from '@/lib/invoice-pdf'
 
 // Reiter „Belege“ einer Baustelle:
@@ -186,7 +187,7 @@ export default function BaustellenBelege({ projectId, projektName, rechnungen, r
                     <td className="px-2 py-2 text-right tabular-nums">{fmtEur(Number(i.net_amount) || 0)} €</td>
                     <td className="px-2 py-2 text-right tabular-nums">{fmtEur(Number(i.gross_amount) || 0)} €</td>
                     <td className="px-2 py-2">{i.status === 'bezahlt' ? 'bezahlt' : i.status === 'storniert' ? 'storniert' : i.status === 'ueberfaellig' ? 'überfällig' : 'offen'}</td>
-                    <td className="px-4 py-2 text-right"><button type="button" className="text-[#e8590c] font-semibold text-xs hover:underline" onClick={() => generateInvoicePDF(i).save(`Rechnung_${i.invoice_number}.pdf`)}>PDF</button></td>
+                    <td className="px-4 py-2 text-right"><button type="button" className="text-[#e8590c] font-semibold text-xs hover:underline" onClick={() => void speichereDokument(generateInvoicePDF(i), 'rechnung', `Rechnung_${i.invoice_number}.pdf`)}>PDF</button></td>
                   </tr>
                 ))}
               </tbody>

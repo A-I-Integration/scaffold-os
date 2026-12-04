@@ -104,6 +104,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/fahrzeuge', label: 'Prüfungen & Fristen', icon: Truck, roles: BUERO },
       { href: '/datenimport', label: 'Datenimport', icon: Upload, roles: BUERO },
       { href: '/datenpflege', label: 'Datenpflege', icon: Database, roles: ['admin'] },
+      { href: '/einstellungen/dokumente', label: 'Dokumenten-Maker', icon: FileText, roles: ['admin'], stichwoerter: 'briefpapier logo fußzeile agb rechnung angebot layout vorlage briefkopf rückseite' },
       { href: '/einstellungen', label: 'Einstellungen', icon: Settings, roles: ['admin'] },
       { href: '/hilfe', label: 'Hilfe', icon: HelpCircle },
     ],

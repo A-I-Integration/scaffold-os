@@ -14,6 +14,8 @@ import type { PositionArt } from './rechnung-position';
 import { regieSummeText } from './rechnung-position';
 import { baueLayoutZeilen, trenneAbzuege, leistungswert } from './rechnung-layout';
 import { zeichnePositionsTabelle } from './rechnung-tabelle';
+import { zeichneKopf, schliesseDokumentAb, akzent, dataUriMitAgb } from './dokument-layout-pdf';
+import { stelleLayoutSicher } from './dokument-layout-client';
 import { leistungsdatumFuer, steuerFall, aufbewahrungsHinweis, kundenUstIdZeile } from './rechnung-steuer';
 
 export interface Position {
@@ -132,10 +134,11 @@ function textZuBase64(text: string): string {
  * xrechnung: die XML-Datei ist die Rechnung, die normale PDF liegt als Lesekopie bei.
  */
 export async function holeVersandAnhang(inv: Invoice, format: VersandFormat): Promise<{ pdfBase64: string; xmlBase64?: string; projektnummer: string | null }> {
+  await stelleLayoutSicher();
   const keinVersand = ' Es wurde nichts versendet.';
   if (format === 'pdf') {
     const mit = await mitProjektnummer(inv);
-    return { pdfBase64: generateInvoicePDF(mit).output('datauristring'), projektnummer: mit.projektnummer ?? null };
+    return { pdfBase64: await dataUriMitAgb(generateInvoicePDF(mit).output('datauristring'), 'rechnung'), projektnummer: mit.projektnummer ?? null };
   }
   if (format === 'zugferd') {
     let json: { success?: boolean; pdfBase64?: string; projektnummer?: string | null; error?: string; details?: unknown } = {};
@@ -153,7 +156,7 @@ export async function holeVersandAnhang(inv: Invoice, format: VersandFormat): Pr
   } catch { throw new Error('Der E-Rechnung-Dienst ist nicht erreichbar.' + keinVersand + ' Bitte später erneut versuchen.'); }
   if (!json.success || !json.xml) throw new Error('Die XRechnung konnte nicht erstellt werden: ' + (json.error || 'unbekannter Fehler') + detailText(json.details) + '.' + keinVersand);
   const mit = await mitProjektnummer(inv);
-  return { pdfBase64: generateInvoicePDF(mit).output('datauristring'), xmlBase64: textZuBase64(json.xml), projektnummer: mit.projektnummer ?? null };
+  return { pdfBase64: await dataUriMitAgb(generateInvoicePDF(mit).output('datauristring'), 'rechnung'), xmlBase64: textZuBase64(json.xml), projektnummer: mit.projektnummer ?? null };
 }
 
 function detailText(d: unknown): string {
@@ -164,6 +167,7 @@ function detailText(d: unknown): string {
 export async function holePdfBase64FuerVersand(
   inv: Invoice
 ): Promise<{ pdfBase64: string; istZugferd: boolean; hinweis?: string; projektnummer: string | null }> {
+  await stelleLayoutSicher();
   let grund: string;
   try {
     const res = await fetch('/api/invoices/zugferd', {
@@ -181,7 +185,7 @@ export async function holePdfBase64FuerVersand(
   }
   // Rückfall auf die einfache PDF: auch sie MUSS die Projektnummer tragen, sonst wird nicht versendet (wirft)
   const mit = await mitProjektnummer(inv);
-  return { pdfBase64: generateInvoicePDF(mit).output('datauristring'), istZugferd: false, projektnummer: mit.projektnummer ?? null, hinweis: grund };
+  return { pdfBase64: await dataUriMitAgb(generateInvoicePDF(mit).output('datauristring'), 'rechnung'), istZugferd: false, projektnummer: mit.projektnummer ?? null, hinweis: grund };
 }
 
 // ─── §14-UStG-Rechnungs-PDF im Angebots-Design ───
@@ -198,12 +202,14 @@ export function generateInvoicePDF(inv: Invoice) {
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
 
-  // Blauer Kopf wie beim Angebot
-  doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
-  doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
-  doc.setFontSize(22); doc.text(TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', pageWidth - 14, 18, { align: 'right' });
-  doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-  doc.text('KI-gestützte Gerüstbau-Kalkulation', pageWidth - 14, 26, { align: 'right' });
+  // Kopf: eigenes Layout aus dem Dokumenten-Maker, sonst der bisherige blaue Kopf wie beim Angebot
+  if (!zeichneKopf(doc, TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', inv.company_snapshot || {})) {
+    doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
+    doc.setFontSize(22); doc.text(TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', pageWidth - 14, 18, { align: 'right' });
+    doc.setFontSize(9); doc.setFont('helvetica', 'normal');
+    doc.text('KI-gestützte Gerüstbau-Kalkulation', pageWidth - 14, 26, { align: 'right' });
+  }
 
   // Phase 14: Absenderzeile aus dem Firmen-Snapshot (GoBD)
   const cs = inv.company_snapshot || {};
@@ -241,7 +247,7 @@ export function generateInvoicePDF(inv: Invoice) {
   }
 
   y = 91;
-  doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold');
   doc.text('Leistungen', 14, y);
 
   // Positionen nach LV-Gliederung (Titelsummen), Übertrag/Zwischensumme je Seite; Abzüge früherer Abschläge stehen im Block darunter
@@ -266,7 +272,7 @@ export function generateInvoicePDF(inv: Invoice) {
       head: [['Zwischensumme je Gerüst', 'Netto']],
       body: [...gruppen.entries()].map(([id, sum]) => [id, fmtEur(sum) + ' €']),
       theme: 'plain',
-      headStyles: { fontSize: 8, fontStyle: 'bold', textColor: [30, 58, 138] },
+      headStyles: { fontSize: 8, fontStyle: 'bold', textColor: akzent() },
       bodyStyles: { fontSize: 8, textColor: 15 },
       columnStyles: { 0: { cellWidth: 70 }, 1: { halign: 'right', cellWidth: 40 } },
       didParseCell: (d: any) => { if (d.section === 'head' && d.column.index === 1) d.cell.styles.halign = 'right' },
@@ -352,18 +358,20 @@ export function generateInvoicePDF(inv: Invoice) {
     doc.setFont('helvetica', 'normal'); doc.text(zeilen, 14, ny);
   }
 
-  // Fußzeile: § 14 UStG Pflichtangaben aus dem Firmenprofil (Phase 14)
-  doc.setTextColor(148, 163, 184); doc.setFontSize(7);
-  const footerParts = [
-    [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • '),
-    [cs.phone ? 'Tel. ' + cs.phone : '', cs.email || '', cs.website || ''].filter(Boolean).join(' • '),
-    [cs.steuer_nr ? 'Steuer-Nr. ' + cs.steuer_nr : '', cs.ust_id ? 'USt-IdNr. ' + cs.ust_id : ''].filter(Boolean).join(' • '),
-    [cs.bank_name || '', cs.iban ? 'IBAN ' + cs.iban : '', cs.bic ? 'BIC ' + cs.bic : ''].filter(Boolean).join(' • '),
-  ].filter(Boolean);
-  let fy = 278;
-  footerParts.forEach((line: string) => { doc.text(line, pageWidth / 2, fy, { align: 'center' }); fy += 4; });
-  if (!footerParts.length) {
-    doc.text('Hinweis: Firmenprofil unter Einstellungen ausfüllen – Anschrift, Steuer-Nr./USt-IdNr. und Bank sind Pflicht (§ 14 Abs. 4 UStG).', pageWidth / 2, 285, { align: 'center' });
+  // Fußzeile: eigenes Layout (Dokumenten-Maker, inkl. AGB-Rückseite als Text), sonst die bisherige § 14-UStG-Fußzeile
+  if (!schliesseDokumentAb(doc, 'rechnung', cs)) {
+    doc.setTextColor(148, 163, 184); doc.setFontSize(7);
+    const footerParts = [
+      [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • '),
+      [cs.phone ? 'Tel. ' + cs.phone : '', cs.email || '', cs.website || ''].filter(Boolean).join(' • '),
+      [cs.steuer_nr ? 'Steuer-Nr. ' + cs.steuer_nr : '', cs.ust_id ? 'USt-IdNr. ' + cs.ust_id : ''].filter(Boolean).join(' • '),
+      [cs.bank_name || '', cs.iban ? 'IBAN ' + cs.iban : '', cs.bic ? 'BIC ' + cs.bic : ''].filter(Boolean).join(' • '),
+    ].filter(Boolean);
+    let fy = 278;
+    footerParts.forEach((line: string) => { doc.text(line, pageWidth / 2, fy, { align: 'center' }); fy += 4; });
+    if (!footerParts.length) {
+      doc.text('Hinweis: Firmenprofil unter Einstellungen ausfüllen – Anschrift, Steuer-Nr./USt-IdNr. und Bank sind Pflicht (§ 14 Abs. 4 UStG).', pageWidth / 2, 285, { align: 'center' });
+    }
   }
 
   return doc;

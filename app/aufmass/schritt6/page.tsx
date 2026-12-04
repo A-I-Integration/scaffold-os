@@ -38,6 +38,7 @@ import { DispositionResult as DispositionData } from '@/lib/calculations/disposi
 import { uebernehmeMaterialBearbeitung } from '@/lib/stueckliste-bearbeiten';
 import { passendeArtikelFuerKategorie, setzeKatalogArtikel, stelleStandardWiederHer, katalogListenName, artikelLabel } from '@/lib/cad/katalog-zuordnung';
 import { mjArtikelNachNr } from '@/lib/mj-katalog';
+import { dataUriMitAgb, speichereDokument } from '@/lib/dokument-layout-pdf';
 import { generateInvoicePDF, zeichneProjektnummer, fmtDate as fmtRechnungsDatum, type Invoice } from '@/lib/invoice-pdf';
 import { versendeRechnung } from '@/lib/rechnung-versand-dienst';
 import { balkoneFuerAbschnitt } from '@/lib/balkon';
@@ -853,6 +854,10 @@ function Schritt6Content() {
   // ═══════════════════════════════════════════════════════════
 
   // PDF generieren UND als Base64 speichern (für E-Mail)
+  async function generatePDFBase64Mit(): Promise<string | null> {
+    const roh = generatePDFBase64();
+    return roh ? dataUriMitAgb(roh, 'angebot') : null;
+  }
   function generatePDFBase64(): string | null {
     return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, kundennummer: kundenPreis?.kundennummer ?? null, companyProfile, preisModus, lvPositionen, anpassungen, ang: calcAngebot(), cadAnsicht });
   }
@@ -860,7 +865,7 @@ function Schritt6Content() {
   // Angebot vor dem Versand ansehen: PDF frisch aus dem aktuellen Stand erzeugen und im Dialog zeigen
   async function handleVorschau() {
     if (!kiResult) { alert('Bitte zuerst KI-Materialberechnung durchführen!'); return; }
-    const base64 = generatePDFBase64();
+    const base64 = await generatePDFBase64Mit();
     if (!base64) return;
     try {
       const blob = await (await fetch(base64)).blob();
@@ -874,9 +879,9 @@ function Schritt6Content() {
   }
 
   // NEU: PDF + Download
-  function handlePDF() {
+  async function handlePDF() {
     if (!kiResult) { alert('Bitte zuerst KI-Materialberechnung durchführen!'); return; }
-    const base64 = generatePDFBase64();
+    const base64 = await generatePDFBase64Mit();
     if (!base64) return;
     setPdfBase64(base64);
     // Download
@@ -906,7 +911,7 @@ function Schritt6Content() {
     setEmailStatus('sending');
     try {
       // immer frisch erzeugen: ein früher zwischengespeichertes PDF könnte nach Änderungen veraltet sein
-      const base64 = generatePDFBase64();
+      const base64 = await generatePDFBase64Mit();
       const res = await fetch('/api/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1430,7 +1435,7 @@ function Schritt6Content() {
                           <button onClick={handleRechnungVersenden} disabled={rechnungSendenLaeuft} className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 py-2.5 font-bold text-white text-sm transition-colors">
                             {rechnungSendenLaeuft ? '⏳ Wird gesendet…' : '📧 Jetzt senden'}
                           </button>
-                          <button onClick={() => { const doc = generateInvoicePDF(rechnungErstellt); doc.save(`Rechnung_${rechnungErstellt.invoice_number}.pdf`); }} className="rounded-xl bg-black/5 hover:bg-black/10 px-4 py-2.5 text-sm font-medium">📄 PDF</button>
+                          <button onClick={() => { const doc = generateInvoicePDF(rechnungErstellt); void speichereDokument(doc, 'rechnung', `Rechnung_${rechnungErstellt.invoice_number}.pdf`); }} className="rounded-xl bg-black/5 hover:bg-black/10 px-4 py-2.5 text-sm font-medium">📄 PDF</button>
                         </div>
                         <button onClick={() => router.push('/rechnungen')} className="text-xs text-[#86868b] hover:underline">Später versenden – zu allen Rechnungen</button>
                       </>

@@ -8,6 +8,7 @@ import { baueVorabEingabe } from '@/lib/ki-vorab'
 import { baueDirektAngebot } from '@/lib/ki-angebot-direkt'
 import { erzeugeAngebotPdf } from '@/lib/angebot-pdf'
 import { holeKundennummer } from '@/lib/kundennummer-client'
+import { dataUriMitAgb } from '@/lib/dokument-layout-pdf'
 import type { KundenPreis } from '@/lib/kunden-preis'
 import { unterdeckung } from '@/lib/preis-pruefung'
 import type { KIAnalysis, ScaffoldInput } from '@/types/scaffold'
@@ -226,7 +227,7 @@ export default function KiAngebotChat({ kunde, onFertig }: {
     setAktion('erstellen'); setFehler(null); setErfolg(null); setMailFrage(false)
     try {
       const a = await legeAn(true, emailOk ? email.trim() : undefined, true)
-      const pdf = baueDirektPdf(a, await holeKundennummer(a.kundeId))
+      const pdf = await dataUriMitAgb(baueDirektPdf(a, await holeKundennummer(a.kundeId)), 'angebot')
       const link = document.createElement('a')
       link.href = pdf
       link.download = `Angebot_${a.name.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`
@@ -240,7 +241,7 @@ export default function KiAngebotChat({ kunde, onFertig }: {
     setAktion('senden'); setFehler(null); setErfolg(null)
     try {
       const a = await legeAn(true, email.trim(), true)
-      const pdf = baueDirektPdf(a, await holeKundennummer(a.kundeId))
+      const pdf = await dataUriMitAgb(baueDirektPdf(a, await holeKundennummer(a.kundeId)), 'angebot')
       const res = await fetch('/api/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: email.trim(), projectName: a.name, projectId: a.projectId, customerName: a.name, pdfBase64: pdf }) })
       const j = await res.json().catch(() => ({}))
       if (!res.ok || !j.success) throw new Error(`${j.error || 'E-Mail konnte nicht versendet werden.'} Die Baustelle ist angelegt, das Angebot wurde nicht versendet.`)

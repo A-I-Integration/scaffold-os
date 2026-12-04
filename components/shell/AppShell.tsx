@@ -1,5 +1,6 @@
 'use client'
 
+import { ladeDokumentLayout } from '@/lib/dokument-layout-client'
 import HilfeAssistent from '@/components/HilfeAssistent'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
@@ -49,6 +50,12 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
     window.addEventListener('keydown', taste)
     return () => window.removeEventListener('keydown', taste)
   }, [])
+
+  // Dokumenten-Maker: Briefpapier-Layout der Firma einmal laden, damit alle PDFs (Rechnung, Angebot) es verwenden
+  useEffect(() => {
+    if (rolle !== 'admin' && rolle !== 'disponent' && rolle !== 'bauleiter' && rolle !== 'mitarbeiter' && rolle !== 'lager') return
+    void ladeDokumentLayout()
+  }, [rolle])
 
   // Hinweis in der App: Zahl neuer externer Anfragen am Menüpunkt (nur Büro; ein Fehler blendet den Hinweis einfach aus)
   const [neueAnfragen, setNeueAnfragen] = useState(0)
