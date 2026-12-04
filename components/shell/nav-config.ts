@@ -75,6 +75,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
   {
     key: 'abrechnung', nummer: 5, label: 'Abrechnung',
     eintraege: [
+      { href: '/monatsabrechnung', label: 'Monatsabrechnung', icon: Receipt, roles: BUERO, stichwoerter: 'monatsende rechnungen schreiben miete abschlag controlling umsatz cockpit offen gestellt' },
       { href: '/auftragsliste', label: 'Auftragsliste', icon: ClipboardList, roles: BUERO, stichwoerter: 'aufträge projekte liste faktura vorhaltung status offen' },
       { href: '/rechnung-erfassen', label: 'Rechnung erfassen', icon: FileText, roles: BUERO, stichwoerter: 'rechnung erfassen neu faktura positionen basispreis' },
       { href: '/buchhaltung', label: 'Buchhaltung', icon: BookOpenCheck, roles: BUERO, stichwoerter: 'buchungen konten journal saldenliste kontenplan soll haben storno' },

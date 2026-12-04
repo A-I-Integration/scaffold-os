@@ -78,7 +78,7 @@ describe('aktive Seite', () => {
   it('Auftragsweg 1–5 mit Abrechnung, Material und Lager gehören zusammen', () => {
     const h = (k: string) => NAV_GRUPPEN.find((g) => g.key === k)!.eintraege.map((e) => e.href)
     expect(NAV_GRUPPEN.filter((g) => g.nummer).map((g) => g.nummer)).toEqual([1, 2, 3, 4, 5])
-    expect(h('abrechnung')).toEqual(['/auftragsliste', '/rechnung-erfassen', '/buchhaltung'])
+    expect(h('abrechnung')).toEqual(['/monatsabrechnung', '/auftragsliste', '/rechnung-erfassen', '/buchhaltung'])
     expect(h('lager')).toEqual(['/lager', '/materialmanager', '/gestell-simulator', '/prognose'])
     for (const x of ['/auftragsliste', '/rechnung-erfassen', '/materialmanager', '/buchhaltung']) expect(h('ausfuehrung')).not.toContain(x)
     expect(NAV_GRUPPEN.find((g) => g.key === 'lager')!.nummer).toBeUndefined()

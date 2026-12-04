@@ -1,3 +1,4 @@
+import { gueltigerStichtag } from '@/lib/monatsabrechnung';
 import { bereinigeIds, pruefeRegieAuswahl, ordneRegieZu, gibRegieFrei, uebertrageRegie } from '@/lib/regiebericht-abrechnung';
 import { normalisiereZwischenaufmasse, abschnittVon } from '@/lib/zwischenaufmass';
 import { vorhaltungZuordnen, vorhaltungFehlerText } from '@/lib/vorhaltung-zuordnung-server';
@@ -274,7 +275,7 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
       const vp = pruefeVorhaltungBezug({
         vereinbarungRoh: projektDatenRoh?.vorhaltung, periodenRoh: projektDatenRoh?.vorhaltePerioden,
         von: String(body.vorhaltung.von || ''), bis: String(body.vorhaltung.bis || ''), stand: String(body.vorhaltung.stand || ''),
-        positionen: positionen as any, heute: new Date().toISOString().slice(0, 10),
+        positionen: positionen as any, heute: gueltigerStichtag(body.vorhaltung.stichtag, new Date().toISOString().slice(0, 10)),
       });
       if (!vp.ok) return NextResponse.json({ success: false, code: vp.code, error: vp.text }, { status: 409 });
       const bisherBis = (Array.isArray(projektDatenRoh?.vorhaltePerioden) ? projektDatenRoh.vorhaltePerioden : []).reduce((m: string | null, p: any) => (p?.bis && (!m || p.bis > m) ? p.bis : m), null);
