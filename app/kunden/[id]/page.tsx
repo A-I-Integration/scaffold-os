@@ -1007,6 +1007,7 @@ export default function KundenDetailPage() {
             {kunde.kundennummer && <span className="shrink-0 rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums" data-testid="kopf-kundennummer">Kd.-Nr. {kunde.kundennummer}</span>}
             <h1 className="text-[14px] font-bold truncate">{baustelle ? (baustelle.name || 'Unbenannte Baustelle') : imVerkauf ? (verkauf ? `Materialverkauf ${verkauf.nummer}` : 'Neuer Materialverkauf') : kunde.name}</h1>
             {baustelle && freigaben[baustelle.id] && <span className="bg-white rounded"><FreigabeBadge status={freigaben[baustelle.id]} /></span>}
+            {baustelle && <Link href={`/aufgaben?bezug_art=projekt&bezug_id=${baustelle.id}&bezug_label=${encodeURIComponent([baustelle.name, baustelle.adresse].filter(Boolean).join(' · ').slice(0, 120))}`} className="text-xs underline whitespace-nowrap" data-testid="aufgabe-zur-baustelle">+ Aufgabe</Link>}
             <span className="text-xs opacity-80 truncate">
               {imVerkauf ? `Kunde: ${kunde.name}` : baustelle ? `Kunde: ${kunde.name}${baustelle.adresse ? ` · ${baustelle.adresse}` : ''}` : [kunde.street, [kunde.zip, kunde.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')}
             </span>

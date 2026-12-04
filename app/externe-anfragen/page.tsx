@@ -128,6 +128,8 @@ function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () =>
       </dl>
       {a.beschreibung && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm">{a.beschreibung}</p>}
 
+      <div><Link className={knopf} href={`/aufgaben?bezug_art=anfrage&bezug_id=${a.id}&bezug_label=${encodeURIComponent([a.nummer, a.absender_firma || a.absender_name].filter(Boolean).join(' · ').slice(0, 120))}`} data-testid="aufgabe-zur-anfrage">+ Aufgabe zu dieser Anfrage</Link></div>
+
       <div className="rounded-lg border border-slate-200 p-3" data-testid="abgabe-feld">
         <h3 className="mb-1 text-sm font-semibold">Abgabetermin (Submission) <AbgabeMarke datum={a.abgabedatum} uhr={a.abgabe_uhrzeit} offen={offen} /></h3>
         <div className="flex flex-wrap items-end gap-2">
