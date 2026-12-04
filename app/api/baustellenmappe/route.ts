@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { istMeldungsArt, meldungsText } from '@/lib/baustellen-meldungen';
 import { UUID_MUSTER, KATEGORIEN, bereinigeText, istDokumentOderMarkiert, istVorlage, mappeLinkStatus, type MediaRow } from '@/lib/baustellenmappe';
 
 // ============================================================
@@ -51,10 +52,11 @@ export async function GET(req: NextRequest) {
     }
     const projectId = req.nextUrl.searchParams.get('project_id') || '';
     if (!UUID_MUSTER.test(projectId)) return ungueltig('project_id fehlt oder ist ungültig.');
-    const [mRes, vRes, lRes] = await Promise.all([
+    const [mRes, vRes, lRes, gRes] = await Promise.all([
       fetch(`${url}/rest/v1/project_media?project_id=eq.${projectId}&select=id,project_id,file_name,file_type,created_at,storage_path,metadata&order=created_at.desc&limit=1000`, { headers }),
       fetch(`${url}/rest/v1/project_media?project_id=is.null&select=id,project_id,file_name,file_type,created_at,storage_path,metadata&order=created_at.desc&limit=2000`, { headers }),
       fetch(`${url}/rest/v1/project_mappe_links?project_id=eq.${projectId}&select=id,token,label,created_at,expires_at,revoked_at&order=created_at.desc`, { headers }),
+      fetch(`${url}/rest/v1/project_meldungen?project_id=eq.${projectId}&aktiv=eq.true&select=id,art,am,zum,zusatz,created_at&order=created_at.desc`, { headers }),
     ]);
     if (!mRes.ok) throw new Error(await mRes.text());
     if (!vRes.ok) throw new Error(await vRes.text());
@@ -67,6 +69,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       linkTabelleFehlt,
+      meldungenTabelleFehlt: !gRes.ok,
+      meldungen: gRes.ok ? ((await gRes.json()) as any[]).map((g) => ({ ...g, text: meldungsText(g.art, g.am, g.zum, g.zusatz) })) : [],
       dokumente: media.filter(istDokumentOderMarkiert).map(zeile),
       vorlagen: vorlagen.map(zeile),
       links: links.map((l) => ({ ...l, status: mappeLinkStatus(l) })),
@@ -91,6 +95,31 @@ export async function POST(req: NextRequest) {
       });
       if (!ins.ok) throw new Error(await ins.text());
       return NextResponse.json({ success: true, link: (await ins.json())?.[0] });
+    }
+
+    if (aktion === 'meldung') {
+      if (!UUID_MUSTER.test(projectId)) return ungueltig('project_id fehlt oder ist ungültig.');
+      if (!istMeldungsArt(body?.art)) return ungueltig('Unbekannte Meldung.');
+      const datumOk = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+      const am = datumOk(body?.am), zum = datumOk(body?.zum);
+      if ((body?.am && !am) || (body?.zum && !zum)) return ungueltig('Datum ist ungültig.');
+      if (am && zum && zum < am) return ungueltig('Das zweite Datum liegt vor dem ersten.');
+      const zusatz = bereinigeText(body?.zusatz, 200);
+      if (body.art === 'hinweis' && !zusatz) return ungueltig('Bitte den Text des Hinweises eintragen.');
+      // Es gilt immer die neueste Meldung: bisherige werden beendet
+      const alt = await fetch(`${url}/rest/v1/project_meldungen?project_id=eq.${projectId}&aktiv=eq.true`, { method: 'PATCH', headers, body: JSON.stringify({ aktiv: false, beendet_at: new Date().toISOString() }) });
+      if (!alt.ok) throw new Error(await alt.text());
+      const ins = await fetch(`${url}/rest/v1/project_meldungen`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ project_id: projectId, art: body.art, am, zum, zusatz: zusatz ?? null }) });
+      if (!ins.ok) throw new Error(await ins.text());
+      return NextResponse.json({ success: true, id: (await ins.json())?.[0]?.id });
+    }
+
+    if (aktion === 'meldung-beenden') {
+      const id = String(body?.id || '');
+      if (!UUID_MUSTER.test(id)) return ungueltig('id fehlt oder ist ungültig.');
+      const res = await fetch(`${url}/rest/v1/project_meldungen?id=eq.${id}&aktiv=eq.true`, { method: 'PATCH', headers, body: JSON.stringify({ aktiv: false, beendet_at: new Date().toISOString() }) });
+      if (!res.ok) throw new Error(await res.text());
+      return NextResponse.json({ success: true });
     }
 
     if (aktion === 'dokument' || aktion === 'vorlage') {

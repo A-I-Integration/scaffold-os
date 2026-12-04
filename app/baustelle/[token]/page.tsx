@@ -10,11 +10,16 @@ import { useParams } from 'next/navigation';
 // ============================================================
 
 interface Dok { id: string; name: string; bezeichnung: string | null; kategorie: string; datum: string | null; typ: string | null }
+interface Meldung { id: string; ton: 'gruen' | 'orange' | 'rot' | 'blau'; text: string; seit: string | null }
+const TON: Record<Meldung['ton'], { bg: string; rand: string; icon: string }> = {
+  gruen: { bg: '#e7f6ec', rand: '#1a7f3c', icon: '✔' }, orange: { bg: '#fff3e0', rand: '#c25e00', icon: '⚠' },
+  rot: { bg: '#fdeaea', rand: '#b00020', icon: '⛔' }, blau: { bg: '#e8f1fb', rand: '#1b5fa8', icon: 'ℹ' },
+}
 const datum = (d?: string | null) => (d ? new Date(d).toLocaleDateString('de-DE') : '');
 
 export default function BaustellePage() {
   const { token } = useParams<{ token: string }>();
-  const [daten, setDaten] = useState<{ projekt: { name: string; adresse: string | null }; firma: { name: string | null; telefon: string | null; email: string | null } | null; dokumente: Dok[] } | null>(null);
+  const [daten, setDaten] = useState<{ projekt: { name: string; adresse: string | null }; firma: { name: string | null; telefon: string | null; email: string | null } | null; dokumente: Dok[]; meldungen?: Meldung[] } | null>(null);
   const [fehler, setFehler] = useState('');
   const [laedt, setLaedt] = useState(true);
 
@@ -39,6 +44,12 @@ export default function BaustellePage() {
         {daten.projekt.adresse && <p className="text-base mt-1">{daten.projekt.adresse}</p>}
       </header>
       <main className="max-w-2xl mx-auto px-4 py-5 space-y-6">
+        {(daten.meldungen ?? []).map((m) => (
+          <div key={m.id} role="alert" data-testid="baustelle-meldung" className="rounded border-2 px-4 py-3 text-lg font-bold" style={{ background: TON[m.ton].bg, borderColor: TON[m.ton].rand, color: '#111' }}>
+            <span aria-hidden="true">{TON[m.ton].icon} </span>{m.text}
+            {m.seit && <span className="block text-sm font-normal text-black/70 mt-1">Gemeldet am {datum(m.seit)}</span>}
+          </div>
+        ))}
         {daten.dokumente.length === 0 && <p className="text-lg">Für diese Baustelle sind noch keine Unterlagen freigegeben.</p>}
         {Object.entries(gruppen).map(([kat, liste]) => (
           <section key={kat}>

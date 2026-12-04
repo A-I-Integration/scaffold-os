@@ -5,6 +5,7 @@ import QRCode from 'qrcode'
 import { jsPDF } from 'jspdf'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import { KATEGORIEN, mappeUrl } from '@/lib/baustellenmappe'
+import { MELDUNGS_ARTEN, type MeldungsArt } from '@/lib/baustellen-meldungen'
 import Verankerungsprotokoll from '@/components/Verankerungsprotokoll'
 import Geruestpruefung from '@/components/Geruestpruefung'
 import Pruefschild from '@/components/Pruefschild'
@@ -23,6 +24,7 @@ import { Pflichtenuebertragung, Betriebsanweisung } from '@/components/Arbeitssc
 interface Dok { id: string; name: string; typ: string | null; datum: string | null; url: string; bezeichnung: string | null; kategorie: string | null; inMappe: boolean }
 interface Link { id: string; token: string; label: string | null; created_at: string; status: 'aktiv' | 'abgelaufen' | 'widerrufen' }
 
+interface Meldung { id: string; art: string; text: string; created_at: string }
 const feld = 'border border-black/30 rounded px-2 py-1.5 bg-white text-black'
 const knopf = 'rounded border border-black/30 px-3 py-1.5 bg-[#f0f0f0] text-black hover:bg-[#e4e4e4] disabled:opacity-50'
 
@@ -35,6 +37,12 @@ export default function Baustellenmappe({ projectId, projektName, adresse }: { p
   const [fehler, setFehler] = useState('')
   const [kategorie, setKategorie] = useState<string>(KATEGORIEN[0])
   const [label, setLabel] = useState('')
+  const [meldungen, setMeldungen] = useState<Meldung[]>([])
+  const [meldungFehlt, setMeldungFehlt] = useState(false)
+  const [mArt, setMArt] = useState<MeldungsArt>('freigemeldet')
+  const [mAm, setMAm] = useState('')
+  const [mZum, setMZum] = useState('')
+  const [mZusatz, setMZusatz] = useState('')
   const [qr, setQr] = useState<{ id: string; dataUrl: string; url: string } | null>(null)
 
   const lade = useCallback(async () => {
@@ -42,7 +50,7 @@ export default function Baustellenmappe({ projectId, projektName, adresse }: { p
       const r = await fetch(`/api/baustellenmappe?project_id=${projectId}`)
       const j = await r.json()
       if (!j.success) throw new Error(j.error)
-      setDok(j.dokumente); setVorlagen(j.vorlagen); setLinks(j.links); setTabelleFehlt(!!j.linkTabelleFehlt); setFehler('')
+      setDok(j.dokumente); setVorlagen(j.vorlagen); setLinks(j.links); setTabelleFehlt(!!j.linkTabelleFehlt); setMeldungen(j.meldungen || []); setMeldungFehlt(!!j.meldungenTabelleFehlt); setFehler('')
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Laden fehlgeschlagen') }
   }, [projectId])
   useEffect(() => { void lade() }, [lade])
@@ -91,6 +99,28 @@ export default function Baustellenmappe({ projectId, projektName, adresse }: { p
     <div className="space-y-5 text-[15px] text-black">
       {fehler && <p className="text-red-600">❌ {fehler}</p>}
       {tabelleFehlt && <p className="rounded border border-amber-400 bg-amber-50 px-3 py-2">Die Link-Tabelle fehlt noch. Bitte die SQL „phase-baustellenmappe.sql“ einmalig im Supabase SQL-Editor ausführen.</p>}
+
+      <section className="space-y-2" data-testid="mappe-meldungen">
+        <h3 className="font-bold text-base">Meldungen an der Baustelle</h3>
+        {meldungFehlt && <p className="rounded border border-amber-400 bg-amber-50 px-3 py-2">Die Meldungen-Tabelle fehlt noch. Bitte die SQL „phase-baustellen-meldungen.sql“ einmalig im Supabase SQL-Editor ausführen.</p>}
+        {meldungen.map((m) => (
+          <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-black/30 px-3 py-2 bg-[#fffbe6]">
+            <span className="font-semibold">{m.text}</span>
+            <button className={knopf} disabled={busy} onClick={() => lauf(async () => { await post({ action: 'meldung-beenden', id: m.id }) })}>Meldung beenden</button>
+          </div>
+        ))}
+        {meldungen.length === 0 && !meldungFehlt && <p className="text-black/70">Aktuell ist keine Meldung gesetzt.</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <select className={feld} value={mArt} onChange={(e) => setMArt(e.target.value as MeldungsArt)} aria-label="Art der Meldung">{MELDUNGS_ARTEN.map((a) => <option key={a.art} value={a.art}>{a.label}</option>)}</select>
+          {MELDUNGS_ARTEN.find((a) => a.art === mArt)?.mitDatum && <>
+            <label className="flex items-center gap-1">am <input type="date" className={feld} value={mAm} onChange={(e) => setMAm(e.target.value)} /></label>
+            {mArt === 'freigemeldet' && <label className="flex items-center gap-1">zum <input type="date" className={feld} value={mZum} onChange={(e) => setMZum(e.target.value)} /></label>}
+          </>}
+          <input className={feld} placeholder={mArt === 'hinweis' ? 'Text des Hinweises' : 'Zusatz (optional)'} value={mZusatz} onChange={(e) => setMZusatz(e.target.value)} maxLength={200} />
+          <button className={knopf} disabled={busy || meldungFehlt} onClick={() => lauf(async () => { await post({ action: 'meldung', project_id: projectId, art: mArt, am: mAm || null, zum: mArt === 'freigemeldet' ? mZum || null : null, zusatz: mZusatz }); setMAm(''); setMZum(''); setMZusatz('') })}>Meldung setzen</button>
+        </div>
+        <p className="text-sm text-black/70">Die Meldung steht ganz oben auf der Seite, die der QR-Code am Gerüst öffnet. Es gilt immer die neueste Meldung. Du setzt sie selbst, sie ändert sich nicht automatisch.</p>
+      </section>
 
       <section className="space-y-2">
         <h3 className="font-bold text-base">1. Unterlagen der Baustelle</h3>
