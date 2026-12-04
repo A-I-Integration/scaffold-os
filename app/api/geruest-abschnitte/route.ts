@@ -41,11 +41,14 @@ export async function GET(req: NextRequest) {
   try {
     const projectId = req.nextUrl.searchParams.get('project_id') || '';
     if (!UUID_MUSTER.test(projectId)) return nein('project_id fehlt oder ist ungültig.');
+    // Befähigte Personen (Mitarbeiter mit Merkmal); fehlt die Spalte, bleibt die Liste leer und die Freigabe nimmt einen eingetragenen Namen
+    const bRes = await fetch(`${url}/rest/v1/employees?befaehigte_person=eq.true&status=neq.inactive&select=id,first_name,last_name&order=last_name.asc&limit=200`, { headers });
+    const befaehigte = bRes.ok ? ((await bRes.json()) as any[]).map((e) => ({ id: e.id, name: `${e.first_name ?? ''} ${e.last_name ?? ''}`.trim() })).filter((e) => e.name) : [];
     const [aRes, eRes] = await Promise.all([
       fetch(`${url}/rest/v1/geruest_abschnitte?project_id=eq.${projectId}&select=*&order=created_at.asc`, { headers }),
       fetch(`${url}/rest/v1/geruest_abschnitt_ereignisse?project_id=eq.${projectId}&select=*&order=created_at.desc&limit=2000`, { headers }),
     ]);
-    if (!aRes.ok) return NextResponse.json({ success: true, tabelleFehlt: true, abschnitte: [] });
+    if (!aRes.ok) return NextResponse.json({ success: true, tabelleFehlt: true, abschnitte: [], befaehigte });
     const ereignisse: any[] = eRes.ok ? await eRes.json() : [];
     const abschnitte = ((await aRes.json()) as any[]).map((a) => ({
       ...a,
@@ -53,7 +56,7 @@ export async function GET(req: NextRequest) {
       hinweis: istStatus(a.status) ? statusHinweis(a.status) : '',
       verlauf: ereignisse.filter((e) => e.abschnitt_id === a.id).map((e) => ({ ...e, aushang_url: e.aushang_path ? BUCKET_URL + e.aushang_path : null })),
     }));
-    return NextResponse.json({ success: true, tabelleFehlt: false, abschnitte });
+    return NextResponse.json({ success: true, tabelleFehlt: false, abschnitte, befaehigte });
   } catch (err) { return serverErrorResponse(err, 'geruest-abschnitte GET'); }
 }
 
@@ -104,7 +107,14 @@ export async function POST(req: NextRequest) {
       let befaehigte: string | null = null, aushangPath: string | null = null, aushangName: string | null = null;
 
       if (nach === 'freigegeben') {
-        befaehigte = bereinigeName(b?.befaehigte_person);
+        // Gibt es Mitarbeiter mit dem Merkmal „Befähigte Person“, darf nur einer von ihnen freigeben; sonst gilt der eingetragene Name
+        const bRes = await fetch(`${url}/rest/v1/employees?befaehigte_person=eq.true&select=id,first_name,last_name,status&limit=200`, { headers });
+        const liste: any[] = bRes.ok ? await bRes.json() : [];
+        if (liste.length > 0) {
+          const wahl = liste.find((e) => e.id === String(b?.befaehigte_employee_id || ''));
+          if (!wahl) return nein('Bitte eine befähigte Person aus der Liste wählen.');
+          befaehigte = bereinigeName(`${wahl.first_name ?? ''} ${wahl.last_name ?? ''}`);
+        } else befaehigte = bereinigeName(b?.befaehigte_person);
         if (!befaehigte) return nein('Für die Freigabe bitte den Namen der befähigten Person eintragen.');
         const [pRes, cRes, lRes] = await Promise.all([
           fetch(`${url}/rest/v1/projects?id=eq.${a.project_id}&select=name,adresse`, { headers }),
