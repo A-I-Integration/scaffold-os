@@ -110,6 +110,22 @@ export async function runSqlOnProject(ref: string, sql: string): Promise<void> {
   }
 }
 
+// ─── Auth-URLs des Kunden-Projekts setzen ───
+// Ohne das schickt Supabase Login-Links nach localhost:3000.
+export async function setAuthUrls(ref: string, hostname: string): Promise<void> {
+  const res = await fetch(`${MGMT}/projects/${ref}/config/auth`, {
+    method: 'PATCH',
+    headers: mgmtHeaders(),
+    body: JSON.stringify({
+      site_url: `https://${hostname}`,
+      uri_allow_list: `https://${hostname}/**`,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Auth-URLs konnten nicht gesetzt werden: ${await res.text()}`);
+  }
+}
+
 // ─── Admin-User im Kunden-Projekt anlegen ───
 // Gleiches Muster wie app/api/admin/users/route.ts:
 // 1) Auth-User über die Admin-API, 2) Profil per REST upserten.
