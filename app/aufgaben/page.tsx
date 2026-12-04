@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { BEZUG_ARTEN, BEZUG_LABEL, bezugLink, type AufgabeStatus } from '@/lib/aufgaben'
+import { BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
 
 // ============================================================
 // SCAFFOLD OS – Aufgabenlisten: Aufgaben an Personen zuweisen, mit Fälligkeit und Bezug, abhaken.
@@ -11,7 +11,7 @@ import { BEZUG_ARTEN, BEZUG_LABEL, bezugLink, type AufgabeStatus } from '@/lib/a
 // Vorbelegung über ?titel=&bezug_art=&bezug_id=&bezug_label= (für Verknüpfungen von anderen Seiten).
 // ============================================================
 
-interface Aufgabe { id: string; titel: string; beschreibung: string | null; zugewiesen_an: string | null; zugewiesen_name: string | null; faellig: string | null; bezug_art: string; bezug_id: string | null; bezug_label: string | null; erledigt: boolean; status: AufgabeStatus }
+interface Aufgabe { id: string; titel: string; beschreibung: string | null; zugewiesen_an: string | null; zugewiesen_name: string | null; faellig: string | null; bezug_art: string; bezug_id: string | null; bezug_label: string | null; bezug_link?: string | null; erledigt: boolean; status: AufgabeStatus }
 interface Person { id: string; name: string }
 
 const knopf = 'rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50'
@@ -37,7 +37,9 @@ function AufgabenInhalt() {
   const [faellig, setFaellig] = useState('')
   const [art, setArt] = useState(BEZUG_ARTEN.includes(sp.get('bezug_art') as any) ? (sp.get('bezug_art') as string) : 'allgemein')
   const [bezugLabel, setBezugLabel] = useState(sp.get('bezug_label') || '')
-  const bezugId = sp.get('bezug_id') || ''
+  const [bezugId, setBezugId] = useState(sp.get('bezug_id') || '')
+  const [optionen, setOptionen] = useState<{ id: string; label: string }[]>([])
+  const [suche, setSuche] = useState('')
   const [sendet, setSendet] = useState(false)
 
   const laden = useCallback(async () => {
@@ -51,12 +53,20 @@ function AufgabenInhalt() {
   }, [scope, nurOffen])
   useEffect(() => { laden() }, [laden])
 
+  useEffect(() => {
+    if (!verantwortlich || art === 'allgemein') { setOptionen([]); return }
+    const t = setTimeout(() => {
+      fetch(`/api/aufgaben/bezug?art=${art}&q=${encodeURIComponent(suche)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j.success) setOptionen(j.eintraege || []) }).catch(() => {})
+    }, 250)
+    return () => clearTimeout(t)
+  }, [art, suche, verantwortlich])
+
   async function anlegen() {
     setSendet(true); setFehler('')
     try {
-      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel, beschreibung, zugewiesen_an: zu || undefined, faellig: faellig || undefined, bezug_art: art, bezug_id: art === sp.get('bezug_art') ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
+      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel, beschreibung, zugewiesen_an: zu || undefined, faellig: faellig || undefined, bezug_art: art, bezug_id: art !== 'allgemein' ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
       if (!j.success) { setFehler(j.error || 'Speichern fehlgeschlagen.'); return }
-      setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); await laden()
+      setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); setBezugId(''); setSuche(''); await laden()
     } finally { setSendet(false) }
   }
   async function haken(a: Aufgabe) {
@@ -85,8 +95,17 @@ function AufgabenInhalt() {
             <label className="text-sm">Zuständig<select className={feld} value={zu} onChange={(e) => setZu(e.target.value)}><option value="">Ich selbst</option>{personen.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           )}
           <label className="text-sm">Fällig am<input type="date" className={feld} value={faellig} onChange={(e) => setFaellig(e.target.value)} /></label>
-          <label className="text-sm">Bezug<select className={feld} value={art} onChange={(e) => setArt(e.target.value)}>{BEZUG_ARTEN.map((b) => <option key={b} value={b}>{BEZUG_LABEL[b]}</option>)}</select></label>
-          {art !== 'allgemein' && <label className="text-sm">Bezeichnung (Nummer/Name)<input className={feld} value={bezugLabel} onChange={(e) => setBezugLabel(e.target.value)} maxLength={120} /></label>}
+          <label className="text-sm">Bezug<select className={feld} value={art} onChange={(e) => { setArt(e.target.value); setBezugId(''); setBezugLabel(''); setSuche('') }}>{BEZUG_ARTEN.map((b) => <option key={b} value={b}>{BEZUG_LABEL[b]}</option>)}</select></label>
+          {art !== 'allgemein' && verantwortlich && (
+            <div className="text-sm">
+              <label>Auswählen (suchen)<input className={feld} value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Name oder Nummer tippen" /></label>
+              <select className={`${feld} mt-1`} size={4} value={bezugId} onChange={(e) => { setBezugId(e.target.value); setBezugLabel(optionen.find((o) => o.id === e.target.value)?.label.slice(0, 120) || '') }} aria-label="Bezug auswählen">
+                {optionen.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+              {bezugLabel && <div className="mt-1 text-xs text-slate-600">Gewählt: {bezugLabel}</div>}
+            </div>
+          )}
+          {art !== 'allgemein' && !verantwortlich && <label className="text-sm">Bezeichnung (Nummer/Name)<input className={feld} value={bezugLabel} onChange={(e) => setBezugLabel(e.target.value)} maxLength={120} /></label>}
           <label className="sm:col-span-2 text-sm">Beschreibung (optional)<textarea className={feld} rows={2} value={beschreibung} onChange={(e) => setBeschreibung(e.target.value)} maxLength={2000} /></label>
         </div>
         <button type="button" className={`${primaer} mt-3`} disabled={sendet || !titel.trim()} onClick={anlegen}>Aufgabe anlegen</button>
@@ -105,7 +124,7 @@ function AufgabenInhalt() {
       {laedt ? <p className="text-sm text-slate-500">Lädt …</p> : liste.length === 0 ? <p className="text-sm text-slate-500">Keine Aufgaben.</p> : (
         <ul className="space-y-2">
           {liste.map((a) => {
-            const link = bezugLink(a.bezug_art, a.bezug_id)
+            const link = a.bezug_link || null
             return (
               <li key={a.id} className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
                 <input type="checkbox" className="mt-1 h-5 w-5" checked={a.erledigt} onChange={() => haken(a)} aria-label={`${a.titel} erledigt`} />

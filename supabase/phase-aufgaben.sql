@@ -24,3 +24,6 @@ create index if not exists idx_aufgaben_faellig on public.aufgaben (faellig) whe
 
 -- Zugriff nur über den Server (Service-Rolle)
 alter table public.aufgaben enable row level security;
+
+-- Erinnerungen per E-Mail (heute fällig / überfällig, je einmal)
+alter table public.aufgaben add column if not exists erinnerungen jsonb not null default '{}'::jsonb;

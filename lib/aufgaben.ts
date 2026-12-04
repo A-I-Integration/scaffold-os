@@ -51,3 +51,13 @@ export function sortiereAufgaben<T extends { erledigt: boolean; faellig: string 
     return (a.created_at || '') < (b.created_at || '') ? 1 : -1
   })
 }
+
+/** Welche Erinnerung ist für diese Aufgabe fällig? 'heute' am Fälligkeitstag, 'ueberfaellig' einmalig danach; jede Stufe nur einmal. */
+export function faelligeErinnerung(a: { erledigt: boolean; faellig: string | null; zugewiesen_an: string | null; erinnerungen?: Record<string, string> | null }, heute: string): 'heute' | 'ueberfaellig' | null {
+  if (a.erledigt || !a.faellig || !a.zugewiesen_an) return null
+  const e = a.erinnerungen || {}
+  if (a.faellig === heute) return e.heute ? null : 'heute'
+  if (a.faellig < heute) return e.ueberfaellig ? null : 'ueberfaellig'
+  return null
+}
+export const markiereErinnerung = (e: Record<string, string> | null | undefined, stufe: 'heute' | 'ueberfaellig', heute: string) => ({ ...(e || {}), [stufe]: heute })

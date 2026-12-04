@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
-import { pruefeAufgabe, aufgabeStatus, sortiereAufgaben } from '@/lib/aufgaben';
+import { pruefeAufgabe, aufgabeStatus, sortiereAufgaben, bezugLink } from '@/lib/aufgaben';
 
 // ============================================================
 // SCAFFOLD OS – interne Aufgabenlisten
@@ -62,7 +62,15 @@ export async function GET(req: NextRequest) {
     if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return NextResponse.json({ success: true, aufgaben: [], personen: [], tabelleFehlt: true, warnung: MIGRATION }); throw new Error(t); }
     const leute = await personen();
     const namen = new Map(leute.map((x) => [x.id, x.name]));
-    const aufgaben = sortiereAufgaben((await r.json()) as any[]).map((a) => ({ ...a, status: aufgabeStatus(a, heute), zugewiesen_name: a.zugewiesen_an ? namen.get(a.zugewiesen_an) || null : null }));
+    const rows = sortiereAufgaben((await r.json()) as any[]);
+    // Projekt/Auftrag/Angebot hängen am Projekt: Link zur Kundenakte der Baustelle, wenn das Projekt einem Kunden zugeordnet ist
+    const pids = [...new Set(rows.filter((a) => ['projekt', 'auftrag', 'angebot'].includes(a.bezug_art) && a.bezug_id).map((a) => a.bezug_id as string))];
+    const pr = pids.length ? await fetch(`${url}/rest/v1/projects?id=in.(${pids.join(',')})&select=id,customer_id`, { headers }) : null;
+    const kundeJeProjekt = new Map<string, string>(pr?.ok ? ((await pr.json()) as any[]).filter((x) => x.customer_id).map((x) => [x.id, x.customer_id]) : []);
+    const aufgaben = rows.map((a) => ({
+      ...a, status: aufgabeStatus(a, heute), zugewiesen_name: a.zugewiesen_an ? namen.get(a.zugewiesen_an) || null : null,
+      bezug_link: ['projekt', 'auftrag', 'angebot'].includes(a.bezug_art) ? (kundeJeProjekt.has(a.bezug_id) ? `/kunden/${kundeJeProjekt.get(a.bezug_id)}?baustelle=${a.bezug_id}` : null) : bezugLink(a.bezug_art, a.bezug_id),
+    }));
     return NextResponse.json({ success: true, aufgaben, personen: verantwortlich ? leute : [], ich: u.userId, verantwortlich });
   } catch (err) { return serverErrorResponse(err, 'aufgaben GET'); }
 }
