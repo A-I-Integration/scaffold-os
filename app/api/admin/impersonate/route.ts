@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { serverErrorResponse } from '@/lib/auth';
 
 // ============================================================
 // SCAFFOLD OS – Impersonation (Phase 17)
@@ -74,7 +73,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Instanz ist pausiert (Gesperrt) – Login technisch nicht möglich.' }, { status: 400 });
     }
 
-    const hostname = `${t.subdomain}.scaffoldos.de`;
+    // subdomain ist in der Registry der volle Hostname (z. B. firma.scaffoldos.de)
+    const hostname = String(t.subdomain).includes('.') ? String(t.subdomain) : `${t.subdomain}.scaffoldos.de`;
 
     // Magic-Link auf dem KUNDEN-Projekt erzeugen (Admin API)
     const linkRes = await fetch(`${t.supabase_url}/auth/v1/admin/generate_link`, {
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         type: 'magiclink',
         email: t.admin_email,
-        options: { redirect: `https://${hostname}/dashboard` },
+        redirect_to: `https://${hostname}/dashboard`,
       }),
     });
     if (!linkRes.ok) throw new Error(`Supabase: ${await linkRes.text()}`);
@@ -110,6 +110,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, login_url: actionLink, hostname });
   } catch (err: any) {
-    return serverErrorResponse(err);
+    // Nur Master-Admin erreicht diese Stelle: echte Ursache anzeigen
+    console.error('[impersonate]', err);
+    return NextResponse.json({ success: false, error: `Login-Link konnte nicht erzeugt werden: ${err?.message || err}` }, { status: 500 });
   }
 }
