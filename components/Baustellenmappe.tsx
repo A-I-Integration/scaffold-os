@@ -6,6 +6,7 @@ import { jsPDF } from 'jspdf'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import { KATEGORIEN, mappeUrl } from '@/lib/baustellenmappe'
 import { MELDUNGS_ARTEN, type MeldungsArt } from '@/lib/baustellen-meldungen'
+import Geruestabschnitte from '@/components/Geruestabschnitte'
 import Verankerungsprotokoll from '@/components/Verankerungsprotokoll'
 import Geruestpruefung from '@/components/Geruestpruefung'
 import Pruefschild from '@/components/Pruefschild'
@@ -99,6 +100,8 @@ export default function Baustellenmappe({ projectId, projektName, adresse }: { p
     <div className="space-y-5 text-[15px] text-black">
       {fehler && <p className="text-red-600">❌ {fehler}</p>}
       {tabelleFehlt && <p className="rounded border border-amber-400 bg-amber-50 px-3 py-2">Die Link-Tabelle fehlt noch. Bitte die SQL „phase-baustellenmappe.sql“ einmalig im Supabase SQL-Editor ausführen.</p>}
+
+      <Geruestabschnitte projectId={projectId} onAbgelegt={() => void lade()} />
 
       <section className="space-y-2" data-testid="mappe-meldungen">
         <h3 className="font-bold text-base">Meldungen an der Baustelle</h3>
