@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
 import { UUID_MUSTER, STATUS, statusWechselErlaubt, zugangStatus } from '@/lib/anfragen'
+import { pruefeAbgabe, abgabeStatus, ABGABE_VORLAUF } from '@/lib/abgabetermine'
 import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, benutzerName, signierteDownloadUrl, benachrichtige } from '@/lib/anfragen-server'
 
 // ============================================================
@@ -17,7 +18,9 @@ import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, benutzerN
 // ============================================================
 
 const fehler = (m: string, status = 400, extra: Record<string, unknown> = {}) => NextResponse.json({ success: false, error: m, ...extra }, { status })
-const LISTE = 'id,created_at,nummer,status,eingereicht_am,absender_name,absender_firma,absender_email,absender_telefon,baustelle_name,baustelle_adresse,land,customer_id,benachrichtigt_am,benachrichtigung_fehler,uebernommen_project_id,uebernommen_customer_id'
+const LISTE_BASIS = 'id,created_at,nummer,status,eingereicht_am,absender_name,absender_firma,absender_email,absender_telefon,baustelle_name,baustelle_adresse,land,customer_id,benachrichtigt_am,benachrichtigung_fehler,uebernommen_project_id,uebernommen_customer_id'
+const LISTE = `${LISTE_BASIS},abgabedatum,abgabe_uhrzeit`
+const heuteIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
 
 export async function GET(req: NextRequest) {
   const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO); if (!rolle.ok) return rolle.response
@@ -29,6 +32,14 @@ export async function GET(req: NextRequest) {
       if (!r.ok) return NextResponse.json({ success: true, neu: 0, fehlerMail: 0 })
       const rows = (await r.json()) as { benachrichtigung_fehler?: string | null }[]
       return NextResponse.json({ success: true, neu: rows.length, fehlerMail: rows.filter((x) => x.benachrichtigung_fehler).length })
+    }
+    if (p.get('faellig') === '1') {
+      // Dashboard: offene Anfragen mit Abgabetermin in den nächsten 14 Tagen oder schon überschritten
+      const grenze = new Date(Date.now() + (ABGABE_VORLAUF + 1) * 86400000).toISOString().slice(0, 10)
+      const r = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?status=in.(neu,gelesen,in_pruefung,rueckfrage,in_bearbeitung)&abgabedatum=lte.${grenze}&select=id,nummer,absender_name,absender_firma,baustelle_name,baustelle_adresse,abgabedatum,abgabe_uhrzeit,status&order=abgabedatum.asc&limit=200`, { headers: sbHeaders() })
+      if (!r.ok) return NextResponse.json({ success: true, anfragen: [] })
+      const heute = heuteIso()
+      return NextResponse.json({ success: true, anfragen: ((await r.json()) as any[]).map((x) => ({ ...x, ...abgabeStatus(x.abgabedatum, heute) })) })
     }
     if (p.get('zugaenge') === '1') {
       const r = await fetch(`${sbUrl()}/rest/v1/anfrage_zugaenge?select=id,token,customer_id,bezeichnung,expires_at,revoked_at,created_at&order=created_at.desc&limit=500`, { headers: sbHeaders() })
@@ -63,7 +74,9 @@ export async function GET(req: NextRequest) {
     let q = `status=neq.entwurf&select=${LISTE}&order=created_at.desc&limit=1000`
     const st = p.get('status')
     if (st && (STATUS as readonly string[]).includes(st)) q += `&status=eq.${st}`
-    const r = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?${q}`, { headers: sbHeaders() })
+    let r = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?${q}`, { headers: sbHeaders() })
+    // Spalten für den Abgabetermin fehlen noch (SQL phase-anfrage-abgabe): Liste ohne sie laden
+    if (!r.ok) r = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?${q.replace(LISTE, LISTE_BASIS)}`, { headers: sbHeaders() })
     if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return leer(t); throw new Error(t) }
     let rows = (await r.json()) as any[]
     const s = (p.get('suche') || '').toLowerCase().trim()
@@ -113,6 +126,15 @@ export async function PATCH(req: NextRequest) {
       if (!(await u.json())?.length) return fehler('Die Anfrage wurde inzwischen geändert. Bitte neu laden.', 409)
       await schreibeProtokoll(id, { benutzerId: rolle.userId, benutzerName: name, aktion: 'status', von: a.status, nach, text: String(b.text || '').trim().slice(0, 500) || null })
       return NextResponse.json({ success: true, status: nach })
+    }
+    if (b.aktion === 'abgabe') {
+      const e = pruefeAbgabe(b)
+      if (!e.ok) return fehler(e.fehler)
+      // Ändert sich der Termin, beginnen die Erinnerungen von vorn
+      const u = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${id}`, { method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ abgabedatum: e.datum, abgabe_uhrzeit: e.uhrzeit, abgabe_erinnerungen: {}, updated_at: new Date().toISOString() }) })
+      if (!u.ok) { const t = await u.text(); if (/abgabe/i.test(t)) return fehler('Für den Abgabetermin bitte einmalig phase-anfrage-abgabe.sql in Supabase ausführen.', 503); throw new Error(t) }
+      await schreibeProtokoll(id, { benutzerId: rolle.userId, benutzerName: name, aktion: 'abgabe', text: e.datum ? `Abgabetermin: ${e.datum.split('-').reverse().join('.')}${e.uhrzeit ? `, ${e.uhrzeit} Uhr` : ''}` : 'Abgabetermin entfernt' })
+      return NextResponse.json({ success: true })
     }
     if (b.aktion === 'notiz') {
       const notiz = String(b.notiz ?? '').trim().slice(0, 4000)

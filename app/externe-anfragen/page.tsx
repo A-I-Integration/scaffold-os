@@ -1,15 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { STATUS, STATUS_LABEL, OFFEN } from '@/lib/anfragen'
+import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
 
 // ============================================================
 // SCAFFOLD OS – Externe Anfragen (intern, Admin + Disposition)
 // Liste mit Filtern, Detail mit Dateien/Vorschau/Notiz/Verlauf, Übernahme A/B, Zurückstellen (C), Zugangslinks.
 // ============================================================
 
-interface Zeile { id: string; nummer: string | null; status: string; eingereicht_am: string | null; created_at: string; absender_name: string; absender_firma: string | null; baustelle_adresse: string | null; baustelle_name: string | null; benachrichtigung_fehler: string | null; uebernommen_project_id: string | null }
+interface Zeile { id: string; nummer: string | null; status: string; eingereicht_am: string | null; created_at: string; absender_name: string; absender_firma: string | null; baustelle_adresse: string | null; baustelle_name: string | null; abgabedatum?: string | null; abgabe_uhrzeit?: string | null; benachrichtigung_fehler: string | null; uebernommen_project_id: string | null }
 interface Datei { id: string; dateiname: string; mime: string | null; groesse: number | null; url: string | null }
 interface Eintrag { id: string; zeitpunkt: string; benutzer_name: string | null; aktion: string; von_status: string | null; nach_status: string | null; text: string | null }
 interface Kunde { id: string; name: string; email?: string | null }
@@ -19,14 +21,24 @@ const primaer = 'rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-sl
 const feld = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
 const dt = (s?: string | null) => (s ? new Date(s).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–')
 const farbe: Record<string, string> = { neu: 'bg-amber-100 text-amber-900', gelesen: 'bg-slate-100 text-slate-700', in_pruefung: 'bg-sky-100 text-sky-900', rueckfrage: 'bg-orange-100 text-orange-900', in_bearbeitung: 'bg-indigo-100 text-indigo-900', uebernommen: 'bg-emerald-100 text-emerald-900', abgelehnt: 'bg-red-100 text-red-800' }
+const heuteIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
+const deDatum = (iso: string) => iso.split('-').reverse().join('.')
+const ABGABE_FARBE: Record<string, string> = { offen: 'bg-sky-100 text-sky-900', bald: 'bg-amber-100 text-amber-900', heute: 'bg-red-100 text-red-800', ueberschritten: 'bg-red-100 text-red-800' }
+const AbgabeMarke = ({ datum, uhr, offen }: { datum?: string | null; uhr?: string | null; offen: boolean }) => {
+  if (!datum) return null
+  const a = abgabeStatus(datum, heuteIso())
+  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${offen ? ABGABE_FARBE[a.status] : 'bg-slate-100 text-slate-600'}`}>Abgabe {deDatum(datum)}{offen ? ` · ${abgabeText(a.tage, uhr)}` : ''}</span>
+}
 const Marke = ({ s }: { s: string }) => <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${farbe[s] || 'bg-slate-100'}`}>{STATUS_LABEL[s] || s}</span>
 
-export default function ExterneAnfragen() {
+function ExterneAnfragenInhalt() {
   const [reiter, setReiter] = useState<'anfragen' | 'links'>('anfragen')
   const [liste, setListe] = useState<Zeile[]>([])
   const [filter, setFilter] = useState('')
   const [suche, setSuche] = useState('')
-  const [offenId, setOffenId] = useState<string | null>(null)
+  const vorgabe = useSearchParams().get('id')
+  const [offenId, setOffenId] = useState<string | null>(vorgabe)
+  const [nachAbgabe, setNachAbgabe] = useState(false)
   const [meldung, setMeldung] = useState<{ art: 'ok' | 'fehler'; text: string } | null>(null)
   const [warnung, setWarnung] = useState<string | null>(null)
 
@@ -52,12 +64,14 @@ export default function ExterneAnfragen() {
               <input className={feld} placeholder="Suche (Nummer, Name, Adresse)" value={suche} onChange={(e) => setSuche(e.target.value)} />
               <select className={feld + ' max-w-48'} value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">Alle Status</option>{STATUS.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}</select>
             </div>
+            <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={nachAbgabe} onChange={(e) => setNachAbgabe(e.target.checked)} /> nach Abgabetermin sortieren (nächster zuerst)</label>
             {liste.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">Keine Anfragen gefunden.</p>}
             <ul className="space-y-2">
-              {liste.map((z) => (
+              {[...liste].sort((x, y) => (nachAbgabe ? (x.abgabedatum || '9999-12-31').localeCompare(y.abgabedatum || '9999-12-31') : 0)).map((z) => (
                 <li key={z.id}><button onClick={() => setOffenId(z.id)} className={`w-full rounded-lg border bg-white p-3 text-left hover:border-amber-400 ${offenId === z.id ? 'border-amber-500' : 'border-slate-200'}`}>
                   <div className="flex items-center justify-between gap-2"><span className="font-medium">{z.nummer || '–'} · {z.absender_firma || z.absender_name}</span><Marke s={z.status} /></div>
                   <div className="mt-1 text-sm text-slate-600">{z.baustelle_name || z.baustelle_adresse || 'Keine Baustelle angegeben'}</div>
+                  {z.abgabedatum && <div className="mt-1"><AbgabeMarke datum={z.abgabedatum} uhr={z.abgabe_uhrzeit} offen={OFFEN.includes(z.status)} /></div>}
                   <div className="mt-1 text-xs text-slate-500">{dt(z.eingereicht_am || z.created_at)}{z.benachrichtigung_fehler ? ' · ⚠ Benachrichtigung fehlgeschlagen' : ''}</div>
                 </button></li>))}
             </ul>
@@ -72,13 +86,15 @@ export default function ExterneAnfragen() {
 function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () => void; onMeldung: (m: { art: 'ok' | 'fehler'; text: string }) => void }) {
   const [d, setD] = useState<{ anfrage: any; dateien: Datei[]; protokoll: Eintrag[]; kunde: Kunde | null } | null>(null)
   const [notiz, setNotiz] = useState('')
+  const [abgDatum, setAbgDatum] = useState('')
+  const [abgUhr, setAbgUhr] = useState('')
   const [vorschau, setVorschau] = useState<Datei | null>(null)
   const [uebernahme, setUebernahme] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const laden = useCallback(async () => {
     const j = await fetch(`/api/anfragen?id=${id}`).then((r) => r.json()).catch(() => null)
-    if (j?.success) { setD(j); setNotiz(j.anfrage.interne_notiz || ''); onAenderung() } else onMeldung({ art: 'fehler', text: j?.error || 'Anfrage konnte nicht geladen werden.' })
+    if (j?.success) { setD(j); setNotiz(j.anfrage.interne_notiz || ''); setAbgDatum(j.anfrage.abgabedatum || ''); setAbgUhr(j.anfrage.abgabe_uhrzeit || ''); onAenderung() } else onMeldung({ art: 'fehler', text: j?.error || 'Anfrage konnte nicht geladen werden.' })
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { laden() }, [laden])
 
@@ -111,6 +127,16 @@ function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () =>
         {d.kunde && <><dt className="text-slate-500">Kunde (Link)</dt><dd>{d.kunde.name}</dd></>}
       </dl>
       {a.beschreibung && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm">{a.beschreibung}</p>}
+
+      <div className="rounded-lg border border-slate-200 p-3" data-testid="abgabe-feld">
+        <h3 className="mb-1 text-sm font-semibold">Abgabetermin (Submission) <AbgabeMarke datum={a.abgabedatum} uhr={a.abgabe_uhrzeit} offen={offen} /></h3>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-xs text-slate-500">Datum<input type="date" className={feld} value={abgDatum} onChange={(e) => setAbgDatum(e.target.value)} data-testid="abgabe-datum" /></label>
+          <label className="text-xs text-slate-500">Uhrzeit (optional)<input type="time" className={feld} value={abgUhr} onChange={(e) => setAbgUhr(e.target.value)} /></label>
+          <button className={knopf} disabled={busy || (abgDatum === (a.abgabedatum || '') && abgUhr === (a.abgabe_uhrzeit || ''))} onClick={() => patch({ aktion: 'abgabe', abgabedatum: abgDatum, abgabe_uhrzeit: abgUhr }, abgDatum ? 'Abgabetermin gespeichert.' : 'Abgabetermin entfernt.')}>Speichern</button>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">Solange die Anfrage offen ist, kommt eine Erinnerung per E-Mail 14, 7 und 3 Tage vorher sowie am Abgabetag; sie steht auch im Dashboard.</p>
+      </div>
 
       <div>
         <h3 className="mb-1 text-sm font-semibold">Dateien ({d.dateien.length})</h3>
@@ -263,4 +289,8 @@ function Links({ onMeldung }: { onMeldung: (m: { art: 'ok' | 'fehler'; text: str
         </li>))}</ul>
     </div>
   )
+}
+
+export default function ExterneAnfragen() {
+  return <Suspense fallback={null}><ExterneAnfragenInhalt /></Suspense>
 }

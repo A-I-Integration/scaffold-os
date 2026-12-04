@@ -27,6 +27,10 @@
     {
       "path": "/api/cron/genehmigungen",
       "schedule": "30 7 * * *"
+    },
+    {
+      "path": "/api/cron/anfrage-abgaben",
+      "schedule": "45 7 * * *"
     }
   ]
 }
