@@ -114,7 +114,7 @@ export default function Geruestabschnitte({ projectId, onAbgelegt }: { projectId
           <button className={knopf} disabled={busy || fehlt || !neu.bezeichnung.trim()} onClick={async () => { if (await senden({ action: 'anlegen', project_id: projectId, ...neu })) setNeu({ bezeichnung: '', flaechen: '', verwendungszweck: '', geplante_arbeiten: '' }) }}>Abschnitt anlegen</button>
         </div>
       </div>
-      <p className="text-sm text-black/70">Die Freigabe hält den Namen der befähigten Person mit Datum und Uhrzeit fest (wer als „Befähigte Person“ im Mitarbeiter-Stamm markiert ist, steht zur Auswahl) und erzeugt ein Aushang-PDF für den Gerüstzugang. Es ersetzt die Prüfung vor Ort nicht. Frühere Aushänge bleiben im Verlauf abrufbar, in der Baustellenmappe (QR) liegt immer der neueste.</p>
+      <p className="text-sm text-black/70">Die Freigabe hält den Namen der befähigten Person mit Datum und Uhrzeit fest (wer als „Befähigte Person“ im Mitarbeiter-Stamm markiert ist, steht zur Auswahl) und erzeugt ein Aushang-PDF für den Gerüstzugang. Auch bei Sperre, Umbau und Abbau entsteht ein Aushang (rot oder orange, „Arbeiten und Betreten verboten“). Es ersetzt die Prüfung vor Ort nicht. Frühere Aushänge bleiben im Verlauf abrufbar, in der Baustellenmappe (QR) liegt immer der neueste.</p>
     </section>
   )
 }

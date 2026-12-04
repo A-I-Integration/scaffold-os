@@ -116,6 +116,10 @@ export async function POST(req: NextRequest) {
           befaehigte = bereinigeName(`${wahl.first_name ?? ''} ${wahl.last_name ?? ''}`);
         } else befaehigte = bereinigeName(b?.befaehigte_person);
         if (!befaehigte) return nein('Für die Freigabe bitte den Namen der befähigten Person eintragen.');
+      }
+
+      // Aushang für jeden Status außer „abgebaut“: grün bei Freigabe, sonst Verbotsaushang (Sperre, Umbau, Abbau)
+      if (nach !== 'abgebaut') {
         const [pRes, cRes, lRes] = await Promise.all([
           fetch(`${url}/rest/v1/projects?id=eq.${a.project_id}&select=name,adresse`, { headers }),
           fetch(`${url}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=company_name,phone`, { headers }),
@@ -128,7 +132,7 @@ export async function POST(req: NextRequest) {
         const pdf = erzeugeAushangPdf({
           baustelle: pr?.name || 'Baustelle', adresse: pr?.adresse, abschnitt: a.bezeichnung,
           flaechen: a.eingeruestete_flaechen, verwendungszweck: a.verwendungszweck, geplanteArbeiten: a.geplante_arbeiten,
-          befaehigtePerson: befaehigte, freigegebenAm: berlin(jetzt), firma: firma?.company_name, telefon: firma?.phone,
+          status: nach, befaehigtePerson: befaehigte ?? u.name, freigegebenAm: berlin(jetzt), firma: firma?.company_name, telefon: firma?.phone,
           qrDataUrl: qrUrl ? await QRCode.toDataURL(qrUrl, { width: 400, margin: 1 }) : null, qrText: qrUrl ? 'Unterlagen der Baustelle' : null,
         });
         const sauber = String(a.bezeichnung).replace(/[^\w\-]+/g, '_').slice(0, 40);
@@ -141,7 +145,7 @@ export async function POST(req: NextRequest) {
         for (const m of alt.ok ? ((await alt.json()) as any[]) : []) {
           await fetch(`${url}/rest/v1/project_media?id=eq.${m.id}`, { method: 'PATCH', headers, body: JSON.stringify({ metadata: { ...(m.metadata || {}), mappe: false } }) });
         }
-        const media = await fetch(`${url}/rest/v1/project_media`, { method: 'POST', headers, body: JSON.stringify({ project_id: a.project_id, storage_path: aushangPath, file_name: aushangName, file_type: 'application/pdf', metadata: { kind: 'dokument', mappe: true, kategorie: 'Sonstiges', bezeichnung: `Aushang ${a.bezeichnung} vom ${berlin(jetzt)}`, aushang_abschnitt: id } }) });
+        const media = await fetch(`${url}/rest/v1/project_media`, { method: 'POST', headers, body: JSON.stringify({ project_id: a.project_id, storage_path: aushangPath, file_name: aushangName, file_type: 'application/pdf', metadata: { kind: 'dokument', mappe: true, kategorie: 'Sonstiges', bezeichnung: `Aushang ${a.bezeichnung} (${STATUS[nach].label}) vom ${berlin(jetzt)}`, aushang_abschnitt: id } }) });
         if (!media.ok) throw new Error(await media.text());
       }
 
