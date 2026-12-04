@@ -23,8 +23,11 @@ const fehler = (text: string, status = 400) => NextResponse.json({ success: fals
 const MA_FELDER = 'id,first_name,last_name,email,phone,role,status,weekly_hours,fuehrerschein_klassen,license_expires,user_id';
 // zeitkonto_ab kommt per SQL (phase-zeitkonto.sql); fehlt die Spalte noch, wird ohne sie gelesen
 const mitKonto = async (pfad: (felder: string) => string) => {
-  const r = await fetch(pfad(`${MA_FELDER},zeitkonto_ab`), { headers });
-  return r.ok ? r : fetch(pfad(MA_FELDER), { headers });
+  // befaehigte_person kommt per SQL (phase-befaehigte-person.sql). Fehlt eine Spalte, wird schrittweise ohne sie gelesen.
+  const r = await fetch(pfad(`${MA_FELDER},zeitkonto_ab,befaehigte_person`), { headers });
+  if (r.ok) return r;
+  const r2 = await fetch(pfad(`${MA_FELDER},zeitkonto_ab`), { headers });
+  return r2.ok ? r2 : fetch(pfad(MA_FELDER), { headers });
 };
 const ROLLEN = ['monteur', 'fahrer', 'teamleiter', 'bauleiter'];
 const STATUS = ['active', 'inactive', 'on_leave'];
@@ -124,6 +127,11 @@ export async function POST(req: NextRequest) {
       if (ka && !istIsoDatum(ka)) return fehler('Arbeitszeitkonto ab: kein gültiges Datum.')
       const kr = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}`, { method: 'PATCH', headers, body: JSON.stringify({ zeitkonto_ab: ka || null }) })
       if (!kr.ok && ka) kontoHinweis = 'Arbeitszeitkonto konnte nicht gespeichert werden (SQL phase-zeitkonto fehlt noch).'
+    }
+    if (b.befaehigte_person !== undefined) {
+      const bp = b.befaehigte_person === true || b.befaehigte_person === 'ja'
+      const br = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}`, { method: 'PATCH', headers, body: JSON.stringify({ befaehigte_person: bp }) })
+      if (!br.ok && bp) kontoHinweis = [kontoHinweis, 'Befähigte Person konnte nicht gespeichert werden (SQL phase-befaehigte-person fehlt noch).'].filter(Boolean).join(' ')
     }
     const sp = await fetch(`${url}/rest/v1/employee_personal?on_conflict=employee_id`, {
       method: 'POST',

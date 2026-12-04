@@ -23,13 +23,14 @@ export default function Geruestabschnitte({ projectId, onAbgelegt }: { projectId
   const [busy, setBusy] = useState(false)
   const [fehler, setFehler] = useState('')
   const [neu, setNeu] = useState({ bezeichnung: '', flaechen: '', verwendungszweck: '', geplante_arbeiten: '' })
-  const [freigabe, setFreigabe] = useState<{ id: string; name: string } | null>(null)
+  const [freigabe, setFreigabe] = useState<{ id: string; name: string; empId: string } | null>(null)
+  const [befaehigte, setBefaehigte] = useState<{ id: string; name: string }[]>([])
 
   const lade = useCallback(async () => {
     try {
       const j = await fetch(`/api/geruest-abschnitte?project_id=${projectId}`, { cache: 'no-store' }).then((r) => r.json())
       if (!j.success) throw new Error(j.error)
-      setListe(j.abschnitte); setFehlt(!!j.tabelleFehlt); setFehler('')
+      setListe(j.abschnitte); setBefaehigte(j.befaehigte || []); setFehlt(!!j.tabelleFehlt); setFehler('')
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Laden fehlgeschlagen') }
   }, [projectId])
   useEffect(() => { void lade() }, [lade])
@@ -71,13 +72,17 @@ export default function Geruestabschnitte({ projectId, onAbgelegt }: { projectId
 
             <div className="flex flex-wrap gap-2">
               {UEBERGAENGE[a.status].map((nach) => nach === 'freigegeben'
-                ? <button key={nach} className={knopf} disabled={busy} onClick={() => setFreigabe({ id: a.id, name: '' })}>{AKTION[nach]}…</button>
+                ? <button key={nach} className={knopf} disabled={busy} onClick={() => setFreigabe({ id: a.id, name: '', empId: '' })}>{AKTION[nach]}…</button>
                 : <button key={nach} className={knopf} disabled={busy} onClick={() => senden({ action: 'status', id: a.id, nach })}>{AKTION[nach]}</button>)}
             </div>
             {freigabe?.id === a.id && (
               <div className="flex flex-wrap items-center gap-2 rounded bg-[#f3f9f5] border border-[#1a7f3c]/40 p-2">
-                <input className={`${feld} min-w-[16rem]`} placeholder="Name der befähigten Person" value={freigabe.name} onChange={(e) => setFreigabe({ id: a.id, name: e.target.value })} maxLength={80} autoFocus />
-                <button className={knopf} disabled={busy || freigabe.name.trim().length < 3} onClick={async () => { if (await senden({ action: 'status', id: a.id, nach: 'freigegeben', befaehigte_person: freigabe.name })) setFreigabe(null) }}>Freigeben und Aushang erzeugen</button>
+                {befaehigte.length > 0
+                  ? <select className={`${feld} min-w-[16rem]`} value={freigabe.empId} onChange={(e) => setFreigabe({ ...freigabe, empId: e.target.value })} aria-label="Befähigte Person">
+                      <option value="">Befähigte Person wählen</option>{befaehigte.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  : <input className={`${feld} min-w-[16rem]`} placeholder="Name der befähigten Person" value={freigabe.name} onChange={(e) => setFreigabe({ ...freigabe, name: e.target.value })} maxLength={80} autoFocus />}
+                <button className={knopf} disabled={busy || (befaehigte.length > 0 ? !freigabe.empId : freigabe.name.trim().length < 3)} onClick={async () => { if (await senden({ action: 'status', id: a.id, nach: 'freigegeben', befaehigte_person: freigabe.name, befaehigte_employee_id: freigabe.empId })) setFreigabe(null) }}>Freigeben und Aushang erzeugen</button>
                 <button className={knopf} onClick={() => setFreigabe(null)}>Abbrechen</button>
               </div>
             )}
@@ -109,7 +114,7 @@ export default function Geruestabschnitte({ projectId, onAbgelegt }: { projectId
           <button className={knopf} disabled={busy || fehlt || !neu.bezeichnung.trim()} onClick={async () => { if (await senden({ action: 'anlegen', project_id: projectId, ...neu })) setNeu({ bezeichnung: '', flaechen: '', verwendungszweck: '', geplante_arbeiten: '' }) }}>Abschnitt anlegen</button>
         </div>
       </div>
-      <p className="text-sm text-black/70">Die Freigabe hält den Namen der befähigten Person mit Datum und Uhrzeit fest und erzeugt ein Aushang-PDF für den Gerüstzugang. Es ersetzt die Prüfung vor Ort nicht. Frühere Aushänge bleiben im Verlauf abrufbar, in der Baustellenmappe (QR) liegt immer der neueste.</p>
+      <p className="text-sm text-black/70">Die Freigabe hält den Namen der befähigten Person mit Datum und Uhrzeit fest (wer als „Befähigte Person“ im Mitarbeiter-Stamm markiert ist, steht zur Auswahl) und erzeugt ein Aushang-PDF für den Gerüstzugang. Es ersetzt die Prüfung vor Ort nicht. Frühere Aushänge bleiben im Verlauf abrufbar, in der Baustellenmappe (QR) liegt immer der neueste.</p>
     </section>
   )
 }
