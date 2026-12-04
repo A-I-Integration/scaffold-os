@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { istMeldungsArt, meldungsText } from '@/lib/baustellen-meldungen';
-import { UUID_MUSTER, KATEGORIEN, bereinigeText, istDokumentOderMarkiert, istVorlage, mappeLinkStatus, type MediaRow } from '@/lib/baustellenmappe';
+import { UUID_MUSTER, bereinigeText, istDokumentOderMarkiert, istVorlage, mappeLinkStatus, type MediaRow } from '@/lib/baustellenmappe';
 
 // ============================================================
 // SCAFFOLD OS – Baustellenmappe verwalten (nur Admin/Disposition)
@@ -37,7 +37,8 @@ async function rolle(): Promise<string | null> {
 const verboten = () => NextResponse.json({ success: false, error: 'Nur Admin und Disposition dürfen die Baustellenmappe verwalten.' }, { status: 403 });
 const ungueltig = (m: string) => NextResponse.json({ success: false, error: m }, { status: 400 });
 
-const kategorieOk = (k: unknown) => (typeof k === 'string' && (KATEGORIEN as readonly string[]).includes(k) ? k : undefined);
+// Feste Vorschläge oder eigene Reiter: jeder bereinigte Name (max. 60 Zeichen) ist erlaubt
+const kategorieOk = (k: unknown) => bereinigeText(k, 60);
 
 export async function GET(req: NextRequest) {
   const r = await rolle();
@@ -52,11 +53,12 @@ export async function GET(req: NextRequest) {
     }
     const projectId = req.nextUrl.searchParams.get('project_id') || '';
     if (!UUID_MUSTER.test(projectId)) return ungueltig('project_id fehlt oder ist ungültig.');
-    const [mRes, vRes, lRes, gRes] = await Promise.all([
+    const [mRes, vRes, lRes, gRes, rRes] = await Promise.all([
       fetch(`${url}/rest/v1/project_media?project_id=eq.${projectId}&select=id,project_id,file_name,file_type,created_at,storage_path,metadata&order=created_at.desc&limit=1000`, { headers }),
       fetch(`${url}/rest/v1/project_media?project_id=is.null&select=id,project_id,file_name,file_type,created_at,storage_path,metadata&order=created_at.desc&limit=2000`, { headers }),
       fetch(`${url}/rest/v1/project_mappe_links?project_id=eq.${projectId}&select=id,token,label,created_at,expires_at,revoked_at&order=created_at.desc`, { headers }),
       fetch(`${url}/rest/v1/project_meldungen?project_id=eq.${projectId}&aktiv=eq.true&select=id,art,am,zum,zusatz,created_at&order=created_at.desc`, { headers }),
+      fetch(`${url}/rest/v1/project_mappe_reiter?project_id=eq.${projectId}&select=id,name&order=created_at.asc`, { headers }),
     ]);
     if (!mRes.ok) throw new Error(await mRes.text());
     if (!vRes.ok) throw new Error(await vRes.text());
@@ -70,6 +72,8 @@ export async function GET(req: NextRequest) {
       success: true,
       linkTabelleFehlt,
       meldungenTabelleFehlt: !gRes.ok,
+      reiterTabelleFehlt: !rRes.ok,
+      reiter: rRes.ok ? await rRes.json() : [],
       meldungen: gRes.ok ? ((await gRes.json()) as any[]).map((g) => ({ ...g, text: meldungsText(g.art, g.am, g.zum, g.zusatz) })) : [],
       dokumente: media.filter(istDokumentOderMarkiert).map(zeile),
       vorlagen: vorlagen.map(zeile),
@@ -119,6 +123,31 @@ export async function POST(req: NextRequest) {
       if (!UUID_MUSTER.test(id)) return ungueltig('id fehlt oder ist ungültig.');
       const res = await fetch(`${url}/rest/v1/project_meldungen?id=eq.${id}&aktiv=eq.true`, { method: 'PATCH', headers, body: JSON.stringify({ aktiv: false, beendet_at: new Date().toISOString() }) });
       if (!res.ok) throw new Error(await res.text());
+      return NextResponse.json({ success: true });
+    }
+
+    if (aktion === 'reiter') {
+      if (!UUID_MUSTER.test(projectId)) return ungueltig('project_id fehlt oder ist ungültig.');
+      const name = bereinigeText(body?.name, 60);
+      if (!name) return ungueltig('Bitte einen Namen für den Reiter eingeben.');
+      const ex = await fetch(`${url}/rest/v1/project_mappe_reiter?project_id=eq.${projectId}&select=id,name`, { headers });
+      if (!ex.ok) throw new Error(await ex.text());
+      if ((await ex.json()).some((x: { name: string }) => x.name.toLowerCase() === name.toLowerCase())) return ungueltig('Diesen Reiter gibt es schon.');
+      const ins = await fetch(`${url}/rest/v1/project_mappe_reiter`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ project_id: projectId, name }) });
+      if (!ins.ok) throw new Error(await ins.text());
+      return NextResponse.json({ success: true, id: (await ins.json())?.[0]?.id });
+    }
+
+    if (aktion === 'reiter-loeschen') {
+      const id = String(body?.id || '');
+      if (!UUID_MUSTER.test(id)) return ungueltig('id fehlt oder ist ungültig.');
+      // Dokumente bleiben erhalten (landen unter „Sonstiges“), nur der leere Reiter-Name verschwindet
+      const g = await fetch(`${url}/rest/v1/project_mappe_reiter?id=eq.${id}&select=name,project_id`, { headers });
+      if (!g.ok) throw new Error(await g.text());
+      const z = (await g.json())?.[0];
+      if (!z) return NextResponse.json({ success: false, error: 'Reiter nicht gefunden.' }, { status: 404 });
+      const d = await fetch(`${url}/rest/v1/project_mappe_reiter?id=eq.${id}`, { method: 'DELETE', headers });
+      if (!d.ok) throw new Error(await d.text());
       return NextResponse.json({ success: true });
     }
 
