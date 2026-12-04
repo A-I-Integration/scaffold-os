@@ -5,6 +5,7 @@ import type { BuildingParams } from '@/lib/calculations/cad-engine'
 import { baueMakerKalkulation, baueMakerProjektDaten } from '@/lib/geruest/maker-angebot'
 import { baueDirektAngebot } from '@/lib/ki-angebot-direkt'
 import { erzeugeAngebotPdf } from '@/lib/angebot-pdf'
+import { holeKundennummer } from '@/lib/kundennummer-client'
 import type { GeladenesBild } from '@/lib/angebot-3d-ansicht'
 import { unterdeckung } from '@/lib/preis-pruefung'
 import type { KundenPreis } from '@/lib/kunden-preis'
@@ -96,8 +97,8 @@ export default function MakerAngebot(props: {
     return { kundeId: kid, projectId: pj.id as string, daten }
   }
 
-  const baueAngebotPdf = (daten: any): string => {
-    const pdf = erzeugeAngebotPdf({ kiResult: kalk.ergebnis, s1: daten.step1, s2: daten.step2, s3: daten.step3, projektnummer: null, companyProfile: firma, preisModus: direkt.preisModus, anpassungen: direkt.anpassungen, ang: direkt.ang, cadAnsicht: holeAnsicht?.() ?? null })
+  const baueAngebotPdf = (daten: any, kundennummer: string | null = null): string => {
+    const pdf = erzeugeAngebotPdf({ kiResult: kalk.ergebnis, s1: daten.step1, s2: daten.step2, s3: daten.step3, projektnummer: null, kundennummer, companyProfile: firma, preisModus: direkt.preisModus, anpassungen: direkt.anpassungen, ang: direkt.ang, cadAnsicht: holeAnsicht?.() ?? null })
     if (!pdf) throw new Error('Das PDF konnte nicht erstellt werden.')
     return pdf
   }
@@ -108,7 +109,7 @@ export default function MakerAngebot(props: {
     setAktion('pdf'); setFehler(null); setErfolg(null); setFrage(false)
     try {
       const a = await legeAn()
-      const pdf = baueAngebotPdf(a.daten)
+      const pdf = baueAngebotPdf(a.daten, await holeKundennummer(a.kundeId))
       const l = document.createElement('a')
       l.href = pdf; l.download = `Angebot_${kundenName.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`; l.click()
       setErfolg({ text: `Angebot erstellt und als PDF geladen (${euro(direkt.ang.endpreis)} netto). Die Baustelle ist beim Kunden angelegt, es wurde nichts versendet.`, link: linkZu(a.kundeId, a.projectId) })
@@ -120,7 +121,7 @@ export default function MakerAngebot(props: {
     setAktion('senden'); setFehler(null); setErfolg(null)
     try {
       const a = await legeAn()
-      const pdf = baueAngebotPdf(a.daten)
+      const pdf = baueAngebotPdf(a.daten, await holeKundennummer(a.kundeId))
       const res = await fetch('/api/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: email.trim(), projectName: kundenName, projectId: a.projectId, customerName: kundenName, pdfBase64: pdf }) })
       const j = await res.json().catch(() => ({}))
       if (!res.ok || !j.success) throw new Error(`${j.error || 'E-Mail konnte nicht versendet werden.'} Die Baustelle ist angelegt, das Angebot wurde nicht versendet.`)
