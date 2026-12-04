@@ -11,6 +11,7 @@ import { useParams } from 'next/navigation';
 
 interface Dok { id: string; name: string; bezeichnung: string | null; kategorie: string; datum: string | null; typ: string | null }
 interface Meldung { id: string; ton: 'gruen' | 'orange' | 'rot' | 'blau'; text: string; seit: string | null }
+interface AbschnittOeff { id: string; bezeichnung: string; label: string; ton: Meldung['ton'] | 'grau'; hinweis: string; freigegeben_von: string | null; freigegeben_at: string | null }
 const TON: Record<Meldung['ton'], { bg: string; rand: string; icon: string }> = {
   gruen: { bg: '#e7f6ec', rand: '#1a7f3c', icon: '✔' }, orange: { bg: '#fff3e0', rand: '#c25e00', icon: '⚠' },
   rot: { bg: '#fdeaea', rand: '#b00020', icon: '⛔' }, blau: { bg: '#e8f1fb', rand: '#1b5fa8', icon: 'ℹ' },
@@ -19,7 +20,7 @@ const datum = (d?: string | null) => (d ? new Date(d).toLocaleDateString('de-DE'
 
 export default function BaustellePage() {
   const { token } = useParams<{ token: string }>();
-  const [daten, setDaten] = useState<{ projekt: { name: string; adresse: string | null }; firma: { name: string | null; telefon: string | null; email: string | null } | null; dokumente: Dok[]; meldungen?: Meldung[] } | null>(null);
+  const [daten, setDaten] = useState<{ projekt: { name: string; adresse: string | null }; firma: { name: string | null; telefon: string | null; email: string | null } | null; dokumente: Dok[]; meldungen?: Meldung[]; abschnitte?: AbschnittOeff[] } | null>(null);
   const [fehler, setFehler] = useState('');
   const [laedt, setLaedt] = useState(true);
 
@@ -50,6 +51,23 @@ export default function BaustellePage() {
             {m.seit && <span className="block text-sm font-normal text-black/70 mt-1">Gemeldet am {datum(m.seit)}</span>}
           </div>
         ))}
+        {(daten.abschnitte ?? []).length > 0 && (
+          <section data-testid="baustelle-abschnitte">
+            <h2 className="text-lg font-bold mb-2">Gerüststatus</h2>
+            <ul className="space-y-2">
+              {(daten.abschnitte ?? []).map((a) => {
+                const t = a.ton === 'grau' ? { bg: '#f3f3f4', rand: '#6e6e73' } : TON[a.ton];
+                return (
+                  <li key={a.id} className="rounded border-2 px-4 py-3" style={{ background: t.bg, borderColor: t.rand }}>
+                    <span className="block text-lg font-bold">{a.bezeichnung}: {a.label}</span>
+                    <span className="block text-base">{a.hinweis}</span>
+                    {a.freigegeben_von && a.freigegeben_at && <span className="block text-sm text-black/70 mt-1">Freigegeben durch {a.freigegeben_von} am {new Date(a.freigegeben_at).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })} Uhr</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
         {daten.dokumente.length === 0 && <p className="text-lg">Für diese Baustelle sind noch keine Unterlagen freigegeben.</p>}
         {Object.entries(gruppen).map(([kat, liste]) => (
           <section key={kat}>
