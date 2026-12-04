@@ -125,7 +125,8 @@ export async function triggerInitialDeployment(projectId: string, slug: string):
       name: `scaffold-os-${slug}`,
       project: projectId,
       target: 'production',
-      gitSource: { type: 'github', repoId, ref: 'main' },
+      // Kunden-Instanzen laufen auf dem freigegebenen Stand (Branch "stable"), nicht auf main.
+      gitSource: { type: 'github', repoId, ref: process.env.TENANT_GIT_BRANCH || 'stable' },
     }),
   });
   const json: any = await res.json().catch(() => ({}));
