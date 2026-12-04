@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import RegieberichtBlock from '@/components/RegieberichtBlock';
 
 // ============================================================
@@ -12,12 +13,13 @@ import RegieberichtBlock from '@/components/RegieberichtBlock';
 interface Projekt { id: string; name: string | null; adresse: string | null; status: string }
 const KEY = 'scaffold_regiebericht_project';
 
-export default function RegieberichtSeite() {
+function RegieberichtInhalt() {
   const [projekte, setProjekte] = useState<Projekt[]>([]);
   const [id, setId] = useState('');
   const [laedt, setLaedt] = useState(true);
   const [fehler, setFehler] = useState('');
   const [suche, setSuche] = useState('');
+  const vorgabe = useSearchParams().get('project');
 
   const lade = useCallback(async () => {
     try {
@@ -25,9 +27,10 @@ export default function RegieberichtSeite() {
       if (!j.success) throw new Error(j.error || 'Baustellen konnten nicht geladen werden.');
       const liste: Projekt[] = (j.projects || []).filter((p: Projekt) => p.status === 'active');
       setProjekte(liste);
-      try { const s = localStorage.getItem(KEY); if (s && liste.some((p) => p.id === s)) setId(s); } catch { /* ohne Speicher */ }
+      if (vorgabe && liste.some((p) => p.id === vorgabe)) setId(vorgabe);
+      else try { const s = localStorage.getItem(KEY); if (s && liste.some((p) => p.id === s)) setId(s); } catch { /* ohne Speicher */ }
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Baustellen konnten nicht geladen werden.'); } finally { setLaedt(false); }
-  }, []);
+  }, [vorgabe]);
   useEffect(() => { void lade(); }, [lade]);
 
   const waehle = (v: string) => { setId(v); try { localStorage.setItem(KEY, v); } catch { /* ohne Speicher */ } };
@@ -49,4 +52,8 @@ export default function RegieberichtSeite() {
       {id && <RegieberichtBlock key={id} projectId={id} />}
     </div>
   );
+}
+
+export default function RegieberichtSeite() {
+  return <Suspense fallback={null}><RegieberichtInhalt /></Suspense>;
 }

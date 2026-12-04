@@ -730,6 +730,16 @@ export default function MeineTourenPage() {
               </Link>
               )}
               <Link
+                href="/regiebericht"
+                className="flex items-center gap-3 bg-white border border-black/10 rounded-xl p-4 hover:border-[#e8590c]/40 transition"
+              >
+                <Wrench className="w-6 h-6 text-[#e8590c] shrink-0" />
+                <div>
+                  <div className="font-semibold">📝 Regiebericht</div>
+                  <div className="text-[#86868b] text-sm">Stunden und Material einer Baustelle zuordnen, vor Ort unterschreiben lassen.</div>
+                </div>
+              </Link>
+              <Link
                 href="/gaeb"
                 className="flex items-center gap-3 bg-white border border-black/10 rounded-xl p-4 hover:border-[#e8590c]/40 transition"
               >
