@@ -101,7 +101,8 @@ export async function POST(req: NextRequest) {
     if (u.abschliessen) {
       const a = u.abschliessen;
       const p = pruefeAbschnitt({ employee_id: emp.id, art: a.art, start_time: a.start_time, end_time: a.end_time, project_id: a.project_id, note: a.note ?? null, work_date: berlinDatum(a.start_time) });
-      if (!p.ok) return fehler(p.fehler);
+      // Beim Knopf ist die Standardmeldung unverständlich: Zwischen zwei Knöpfen muss mindestens eine Minute liegen
+      if (!p.ok) return fehler(p.fehler === 'Das Ende liegt nicht nach dem Beginn.' ? 'Zwischen zwei Zeiten muss mindestens eine Minute liegen. Bitte kurz warten und noch einmal drücken, oder eine spätere Uhrzeit einstellen.' : p.fehler);
       const vorhanden = await lesen(`zeit_abschnitte?select=id,start_time,end_time&employee_id=eq.${emp.id}&work_date=eq.${p.daten.work_date}`);
       if (ueberschneidet(p.daten, vorhanden)) return fehler('Die Zeit überschneidet sich mit einem eingetragenen Abschnitt. Bitte eine andere Uhrzeit einstellen.');
       const r = await fetch(`${url}/rest/v1/zeit_abschnitte`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ ...p.daten, quelle: 'knopf', created_by: rolle.userId }) });
