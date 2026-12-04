@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { setAuthUrls } from '@/lib/provision/supabase-mgmt';
 
 // ============================================================
 // SCAFFOLD OS – Impersonation (Phase 17)
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
 
     // Kunde aus der Registry laden
     const res = await fetch(
-      `${masterUrl}/rest/v1/tenants?id=eq.${tenant_id}&select=id,slug,admin_email,supabase_url,supabase_service_role_key,subdomain,status,provision_log`,
+      `${masterUrl}/rest/v1/tenants?id=eq.${tenant_id}&select=id,slug,supabase_project_ref,admin_email,supabase_url,supabase_service_role_key,subdomain,status,provision_log`,
       { headers: masterHeaders }
     );
     if (!res.ok) throw new Error(await res.text());
@@ -75,6 +76,12 @@ export async function POST(req: NextRequest) {
 
     // subdomain ist in der Registry der volle Hostname (z. B. firma.scaffoldos.de)
     const hostname = String(t.subdomain).includes('.') ? String(t.subdomain) : `${t.subdomain}.scaffoldos.de`;
+
+    // Login-Adresse im Kunden-Projekt sicherstellen (sonst Weiterleitung nach localhost)
+    if (t.supabase_project_ref) {
+      try { await setAuthUrls(t.supabase_project_ref, hostname); }
+      catch (e: any) { throw new Error(String(e?.message || e)); }
+    }
 
     // Magic-Link auf dem KUNDEN-Projekt erzeugen (Admin API)
     const linkRes = await fetch(`${t.supabase_url}/auth/v1/admin/generate_link`, {

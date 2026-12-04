@@ -27,6 +27,7 @@ import {
   getProjectApiKeys,
   runSqlOnProject,
   createTenantAdminUser,
+  setAuthUrls,
 } from './supabase-mgmt';
 import { createVercelProject, addDomainToProject, triggerInitialDeployment } from './vercel';
 import { createUptimeMonitor } from './uptimerobot';
@@ -219,6 +220,13 @@ export async function runProvision(tenantId: string): Promise<TenantRow> {
       await addDomainToProject(t.vercel_project_id!, hostname);
       await patchTenant(tenantId, { subdomain: hostname, provision_step: 'vercel_domain' });
       await note('vercel_domain', `${hostname} eingerichtet (DNS + SSL automatisch).`);
+      // Login-Links des Kunden-Projekts auf die eigene Adresse zeigen lassen (nicht fatal)
+      try {
+        await setAuthUrls(t.supabase_project_ref!, hostname);
+        await note('auth_urls', 'Login-Adresse im Kunden-Projekt gesetzt.');
+      } catch (e: any) {
+        await note('auth_urls', `Hinweis: ${e?.message || e}`);
+      }
     }
 
     // ─── 7b) Erstes Deployment explizit anstoßen ───
