@@ -79,6 +79,15 @@ export async function POST(req: NextRequest) {
     console.error('customers-Bestand nicht lesbar (Import läuft ohne Dubletten-Check):', e);
   }
   const nummernSpalteDa = vorhandenNr.size > 0 || await spalteAltNummerDa();
+  // Kundennummer (phase-kundennummer.sql): die Nummer der Altsoftware wird zur Kundennummer, damit neue Kunden sie fortführen
+  const kundennummerSpalteDa = await spalteKundennummerDa();
+  const vergebeneNummern = new Set<string>();
+  if (kundennummerSpalteDa) {
+    try {
+      const r = await fetch(`${url}/rest/v1/customers?select=kundennummer&kundennummer=not.is.null&limit=100000`, { headers: adminHeaders });
+      if (r.ok) ((await r.json()) as { kundennummer: string }[]).forEach((x) => vergebeneNummern.add(x.kundennummer));
+    } catch { /* ohne Prüfung */ }
+  }
 
   const fehler: { zeile: number; grund: string }[] = [];
   const hinweise: { zeile: number; text: string }[] = [];
@@ -110,7 +119,9 @@ export async function POST(req: NextRequest) {
     const zip = s(r.zip, 10);
     if (zip && !/^\d{4,5}$/.test(zip)) hinweise.push({ zeile, text: `PLZ ungewöhnlich: ${zip}` });
     vorhanden.add(nameKey); // gegen Dubletten INNERHALB derselben Import-Datei
-    if (nr) vorhandenNr.add(nr);
+    const nrFrei = !!nr && !vergebeneNummern.has(nr);
+    if (nr && kundennummerSpalteDa && !nrFrei) hinweise.push({ zeile, text: `Die Nummer ${nr} ist als Kundennummer schon vergeben – Kunde „${name}“ bekommt keine Kundennummer aus der Altsoftware (später automatisch).` });
+    if (nr) { vorhandenNr.add(nr); vergebeneNummern.add(nr); }
     eintraege.push({
       name,
       contact_person: s(r.contact_person, 200),
@@ -122,6 +133,7 @@ export async function POST(req: NextRequest) {
       notes: s(r.notes, 2000),
       is_active: true,
       ...(nr && nummernSpalteDa ? { alt_nummer: nr } : {}),
+      ...(nr && nummernSpalteDa && kundennummerSpalteDa && nrFrei ? { kundennummer: nr } : {}),
     });
     zeilenNr.push(zeile);
   });
@@ -162,6 +174,14 @@ export async function POST(req: NextRequest) {
 async function spalteAltNummerDa(): Promise<boolean> {
   try {
     const res = await fetch(`${url}/rest/v1/customers?select=alt_nummer&limit=1`, { headers: adminHeaders });
+    return res.ok;
+  } catch { return false; }
+}
+
+/** Gibt es die Spalte customers.kundennummer (phase-kundennummer)? */
+async function spalteKundennummerDa(): Promise<boolean> {
+  try {
+    const res = await fetch(`${url}/rest/v1/customers?select=kundennummer&limit=1`, { headers: adminHeaders });
     return res.ok;
   } catch { return false; }
 }

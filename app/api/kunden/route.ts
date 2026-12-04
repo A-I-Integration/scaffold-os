@@ -3,6 +3,7 @@ import { pruefeKundenPreis } from '@/lib/kunden-preis';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { naechsteNummer } from '@/lib/kundennummer';
 
 // ============================================================
 // SCAFFOLD OS – Kunden-API (Kundenstamm, Phase 18-Tabelle)
@@ -28,7 +29,7 @@ const headers = {
 const ROLES = ['admin', 'disponent'];
 
 // Felder, die angelegt / geändert werden dürfen (Whitelist)
-const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart'];
+const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer'];
 
 async function callerRole(): Promise<string | null> {
   try {
@@ -73,6 +74,23 @@ function steuerFelderPruefen(clean: Record<string, any>): string | null {
   return null;
 }
 
+// Kundennummer normalisieren; Rückgabe = Fehlertext oder null
+function nummerPruefen(clean: Record<string, any>): string | null {
+  if (clean.kundennummer === undefined) return null;
+  const n = String(clean.kundennummer ?? '').replace(/[\u0000-\u001f]/g, ' ').trim();
+  if (n.length > 40) return 'Kundennummer ist zu lang (höchstens 40 Zeichen).';
+  clean.kundennummer = n || null;
+  return null;
+}
+
+/** Nächste freie Kundennummer nach dem Schema der vorhandenen; null, wenn die Spalte noch fehlt (SQL phase-kundennummer). */
+async function naechsteFreieNummer(): Promise<string | null> {
+  const r = await fetch(`${url}/rest/v1/customers?select=kundennummer&kundennummer=not.is.null&limit=100000`, { headers });
+  if (!r.ok) return null;
+  return naechsteNummer(((await r.json()) as { kundennummer: string }[]).map((x) => x.kundennummer));
+}
+const nummerBelegt = (t: string) => /kundennummer/i.test(t) && /duplicate|unique|23505/i.test(t);
+
 function emailOk(email: any): boolean {
   if (email == null || email === '') return true; // leer ist erlaubt
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email));
@@ -93,7 +111,8 @@ export async function GET(req: NextRequest) {
       : `select=id,name,contact_person,email,phone,street,zip,city,notes,is_active,datev_konto,kundentyp,ust_id,leitweg_id,bauleister_nachweis_bis,preis_modus,festpreis_m2,festpreis_pauschale,fahrt_nach_km,fahrt_satz_pro_km,created_at&order=${sortiert}`;
     // Mit Land (SQL phase-142); fehlt die Spalte noch, läuft die Abfrage ohne Land.
     // Mit Kundenart (SQL phase-148) und Land; fehlen Spalten noch, läuft die Abfrage ohne sie (Kundenart dann überall 'bau').
-    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,created_at')}`, { headers });
+    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,created_at')}`, { headers });
+    if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query}`, { headers });
     if (!res.ok) {
@@ -137,6 +156,8 @@ export async function POST(req: NextRequest) {
     if (!emailOk(clean.email)) {
       return NextResponse.json({ success: false, error: 'E-Mail-Adresse ungültig.' }, { status: 400 });
     }
+    const nrFehler = nummerPruefen(clean);
+    if (nrFehler) return NextResponse.json({ success: false, error: nrFehler }, { status: 400 });
 
     // FIX: Dopplungs-Sperre. Mehrere Stellen im Frontend (CAD, Aufmaß-
     // Wizard) rufen dieses Endpoint auf, um bei Bedarf automatisch einen
@@ -158,11 +179,23 @@ export async function POST(req: NextRequest) {
 
     // Ohne gesetztes Land (= Deutschland) bleibt die Spalte außen vor; fehlt sie in der Datenbank, wird ohne Land gespeichert und gewarnt.
     if (!clean.land) delete clean.land;
+    // Kundennummer: angegeben oder automatisch die nächste nach dem Schema der vorhandenen (bei gleichzeitigem Anlegen neu versuchen)
+    const nummerVorgegeben = !!clean.kundennummer;
+    if (!clean.kundennummer) { const nr = await naechsteFreieNummer(); if (nr) clean.kundennummer = nr; else delete clean.kundennummer; }
     let res = await fetch(`${url}/rest/v1/customers`, {
       method: 'POST',
       headers: { ...headers, 'Prefer': 'return=representation' },
       body: JSON.stringify(clean),
     });
+    for (let versuch = 0; versuch < 3 && !res.ok && clean.kundennummer; versuch++) {
+      const t = await res.text();
+      if (nummerBelegt(t)) {
+        if (nummerVorgegeben) return NextResponse.json({ success: false, error: `Die Kundennummer ${clean.kundennummer} ist schon vergeben.` }, { status: 409 });
+        const nr = await naechsteFreieNummer(); if (!nr) { res = new Response(t, { status: 400 }); break; } clean.kundennummer = nr;
+      } else if (/kundennummer/i.test(t)) { delete clean.kundennummer; }   // Spalte fehlt noch: ohne Nummer speichern
+      else { res = new Response(t, { status: 400 }); break; }   // anderer Fehler (z. B. Spalte Land): weiter unten behandelt
+      res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+    }
     let landWarnung: string | undefined;
     if (!res.ok && clean.kundenart) {
       const t = await res.text();
@@ -212,6 +245,8 @@ export async function PATCH(req: NextRequest) {
     if (!emailOk(clean.email)) {
       return NextResponse.json({ success: false, error: 'E-Mail-Adresse ungültig.' }, { status: 400 });
     }
+    const nrFehler2 = nummerPruefen(clean);
+    if (nrFehler2) return NextResponse.json({ success: false, error: nrFehler2 }, { status: 400 });
     if (Object.keys(clean).length === 0) {
       return NextResponse.json({ success: false, error: 'Keine erlaubten Felder dabei.' }, { status: 400 });
     }
@@ -223,6 +258,12 @@ export async function PATCH(req: NextRequest) {
       body: JSON.stringify(clean),
     });
     let landWarnung: string | undefined;
+    if (!res.ok && 'kundennummer' in clean) {
+      const t = await res.text();
+      if (nummerBelegt(t)) return NextResponse.json({ success: false, error: `Die Kundennummer ${clean.kundennummer} ist schon vergeben.` }, { status: 409 });
+      if (/kundennummer/i.test(t)) return NextResponse.json({ success: false, error: 'Die Kundennummer konnte nicht gespeichert werden: bitte phase-kundennummer.sql in Supabase ausführen.' }, { status: 409 });
+      res = new Response(t, { status: 400 });   // anderer Fehler (z. B. Spalte Land/Kundenart): unten behandelt
+    }
     if (!res.ok && 'kundenart' in clean) {
       const t = await res.text();
       if (!t.includes('kundenart')) throw new Error(t);

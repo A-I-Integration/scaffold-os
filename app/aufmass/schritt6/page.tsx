@@ -152,7 +152,7 @@ function Schritt6Content() {
   const [festpreisProM2, setFestpreisProM2] = useState('');
   const [pauschale, setPauschale] = useState('');
   // Kunde mit festem Preis: Vorbelegung (Preisart, Preis, Fahrt nach km) – nur für Angebote, die noch nie gespeichert wurden
-  const [kundenPreisRoh, setKundenPreis] = useState<(KundenPreis & { id: string }) | null>(null);
+  const [kundenPreisRoh, setKundenPreis] = useState<(KundenPreis & { id: string; kundennummer?: string | null }) | null>(null);
   const [preisAusProjekt, setPreisAusProjekt] = useState(false);
   const [vorbelegtVonKunde, setVorbelegtVonKunde] = useState(false);
   const [fahrtHinweis, setFahrtHinweis] = useState('');
@@ -854,7 +854,7 @@ function Schritt6Content() {
 
   // PDF generieren UND als Base64 speichern (für E-Mail)
   function generatePDFBase64(): string | null {
-    return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, lvPositionen, anpassungen, ang: calcAngebot(), cadAnsicht });
+    return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, kundennummer: kundenPreis?.kundennummer ?? null, companyProfile, preisModus, lvPositionen, anpassungen, ang: calcAngebot(), cadAnsicht });
   }
 
   // Angebot vor dem Versand ansehen: PDF frisch aus dem aktuellen Stand erzeugen und im Dialog zeigen

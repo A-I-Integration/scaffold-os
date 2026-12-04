@@ -86,6 +86,7 @@ interface Kunde {
   phone: string | null
   street: string | null
   land?: string | null
+  kundennummer?: string | null
   zip: string | null
   city: string | null
   // NEU (Phase 95, DATEV-Sammeldebitor-Fix): optionale, vom Steuerberater
@@ -1002,6 +1003,7 @@ export default function KundenDetailPage() {
         <div className="flex items-center gap-3 px-3 h-9 text-white" style={{ background: '#171b20' }}>
           <button onClick={() => (baustelle ? waehleBaustelle(null) : imVerkauf ? waehleVerkauf(null) : router.push('/kunden'))} className="p-1 rounded hover:bg-white/20" title="Zurück"><ArrowLeft className="h-4 w-4" /></button>
           <div className="flex-1 min-w-0 flex items-baseline gap-3">
+            {kunde.kundennummer && <span className="shrink-0 rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums" data-testid="kopf-kundennummer">Kd.-Nr. {kunde.kundennummer}</span>}
             <h1 className="text-[14px] font-bold truncate">{baustelle ? (baustelle.name || 'Unbenannte Baustelle') : imVerkauf ? (verkauf ? `Materialverkauf ${verkauf.nummer}` : 'Neuer Materialverkauf') : kunde.name}</h1>
             {baustelle && freigaben[baustelle.id] && <span className="bg-white rounded"><FreigabeBadge status={freigaben[baustelle.id]} /></span>}
             <span className="text-xs opacity-80 truncate">
@@ -1168,6 +1170,16 @@ export default function KundenDetailPage() {
             {/* NEU (Phase 95): optionale DATEV-Einzeldebitoren-Kontonummer –
                 vom Steuerberater vergeben, leer lassen = weiter Sammelkonto
                 im DATEV-Export (siehe /rechnungen, Buchungsstapel-Export). */}
+            <div>
+              <label className="block text-xs text-[#86868b] mb-1">Kundennummer</label>
+              <input
+                value={kundeForm.kundennummer || ''}
+                onChange={(e) => setKundeForm({ ...kundeForm, kundennummer: e.target.value })}
+                placeholder="wird automatisch vergeben"
+                className={inputCls}
+                data-testid="kunde-kundennummer"
+              />
+            </div>
             <div>
               <label className="block text-xs text-[#86868b] mb-1">DATEV-Kontonummer (Einzeldebitor, optional)</label>
               <input

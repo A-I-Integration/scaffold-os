@@ -1,5 +1,6 @@
 'use client';
 
+import KundennummernKarte from '@/components/KundennummernKarte';
 import KiAngebotFenster from '@/components/KiAngebotFenster';
 import LandAuswahl from '@/components/LandAuswahl';
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung';
@@ -38,6 +39,7 @@ interface Kunde {
   zip: string | null;
   city: string | null;
   land?: string | null;
+  kundennummer?: string | null;
   notes: string | null;
   is_active: boolean;
   // NEU (Phase 95, DATEV-Sammeldebitor-Fix): optionale, vom Steuerberater
@@ -92,7 +94,7 @@ export default function KundenPage() {
   const [migrationFehlt, setMigrationFehlt] = useState(false);
 
   const [search, setSearch] = useState('');
-  type SortKey = 'name' | 'ort' | 'kontakt' | 'rechnungen' | 'offen' | 'angelegt';
+  type SortKey = 'nummer' | 'name' | 'ort' | 'kontakt' | 'rechnungen' | 'offen' | 'angelegt';
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortAuf, setSortAuf] = useState(true);
   const [reiter, setReiter] = useState<'bau' | 'material'>('bau');
@@ -270,6 +272,7 @@ export default function KundenPage() {
   const ortVon = (k: Kunde) => [[k.zip, k.city].filter(Boolean).join(' '), k.land && k.land !== 'Deutschland' ? k.land : ''].filter(Boolean).join(', ');
   const sortWert = (k: Kunde): string | number => {
     switch (sortKey) {
+      case 'nummer': { const n = k.kundennummer || ''; const z = Number(n.replace(/\D/g, '')); return n && Number.isFinite(z) ? z : Number.MAX_SAFE_INTEGER; }
       case 'ort': return (k.city || '').toLowerCase();
       case 'kontakt': return (k.contact_person || '').toLowerCase();
       case 'rechnungen': return rechnungenVon(k).length;
@@ -288,6 +291,7 @@ export default function KundenPage() {
     .filter((k) =>
       !q ||
       k.name.toLowerCase().includes(q) ||
+      (k.kundennummer || '').toLowerCase().includes(q) ||
       (k.city || '').toLowerCase().includes(q) ||
       (k.zip || '').toLowerCase().includes(q) ||
       (k.contact_person || '').toLowerCase().includes(q) ||
@@ -371,7 +375,7 @@ export default function KundenPage() {
         {error && <Fehlerzeile>Fehler: {error}</Fehlerzeile>}
 
         <div className="flex flex-wrap items-end gap-3 border bg-white px-3 py-2" style={{ borderColor: '#b8b8b8' }}>
-          <label className="text-[12px] flex flex-col gap-0.5">Suche (Name, Ort, Ansprechpartner, E-Mail, Telefon)
+          <label className="text-[12px] flex flex-col gap-0.5">Suche (Kundennummer, Name, Ort, Ansprechpartner, E-Mail, Telefon)
             <input ref={sucheRef} value={search} onChange={(e) => setSearch(e.target.value)} className={`${FELD} w-[300px]`} />
           </label>
           <label className="text-[12px] flex items-center gap-1.5 h-[24px]"><input type="checkbox" checked={nurOffen} onChange={(e) => setNurOffen(e.target.checked)} />nur mit offenem Betrag</label>
@@ -383,12 +387,14 @@ export default function KundenPage() {
           </span>
         </div>
 
+        <KundennummernKarte onGeaendert={() => void load()} />
+
         <div className="border bg-white" style={{ borderColor: '#b8b8b8' }}>
           <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 230px)' }}>
             <table className="border-collapse text-[12.5px] w-full">
               <thead>
                 <tr>
-                  {([['name', 'Name / Firma', false], ['ort', 'Ort', false], ['kontakt', 'Ansprechpartner', false]] as [SortKey, string, boolean][]).map(([k, l]) => (
+                  {([['nummer', 'Kd.-Nr.', false], ['name', 'Name / Firma', false], ['ort', 'Ort', false], ['kontakt', 'Ansprechpartner', false]] as [SortKey, string, boolean][]).map(([k, l]) => (
                     <th key={k} className={`${TH_L} cursor-pointer`} onClick={() => sortiere(k)}>{l}{sortKey === k ? (sortAuf ? ' ▲' : ' ▼') : ''}</th>
                   ))}
                   <th className={TH_L}>Telefon</th>
@@ -401,9 +407,9 @@ export default function KundenPage() {
                 </tr>
               </thead>
               <tbody>
-                {loading && <tr><td colSpan={10} className="px-3 py-6 text-center">Lade Kunden …</td></tr>}
+                {loading && <tr><td colSpan={11} className="px-3 py-6 text-center">Lade Kunden …</td></tr>}
                 {!loading && gefiltert.length === 0 && (
-                  <tr><td colSpan={10} className="px-3 py-6 text-center">
+                  <tr><td colSpan={11} className="px-3 py-6 text-center">
                     {kunden.length === 0 ? 'Noch keine Kunden. Lege den ersten an oder importiere Bestandskunden.' : 'Kein Kunde passt zu den Filtern.'}
                   </td></tr>
                 )}
@@ -413,6 +419,7 @@ export default function KundenPage() {
                   return (
                     <tr key={k.id} data-kunde={k.id} onClick={() => setAktivZeile(k.id)} onDoubleClick={() => selectKunde(k)}
                       style={{ background: aktiv ? '#fdeee5' : !k.is_active ? '#f6f6f6' : undefined, outline: aktiv ? '1.5px solid #f07832' : undefined, outlineOffset: -1.5, color: !k.is_active ? '#777' : undefined }}>
+                      <td className={`${TD_TEXT} tabular-nums`} style={{ maxWidth: 110 }} data-testid="kunde-nummer">{k.kundennummer || ''}</td>
                       <td className={TD_TEXT} style={{ maxWidth: 280 }} title={k.name}>{k.name}</td>
                       <td className={TD_TEXT} style={{ maxWidth: 200 }} title={ortVon(k)}>{ortVon(k)}</td>
                       <td className={TD_TEXT} style={{ maxWidth: 160 }}>{k.contact_person || ''}</td>

@@ -13,7 +13,7 @@ export interface RegiePdfDaten {
   nummer: string; datum: string; anlass?: string | null; beschreibung?: string | null
   stunden: RegieStunde[]; material: RegieMaterial[]; fotos: string[]
   unterschrieben_von?: string | null; unterschrift?: string | null; unterschrieben_am?: string | null
-  projektName?: string | null; baustelle?: string | null; kundeName?: string | null
+  projektName?: string | null; baustelle?: string | null; kundeName?: string | null; kundennummer?: string | null
   firma?: { company_name?: string; street?: string; zip?: string; city?: string } | null
   mitPreisen?: boolean
 }
@@ -65,7 +65,7 @@ export async function erzeugeRegiebericht(d: RegiePdfDaten): Promise<Uint8Array>
   page.drawText(titel, { x: W - R - fett.widthOfTextAtSize(titel, 18), y: H - 26, size: 18, font: fett, color: weiss });
   y = H - 62;
 
-  const zeilen: [string, string][] = [['Nummer', d.nummer], ['Datum', deDatum(d.datum)], ['Baustelle', [d.projektName, d.baustelle].filter(Boolean).join(' – ') || '–'], ['Auftraggeber', d.kundeName || '–']];
+  const zeilen: [string, string][] = [['Nummer', d.nummer], ['Datum', deDatum(d.datum)], ['Baustelle', [d.projektName, d.baustelle].filter(Boolean).join(' – ') || '–'], ['Auftraggeber', (d.kundeName || '–') + (d.kundennummer ? ` (Kd.-Nr. ${d.kundennummer})` : '')]];
   page.drawRectangle({ x: R, y: y - 62, width: W - 2 * R, height: 66, color: hell });
   for (const [k, v] of zeilen) { y -= 14; text(k, R + 8, 8, fett, mittel); text(v.slice(0, 90), R + 90, 9.5); }
   y -= 22;
