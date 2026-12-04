@@ -116,7 +116,14 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({ provision_log: log }),
     });
 
-    return NextResponse.json({ success: true, login_url: actionLink, hostname });
+    // Bevorzugt: Schlüssel serverseitig auf der Kunden-Instanz einlösen (Cookie-Sitzung).
+    // Fallback: Supabase-Link (funktioniert nur bei Apps, die die Adresse auswerten).
+    const hashedToken = linkData?.hashed_token ?? linkData?.properties?.hashed_token;
+    const loginUrl = hashedToken
+      ? `https://${hostname}/auth/support-login?token_hash=${encodeURIComponent(hashedToken)}`
+      : actionLink;
+
+    return NextResponse.json({ success: true, login_url: loginUrl, hostname });
   } catch (err: any) {
     // Nur Master-Admin erreicht diese Stelle: echte Ursache anzeigen
     console.error('[impersonate]', err);
