@@ -51,6 +51,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/gestell-simulator': ['admin', 'disponent', 'lager'],
   '/externe-anfragen': ['admin', 'disponent'],  // Kundenportal: Eingang der Anfragen (Zugangslink ohne Konto, öffentlich unter /portal)
   '/regiebericht':     ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],  // Regieberichte auf der Baustelle (Mitarbeiter ohne Preise)
+  '/aufgaben':         ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],  // interne Aufgabenlisten (eigene Aufgaben; Zuweisen nur Admin/Dispo/Bauleitung)
   '/einstellungen':    ['admin'],
   '/admin':            ['admin'],
   // Statiker (extern): nur die eigene Startseite. Alles andere sperrt der Statiker-Block unten.

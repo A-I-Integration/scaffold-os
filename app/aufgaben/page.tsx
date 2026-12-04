@@ -1,0 +1,133 @@
+'use client'
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { BEZUG_ARTEN, BEZUG_LABEL, bezugLink, type AufgabeStatus } from '@/lib/aufgaben'
+
+// ============================================================
+// SCAFFOLD OS – Aufgabenlisten: Aufgaben an Personen zuweisen, mit Fälligkeit und Bezug, abhaken.
+// Alle Rollen sehen ihre eigenen Aufgaben; Admin, Disposition und Bauleitung können zuweisen und alle sehen.
+// Vorbelegung über ?titel=&bezug_art=&bezug_id=&bezug_label= (für Verknüpfungen von anderen Seiten).
+// ============================================================
+
+interface Aufgabe { id: string; titel: string; beschreibung: string | null; zugewiesen_an: string | null; zugewiesen_name: string | null; faellig: string | null; bezug_art: string; bezug_id: string | null; bezug_label: string | null; erledigt: boolean; status: AufgabeStatus }
+interface Person { id: string; name: string }
+
+const knopf = 'rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50'
+const primaer = 'rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-900 disabled:opacity-50'
+const feld = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
+const de = (d: string) => d.split('-').reverse().join('.')
+const marke: Record<AufgabeStatus, string> = { erledigt: 'text-slate-400', ueberfaellig: 'font-semibold text-red-700', heute: 'font-semibold text-amber-700', offen: 'text-slate-600' }
+
+function AufgabenInhalt() {
+  const sp = useSearchParams()
+  const [liste, setListe] = useState<Aufgabe[]>([])
+  const [personen, setPersonen] = useState<Person[]>([])
+  const [verantwortlich, setVerantwortlich] = useState(false)
+  const [ich, setIch] = useState('')
+  const [scope, setScope] = useState<'meine' | 'alle'>('meine')
+  const [nurOffen, setNurOffen] = useState(true)
+  const [fehler, setFehler] = useState('')
+  const [warnung, setWarnung] = useState('')
+  const [laedt, setLaedt] = useState(true)
+  const [titel, setTitel] = useState(sp.get('titel') || '')
+  const [beschreibung, setBeschreibung] = useState('')
+  const [zu, setZu] = useState('')
+  const [faellig, setFaellig] = useState('')
+  const [art, setArt] = useState(BEZUG_ARTEN.includes(sp.get('bezug_art') as any) ? (sp.get('bezug_art') as string) : 'allgemein')
+  const [bezugLabel, setBezugLabel] = useState(sp.get('bezug_label') || '')
+  const bezugId = sp.get('bezug_id') || ''
+  const [sendet, setSendet] = useState(false)
+
+  const laden = useCallback(async () => {
+    setLaedt(true)
+    try {
+      const j = await (await fetch(`/api/aufgaben?scope=${scope}${nurOffen ? '&offen=1' : ''}`, { cache: 'no-store' })).json()
+      if (!j.success) { setFehler(j.error || 'Aufgaben konnten nicht geladen werden.'); return }
+      setListe(j.aufgaben || []); setPersonen(j.personen || []); setVerantwortlich(!!j.verantwortlich); setIch(j.ich || '')
+      setWarnung(j.tabelleFehlt ? j.warnung : ''); setFehler('')
+    } catch { setFehler('Aufgaben konnten nicht geladen werden.') } finally { setLaedt(false) }
+  }, [scope, nurOffen])
+  useEffect(() => { laden() }, [laden])
+
+  async function anlegen() {
+    setSendet(true); setFehler('')
+    try {
+      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel, beschreibung, zugewiesen_an: zu || undefined, faellig: faellig || undefined, bezug_art: art, bezug_id: art === sp.get('bezug_art') ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
+      if (!j.success) { setFehler(j.error || 'Speichern fehlgeschlagen.'); return }
+      setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); await laden()
+    } finally { setSendet(false) }
+  }
+  async function haken(a: Aufgabe) {
+    const j = await (await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, aktion: a.erledigt ? 'wieder_offen' : 'erledigt' }) })).json()
+    if (!j.success) setFehler(j.error || 'Änderung fehlgeschlagen.'); else laden()
+  }
+  async function loeschen(a: Aufgabe) {
+    if (!window.confirm('Aufgabe wirklich löschen?')) return
+    const j = await (await fetch(`/api/aufgaben?id=${a.id}`, { method: 'DELETE' })).json()
+    if (!j.success) setFehler(j.error || 'Löschen fehlgeschlagen.'); else laden()
+  }
+  const offen = useMemo(() => liste.filter((a) => !a.erledigt).length, [liste])
+
+  return (
+    <main className="mx-auto max-w-4xl p-4">
+      <h1 className="mb-1 text-2xl font-semibold">Aufgaben</h1>
+      <p className="mb-4 text-sm text-slate-600">{offen} offen{scope === 'meine' ? ' (meine)' : ' (alle)'}</p>
+      {warnung && <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">{warnung}</div>}
+      {fehler && <div role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{fehler}</div>}
+
+      <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4" aria-label="Neue Aufgabe">
+        <h2 className="mb-3 font-semibold">Neue Aufgabe</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="sm:col-span-2 text-sm">Titel<input className={feld} value={titel} onChange={(e) => setTitel(e.target.value)} maxLength={200} placeholder="z. B. Angebot nachfassen" /></label>
+          {verantwortlich && (
+            <label className="text-sm">Zuständig<select className={feld} value={zu} onChange={(e) => setZu(e.target.value)}><option value="">Ich selbst</option>{personen.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          )}
+          <label className="text-sm">Fällig am<input type="date" className={feld} value={faellig} onChange={(e) => setFaellig(e.target.value)} /></label>
+          <label className="text-sm">Bezug<select className={feld} value={art} onChange={(e) => setArt(e.target.value)}>{BEZUG_ARTEN.map((b) => <option key={b} value={b}>{BEZUG_LABEL[b]}</option>)}</select></label>
+          {art !== 'allgemein' && <label className="text-sm">Bezeichnung (Nummer/Name)<input className={feld} value={bezugLabel} onChange={(e) => setBezugLabel(e.target.value)} maxLength={120} /></label>}
+          <label className="sm:col-span-2 text-sm">Beschreibung (optional)<textarea className={feld} rows={2} value={beschreibung} onChange={(e) => setBeschreibung(e.target.value)} maxLength={2000} /></label>
+        </div>
+        <button type="button" className={`${primaer} mt-3`} disabled={sendet || !titel.trim()} onClick={anlegen}>Aufgabe anlegen</button>
+      </section>
+
+      <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+        {verantwortlich && (
+          <div className="flex gap-1" role="group" aria-label="Ansicht">
+            <button type="button" className={`${knopf} ${scope === 'meine' ? 'border-amber-500 bg-amber-50' : ''}`} onClick={() => setScope('meine')}>Meine Aufgaben</button>
+            <button type="button" className={`${knopf} ${scope === 'alle' ? 'border-amber-500 bg-amber-50' : ''}`} onClick={() => setScope('alle')}>Alle Aufgaben</button>
+          </div>
+        )}
+        <label className="flex items-center gap-2"><input type="checkbox" checked={nurOffen} onChange={(e) => setNurOffen(e.target.checked)} />Nur offene</label>
+      </div>
+
+      {laedt ? <p className="text-sm text-slate-500">Lädt …</p> : liste.length === 0 ? <p className="text-sm text-slate-500">Keine Aufgaben.</p> : (
+        <ul className="space-y-2">
+          {liste.map((a) => {
+            const link = bezugLink(a.bezug_art, a.bezug_id)
+            return (
+              <li key={a.id} className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
+                <input type="checkbox" className="mt-1 h-5 w-5" checked={a.erledigt} onChange={() => haken(a)} aria-label={`${a.titel} erledigt`} />
+                <div className="min-w-0 flex-1">
+                  <div className={a.erledigt ? 'text-slate-400 line-through' : 'font-medium'}>{a.titel}</div>
+                  {a.beschreibung && <div className="text-sm text-slate-600">{a.beschreibung}</div>}
+                  <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-600">
+                    {a.faellig && <span className={marke[a.status]}>{a.status === 'ueberfaellig' ? 'Überfällig seit ' : 'Fällig '}{de(a.faellig)}</span>}
+                    {scope === 'alle' && <span>Zuständig: {a.zugewiesen_an === ich ? 'ich' : a.zugewiesen_name || 'niemand'}</span>}
+                    {a.bezug_art !== 'allgemein' && (a.bezug_label || link) && <span>{BEZUG_LABEL[a.bezug_art as keyof typeof BEZUG_LABEL] || a.bezug_art}: {link ? <Link className="underline" href={link}>{a.bezug_label || 'öffnen'}</Link> : a.bezug_label}</span>}
+                  </div>
+                </div>
+                {verantwortlich && <button type="button" className={knopf} onClick={() => loeschen(a)}>Löschen</button>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </main>
+  )
+}
+
+export default function AufgabenSeite() {
+  return <Suspense fallback={null}><AufgabenInhalt /></Suspense>
+}

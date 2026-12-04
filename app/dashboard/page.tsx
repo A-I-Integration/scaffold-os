@@ -7,6 +7,7 @@ import { starteNeuesAufmass } from "@/lib/aufmass-projekt-session";
 import MieteEndeCard from "@/components/dashboard/MieteEndeCard";
 import GenehmigungenCard from "@/components/dashboard/GenehmigungenCard";
 import AnfrageAbgabeCard from "@/components/dashboard/AnfrageAbgabeCard";
+import AufgabenCard from "@/components/dashboard/AufgabenCard";
 import GeruestStatusCard from "@/components/dashboard/GeruestStatusCard";
 import {
   RefreshCw, Plus, AlertTriangle, CalendarDays, Euro, Users, Warehouse,
@@ -297,6 +298,7 @@ export default function DashboardPage() {
         <GeruestStatusCard />
         <GenehmigungenCard />
         <AnfrageAbgabeCard />
+        <AufgabenCard />
 
         {/* ═══ 1) ALERTS – Wichtigstes zuerst ═══ */}
         {alerts.length > 0 && (
