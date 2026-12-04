@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { ladeAlleRechnungen, ListeZuGross } from '@/lib/forderung-server';
 import { ladeCockpitFreigaben } from '@/lib/cockpit-zugriff-server';
+import { offeneGenehmigungsgebuehren } from '@/lib/abrechnungsposten';
 import { baueMietVorschlaege, baueOhneRechnung, baueCockpit, monatsGrenzen } from '@/lib/monatsabrechnung';
 
 // ============================================================
@@ -44,11 +45,18 @@ export async function GET() {
     if (rr.ok) for (const x of (await rr.json()) as { project_id: string }[]) offeneRegie.set(x.project_id, (offeneRegie.get(x.project_id) || 0) + 1);
     else regieHinweis = 'Regieberichte konnten nicht geprüft werden.';
 
+    // Offene Genehmigungsgebühren je Baustelle (Posten „Noch abzurechnen“); fehlt die Spalte noch, bleibt der Hinweis weg
+    let offeneGenehmigungen = new Map<string, number>();
+    try {
+      const gr = await fetch(`${url}/rest/v1/abrechnungsposten?kategorie=eq.genehmigung&status=eq.offen&select=project_id,kategorie,status&limit=5000`, { headers, cache: 'no-store' });
+      if (gr.ok) offeneGenehmigungen = offeneGenehmigungsgebuehren((await gr.json()) as { project_id: string; kategorie: 'genehmigung'; status: 'offen' }[]);
+    } catch { /* Hinweis entfällt */ }
+
     const rf = await fetch(`${url}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=calc_crane_day`, { headers, cache: 'no-store' });
     const kran = rf.ok ? Number((await rf.json())?.[0]?.calc_crane_day) || 850 : 850;
 
     const miete = baueMietVorschlaege(projekte, heute);
-    const ohneRechnung = baueOhneRechnung(projekte, rechnungen, offeneRegie, heute, kran);
+    const ohneRechnung = baueOhneRechnung(projekte, rechnungen, offeneRegie, heute, kran, offeneGenehmigungen);
     const antwort: Record<string, unknown> = { success: true, ...monatsGrenzen(heute), heute, miete, ohneRechnung, regieHinweis, istAdmin: rolle === 'admin' };
     const freigaben = await ladeCockpitFreigaben({ url, headers });
     if (freigaben?.has(user.id)) antwort.cockpit = baueCockpit(rechnungen, miete, ohneRechnung, heute);

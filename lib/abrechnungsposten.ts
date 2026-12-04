@@ -3,15 +3,17 @@
 
 import { parseBetrag } from '@/lib/eingangsrechnung'
 
-export const KATEGORIEN = ['baulage', 'zusatzleistung', 'material', 'standzeit', 'sonstiges'] as const
+export const KATEGORIEN = ['baulage', 'zusatzleistung', 'material', 'standzeit', 'sonstiges', 'genehmigung'] as const
 export type PostenKategorie = typeof KATEGORIEN[number]
-export const KATEGORIE_LABEL: Record<PostenKategorie, string> = { baulage: 'Lage der Baustelle / Erschwernis', zusatzleistung: 'Zusatzleistung', material: 'Material', standzeit: 'Standzeit', sonstiges: 'Sonstiges' }
+export const KATEGORIE_LABEL: Record<PostenKategorie, string> = { baulage: 'Lage der Baustelle / Erschwernis', zusatzleistung: 'Zusatzleistung', material: 'Material', standzeit: 'Standzeit', sonstiges: 'Sonstiges', genehmigung: 'Genehmigungsgebühr' }
 export type PostenStatus = 'offen' | 'abgerechnet' | 'verworfen'
 
 export interface Abrechnungsposten {
   id: string
   project_id: string
   bezug_invoice_id: string | null
+  /** Bezug zu einer Genehmigung der Baustelle (Genehmigungsgebühr) */
+  genehmigung_id?: string | null
   kategorie: PostenKategorie
   bezeichnung: string
   menge: number
@@ -32,7 +34,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const postenNetto = (p: Pick<Abrechnungsposten, 'menge' | 'einzelpreis'>) => runde(Number(p.menge) * Number(p.einzelpreis))
 
 export type PostenPruefung =
-  | { ok: true; werte: { bezug_invoice_id: string | null; kategorie: PostenKategorie; bezeichnung: string; menge: number; einheit: string; einzelpreis: number; notiz: string | null } }
+  | { ok: true; werte: { bezug_invoice_id: string | null; genehmigung_id: string | null; kategorie: PostenKategorie; bezeichnung: string; menge: number; einheit: string; einzelpreis: number; notiz: string | null } }
   | { ok: false; fehler: string }
 
 export function pruefePosten(roh: Record<string, unknown>): PostenPruefung {
@@ -46,9 +48,11 @@ export function pruefePosten(roh: Record<string, unknown>): PostenPruefung {
   if (preis === null || preis < 0 || preis > 100_000_000) return { ok: false, fehler: 'Bitte den Einzelpreis netto angeben (0 oder größer).' }
   const bezug = roh.bezug_invoice_id
   if (bezug !== undefined && bezug !== null && bezug !== '' && !(typeof bezug === 'string' && UUID.test(bezug))) return { ok: false, fehler: 'Ungültiger Rechnungsbezug.' }
+  const gid = roh.genehmigung_id
+  if (gid !== undefined && gid !== null && gid !== '' && !(typeof gid === 'string' && UUID.test(gid))) return { ok: false, fehler: 'Ungültiger Genehmigungsbezug.' }
   const einheit = typeof roh.einheit === 'string' && roh.einheit.trim() ? roh.einheit.trim().slice(0, 12) : 'Stk.'
   const notiz = typeof roh.notiz === 'string' ? roh.notiz.trim().slice(0, 1000) : ''
-  return { ok: true, werte: { bezug_invoice_id: typeof bezug === 'string' && bezug ? bezug : null, kategorie, bezeichnung, menge: Math.round(menge * 1000) / 1000, einheit, einzelpreis: runde(preis), notiz: notiz || null } }
+  return { ok: true, werte: { bezug_invoice_id: typeof bezug === 'string' && bezug ? bezug : null, genehmigung_id: typeof gid === 'string' && gid ? gid : null, kategorie, bezeichnung, menge: Math.round(menge * 1000) / 1000, einheit, einzelpreis: runde(preis), notiz: notiz || null } }
 }
 
 export interface PostenSumme { anzahl: number; netto: number }
@@ -74,4 +78,23 @@ export function aufRechnungVorhanden(uebernommen: { id: string; bezeichnung: str
     if (n > 0) { ids.push(u.id); vorhanden.set(k, n - 1) }
   }
   return ids
+}
+
+export type GebuehrStatus = 'offen' | 'abgerechnet' | 'verworfen'
+export interface GebuehrAnzeige { id: string; netto: number; status: GebuehrStatus; rechnung_nr: string | null }
+
+/** Zeile der Genehmigungsgebühr für die Anzeige an der Genehmigung (nimmt je Genehmigung den aktuellsten nicht verworfenen Posten, sonst den neuesten). */
+export function gebuehrAnzeige(posten: Pick<Abrechnungsposten, 'id' | 'menge' | 'einzelpreis' | 'status' | 'abgerechnet_invoice_number' | 'created_at'>[]): GebuehrAnzeige | null {
+  if (!posten.length) return null
+  const neueste = (l: typeof posten) => [...l].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
+  const aktiv = posten.filter((p) => p.status !== 'verworfen')
+  const p = aktiv.length ? neueste(aktiv) : neueste(posten)
+  return { id: p.id, netto: postenNetto(p), status: p.status, rechnung_nr: p.abgerechnet_invoice_number || null }
+}
+
+/** Anzahl offener Genehmigungsgebühren je Baustelle (für „Noch keine Rechnung“ in der Monatsabrechnung). */
+export function offeneGenehmigungsgebuehren(posten: Pick<Abrechnungsposten, 'project_id' | 'kategorie' | 'status'>[]): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const p of posten) if (p.kategorie === 'genehmigung' && p.status === 'offen') m.set(p.project_id, (m.get(p.project_id) || 0) + 1)
+  return m
 }
