@@ -1,5 +1,6 @@
 'use client';
 
+import { speichereDokument } from '@/lib/dokument-layout-pdf';
 import KundennummernKarte from '@/components/KundennummernKarte';
 import KiAngebotFenster from '@/components/KiAngebotFenster';
 import LandAuswahl from '@/components/LandAuswahl';
@@ -237,7 +238,7 @@ export default function KundenPage() {
 
   function handlePDF(inv: Invoice) {
     const doc = generateInvoicePDF(inv);
-    doc.save(`Rechnung_${inv.invoice_number}.pdf`);
+    void speichereDokument(doc, 'rechnung', `Rechnung_${inv.invoice_number}.pdf`);
   }
 
   const versand = useRechnungVersenden();

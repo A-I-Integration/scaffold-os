@@ -13,6 +13,7 @@ import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
+import { dokumentBlob, speichereDokument } from '@/lib/dokument-layout-pdf'
 import { generateInvoicePDF, fmtEur, fmtDate, TYPE_LABEL, type Invoice, type Position } from '@/lib/invoice-pdf'
 import { Download, FileText, Send, Link2, Pencil, PlusCircle, Scissors, ReceiptText, Euro, CheckCircle2, RotateCcw, Trash2, Paperclip } from 'lucide-react'
 import { Titelleiste, Menueband, BandGruppe, BandKnopf, BaumKnoten, DokumentReiter, Statusleiste, Aufgabenbereich, WIN } from '@/components/win/Win'
@@ -146,8 +147,10 @@ export default function RechnungAktePage() {
   useEffect(() => {
     if (!inv) return
     let url = ''
-    try { url = URL.createObjectURL(generateInvoicePDF(inv).output('blob')); setPdfUrl(url) } catch { setPdfUrl('') }
-    return () => { if (url) URL.revokeObjectURL(url) }
+    let weg = false
+    // Vorschau = Datei: inklusive angehängtem AGB-PDF, falls im Dokumenten-Maker eingestellt
+    try { dokumentBlob(generateInvoicePDF(inv), 'rechnung').then((b) => { if (weg) return; url = URL.createObjectURL(b); setPdfUrl(url) }).catch(() => { if (!weg) setPdfUrl('') }) } catch { setPdfUrl('') }
+    return () => { weg = true; if (url) URL.revokeObjectURL(url) }
   }, [inv])
 
   const typ = inv ? TYPE_LABEL[inv.invoice_type || 'standard'] : ''
@@ -253,7 +256,7 @@ export default function RechnungAktePage() {
     router.push(inv.project_id && inv.customer_id ? `/kunden/${inv.customer_id}?baustelle=${inv.project_id}` : '/rechnungen')
   })
 
-  const pdfSpeichern = () => { if (inv) generateInvoicePDF(inv).save(`${typ}_${inv.invoice_number}.pdf`) }
+  const pdfSpeichern = () => { if (inv) void speichereDokument(generateInvoicePDF(inv), 'rechnung', `${typ}_${inv.invoice_number}.pdf`) }
 
   const zugferd = () => lauf(async () => {
     if (!inv) return

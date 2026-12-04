@@ -6,6 +6,7 @@ import { baueMakerKalkulation, baueMakerProjektDaten } from '@/lib/geruest/maker
 import { baueDirektAngebot } from '@/lib/ki-angebot-direkt'
 import { erzeugeAngebotPdf } from '@/lib/angebot-pdf'
 import { holeKundennummer } from '@/lib/kundennummer-client'
+import { dataUriMitAgb } from '@/lib/dokument-layout-pdf'
 import type { GeladenesBild } from '@/lib/angebot-3d-ansicht'
 import { unterdeckung } from '@/lib/preis-pruefung'
 import type { KundenPreis } from '@/lib/kunden-preis'
@@ -109,7 +110,7 @@ export default function MakerAngebot(props: {
     setAktion('pdf'); setFehler(null); setErfolg(null); setFrage(false)
     try {
       const a = await legeAn()
-      const pdf = baueAngebotPdf(a.daten, await holeKundennummer(a.kundeId))
+      const pdf = await dataUriMitAgb(baueAngebotPdf(a.daten, await holeKundennummer(a.kundeId)), 'angebot')
       const l = document.createElement('a')
       l.href = pdf; l.download = `Angebot_${kundenName.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`; l.click()
       setErfolg({ text: `Angebot erstellt und als PDF geladen (${euro(direkt.ang.endpreis)} netto). Die Baustelle ist beim Kunden angelegt, es wurde nichts versendet.`, link: linkZu(a.kundeId, a.projectId) })
@@ -121,7 +122,7 @@ export default function MakerAngebot(props: {
     setAktion('senden'); setFehler(null); setErfolg(null)
     try {
       const a = await legeAn()
-      const pdf = baueAngebotPdf(a.daten, await holeKundennummer(a.kundeId))
+      const pdf = await dataUriMitAgb(baueAngebotPdf(a.daten, await holeKundennummer(a.kundeId)), 'angebot')
       const res = await fetch('/api/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: email.trim(), projectName: kundenName, projectId: a.projectId, customerName: kundenName, pdfBase64: pdf }) })
       const j = await res.json().catch(() => ({}))
       if (!res.ok || !j.success) throw new Error(`${j.error || 'E-Mail konnte nicht versendet werden.'} Die Baustelle ist angelegt, das Angebot wurde nicht versendet.`)

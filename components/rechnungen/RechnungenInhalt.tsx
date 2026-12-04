@@ -1,5 +1,6 @@
 'use client';
 
+import { speichereDokument } from '@/lib/dokument-layout-pdf';
 import { berechneForderung, statusJe, FORDERUNGSSTATUS_LABEL, type ForderungsStatus } from '@/lib/forderung';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
@@ -602,7 +603,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
 
   function handlePDF(inv: Invoice) {
     const doc = generateInvoicePDF(inv);
-    doc.save(`Rechnung_${inv.invoice_number}.pdf`);
+    void speichereDokument(doc, 'rechnung', `Rechnung_${inv.invoice_number}.pdf`);
   }
 
   // Phase 15: Rechnung per E-Mail versenden (PDF im Anhang)

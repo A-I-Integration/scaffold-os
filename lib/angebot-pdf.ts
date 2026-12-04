@@ -4,6 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { adresseMitLand } from '@/lib/land';
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme';
 import { zeichneProjektnummer } from '@/lib/invoice-pdf';
+import { zeichneKopf, schliesseDokumentAb, akzent } from '@/lib/dokument-layout-pdf';
 import { fahrtText } from '@/lib/kunden-preis';
 import { gueltigeZusatzpositionen } from '@/lib/schlussrechnung';
 import { passeBildEin, type GeladenesBild } from '@/lib/angebot-3d-ansicht';
@@ -56,13 +57,17 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   if (!kiResult) return null;
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
-  doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
-  doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
-  doc.setFontSize(22); doc.text('ANGEBOT', pageWidth - 14, 18, { align: 'right' });
-  doc.setFontSize(9); doc.text('KI-gestützte Gerüstbau-Kalkulation', pageWidth - 14, 26, { align: 'right' });
+  // Kopf: eigenes Layout aus dem Dokumenten-Maker, sonst der bisherige blaue Kopf
+  const eigenesLayout = zeichneKopf(doc, 'ANGEBOT', companyProfile || {});
+  if (!eigenesLayout) {
+    doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
+    doc.setFontSize(22); doc.text('ANGEBOT', pageWidth - 14, 18, { align: 'right' });
+    doc.setFontSize(9); doc.text('KI-gestützte Gerüstbau-Kalkulation', pageWidth - 14, 26, { align: 'right' });
+  }
   zeichneProjektnummer(doc, projektnummer, e.kundennummer);
-  // Phase 87: Absender in der Kopfleiste (gleiche Daten wie Rechnung)
-  if (companyProfile) {
+  // Phase 87: Absender in der Kopfleiste (gleiche Daten wie Rechnung); mit eigenem Layout steht er dort, wo die Firma es gewählt hat
+  if (companyProfile && !eigenesLayout) {
     doc.setFontSize(8); doc.setFont('helvetica', 'normal');
     doc.text(String(companyProfile.company_name || ''), 14, 24.5);
     doc.text(String(companyProfile.street || ''), 14, 29);
@@ -89,7 +94,7 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   // Punkt links neben dem Text (vorher lag er über dem Text)
   doc.setFillColor(riskColor[0], riskColor[1], riskColor[2]); doc.circle(pageWidth - 14 - doc.getTextWidth(riskText) - 4, y - 0.5, 2, 'F');
   doc.text(riskText, pageWidth - 14, y + 1, { align: 'right' });
-  y = 95; doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text(lvUeb ? 'Leistungsverzeichnis' : 'Materialliste (KI-berechnet)', 14, y);
+  y = 95; doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text(lvUeb ? 'Leistungsverzeichnis' : 'Materialliste (KI-berechnet)', 14, y);
   // Bei Festpreis oder Pauschale stehen die Kalkulationspreise je Artikel nicht im Angebot (die Summe passt nicht zum Angebotspreis)
   const mitArtikelpreisen = preisModus === 'ki';
   const fmtEuro = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
@@ -108,7 +113,7 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   {
     cy += 22;
     if (cy > 235) { doc.addPage(); cy = 30; } // Platz-Sicherung bei langen Materiallisten
-    doc.setTextColor(30, 58, 138); doc.setFontSize(10); doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...akzent()); doc.setFontSize(10); doc.setFont('helvetica', 'bold');
     doc.text(hatAnpassungen ? 'Angebots-Anpassungen' : 'Angebotspreis', 110, cy); cy += 8;
     doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105);
     doc.text(preisModus === 'lv' ? 'Leistungsverzeichnis (LV-Preise)' : preisModus === 'pauschale' ? 'Pauschale' : preisModus === 'festpreis' ? 'Festpreis (m² × Preis)' : 'Gerüstbau gemäß Angebot', 116, cy); doc.text(ang.basis.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
@@ -150,18 +155,27 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
       doc.text('Skonto-Preis', 116, cy); doc.text((ang.endpreis - ang.skontoBetrag).toFixed(2) + ' €', 190, cy, { align: 'right' });
     }
   }
-  if (kiResult.warnings.length > 0 || kiResult.tips.length > 0) { let wy = finalY + 8; doc.setTextColor(30, 58, 138); doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.text('Hinweise & Risiken', 14, wy); wy += 10; kiResult.warnings.forEach((w) => { doc.setTextColor(180, 83, 9); doc.setFontSize(8); doc.text('! ' + w, 14, wy, { maxWidth: 90 }); wy += 14; }); kiResult.tips.forEach((t) => { doc.setTextColor(3, 105, 161); doc.setFontSize(8); doc.text('> ' + t, 14, wy, { maxWidth: 90 }); wy += 14; }); }
+  if (kiResult.warnings.length > 0 || kiResult.tips.length > 0) { let wy = finalY + 8; doc.setTextColor(...akzent()); doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.text('Hinweise & Risiken', 14, wy); wy += 10; kiResult.warnings.forEach((w) => { doc.setTextColor(180, 83, 9); doc.setFontSize(8); doc.text('! ' + w, 14, wy, { maxWidth: 90 }); wy += 14; }); kiResult.tips.forEach((t) => { doc.setTextColor(3, 105, 161); doc.setFontSize(8); doc.text('> ' + t, 14, wy, { maxWidth: 90 }); wy += 14; }); }
   // 3D-Ansicht des Objekts mit Gerüst (aus dem CAD), eigene Seite vor den AGB
   if (cadAnsicht) {
     const f = passeBildEin(cadAnsicht.breite, cadAnsicht.hoehe, pageWidth - 28, 170);
     if (f.w > 0) {
-      doc.addPage(); doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('3D-Ansicht des Objekts mit Gerüst', 14, 30);
+      doc.addPage(); doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('3D-Ansicht des Objekts mit Gerüst', 14, 30);
       doc.addImage(cadAnsicht.dataUrl, 'PNG', 14, 38, f.w, f.h);
       doc.setTextColor(100, 116, 139); doc.setFontSize(8); doc.setFont('helvetica', 'normal');
       doc.text('Schematische Darstellung auf Grundlage des Aufmaßes. Maßgeblich sind die Angaben im Angebot.', 14, 38 + f.h + 8, { maxWidth: pageWidth - 28 });
     }
   }
-  doc.addPage(); doc.setTextColor(30, 58, 138); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('Allgemeine Geschäftsbedingungen', 14, 30); doc.setTextColor(71, 85, 105); doc.setFontSize(9); doc.setFont('helvetica', 'normal');
+  if (eigenesLayout) {
+    // Eigenes Layout: Seite zur Annahme mit Unterschriftszeilen; AGB (Text/PDF) und Fußzeile setzt der Dokumenten-Maker nach den Einstellungen der Firma
+    doc.addPage(); doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('Annahme des Angebots', 14, 30);
+    doc.setTextColor(71, 85, 105); doc.setFontSize(9); doc.setFont('helvetica', 'normal');
+    doc.text(anpassungen.skonto ? 'Bei Zahlung innerhalb von 14 Tagen ab Rechnungsdatum gewähren wir 2 % Skonto auf den Endpreis.' : '', 14, 45, { maxWidth: 180 });
+    doc.setDrawColor(15, 23, 42); doc.line(14, 230, 100, 230); doc.line(110, 230, 196, 230); doc.setTextColor(15, 23, 42); doc.setFontSize(9); doc.text('Ort, Datum', 14, 236); doc.text('Unterschrift Auftraggeber', 14, 242); doc.text('Ort, Datum', 110, 236); doc.text('Unterschrift Auftragnehmer', 110, 242);
+    schliesseDokumentAb(doc, 'angebot', companyProfile || {});
+    return doc.output('datauristring');
+  }
+  doc.addPage(); doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('Allgemeine Geschäftsbedingungen', 14, 30); doc.setTextColor(71, 85, 105); doc.setFontSize(9); doc.setFont('helvetica', 'normal');
   const agbText = '1. Das Angebot ist 30 Tage ab Ausstellungsdatum gültig.\n2. Preise verstehen sich zuzüglich der gesetzlichen Mehrwertsteuer.\n3. Liefer- und Leistungszeitpunkt wird individuell vereinbart.\n4. Zahlungsziel: 14 Tage nach Rechnungsstellung.\n5. Gerüstbau erfolgt nach aktuellen Sicherheitsvorschriften (DGUV).\n6. Bei Änderungen der Baustellenverhältnisse behalten wir uns Preisanpassungen vor.'
     + (anpassungen.skonto ? '\n7. Bei Zahlung innerhalb von 14 Tagen ab Rechnungsdatum gewähren wir 2 % Skonto auf den Endpreis.' : '');
   doc.text(agbText, 14, 45, { maxWidth: 180, lineHeightFactor: 1.5 });

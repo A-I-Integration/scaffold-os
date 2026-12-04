@@ -1,5 +1,6 @@
 'use client';
 
+import { speichereDokument } from '@/lib/dokument-layout-pdf';
 import RegieberichtBlock from '@/components/RegieberichtBlock';
 import { kundenAnschrift, adresseMitLand } from '@/lib/land';
 import LandAuswahl from '@/components/LandAuswahl';
@@ -154,7 +155,7 @@ export default function KundeAuftrag({
 
   function handlePDF(inv: Invoice) {
     const doc = generateInvoicePDF(inv);
-    doc.save(`Rechnung_${inv.invoice_number}.pdf`);
+    void speichereDokument(doc, 'rechnung', `Rechnung_${inv.invoice_number}.pdf`);
   }
 
   const versand = useRechnungVersenden();
