@@ -31,3 +31,19 @@ describe('Aufgaben', () => {
     expect(s.map((x) => x.faellig)).toEqual(['2026-12-01', '2026-12-05', null, '2026-01-01'])
   })
 })
+
+import { faelligeErinnerung, markiereErinnerung } from '../aufgaben'
+describe('Erinnerung', () => {
+  const a = { erledigt: false, faellig: '2026-12-04', zugewiesen_an: 'x' }
+  it('heute fällig → einmal', () => {
+    expect(faelligeErinnerung(a, '2026-12-04')).toBe('heute')
+    expect(faelligeErinnerung({ ...a, erinnerungen: markiereErinnerung(null, 'heute', '2026-12-04') }, '2026-12-04')).toBeNull()
+  })
+  it('überfällig → einmal, erledigt/zukünftig/ohne Person nie', () => {
+    expect(faelligeErinnerung(a, '2026-12-05')).toBe('ueberfaellig')
+    expect(faelligeErinnerung({ ...a, erinnerungen: { ueberfaellig: '2026-12-05' } }, '2026-12-09')).toBeNull()
+    expect(faelligeErinnerung({ ...a, erledigt: true }, '2026-12-05')).toBeNull()
+    expect(faelligeErinnerung(a, '2026-12-03')).toBeNull()
+    expect(faelligeErinnerung({ ...a, zugewiesen_an: null }, '2026-12-05')).toBeNull()
+  })
+})
