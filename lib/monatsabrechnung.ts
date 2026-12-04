@@ -60,7 +60,7 @@ export function baueMietVorschlaege(projekte: MonatsProjekt[], heute: string): M
 
 export interface OhneRechnung { projectId: string; name: string; kunde: string; beginn: string; angebotNetto: number; fehlt: string[] }
 /** Aktive Aufträge, deren Gerüst steht (Beginn erreicht), aber noch ohne (nicht stornierte) Rechnung außer reiner Vorhaltung. */
-export function baueOhneRechnung(projekte: MonatsProjekt[], rechnungen: MonatsRechnung[], offeneRegie: Map<string, number>, heute: string, kranSatz = 850): OhneRechnung[] {
+export function baueOhneRechnung(projekte: MonatsProjekt[], rechnungen: MonatsRechnung[], offeneRegie: Map<string, number>, heute: string, kranSatz = 850, offeneGenehmigungen: Map<string, number> = new Map()): OhneRechnung[] {
   const mitRechnung = new Set(rechnungen.filter((r) => r.project_id && zaehlt(r) && r.invoice_type !== 'gutschrift' && !istVorhaltungsRechnung(r)).map((r) => r.project_id as string))
   const liste: OhneRechnung[] = []
   for (const p of projekte) {
@@ -80,6 +80,8 @@ export function baueOhneRechnung(projekte: MonatsProjekt[], rechnungen: MonatsRe
     if (!p.customer_id && !text(s1.name)) fehlt.push('Kunde')
     const regie = offeneRegie.get(p.id) || 0
     if (regie > 0) fehlt.push(`${regie} Regiebericht${regie === 1 ? '' : 'e'} noch nicht abgerechnet`)
+    const gen = offeneGenehmigungen.get(p.id) || 0
+    if (gen > 0) fehlt.push(`${gen} Genehmigungsgebühr${gen === 1 ? '' : 'en'} noch nicht abgerechnet`)
     liste.push({ projectId: p.id, name: text(p.name) || 'Unbenannt', kunde: text(s1.name), beginn, angebotNetto, fehlt })
   }
   return liste.sort((a, b) => a.beginn.localeCompare(b.beginn))

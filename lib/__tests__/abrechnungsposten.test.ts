@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { alsRechnungsPositionen, aufRechnungVorhanden, postenNetto, pruefePosten, summierePosten } from '../abrechnungsposten'
+import { alsRechnungsPositionen, aufRechnungVorhanden, gebuehrAnzeige, offeneGenehmigungsgebuehren, postenNetto, pruefePosten, summierePosten } from '../abrechnungsposten'
 
 describe('pruefePosten', () => {
   it('akzeptiert Mindestangaben, Standard: Menge 1, Stk., sonstiges', () => {
@@ -38,5 +38,29 @@ describe('Summen und Übernahme', () => {
     expect(aufRechnungVorhanden([{ id: 'a', bezeichnung: 'A' }, { id: 'b', bezeichnung: 'B' }], [{ bezeichnung: 'B ' }, { bezeichnung: 'Sonst' }])).toEqual(['b'])
     // gleiche Bezeichnung zweimal übernommen, nur einmal auf der Rechnung → nur einer zählt
     expect(aufRechnungVorhanden([{ id: 'a', bezeichnung: 'A' }, { id: 'a2', bezeichnung: 'A' }], [{ bezeichnung: 'A' }])).toEqual(['a'])
+  })
+})
+
+describe('Genehmigungsgebühr als Posten', () => {
+  const G = '3f2504e0-4f89-41d3-9a0c-0305e82c3301'
+  it('Kategorie genehmigung und Bezug zur Genehmigung werden geprüft', () => {
+    const r = pruefePosten({ bezeichnung: 'Genehmigungsgebühr Halteverbot', kategorie: 'genehmigung', einzelpreis: '120,00', genehmigung_id: G })
+    expect(r.ok && r.werte).toMatchObject({ kategorie: 'genehmigung', einzelpreis: 120, genehmigung_id: G })
+    expect(pruefePosten({ bezeichnung: 'x', einzelpreis: 1, genehmigung_id: 'kaputt' }).ok).toBe(false)
+    const ohne = pruefePosten({ bezeichnung: 'x', einzelpreis: 1 })
+    expect(ohne.ok && ohne.werte.genehmigung_id).toBe(null)
+  })
+  const p = (status: 'offen' | 'abgerechnet' | 'verworfen', created: string, nr: string | null = null) => ({ id: created, menge: 1, einzelpreis: 120, status, abgerechnet_invoice_number: nr, created_at: created })
+  it('Anzeige: aktiver Posten vor verworfenem, abgerechnet mit Rechnungsnummer', () => {
+    expect(gebuehrAnzeige([])).toBe(null)
+    expect(gebuehrAnzeige([p('verworfen', '2026-12-01'), p('abgerechnet', '2026-12-02', 'R-2026-7')])).toMatchObject({ status: 'abgerechnet', netto: 120, rechnung_nr: 'R-2026-7' })
+    expect(gebuehrAnzeige([p('verworfen', '2026-12-01')])?.status).toBe('verworfen')
+  })
+  it('zählt offene Genehmigungsgebühren je Baustelle', () => {
+    const m = offeneGenehmigungsgebuehren([
+      { project_id: 'a', kategorie: 'genehmigung', status: 'offen' }, { project_id: 'a', kategorie: 'genehmigung', status: 'offen' },
+      { project_id: 'a', kategorie: 'genehmigung', status: 'abgerechnet' }, { project_id: 'a', kategorie: 'material', status: 'offen' }, { project_id: 'b', kategorie: 'genehmigung', status: 'verworfen' },
+    ])
+    expect(m.get('a')).toBe(2); expect(m.has('b')).toBe(false)
   })
 })

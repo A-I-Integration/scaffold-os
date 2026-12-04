@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
+import { fmtEur } from '@/lib/invoice-pdf'
 import { GENEHMIGUNG_ARTEN, STATUS_TEXT, artLabel, restText, type GStatus } from '@/lib/genehmigungen'
 
 // ============================================================
@@ -13,6 +14,7 @@ interface G {
   id: string; project_id: string; art: string; behoerde: string | null; aktenzeichen: string | null
   gueltig_von: string | null; gueltig_bis: string; notiz: string | null; url: string | null; file_name: string | null
   erledigt: boolean; status: GStatus; tage: number
+  gebuehr?: { id: string; netto: number; status: 'offen' | 'abgerechnet' | 'verworfen'; rechnung_nr: string | null } | null
 }
 interface Form { id?: string; art: string; behoerde: string; aktenzeichen: string; gueltig_von: string; gueltig_bis: string; notiz: string }
 const LEER: Form = { art: 'sondernutzung', behoerde: '', aktenzeichen: '', gueltig_von: '', gueltig_bis: '', notiz: '' }
@@ -34,12 +36,14 @@ export default function GenehmigungenBlock({ projectId }: { projectId: string })
   const [busy, setBusy] = useState(false)
   const [meldung, setMeldung] = useState('')
   const [erledigteZeigen, setErledigteZeigen] = useState(false)
+  const [darfAbrechnen, setDarfAbrechnen] = useState(false)
+  const [gebuehrForm, setGebuehrForm] = useState<{ id: string; betrag: string; bezeichnung: string } | null>(null)
 
   const lade = useCallback(async () => {
     try {
       const j = await fetch(`/api/genehmigungen?project_id=${projectId}`, { cache: 'no-store' }).then((r) => r.json())
       if (!j.success) throw new Error(j.error)
-      setListe(j.genehmigungen || []); setFehlt(!!j.tabelleFehlt)
+      setListe(j.genehmigungen || []); setFehlt(!!j.tabelleFehlt); setDarfAbrechnen(!!j.darfAbrechnen)
     } catch (e) { setMeldung(e instanceof Error ? e.message : 'Laden fehlgeschlagen') }
   }, [projectId])
   useEffect(() => { void lade() }, [lade])
@@ -58,6 +62,16 @@ export default function GenehmigungenBlock({ projectId }: { projectId: string })
     if (!form) return
     const j = form.id ? await senden('PATCH', form) : await senden('POST', { ...form, project_id: projectId })
     if (j) setForm(null)
+  }
+  const gebuehrVormerken = async () => {
+    if (!gebuehrForm) return
+    setBusy(true); setMeldung('')
+    try {
+      const r = await fetch('/api/abrechnungsposten', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: projectId, genehmigung_id: gebuehrForm.id, kategorie: 'genehmigung', bezeichnung: gebuehrForm.bezeichnung, menge: 1, einheit: 'Stk.', einzelpreis: gebuehrForm.betrag }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || j.success === false) { setMeldung(j.error || 'Das hat nicht geklappt.'); return }
+      setGebuehrForm(null); await lade()
+    } catch { setMeldung('Keine Verbindung. Bitte noch einmal versuchen.') } finally { setBusy(false) }
   }
   const datei = async (g: G, f: File) => {
     setBusy(true); setMeldung('')
@@ -128,6 +142,30 @@ export default function GenehmigungenBlock({ projectId }: { projectId: string })
               <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${FARBE[g.status]}`}>{STATUS_TEXT[g.status]}{g.status !== 'erledigt' && g.status !== 'noch_nicht' ? ` · ${restText(g.tage)}` : ''}</span>
             </div>
             {g.notiz && <p className="mt-1 text-[13px] text-black/70">{g.notiz}</p>}
+            {darfAbrechnen && (
+              <div className="mt-2 rounded-lg bg-[#fdfaf6] px-3 py-2 text-[13px]" data-testid="genehmigung-gebuehr">
+                {g.gebuehr && g.gebuehr.status !== 'verworfen' ? (
+                  <p>
+                    <span className="font-semibold">Gebühr {fmtEur(g.gebuehr.netto)} netto</span>{' · '}
+                    {g.gebuehr.status === 'abgerechnet'
+                      ? <span className="text-[#2c6e45] font-semibold">abgerechnet{g.gebuehr.rechnung_nr ? ` mit Rechnung ${g.gebuehr.rechnung_nr}` : ''}</span>
+                      : <span className="text-[#8a5a12] font-semibold">noch nicht abgerechnet (siehe „Noch abzurechnen“)</span>}
+                  </p>
+                ) : gebuehrForm?.id === g.id ? (
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="text-[12px] text-black/60">Gebühr netto (€) *<input className={feld} inputMode="decimal" value={gebuehrForm.betrag} onChange={(e) => setGebuehrForm({ ...gebuehrForm, betrag: e.target.value })} placeholder="z. B. 120,00" /></label>
+                    <label className="min-w-[14rem] flex-1 text-[12px] text-black/60">Bezeichnung auf der Rechnung<input className={feld} value={gebuehrForm.bezeichnung} onChange={(e) => setGebuehrForm({ ...gebuehrForm, bezeichnung: e.target.value })} maxLength={300} /></label>
+                    <button className={knopfAkzent} disabled={busy || !gebuehrForm.betrag.trim() || !gebuehrForm.bezeichnung.trim()} onClick={() => void gebuehrVormerken()}>Zur Abrechnung vormerken</button>
+                    <button className={knopf} onClick={() => setGebuehrForm(null)}>Abbrechen</button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-black/60">{g.gebuehr?.status === 'verworfen' ? 'Gebühr wurde verworfen.' : 'Keine Gebühr zur Abrechnung vorgemerkt.'}</span>
+                    <button className={knopf} disabled={busy} onClick={() => setGebuehrForm({ id: g.id, betrag: '', bezeichnung: `Genehmigungsgebühr ${artLabel(g.art).split(' (')[0]}${g.aktenzeichen ? ` (Az. ${g.aktenzeichen})` : ''}` })}>Gebühr zur Abrechnung vormerken</button>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {g.url ? <a className={knopf} href={g.url} target="_blank" rel="noreferrer">Bescheid ansehen{g.file_name ? ` (${g.file_name.slice(0, 24)})` : ''}</a> : null}
               <label className={`${knopf} cursor-pointer`}>{g.url ? 'Bescheid ersetzen' : '+ Bescheid hochladen'}

@@ -62,9 +62,17 @@ export async function POST(req: NextRequest) {
       if (!iRes.ok) throw new Error(await iRes.text())
       if (!(await iRes.json())?.length) return fehler('Die gewählte Rechnung gehört nicht zu dieser Baustelle.')
     }
+    if (p.werte.genehmigung_id) {
+      // Die Genehmigung muss zu dieser Baustelle gehören
+      const gRes = await fetch(`${url}/rest/v1/project_genehmigungen?id=eq.${p.werte.genehmigung_id}&project_id=eq.${projectId}&select=id`, { headers })
+      if (!gRes.ok) throw new Error(await gRes.text())
+      if (!(await gRes.json())?.length) return fehler('Die gewählte Genehmigung gehört nicht zu dieser Baustelle.')
+    }
     const ins = await fetch(`${url}/rest/v1/abrechnungsposten`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ project_id: projectId, ...p.werte, created_by: r.userId }) })
     if (!ins.ok) {
       const t = await ins.text()
+      if (/genehmigung_id/.test(t) && /(column|schema cache)/i.test(t)) return fehler('Bitte zuerst die SQL phase-151-genehmigung-abrechnung.sql in Supabase ausführen.', 409)
+      if (/uq_abrechnungsposten_genehmigung|duplicate key/i.test(t)) return fehler('Für diese Genehmigung ist die Gebühr schon vorgemerkt (siehe „Noch abzurechnen“).', 409)
       if (tabelleFehlt(t)) return fehler(TABELLE_FEHLT, 409)
       throw new Error(t)
     }
@@ -109,7 +117,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (e.status !== 'offen') return fehler('Nur offene Posten lassen sich ändern.', 409)
-    const p = pruefePosten({ ...e, ...body })
+    const p = pruefePosten({ ...e, ...body, genehmigung_id: e.genehmigung_id })
     if (!p.ok) return fehler(p.fehler)
     if (p.werte.bezug_invoice_id) {
       const iRes = await fetch(`${url}/rest/v1/invoices?id=eq.${p.werte.bezug_invoice_id}&project_id=eq.${e.project_id}&select=id`, { headers })

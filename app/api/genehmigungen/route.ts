@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { genehmigungStatus, pruefeEingabe, VORLAUF_TAGE } from '@/lib/genehmigungen';
 import { UUID_MUSTER } from '@/lib/baustellenmappe';
+import { gebuehrAnzeige } from '@/lib/abrechnungsposten';
 
 // ============================================================
 // SCAFFOLD OS – Genehmigungen der Straßenbehörde je Baustelle
@@ -62,7 +63,21 @@ export async function GET(req: NextRequest) {
     const r = await fetch(`${url}/rest/v1/project_genehmigungen?project_id=eq.${projectId}&select=${FELDER}&order=gueltig_bis.desc`, { headers });
     if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return NextResponse.json({ success: true, genehmigungen: [], tabelleFehlt: true, warnung: MIGRATION }); throw new Error(t); }
     const heute = heuteIso();
-    return NextResponse.json({ success: true, genehmigungen: ((await r.json()) as any[]).map((g) => ({ ...mitUrl(g), ...genehmigungStatus(g, heute) })) });
+    const rows = (await r.json()) as any[];
+    // Gebühr/Abrechnungsstatus (Beträge nur für Admin und Disposition)
+    const darfAbrechnen = u.rolle === 'admin' || u.rolle === 'disponent';
+    const gebuehren = new Map<string, any>();
+    if (darfAbrechnen && rows.length) {
+      try {
+        const pr = await fetch(`${url}/rest/v1/abrechnungsposten?genehmigung_id=in.(${rows.map((g) => g.id).join(',')})&select=id,genehmigung_id,menge,einzelpreis,status,abgerechnet_invoice_number,created_at`, { headers });
+        if (pr.ok) {
+          const je = new Map<string, any[]>();
+          for (const x of (await pr.json()) as any[]) je.set(x.genehmigung_id, [...(je.get(x.genehmigung_id) || []), x]);
+          for (const [gid, l] of je) gebuehren.set(gid, gebuehrAnzeige(l));
+        }
+      } catch { /* Spalte noch nicht vorhanden: ohne Gebühren-Anzeige weiter */ }
+    }
+    return NextResponse.json({ success: true, darfAbrechnen, genehmigungen: rows.map((g) => ({ ...mitUrl(g), ...genehmigungStatus(g, heute), gebuehr: gebuehren.get(g.id) || null })) });
   } catch (err) { return serverErrorResponse(err, 'genehmigungen GET'); }
 }
 

@@ -39,6 +39,17 @@ describe('Monatsabrechnung', () => {
     expect(l.map((x) => x.projectId)).toEqual(['a'])
     expect(l[0].fehlt).toContain('Angebot'); expect(l[0].fehlt).toContain('Aufmaß'); expect(l[0].fehlt.some((x) => x.includes('2 Regieberichte'))).toBe(true)
   })
+  it('ohne Rechnung: offene Genehmigungsgebühren erscheinen als Fehlendes (Einzahl/Mehrzahl)', () => {
+    const p = [
+      { id: 'a', name: 'A', status: 'active', data: { step1: { name: 'K', projektbeginn: '2026-11-20' } } },
+      { id: 'b', name: 'B', status: 'active', data: { step1: { name: 'K', projektbeginn: '2026-11-20' } } },
+    ]
+    const l = baueOhneRechnung(p, [], new Map(), '2026-12-04', 850, new Map([['a', 1], ['b', 2]]))
+    expect(l.find((x) => x.projectId === 'a')!.fehlt).toContain('1 Genehmigungsgebühr noch nicht abgerechnet')
+    expect(l.find((x) => x.projectId === 'b')!.fehlt).toContain('2 Genehmigungsgebühren noch nicht abgerechnet')
+    // ohne Angabe bleibt alles wie bisher
+    expect(baueOhneRechnung(p, [], new Map(), '2026-12-04')[0].fehlt.some((x) => x.includes('Genehmigung'))).toBe(false)
+  })
   it('Cockpit: nur laufender Monat, ohne Storno, Gutschrift abgezogen', () => {
     const c = baueCockpit([
       { invoice_date: '2026-12-02', status: 'offen', net_amount: 1000, positions: [{ art: 'standard' }] },
