@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { geocodeAll, buildTable, tableAsText } from '@/lib/routing';
 import { serverErrorResponse } from '@/lib/auth';
 import { darfFahrzeugFahren, erforderlicheKlasse } from '@/lib/touren/fuehrerschein';
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ─── POST /api/routen-ki ───
 // KI-Tourenplan für ein Datum: bündelt offene Transporte, Baustellen-Bestände,
@@ -43,12 +44,12 @@ export async function POST(req: NextRequest) {
     const rl = await kiRateLimitPruefen(req);
     if (!rl.ok) return rl.response;
 
-    const apiKey = process.env.KI_API_KEY;
+    const apiKey = kiApiKey();
     if (!apiKey) {
       return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 });
     }
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1';
-    const model = process.env.KI_MODEL || 'gpt-4o-mini';
+    const model = kiModell('KI_MODEL', 'gpt-4o-mini');
 
     const { date, depotAddress } = await req.json();
     if (!date) {

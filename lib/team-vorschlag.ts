@@ -11,6 +11,7 @@
 // ============================================================
 
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from './ki-fetch';
+import { kiApiKey, kiModell } from './ki-claude'
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -28,10 +29,10 @@ export interface TeamVorschlag {
 }
 
 export async function buildTeamVorschlag(projectId: string, datumISO: string, gewerke: string[]): Promise<TeamVorschlag | { fehler: string }> {
-  const apiKey = process.env.KI_API_KEY;
+  const apiKey = kiApiKey();
   if (!apiKey) return { fehler: 'KI_API_KEY fehlt (Vercel → Environment Variables).' };
   const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1';
-  const model = process.env.KI_MODEL || 'gpt-4o-mini';
+  const model = kiModell('KI_MODEL', 'gpt-4o-mini');
 
   const [employees, skills, absences, alleZuweisungen, alleProjekte] = await Promise.all([
     rest(`employees?status=eq.active&select=id,first_name,last_name`),

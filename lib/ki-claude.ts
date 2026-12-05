@@ -87,3 +87,58 @@ export function vonClaudeAntwort(antwort: any, jsonErwartet: boolean): Record<st
       : undefined,
   }
 }
+
+
+// ------------------------------------------------------------
+// Schlüssel und Modell: nur Claude
+// ------------------------------------------------------------
+export const CLAUDE_STANDARD_MODELL = 'claude-sonnet-5-5'
+
+/** Schlüssel für alle KI-Aufrufe: KI_API_KEY, sonst ANTHROPIC_API_KEY (zur Abwärtskompatibilität beide erlaubt). */
+export function kiApiKey(): string | undefined {
+  return process.env.KI_API_KEY || process.env.ANTHROPIC_API_KEY || undefined
+}
+
+/** Anthropic-Schlüssel für Claude-Aufrufe (ANTHROPIC_API_KEY bevorzugt, sonst KI_API_KEY). */
+export function claudeApiKey(): string | undefined {
+  return process.env.ANTHROPIC_API_KEY || process.env.KI_API_KEY || undefined
+}
+
+/**
+ * Modellname je Einsatz. Ist die Variable gesetzt, gilt sie. Sonst: sobald ein Claude-Schlüssel
+ * hinterlegt ist, Claude; erst ohne jeden Schlüssel der bisherige Standard.
+ */
+export function kiModell(variable: 'KI_MODEL' | 'KI_VISION_MODEL' | 'KI_OCR_MODEL', alterStandard: string): string {
+  const v = process.env[variable]
+  if (v) return v
+  const fallback = process.env.KI_MODEL
+  if (variable !== 'KI_MODEL' && fallback && istClaudeModell(fallback)) return fallback
+  return kiApiKey() ? CLAUDE_STANDARD_MODELL : alterStandard
+}
+
+/** Texterkennung: OCR-Anfrage (Mistral-Format) -> Messages-API-Body mit PDF als Dokument. */
+export function zuClaudeOcrBody(ocrBody: string): string {
+  const b = JSON.parse(ocrBody)
+  const url: string = b?.document?.document_url ?? ''
+  const daten = url.match(/^data:([^;]+);base64,([\s\S]*)$/)
+  const quelle = daten
+    ? { type: 'base64', media_type: daten[1], data: daten[2] }
+    : { type: 'url', url }
+  return JSON.stringify({
+    model: b.model,
+    max_tokens: 16000,
+    system: 'Du bist eine Texterkennung. Gib den gesamten Text des Dokuments originalgetreu als Markdown wieder, Tabellen als Markdown-Tabellen. Nichts erfinden, nichts zusammenfassen, nichts auslassen. Beginne jede Seite mit einer eigenen Zeile "=== Seite N ===".',
+    messages: [{ role: 'user', content: [
+      { type: 'document', source: quelle },
+      { type: 'text', text: 'Lies das Dokument vollständig aus.' },
+    ] }],
+  })
+}
+
+/** Messages-API-Antwort -> OCR-Antwortform { pages: [{ markdown }] }. */
+export function vonClaudeOcrAntwort(antwort: any): { pages: { markdown: string }[] } {
+  const teile: any[] = Array.isArray(antwort?.content) ? antwort.content : []
+  const text = teile.filter((t) => t && t.type === 'text' && typeof t.text === 'string').map((t) => t.text).join('')
+  const stuecke = text.split(/^=== Seite \d+ ===\s*$/m).map((x) => x.trim()).filter(Boolean)
+  return { pages: (stuecke.length ? stuecke : (text.trim() ? [text.trim()] : [])).map((markdown) => ({ markdown })) }
+}

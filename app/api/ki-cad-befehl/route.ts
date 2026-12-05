@@ -4,6 +4,7 @@ import { ROLLEN } from '@/lib/rollen'
 import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { pruefeBefehl } from '@/lib/cad/befehle'
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – CAD-Befehlsleiste: Satz → Befehl aus fester Liste
@@ -36,10 +37,10 @@ export async function POST(req: NextRequest) {
     if (text.length < 3) return NextResponse.json({ success: false, grund: 'Bitte einen Befehl eingeben.' }, { status: 400 })
     if (text.length > 500) return NextResponse.json({ success: false, grund: 'Der Befehl ist zu lang (höchstens 500 Zeichen).' }, { status: 400 })
 
-    const apiKey = process.env.KI_API_KEY
+    const apiKey = kiApiKey()
     if (!apiKey) return NextResponse.json({ success: false, grund: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 })
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
-    const model = process.env.KI_MODEL || 'gpt-4o-mini'
+    const model = kiModell('KI_MODEL', 'gpt-4o-mini')
 
     const kiRes = await kiFetchMitRetry(`${baseUrl}/chat/completions`, {
       method: 'POST',

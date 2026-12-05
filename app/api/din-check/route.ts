@@ -4,6 +4,7 @@ import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { kiText } from '@/lib/ki-antwort'
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – DIN EN 12811 KI-Check (Phase 18)
@@ -54,12 +55,12 @@ export async function POST(req: NextRequest) {
   const rl = await kiRateLimitPruefen(req);
   if (!rl.ok) return rl.response;
 
-  const apiKey = process.env.KI_API_KEY;
+  const apiKey = kiApiKey();
   if (!apiKey) {
     return NextResponse.json({ success: false, error: 'KI_API_KEY nicht hinterlegt.' }, { status: 400 });
   }
   const baseUrl = process.env.KI_BASE_URL || 'https://api.mistral.ai/v1';
-  const model = process.env.KI_MODEL || 'mistral-small-latest';
+  const model = kiModell('KI_MODEL', 'mistral-small-latest');
 
   try {
     const { projekt_id } = await req.json();

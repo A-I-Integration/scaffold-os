@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { kiRateLimitPruefen } from '@/lib/rate-limit';
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch';
 import { requireAuth, unauthorizedResponse, serverErrorResponse } from '@/lib/auth';
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – Lager-Prognose (Nr. 4)
@@ -142,7 +143,7 @@ export async function POST(req: NextRequest) {
   const rl = await kiRateLimitPruefen(req, auth.userId);
   if (!rl.ok) return rl.response;
   try {
-    const apiKey = process.env.KI_API_KEY;
+    const apiKey = kiApiKey();
     if (!apiKey) {
       return NextResponse.json({
         success: false,
@@ -150,7 +151,7 @@ export async function POST(req: NextRequest) {
       }, { status: 400 });
     }
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1';
-    const model = process.env.KI_MODEL || 'gpt-4o-mini';
+    const model = kiModell('KI_MODEL', 'gpt-4o-mini');
 
     const { rows, kpis } = await req.json();
 

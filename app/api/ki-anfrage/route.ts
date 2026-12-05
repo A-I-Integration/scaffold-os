@@ -4,6 +4,7 @@ import { ROLLEN } from '@/lib/rollen'
 import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { fehlendeAngaben, findeKunden, pruefeKiAntwort } from '@/lib/ki-anfrage'
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – KI-Angebotsassistent, Paket 1: Anfrage-Entwurf aus freiem Text (nur Admin/Disposition)
@@ -36,10 +37,10 @@ export async function POST(req: NextRequest) {
     if (text.length < 10) return NextResponse.json({ success: false, error: 'Bitte die Anfrage in ein paar Sätzen beschreiben.' }, { status: 400 })
     if (text.length > 4000) return NextResponse.json({ success: false, error: 'Der Text ist zu lang (höchstens 4000 Zeichen).' }, { status: 400 })
 
-    const apiKey = process.env.KI_API_KEY
+    const apiKey = kiApiKey()
     if (!apiKey) return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 })
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
-    const model = process.env.KI_MODEL || 'gpt-4o-mini'
+    const model = kiModell('KI_MODEL', 'gpt-4o-mini')
 
     const kiRes = await kiFetchMitRetry(`${baseUrl}/chat/completions`, {
       method: 'POST',

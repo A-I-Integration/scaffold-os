@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { serverErrorResponse } from '@/lib/auth'
 import { arbeitstage, planeTeam } from '@/lib/einsatz-planung'
 import { buildTeamVorschlag } from '@/lib/team-vorschlag'
+import { kiApiKey } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – Abbau einplanen (aus dem CAD-Teilabbau)
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
     let bevorzugt: string[] = []
     let kiHinweis = ''
     const projectId = typeof body.project_id === 'string' && UUID.test(body.project_id) ? body.project_id : null
-    if (projectId && process.env.KI_API_KEY) {
+    if (projectId && kiApiKey()) {
       try {
         const v = await buildTeamVorschlag(projectId, tage[0], ['Gerüstabbau'])
         if ('vorschlaege' in v) { bevorzugt = v.vorschlaege.map((x) => x.employee_id); kiHinweis = v.hinweis || '' }

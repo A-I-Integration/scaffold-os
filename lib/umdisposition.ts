@@ -3,7 +3,7 @@
 //
 // buildUmdispositionSuggestion(dateISO):
 //   Holt Touren des Tages, betroffene Fahrer (krank/urlaub) und
-//   verfügbare Mitarbeiter inkl. Skills und lässt Mistral einen
+//   verfügbare Mitarbeiter inkl. Skills und lässt die KI einen
 //   Ersatzplan vorschlagen. Wird genutzt von:
 //     • /api/umdisposition (Button in der Planung)
 //     • lib/notify.ts (automatisch bei Krankmeldung per Mail)
@@ -11,6 +11,8 @@
 // Wirft bei Problemen KEINE Exception nach außen, sondern gibt
 // null zurück – ein KI-Ausfall darf nie Abläufe blockieren.
 // ============================================================
+import { kiApiKey, kiModell } from './ki-claude'
+import { kiFetchMitRetry } from './ki-fetch'
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -36,12 +38,12 @@ async function rest(path: string) {
 }
 
 export async function buildUmdispositionSuggestion(dateISO: string): Promise<UmdispositionResult | null> {
-  const apiKey = process.env.KI_API_KEY;
+  const apiKey = kiApiKey();
   if (!apiKey) return null;
 
   try {
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1';
-    const model = process.env.KI_MODEL || 'gpt-4o-mini';
+    const model = kiModell('KI_MODEL', 'gpt-4o-mini');
 
     const [tours, stops, absences, employees, skills, drivers] = await Promise.all([
       rest(`tours?planned_date=eq.${dateISO}&status=in.(planned,in_progress)&select=id,name,status,vehicle:vehicle_id(name),driver:driver_id(id,name,employee_id)`),
@@ -108,7 +110,7 @@ Antworte AUSSCHLIESSLICH als JSON:
   "warnungen": ["<z.B. Tour X kann nicht besetzt werden>"]
 }`;
 
-    const kiRes = await fetch(`${baseUrl}/chat/completions`, {
+    const kiRes = await kiFetchMitRetry(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
