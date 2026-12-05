@@ -6,6 +6,7 @@ import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { sucheEintraege, KEINE_ANTWORT } from '@/lib/hilfe-wissen'
 import { pruefeHilfeAntwort } from '@/lib/hilfe-antwort'
 import type { Rolle } from '@/components/shell/nav-config'
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – Hilfe-Assistent: POST { frage } → { antwort, links, gefunden }
@@ -38,10 +39,10 @@ export async function POST(req: NextRequest) {
     const treffer = sucheEintraege(frage, rolle, 5)
     if (treffer.length === 0) return NextResponse.json({ success: true, antwort: KEINE_ANTWORT, links: [], gefunden: false, oeffnen: null })
 
-    const apiKey = process.env.KI_API_KEY
+    const apiKey = kiApiKey()
     if (!apiKey) return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 })
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
-    const model = process.env.KI_MODEL || 'gpt-4o-mini'
+    const model = kiModell('KI_MODEL', 'gpt-4o-mini')
 
     const quellen = treffer.map((t) => t.eintrag)
     const auszug = quellen.map((e, i) => `[${i + 1}] ${e.titel}\n${e.text}`).join('\n\n')

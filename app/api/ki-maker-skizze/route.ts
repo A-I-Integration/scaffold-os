@@ -4,6 +4,7 @@ import { ROLLEN } from '@/lib/rollen'
 import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { kiText } from '@/lib/ki-antwort'
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – Gerüst-Maker: Skizze oder Foto → Werte für die vorhandenen Eingabefelder
@@ -47,10 +48,10 @@ export async function POST(req: NextRequest) {
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(bild)) return NextResponse.json({ success: false, grund: 'Bitte ein Foto (JPG, PNG oder WebP) auswählen.' }, { status: 400 })
     if (bild.length > MAX_DATEN_ZEICHEN) return NextResponse.json({ success: false, grund: 'Das Bild ist zu groß. Bitte ein kleineres Foto wählen.' }, { status: 413 })
 
-    const apiKey = process.env.KI_API_KEY
+    const apiKey = kiApiKey()
     if (!apiKey) return NextResponse.json({ success: false, grund: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 })
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
-    const model = process.env.KI_VISION_MODEL || 'mistral-small-latest'
+    const model = kiModell('KI_VISION_MODEL', 'mistral-small-latest')
 
     const kiRes = await kiFetchMitRetry(`${baseUrl}/chat/completions`, {
       method: 'POST',

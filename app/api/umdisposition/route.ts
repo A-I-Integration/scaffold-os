@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { buildUmdispositionSuggestion } from '@/lib/umdisposition';
 import { serverErrorResponse } from '@/lib/auth';
+import { kiApiKey } from '@/lib/ki-claude'
 
 // ─── POST /api/umdisposition ───
 // KI-Umdisposition für ein Datum (Button in der Planung).
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Kein Zugriff' }, { status: 403 });
     }
 
-    if (!process.env.KI_API_KEY) {
+    if (!kiApiKey()) {
       return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 });
     }
 

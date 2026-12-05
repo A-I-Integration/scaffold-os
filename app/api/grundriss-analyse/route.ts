@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { deterministicFromText, escapeRegExp, pruefeUndFiltere, versucheDirektenPdfText } from '@/lib/grundriss-parsing';
 import { serverErrorResponse } from '@/lib/auth';
 import { kiText } from '@/lib/ki-antwort'
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ─── POST: KI-Grundriss-Analyse ───
 // Nimmt eine sessionId, holt die hochgeladenen Grundrisse aus
@@ -19,7 +20,7 @@ import { kiText } from '@/lib/ki-antwort'
 // OCR-Modell separat über KI_OCR_MODEL einstellbar).
 export async function POST(req: NextRequest) {
   try {
-    const apiKey = process.env.KI_API_KEY;
+    const apiKey = kiApiKey();
     if (!apiKey) {
       return NextResponse.json({
         success: false,
@@ -27,8 +28,8 @@ export async function POST(req: NextRequest) {
       }, { status: 400 });
     }
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1';
-    const model = process.env.KI_VISION_MODEL || 'mistral-small-latest';
-    const ocrModel = process.env.KI_OCR_MODEL || 'mistral-ocr-latest';
+    const model = kiModell('KI_VISION_MODEL', 'mistral-small-latest');
+    const ocrModel = kiModell('KI_OCR_MODEL', 'mistral-ocr-latest');
 
     // FIX (Bug-Report): bei bereits gespeichertem Projekt (projectId
     // mitgeschickt) werden die Grundrisse über project_id gesucht – sonst

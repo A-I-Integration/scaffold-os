@@ -10,6 +10,7 @@ import { parseGaebPositions } from '@/lib/gaeb';
 import {
   leseLb, lbTypVonName, blockAusPdfText, bloeckeAusBlaettern, bloeckeAusGaebPositionen, type LbTextBlock,
 } from '@/lib/lb-einlesen';
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – LV hochladen und auslesen
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
         bloecke = blockAusPdfText(text, dateiname);
         quelle = 'PDF-Text direkt gelesen (ohne KI)';
       } else {
-        const apiKey = process.env.KI_API_KEY;
+        const apiKey = kiApiKey();
         if (!apiKey) {
           return NextResponse.json({ success: false, error: 'Das PDF ist ein Scan ohne Text. Für die Texterkennung fehlt KI_API_KEY (Vercel → Environment Variables).' }, { status: 400 });
         }
@@ -76,7 +77,7 @@ export async function POST(req: NextRequest) {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: process.env.KI_OCR_MODEL || 'mistral-ocr-latest',
+            model: kiModell('KI_OCR_MODEL', 'mistral-ocr-latest'),
             document: { type: 'document_url', document_url: `data:application/pdf;base64,${puffer.toString('base64')}` },
           }),
         });

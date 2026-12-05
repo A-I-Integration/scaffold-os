@@ -3,6 +3,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch';
 import { serverErrorResponse } from '@/lib/auth';
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – KI-Vorschlag für die Wochenplanung (Phase 54)
@@ -65,10 +66,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, hinweis: freieTage.length === 0 ? 'Alle Mitarbeiter sind diese Woche bereits verplant oder abwesend.' : 'Keine offenen, unzugewiesenen Projekte diese Woche.', vorschlaege: [] });
     }
 
-    const apiKey = process.env.KI_API_KEY;
+    const apiKey = kiApiKey();
     if (!apiKey) return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt' }, { status: 500 });
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1';
-    const model = process.env.KI_MODEL || 'gpt-4o-mini';
+    const model = kiModell('KI_MODEL', 'gpt-4o-mini');
 
     const prompt = `Wochenplanung für einen Gerüstbau-Betrieb, Zeitraum ${start} bis ${ende}.
 

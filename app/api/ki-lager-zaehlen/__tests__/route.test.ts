@@ -6,6 +6,7 @@ vi.mock('@/lib/auth', async () => {
 })
 vi.mock('@/lib/rate-limit', () => ({ kiRateLimitPruefen: async () => ({ ok: true }) }))
 process.env.KI_API_KEY = 'ki'
+process.env.KI_VISION_MODEL = 'mistral-small-latest'
 
 import { POST } from '../route'
 

@@ -5,6 +5,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { pruefeZaehlAntwort } from '@/lib/ki-zaehlen'
 import { kiText } from '@/lib/ki-antwort'
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – KI-Lagererfassung, Paket 2: Rückgabe-Foto zählen (Rollen wie die Rückgabe: Admin, Disposition, Lager, Bauleiter)
@@ -36,10 +37,10 @@ export async function POST(req: NextRequest) {
     })
     if (namen.length === 0 || namen.some((n) => !n)) return NextResponse.json({ success: false, error: 'Artikelliste fehlt oder ist unvollständig.' }, { status: 400 })
 
-    const apiKey = process.env.KI_API_KEY
+    const apiKey = kiApiKey()
     if (!apiKey) return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 })
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
-    const model = process.env.KI_VISION_MODEL || 'mistral-small-latest'
+    const model = kiModell('KI_VISION_MODEL', 'mistral-small-latest')
 
     const prompt = `Auf dem Foto liegt zurückgebrachtes Gerüstmaterial (Stangen, Rahmen, Beläge, Diagonalen, Geländer usw.). ${katalog ? 'Erkenne, welche Arten (ohne Längenangabe) der folgenden nummerierten Liste auf dem Foto zu sehen sind, und zähle die Stück je Art. Längen und Maße kannst du auf dem Foto nicht zuverlässig unterscheiden, nenne sie nicht' : 'Zähle, wie viele Stück von jedem Artikel der folgenden nummerierten Liste du auf dem Foto SIEHST'}:
 ${namen.map((n, i) => `${i + 1}. ${n}`).join('\n')}

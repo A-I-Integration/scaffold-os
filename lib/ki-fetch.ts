@@ -1,5 +1,5 @@
 import { pseudonymisiereText } from './ki-dsgvo';
-import { istClaudeModell, zuClaudeBody, vonClaudeAntwort, CLAUDE_URL, CLAUDE_VERSION } from './ki-claude';
+import { istClaudeModell, zuClaudeBody, vonClaudeAntwort, zuClaudeOcrBody, vonClaudeOcrAntwort, claudeApiKey, CLAUDE_URL, CLAUDE_VERSION } from './ki-claude';
 
 // ============================================================
 // SCAFFOLD OS – KI-Aufruf mit automatischer Wiederholung bei
@@ -27,7 +27,7 @@ export async function kiFetchMitRetry(url: string, init: RequestInit, maxVersuch
   let letzteResponse: Response | null = null;
   for (let versuch = 1; versuch <= maxVersuche; versuch++) {
     const res = await fetch(url, init);
-    if (res.status !== 429 && res.status !== 529) return claude ? await claudeAntwort(res, claude.jsonErwartet) : res;
+    if (res.status !== 429 && res.status !== 529) return claude ? await claudeAntwort(res, claude.jsonErwartet, claude.ocr) : res;
 
     letzteResponse = res;
     if (versuch === maxVersuche) break; // letzter Versuch fehlgeschlagen, nicht mehr warten
@@ -38,7 +38,7 @@ export async function kiFetchMitRetry(url: string, init: RequestInit, maxVersuch
       : Math.pow(2, versuch - 1) * 1000; // 1s, 2s, 4s
     await new Promise((resolve) => setTimeout(resolve, wartenMs));
   }
-  return claude ? await claudeAntwort(letzteResponse!, claude.jsonErwartet) : letzteResponse!;
+  return claude ? await claudeAntwort(letzteResponse!, claude.jsonErwartet, claude.ocr) : letzteResponse!;
 }
 
 /** Freundliche deutsche Fehlermeldung für eine (nach allen Versuchen weiterhin) 429-Antwort. */
@@ -80,20 +80,22 @@ function dsgvoBodyVorbereiten(init: RequestInit): RequestInit {
 // ------------------------------------------------------------
 // Claude (Anthropic) – siehe lib/ki-claude.ts
 // ------------------------------------------------------------
-function claudeVorbereiten(url: string, init: RequestInit): { url: string; init: RequestInit; jsonErwartet: boolean } | null {
+function claudeVorbereiten(url: string, init: RequestInit): { url: string; init: RequestInit; jsonErwartet: boolean; ocr: boolean } | null {
   try {
-    if (typeof init.body !== 'string' || !url.endsWith('/chat/completions')) return null;
+    const ocr = url.endsWith('/ocr');
+    if (typeof init.body !== 'string' || !(ocr || url.endsWith('/chat/completions'))) return null;
     const parsed = JSON.parse(init.body);
     if (!istClaudeModell(parsed?.model)) return null;
-    const key = process.env.ANTHROPIC_API_KEY;
+    const key = claudeApiKey();
     if (!key) throw new Error('ANTHROPIC_API_KEY ist nicht hinterlegt (Vercel → Settings → Environment Variables).');
     return {
       url: CLAUDE_URL,
-      jsonErwartet: parsed?.response_format?.type === 'json_object',
+      jsonErwartet: !ocr && parsed?.response_format?.type === 'json_object',
+      ocr,
       init: {
         ...init,
         headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': CLAUDE_VERSION },
-        body: zuClaudeBody(init.body),
+        body: ocr ? zuClaudeOcrBody(init.body) : zuClaudeBody(init.body),
       },
     };
   } catch (err) {
@@ -102,10 +104,10 @@ function claudeVorbereiten(url: string, init: RequestInit): { url: string; init:
   }
 }
 
-async function claudeAntwort(res: Response, jsonErwartet: boolean): Promise<Response> {
+async function claudeAntwort(res: Response, jsonErwartet: boolean, ocr = false): Promise<Response> {
   if (!res.ok) return res; // Fehlertext wird von den Aufrufern unverändert angezeigt
   const json = await res.json();
-  return new Response(JSON.stringify(vonClaudeAntwort(json, jsonErwartet)), {
+  return new Response(JSON.stringify(ocr ? vonClaudeOcrAntwort(json) : vonClaudeAntwort(json, jsonErwartet)), {
     status: 200,
     headers: { 'content-type': 'application/json' },
   });

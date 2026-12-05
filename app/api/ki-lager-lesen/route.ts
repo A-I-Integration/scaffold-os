@@ -5,6 +5,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { findeArtikel, pruefeLagerAntwort, type ArtikelKurz } from '@/lib/ki-lager'
 import { kiText } from '@/lib/ki-antwort'
+import { kiApiKey, kiModell } from '@/lib/ki-claude'
 
 // ============================================================
 // SCAFFOLD OS – KI-Lagererfassung, Paket 1: Lieferschein-Foto lesen (nur Admin/Disposition)
@@ -35,10 +36,10 @@ export async function POST(req: NextRequest) {
     if (!BILD_RE.test(bild)) return NextResponse.json({ success: false, error: 'Bitte ein Foto (JPEG, PNG oder WebP) hochladen.' }, { status: 400 })
     if (bild.length > MAX_ZEICHEN) return NextResponse.json({ success: false, error: 'Das Foto ist zu groß.' }, { status: 413 })
 
-    const apiKey = process.env.KI_API_KEY
+    const apiKey = kiApiKey()
     if (!apiKey) return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 })
     const baseUrl = process.env.KI_BASE_URL || 'https://api.openai.com/v1'
-    const model = process.env.KI_VISION_MODEL || 'mistral-small-latest'
+    const model = kiModell('KI_VISION_MODEL', 'mistral-small-latest')
 
     const kiRes = await kiFetchMitRetry(`${baseUrl}/chat/completions`, {
       method: 'POST',
