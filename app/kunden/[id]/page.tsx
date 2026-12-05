@@ -970,8 +970,11 @@ export default function KundenDetailPage() {
     [kunde, id, projects, baustelle?.id, imVerkauf, verkauf?.invoice_id],
   )
   // Schnellstart aus der Übersicht: alles öffnet sich hier im Kundenordner, nichts führt auf eine andere Seite.
+  // Der Bereich „Rechnungen“ wird erst beim Öffnen eingehängt. Das Signal „neue Rechnung“ darf deshalb erst danach kommen,
+  // sonst startet das Formular mit dem schon erhöhten Wert und öffnet sich nie.
+  const neueRechnungOeffnen = () => { themaOeffnen('rechnungen'); setTimeout(() => setNeuSignal((n) => n + 1), 300) }
   const starteSchnell = (art: 'rechnung' | 'abschlag' | 'schluss' | 'gutschrift') => {
-    if (art === 'rechnung') { themaOeffnen('rechnungen'); setNeuSignal((n) => n + 1); return }
+    if (art === 'rechnung') { neueRechnungOeffnen(); return }
     if (art === 'gutschrift') { themaOeffnen('abrechnen'); return }
     const ziel = baustelle ?? (projects.length === 1 ? projects[0] : null)
     if (ziel) { setSchlussStart({ art }); setSchlussProjectId(ziel.id) }
@@ -1732,7 +1735,7 @@ export default function KundenDetailPage() {
 
         {/* ═══════════ TAB: NOCH ABZURECHNEN (nur Baustelle): von Hand erfasste Posten, die noch in eine Rechnung gehören ═══════════ */}
         {tabAktiv === 'abzurechnen' && baustelle && (
-          <NochAbzurechnen projectId={baustelle.id} rechnungen={sichtBelege as unknown as Invoice[]} onRechnungStellen={() => { setTab('rechnungen'); setTimeout(() => setNeuSignal((n) => n + 1), 200) }} />
+          <NochAbzurechnen projectId={baustelle.id} rechnungen={sichtBelege as unknown as Invoice[]} onRechnungStellen={() => { setTab('rechnungen'); neueRechnungOeffnen() }} />
         )}
 
         {/* ═══════════ TAB: RECHNUNGEN ═══════════ */}
