@@ -29,6 +29,7 @@ import {
   createTenantAdminUser,
   setAuthUrls,
 } from './supabase-mgmt';
+import { randomBytes } from 'node:crypto';
 import { createVercelProject, addDomainToProject, triggerInitialDeployment } from './vercel';
 import { createUptimeMonitor } from './uptimerobot';
 import { smokeTest } from './smoketest';
@@ -201,6 +202,9 @@ export async function runProvision(tenantId: string): Promise<TenantRow> {
         ...(['KI_API_KEY', 'ANTHROPIC_API_KEY', 'KI_MODEL', 'KI_VISION_MODEL', 'KI_OCR_MODEL', 'RESEND_API_KEY', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_REDIRECT_BASE']
           .filter((k) => process.env[k])
           .map((k) => ({ key: k, value: process.env[k] as string, secret: true }))),
+        // Schlüssel für verschlüsselte Postfach-Zugänge: je Instanz eigener Zufallswert
+        // (nie vom Master übernommen, nie im Klartext gespeichert)
+        { key: 'EMAIL_ENCRYPTION_KEY', value: randomBytes(32).toString('hex'), secret: true },
         // Gebuchtes Paket durchreichen → die Kunden-Instanz erzwingt
         // damit die Paket-Grenzen (Logins/Rollen/Lager, lib/plan-limits.ts).
         // Ältere Pläne (z. B. pilot-249) werden bewusst NICHT gesetzt
