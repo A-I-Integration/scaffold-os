@@ -735,6 +735,7 @@ export function zeigerZuNdcImCanvas(clientX: number, clientY: number, el: HTMLEl
 }
 
 // Ereignisse, bei denen der Fangbereich gilt (Klick und alles, was dazugehört). Beim bloßen Überfahren wird genau gezielt, das bleibt schnell.
+let fangMerker: { x: number; y: number; dx: number; dy: number; zeit: number } | null = null
 const FANG_EREIGNISSE = new Set(['click', 'pointerdown', 'pointerup', 'contextmenu', 'dblclick'])
 
 const zeigerEventsOhneZoomFehler: NonNullable<React.ComponentProps<typeof Canvas>['events']> = (store) => {
@@ -752,6 +753,11 @@ const zeigerEventsOhneZoomFehler: NonNullable<React.ComponentProps<typeof Canvas
       }
       if (!ziele(event.clientX, event.clientY)) return
       if (!FANG_EREIGNISSE.has(event.type)) return
+      // Drücken, Loslassen und Klick an derselben Stelle: Ergebnis einmal ermitteln und wiederverwenden (gleiches Ziel, keine Mehrfachsuche)
+      if (fangMerker && fangMerker.x === event.clientX && fangMerker.y === event.clientY && performance.now() - fangMerker.zeit < 1500) {
+        ziele(event.clientX + fangMerker.dx, event.clientY + fangMerker.dy)
+        return
+      }
       // Fangbereich: liegt unter dem Zeiger kein Bauteil, das nächstgelegene im Umkreis weniger Pixel nehmen (innerer Ring zuerst, dann das vorderste)
       // Sichtbares Bauteil auf dem Strahl: das erste Bauteil, das VOR der Gebäudewand liegt. Teile hinter der Wand zählen nicht,
       // sonst gälte ein Klick neben ein dünnes Teil als Treffer (Gerüst der Rückseite) und der Fangbereich griffe nie.
@@ -760,7 +766,7 @@ const zeigerEventsOhneZoomFehler: NonNullable<React.ComponentProps<typeof Canvas
         for (let o: THREE.Object3D | null = h.object; o; o = o.parent) { if (o.userData?.verdecker) { verdecker = true; break } }
         return { abstand: h.distance, bauteil: !!h.object.userData?.instanzIds, verdecker }
       }))
-      if (bauteilAbstand() !== undefined) return
+      if (bauteilAbstand() !== undefined) { fangMerker = { x: event.clientX, y: event.clientY, dx: 0, dy: 0, zeit: performance.now() }; return }
       let best: { dx: number; dy: number; ring: number; abstand: number } | null = null
       for (const v of fangVersaetze(fangRadiusPx(typeof window !== 'undefined' ? window.devicePixelRatio : 1))) {
         if (best && v.ring > best.ring) break
@@ -768,6 +774,7 @@ const zeigerEventsOhneZoomFehler: NonNullable<React.ComponentProps<typeof Canvas
         const d = bauteilAbstand()
         if (d !== undefined && (!best || d < best.abstand)) best = { ...v, abstand: d }
       }
+      fangMerker = { x: event.clientX, y: event.clientY, dx: best?.dx ?? 0, dy: best?.dy ?? 0, zeit: performance.now() }
       ziele(event.clientX + (best?.dx ?? 0), event.clientY + (best?.dy ?? 0))
     },
   }

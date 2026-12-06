@@ -203,15 +203,15 @@ describe('Zeiger → NDC (zoomunabhängig)', () => {
 })
 
 describe('Fangbereich beim Klicken', () => {
-  it('drei Ringe mit je acht Richtungen, innen zuerst, nie weiter als der Radius', async () => {
-    const { fangVersaetze } = await import('@/lib/cad/auswahl')
-    const v = fangVersaetze(12)
-    expect(v).toHaveLength(24)
-    expect(v.map((x) => x.ring)).toEqual([...Array(8).fill(0), ...Array(8).fill(1), ...Array(8).fill(2)])
-    for (const x of v) expect(Math.hypot(x.dx, x.dy)).toBeLessThanOrEqual(12.01)
-    for (const x of v.slice(0, 8)) expect(Math.hypot(x.dx, x.dy)).toBeCloseTo(4, 1)
-    expect(v.some((x) => x.dx > 0 && Math.abs(x.dy) < 0.01)).toBe(true)
-    expect(v.some((x) => x.dx < 0 && Math.abs(x.dy) < 0.01)).toBe(true)
+  it('fünf Ringe mit je acht Richtungen, innen zuerst, nie weiter als der Radius', async () => {
+    const { fangVersaetze, FANG_RINGE } = await import('@/lib/cad/auswahl')
+    const v = fangVersaetze(15)
+    expect(FANG_RINGE).toBe(5)
+    expect(v).toHaveLength(40)
+    expect(v.map((x) => x.ring)).toEqual(Array.from({ length: 40 }, (_, i) => Math.floor(i / 8)))
+    for (const x of v) expect(Math.hypot(x.dx, x.dy)).toBeLessThanOrEqual(15.01)
+    // Ringe im gleichen Abstand: 3, 6, 9, 12, 15 → ein Teil in 4 px Entfernung gewinnt gegen eines in 8 px
+    for (let r = 0; r < 5; r++) for (const x of v.slice(r * 8, r * 8 + 8)) expect(Math.hypot(x.dx, x.dy)).toBeCloseTo(3 * (r + 1), 1)
   })
   it('der Radius bleibt auf dem Bildschirm gleich groß: bei verkleinerter Seite mehr gemeldete Pixel', async () => {
     const { fangRadiusPx } = await import('@/lib/cad/auswahl')
