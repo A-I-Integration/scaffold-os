@@ -717,7 +717,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
       <div className='flex border-b border-black/5'>
         {((werkzeuge ? ['werkzeuge', 'gebaeude', 'geruest', 'system'] : ['gebaeude', 'geruest', 'system']) as ('werkzeuge' | 'gebaeude' | 'geruest' | 'system')[]).map((tab) => (
           <button key={tab} onClick={() => setActiveTab(tab)} className={`flex-1 py-2 text-xs font-medium capitalize transition-colors ${activeTab === tab ? 'text-[#e8590c] border-b-2 border-[#e8590c]' : 'text-[#86868b] hover:text-[#424245]'}`}>
-            {tab === 'werkzeuge' ? 'Werkzeuge' : tab === 'gebaeude' ? 'Gebäude' : tab === 'geruest' ? 'Gerüst' : 'System'}
+            {tab === 'werkzeuge' ? 'Ebenen' : tab === 'gebaeude' ? 'Gebäude' : tab === 'geruest' ? 'Gerüst' : 'System'}
           </button>
         ))}
       </div>
