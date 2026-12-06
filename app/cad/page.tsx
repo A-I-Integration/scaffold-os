@@ -307,7 +307,8 @@ export default function CADPage() {
   const [showScaffold, setShowScaffold] = useState(true)
   const [showDimensions, setShowDimensions] = useState(true)
   // NEU (Umgebung, Schritt 1): Bäume um das Gebäude, rein optisch
-  const [showEnvironment, setShowEnvironment] = useState(true)
+  // Standard aus: die Arbeitsfläche zeigt nur Gebäude und Gerüst. Straße, Nachbarhaus und Bäume gibt es weiter über Ansicht → Umgebung.
+  const [showEnvironment, setShowEnvironment] = useState(false)
   const [hoheQualitaet, setHoheQualitaet] = useState(false)
   const [viewAngle, setViewAngle] = useState<'perspective' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom'>('perspective')
   const [visibleTypes, setVisibleTypes] = useState<Record<string, boolean>>({
