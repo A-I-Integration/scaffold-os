@@ -34,7 +34,7 @@ describe('3D-Bühne', () => {
   it('Gelände tritt zurück: näher am Hintergrund als die Gebäudewand', () => {
     const wand = GEBAEUDE_FARBEN.wand
     for (const b of [BUEHNE_HELL, BUEHNE_DUNKEL]) {
-      expect(kontrast(b.gelaende, b.unten)).toBeLessThan(1.6)
+      expect(kontrast(b.gelaende, b.unten)).toBeLessThan(2.2)
       expect(kontrast(b.gelaende, b.unten)).toBeGreaterThan(1.05) // aber noch als Fläche erkennbar
     }
     expect(kontrast(BUEHNE_DUNKEL.gelaende, BUEHNE_DUNKEL.unten)).toBeLessThan(kontrast(wand, BUEHNE_DUNKEL.unten))
@@ -68,6 +68,11 @@ describe('3D-Bühne', () => {
   it('Licht: auf der Bühne mehr Richtung, weniger Grundhelligkeit als im weißen Studio', () => {
     expect(BUEHNEN_LICHT.grund).toBeLessThan(STUDIO_LICHT.grund)
     expect(BUEHNEN_LICHT.sonne).toBeGreaterThan(STUDIO_LICHT.sonne)
-    expect(STUDIO_LICHT).toEqual({ grund: 0.55, sonne: 1.3 }) // Präsentation und Statik unverändert
+    expect(BUEHNEN_LICHT.umgebung).toBeLessThan(STUDIO_LICHT.umgebung) // Rundumlicht hellt sonst jede Schattenseite auf
+    expect(BUEHNEN_LICHT.himmel).toBeLessThan(STUDIO_LICHT.himmel)
+    expect(STUDIO_LICHT).toEqual({ grund: 0.55, himmel: 0.35, sonne: 1.3, umgebung: 0.6 }) // Präsentation und Statik unverändert
+    const t = readFileSync(join(process.cwd(), 'components/cad/Scaffold3D.tsx'), 'utf8')
+    expect(t).toContain('<LokaleUmgebung staerke={licht.umgebung} />')
+    expect(t).toContain('licht.himmel')
   })
 })

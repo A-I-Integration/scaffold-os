@@ -670,14 +670,17 @@ const Nachbearbeitung3D = lazy(() => import('./Nachbearbeitung3D'))
 // Umgebungslicht für die Metallreflexionen, selbst erzeugt (RoomEnvironment).
 // Vorher kam es als HDR-Datei von einem fremden Server: ohne Netz (Baustelle,
 // Offline-Betrieb) brach die ganze 3D-Ansicht mit „Failed to fetch" ab.
-function LokaleUmgebung() {
+function LokaleUmgebung({ staerke = 0.6 }: { staerke?: number }) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
+  const invalidate = useThree((s) => s.invalidate)
+  // Stärke getrennt nachführen: beim Wechsel Bühne ↔ Präsentation muss die Umgebung nicht neu erzeugt werden
+  useEffect(() => { Object.assign(scene, { environmentIntensity: staerke }); invalidate() }, [scene, staerke, invalidate])
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl)
     const raum = new RoomEnvironment()
     const ziel = pmrem.fromScene(raum, 0.04)
-    Object.assign(scene, { environment: ziel.texture, environmentIntensity: 0.6 })
+    Object.assign(scene, { environment: ziel.texture })
     return () => {
       Object.assign(scene, { environment: null })
       ziel.dispose()
@@ -2769,9 +2772,9 @@ function Scene({
           dem verzinkten Stahl – ohne das sieht Metall matt/plastikartig aus,
           egal wie gut die Grundfarbe gewählt ist. background={false}: nur
           für Reflexionen/Beleuchtung genutzt, der sichtbare Himmel bleibt <Sky>. */}
-      <LokaleUmgebung />
+      <LokaleUmgebung staerke={licht.umgebung} />
       <ambientLight intensity={licht.grund} />
-      <hemisphereLight args={['#dfe9f5', '#8c7a63', 0.35]} />
+      <hemisphereLight args={['#dfe9f5', '#8c7a63', licht.himmel]} />
       <directionalLight
         position={[25, 35, 18]}
         intensity={licht.sonne}
