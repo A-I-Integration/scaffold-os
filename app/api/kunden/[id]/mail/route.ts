@@ -4,6 +4,7 @@ import { ROLLEN } from '@/lib/rollen';
 import { istGueltigeEmail } from '@/lib/email-verlauf';
 import { textZuHtml } from '@/lib/email-kunde';
 import { sperreFuerExterneVerwendung, markiereVersandFehler, pruefeProjektnummerImDokument, FEHLVERSAND_NICHT_PROTOKOLLIERT, SperreFehler } from '@/lib/cad/projektnummer-sperre';
+import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
 
 // ============================================================
 // SCAFFOLD OS – Neue Mail an einen Kunden (E-Mails-Reiter)
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     if (!UUID.test(id)) return NextResponse.json({ success: false, error: 'Ungültige Kunden-ID.' }, { status: 400 });
     const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) return NextResponse.json({ success: false, error: 'RESEND_API_KEY nicht konfiguriert. E-Mail-Versand deaktiviert.' }, { status: 503 });
+    if (!apiKey && !(await mailVersandMoeglich())) return NextResponse.json({ success: false, error: 'E-Mail-Versand nicht eingerichtet (weder Microsoft-Postfach noch RESEND_API_KEY).' }, { status: 503 });
 
     const body = await req.json();
     const to = String(body.to || '').trim();
@@ -120,8 +121,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       throw e;
     }
 
-    const { Resend } = await import('resend');
-    const resend = new Resend(apiKey);
+    const resend = await mailClient(apiKey);
     const { data, error } = await resend.emails.send({ from, to: [to], subject, html: htmlBody, attachments });
     if (error) throw new Error(error.message);
     gesendet = true;

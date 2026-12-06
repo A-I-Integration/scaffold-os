@@ -4,6 +4,7 @@ import { ROLLEN } from '@/lib/rollen';
 import { sichereAngebotToken } from '@/lib/angebot-link';
 import { protokolliereVersand, type VersandProtokollEingabe } from '@/lib/versand-protokoll';
 import { sperreFuerExterneVerwendung, markiereVersandFehler, pruefeProjektnummerImDokument, projektIdZuRechnung, FEHLVERSAND_NICHT_PROTOKOLLIERT, SperreFehler } from '@/lib/cad/projektnummer-sperre';
+import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
   let protokollBetreff = '';
   try {
     const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) {
+    if (!apiKey && !(await mailVersandMoeglich())) {
       return NextResponse.json({ 
         success: false, 
         error: 'RESEND_API_KEY nicht konfiguriert. E-Mail-Versand deaktiviert.' 
@@ -61,8 +62,7 @@ export async function POST(req: Request) {
       throw e;
     }
 
-    const { Resend } = await import('resend');
-    const resend = new Resend(apiKey);
+    const resend = await mailClient(apiKey);
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://scaffold-os.vercel.app';
 
     // NEU (Phase 33): Fern-Annahme-Link statt der geschützten internen Seite –

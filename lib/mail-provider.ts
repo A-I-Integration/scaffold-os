@@ -62,7 +62,7 @@ export const ANBIETER: Anbieter[] = [
     imap_host: '', imap_port: 993, imap_secure: true,
     smtp_host: '', smtp_port: 587, smtp_secure: false,
     nurOAuth: true,
-    hinweis: 'Microsoft hat die Anmeldung per Passwort für IMAP abgeschaltet. Die Anbindung per Microsoft-Anmeldung ist noch in Arbeit.',
+    hinweis: 'Microsoft hat die Anmeldung per Passwort für IMAP abgeschaltet. Outlook / Microsoft 365 verbindest du oben im Bereich „Firmenpostfach mit Microsoft verbinden“ (Anmeldung bei Microsoft).',
   },
   {
     id: 'andere', name: 'Anderer Anbieter (manuell)',

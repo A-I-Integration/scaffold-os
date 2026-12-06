@@ -2,6 +2,7 @@
 
 import { Mail } from 'lucide-react';
 import PostfachEinstellungen from '@/components/PostfachEinstellungen';
+import MicrosoftPostfach from '@/components/MicrosoftPostfach';
 
 // ============================================================
 // SCAFFOLD OS – "Meine E-Mail" (Menüpunkt in der Seitenleiste)
@@ -21,6 +22,7 @@ export default function MeineEmailPage() {
             <p className="text-sm text-[#86868b]">Dein Firmenpostfach – für Versand und Anzeige beim Kunden</p>
           </div>
         </div>
+        <MicrosoftPostfach />
         <PostfachEinstellungen />
       </div>
     </div>

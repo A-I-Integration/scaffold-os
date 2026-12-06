@@ -16,9 +16,14 @@ export async function GET() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ success: false, error: 'Nicht eingeloggt' }, { status: 401 });
 
-    const res = await fetch(`${url}/rest/v1/email_accounts?or=(employee_id.eq.${user.id},employee_id.is.null)&select=id,email_address,imap_host,imap_port,smtp_host,smtp_port,employee_id,bezeichnung,created_at`, { headers });
+    const res = await fetch(`${url}/rest/v1/email_accounts?or=(employee_id.eq.${user.id},employee_id.is.null)&select=*`, { headers });
     if (!res.ok) throw new Error(await res.text());
-    const rows = await res.json();
+    // Nur unkritische Felder an den Browser (kein Passwort, kein Microsoft-Token)
+    const rows = (await res.json()).map((r: any) => ({
+      id: r.id, email_address: r.email_address, imap_host: r.imap_host ?? null, imap_port: r.imap_port ?? null,
+      smtp_host: r.smtp_host ?? null, smtp_port: r.smtp_port ?? null, employee_id: r.employee_id,
+      bezeichnung: r.bezeichnung, created_at: r.created_at, provider: r.provider || 'imap',
+    }));
     return NextResponse.json({
       success: true,
       eigenes: rows.find((r: any) => r.employee_id === user.id) || null,

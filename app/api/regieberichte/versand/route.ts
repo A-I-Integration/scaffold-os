@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { BUERO_ROLLEN, UUID, ladeBericht, pdfFuer, sbHeaders, sbUrl } from '@/lib/regiebericht-server';
+import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
 
 // ============================================================
 // Regiebericht per Mail zum Ausdrucken und Unterschreiben verschicken (nur Büro).
@@ -19,14 +20,13 @@ export async function POST(req: NextRequest) {
   if (!UUID.test(String(b?.id ?? ''))) return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
   if (!MAIL.test(to)) return NextResponse.json({ success: false, error: 'Bitte eine gültige E-Mail-Adresse eintragen.' }, { status: 400 });
   const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) return NextResponse.json({ success: false, error: 'RESEND_API_KEY nicht konfiguriert. E-Mail-Versand deaktiviert.' }, { status: 503 });
+  if (!apiKey && !(await mailVersandMoeglich())) return NextResponse.json({ success: false, error: 'E-Mail-Versand nicht eingerichtet (weder Microsoft-Postfach noch RESEND_API_KEY).' }, { status: 503 });
   try {
     const bericht = await ladeBericht(b.id);
     if (!bericht) return NextResponse.json({ success: false, error: 'Regiebericht nicht gefunden.' }, { status: 404 });
     if (bericht.rechnung_id) return NextResponse.json({ success: false, error: 'Der Regiebericht ist bereits abgerechnet.' }, { status: 409 });
     const pdf = await pdfFuer(bericht, rolle.role);
-    const { Resend } = await import('resend');
-    const resend = new Resend(apiKey);
+    const resend = await mailClient(apiKey);
     const nachricht = typeof b.nachricht === 'string' ? esc(b.nachricht.trim().slice(0, 1000)).replace(/\n/g, '<br>') : '';
     const { error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',

@@ -3,6 +3,7 @@ import { generateMahnungPDF, generateZahlungserinnerungPDF, type Invoice } from 
 import { sperreFuerExterneVerwendung, markiereVersandFehler, erwarteteProjektnummer, FEHLVERSAND_NICHT_PROTOKOLLIERT, SperreFehler } from '@/lib/cad/projektnummer-sperre'
 import { ladeBelegForderung } from '@/lib/forderung-server'
 import { tageUeberfaellig, AKTION_LABEL, type MahnAktion } from '@/lib/mahnung-steuerung'
+import { mailClient, mailVersandMoeglich } from './mail-versand'
 
 // ============================================================
 // SCAFFOLD OS – Zahlungserinnerung/Mahnung für eine Rechnung versenden (nur Server)
@@ -70,7 +71,7 @@ export async function sendeMahnschritt(
     if (aktion !== 'erinnerung' && aktion !== ((Number(inv.reminder_level) || 0) + 1)) return { ok: false, error: `Als Nächstes folgt die ${(Number(inv.reminder_level) || 0) + 1}. Mahnung.` }
     if (aktion === 'erinnerung' && ((Number(inv.reminder_level) || 0) > 0 || (inv as any).erinnerung_am)) return { ok: false, error: 'Es wurde bereits eine Erinnerung oder Mahnung gesendet.' }
     if (aktion === 'erinnerung' && !('erinnerung_am' in (inv as object))) return { ok: false, error: 'Die Datenbank-Erweiterung für das Mahnwesen fehlt noch (phase-mahnung-steuerung.sql ausführen).' }
-    if (!process.env.RESEND_API_KEY) return { ok: false, error: 'E-Mail-Versand ist nicht eingerichtet (RESEND_API_KEY fehlt).' }
+    if (!(await mailVersandMoeglich())) return { ok: false, error: 'E-Mail-Versand ist nicht eingerichtet (weder Microsoft-Postfach noch RESEND_API_KEY).' }
 
     const email = await kundenEmail(inv)
     if (!email) return { ok: false, error: 'Beim Kunden ist keine E-Mail-Adresse hinterlegt.', ohneEmail: true }
@@ -131,8 +132,7 @@ export async function sendeMahnschritt(
 
     let sendefehler: string | null = null
     try {
-      const { Resend } = await import('resend')
-      const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
+      const { error } = await (await mailClient(process.env.RESEND_API_KEY)).emails.send({
         from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
         to: [email], subject, html,
         attachments: [{ filename: `${aktion === 'erinnerung' ? 'Zahlungserinnerung' : `${aktion}_Mahnung`}_${inv.invoice_number.replace(/\s+/g, '_')}.pdf`, content: pdf }],

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAuth, unauthorizedResponse, serverErrorResponse, pruefeRolle } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
 import { istGueltigeEmail } from '@/lib/email-verlauf';
+import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
 
 // ============================================================
 // SCAFFOLD OS – Versendete Mail erneut senden (Phase 97)
@@ -19,8 +20,8 @@ export async function POST(req: Request) {
   const auth = { userId: rollenPruefung.userId };
   try {
     const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ success: false, error: 'RESEND_API_KEY nicht konfiguriert. E-Mail-Versand deaktiviert.' }, { status: 503 });
+    if (!apiKey && !(await mailVersandMoeglich())) {
+      return NextResponse.json({ success: false, error: 'E-Mail-Versand nicht eingerichtet (weder Microsoft-Postfach noch RESEND_API_KEY).' }, { status: 503 });
     }
     const { id, to } = await req.json();
     if (!id || typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) {
@@ -57,8 +58,7 @@ export async function POST(req: Request) {
       attachments = [{ filename: row.attachment_name || 'Anhang.pdf', content: buf.toString('base64') }];
     }
 
-    const { Resend } = await import('resend');
-    const resend = new Resend(apiKey);
+    const resend = await mailClient(apiKey);
     const { data, error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
       to: [empfaenger],
