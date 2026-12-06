@@ -13,7 +13,7 @@
 // ============================================================
 
 import { idsImRahmen, istEchterRahmen } from '@/lib/cad/mehrfachauswahl'
-import { baueInstanzIds, loeseInstanz, waehleTreffer, findeDoppelteIds, nurSichtbare, type Treffer } from '@/lib/cad/auswahl'
+import { baueInstanzIds, loeseInstanz, waehleTreffer, findeDoppelteIds, nurSichtbare, fangVersaetze, type Treffer } from '@/lib/cad/auswahl'
 import { isTube, instanzMatrix } from '@/lib/cad/instanz-matrix'
 import { useMemo, useState, useRef, useEffect, useCallback, memo, createContext, useContext } from 'react'
 import { Canvas, useThree, useFrame, events as erzeugeZeigerEvents, type ThreeEvent } from '@react-three/fiber'
@@ -734,15 +734,35 @@ export function zeigerZuNdcImCanvas(clientX: number, clientY: number, el: HTMLEl
   return zeigerZuNdc(clientX, clientY, el.getBoundingClientRect())
 }
 
+// Ereignisse, bei denen der Fangbereich gilt (Klick und alles, was dazugehört). Beim bloßen Überfahren wird genau gezielt, das bleibt schnell.
+const FANG_EREIGNISSE = new Set(['click', 'pointerdown', 'pointerup', 'contextmenu', 'dblclick'])
+
 const zeigerEventsOhneZoomFehler: NonNullable<React.ComponentProps<typeof Canvas>['events']> = (store) => {
   const basis = erzeugeZeigerEvents(store)
   return {
     ...basis,
     compute(event, state) {
-      const ndc = zeigerZuNdcImCanvas(event.clientX, event.clientY, state.gl.domElement)
-      if (!ndc) return
-      state.pointer.set(ndc.x, ndc.y)
-      state.raycaster.setFromCamera(state.pointer, state.camera)
+      const rect = state.gl.domElement.getBoundingClientRect()
+      const ziele = (cx: number, cy: number) => {
+        const ndc = zeigerZuNdc(cx, cy, rect)
+        if (!ndc) return false
+        state.pointer.set(ndc.x, ndc.y)
+        state.raycaster.setFromCamera(state.pointer, state.camera)
+        return true
+      }
+      if (!ziele(event.clientX, event.clientY)) return
+      if (!FANG_EREIGNISSE.has(event.type)) return
+      // Fangbereich: liegt unter dem Zeiger kein Bauteil, das nächstgelegene im Umkreis weniger Pixel nehmen (innerer Ring zuerst, dann das vorderste)
+      const bauteilAbstand = () => state.raycaster.intersectObjects(state.scene.children, true).find((h) => !!h.object.userData?.instanzIds)?.distance
+      if (bauteilAbstand() !== undefined) return
+      let best: { dx: number; dy: number; ring: number; abstand: number } | null = null
+      for (const v of fangVersaetze()) {
+        if (best && v.ring > best.ring) break
+        if (!ziele(event.clientX + v.dx, event.clientY + v.dy)) continue
+        const d = bauteilAbstand()
+        if (d !== undefined && (!best || d < best.abstand)) best = { ...v, abstand: d }
+      }
+      ziele(event.clientX + (best?.dx ?? 0), event.clientY + (best?.dy ?? 0))
     },
   }
 }
