@@ -153,7 +153,7 @@ export default function Scaffold2D({ model, zeichnung, projektName, objektadress
           {pdfFehler && <span className='text-[11px] text-red-600'>{pdfFehler}</span>}
           <label className='flex items-center gap-1.5 text-xs text-[#424245] cursor-pointer'>
             <input type='checkbox' checked={showLegend} onChange={(e) => setShowLegend(e.target.checked)} className='w-3.5 h-3.5 accent-[#e8590c]' />
-            Legend
+            Legende
           </label>
         </div>
       </div>
@@ -331,8 +331,8 @@ export default function Scaffold2D({ model, zeichnung, projektName, objektadress
 
           {/* Legend */}
           {showLegend && (
-            <div className='px-4 py-3 border-t border-black/5 bg-[#fafafa]'>
-              <h4 className='text-[10px] font-semibold text-[#424245] uppercase mb-2'>Legend</h4>
+            <div className='cad-legende px-4 py-3 border-t border-black/5 bg-[#fafafa]' data-testid='plan-legende'>
+              <h4 className='text-[10px] font-semibold text-[#424245] uppercase mb-2'>Legende</h4>
               <div className='flex flex-wrap gap-3'>
                 <div className='flex items-center gap-1.5'>
                   <div className='w-4 h-4 border border-[#475569] bg-[#e2e8f0]' style={{ backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 2px, #94a3b8 2px, #94a3b8 3px)' }} />

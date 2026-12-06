@@ -3396,6 +3396,46 @@ function fussTiefeM(t?: { stielM: number; spindelM: number }): number {
   return t ? t.stielM + t.spindelM : 0
 }
 
+/**
+ * Höhenkoten links neben der Zeichnung. Liegen zwei Koten näher als `minAbstandM` beieinander, rückt die obere in eine zweite Spalte
+ * weiter links (mit verlängertem Strich), damit sich die Zahlen nicht überdecken. Rückgabe: true, wenn die zweite Spalte gebraucht wurde.
+ */
+export function zeichneKoten(elements: SVGElement2D[], koten: Map<number, string>, xStrichInnen: number, opts: { anker?: 'end'; minAbstandM?: number } = {}): boolean {
+  const minAbstand = opts.minAbstandM ?? 0.6
+  const spalte2 = 2.6
+  let letzteH = -Infinity, letzteSpalte = 0, zweite = false
+  for (const [h, t] of [...koten.entries()].sort((a, b) => a[0] - b[0])) {
+    const sp = h - letzteH < minAbstand && letzteSpalte === 0 ? 1 : 0
+    if (sp) zweite = true
+    const xa = xStrichInnen - 1.1 - sp * spalte2
+    elements.push({ id: `kote-${h}`, type: 'line', x: xa, y: -h, x2: xStrichInnen, y2: -h, stroke: '#0f172a', strokeWidth: 1 })
+    elements.push(opts.anker === 'end'
+      ? { id: `kote-text-${h}`, type: 'text', x: xa - 0.1, y: -h - 0.12, text: t, fill: '#0f172a', anker: 'end' }
+      : { id: `kote-text-${h}`, type: 'text', x: xa - 0.8, y: -h - 0.12, text: t, fill: '#0f172a' })
+    letzteH = h; letzteSpalte = sp
+  }
+  return zweite
+}
+
+/**
+ * Geländelinie einer Ansicht aus den Aufstandspunkten des Gerüsts (Bildlage, Höhe): Das Gelände ist dort bekannt, wo ein Ständer steht.
+ * Je Bildlage zählt der vorderste Punkt (größte `vorn`-Angabe); dazwischen wird gerade verbunden, nach außen waagerecht verlängert.
+ */
+export function gelaendeLinieAusPunkten(punkte: Array<{ s: number; h: number; vorn: number }>, links: number, rechts: number): Array<[number, number]> {
+  const jeLage = new Map<string, { s: number; h: number; vorn: number }>()
+  for (const p of punkte) {
+    const k = p.s.toFixed(1)
+    const b = jeLage.get(k)
+    if (!b || p.vorn > b.vorn + 1e-6 || (Math.abs(p.vorn - b.vorn) <= 1e-6 && p.h < b.h)) jeLage.set(k, p)
+  }
+  const sortiert = [...jeLage.values()].sort((a, b) => a.s - b.s)
+  if (!sortiert.length) return [[links, 0], [rechts, 0]]
+  const linie: Array<[number, number]> = [[Math.min(links, sortiert[0].s), sortiert[0].h]]
+  for (const p of sortiert) linie.push([p.s, p.h])
+  linie.push([Math.max(rechts, sortiert[sortiert.length - 1].s), sortiert[sortiert.length - 1].h])
+  return linie
+}
+
 /** Blickrichtung (nach außen zeigende Wandrichtung) und Bildachse je Ansicht, in Grundriss-Koordinaten (x, z). Vorne = +z. */
 const ANSICHT_ACHSEN: Record<'front' | 'back' | 'left' | 'right', { n: [number, number]; e: [number, number] }> = {
   front: { n: [0, 1], e: [1, 0] },
@@ -3464,6 +3504,8 @@ function generateAnsichtUmriss(model: CADModel, seite: 'front' | 'back' | 'left'
   const gezeichnet: Array<{ f: ScaffoldField; lage: ScaffoldLevel; a: number; b: number }> = []
   let fussUnten = 0
   const fuesse: SVGElement2D[] = []
+  const aufstand: Array<{ s: number; h: number; vorn: number }> = []
+  const { n: blick } = ANSICHT_ACHSEN[seite]
   for (const f of seitenFelder) {
     const lage = lageDes(f)
     if (!lage) continue
@@ -3471,12 +3513,15 @@ function generateAnsichtUmriss(model: CADModel, seite: 'front' | 'back' | 'left'
     const halb = (f.lengthM / 2) * (ux * e[0] + uz * e[1]) // mit Vorzeichen: Feldanfang liegt bei mitte - halb
     const mitte = sx(f.positionX, f.positionZ)
     gezeichnet.push({ f, lage, a: Math.min(mitte - halb, mitte + halb), b: Math.max(mitte - halb, mitte + halb) })
-    if (f.fuss && unterste.has(f.id)) {
-      const enden: Array<[number, AusgleichTeil | undefined]> = [[mitte - halb, f.fuss.von ?? f.fuss], [mitte + halb, f.fuss.bis ?? f.fuss]]
+    if (unterste.has(f.id)) {
+      const vorn = f.positionX * blick[0] + f.positionZ * blick[1]
+      const enden: Array<[number, AusgleichTeil | undefined]> = [[mitte - halb, f.fuss?.von ?? f.fuss], [mitte + halb, f.fuss?.bis ?? f.fuss]]
       enden.forEach(([s, teil], i) => {
         const t = fussTiefeM(teil)
-        if (t <= 0.005) return
         const yFuss = lage.bottomY - t
+        // ohne hinterlegten Fußausgleich ist das Gelände nur bekannt, wenn das Feld auf ±0,00 steht
+        if (teil || Math.abs(lage.bottomY) <= 0.05) aufstand.push({ s, h: yFuss, vorn })
+        if (t <= 0.005) return
         fussUnten = Math.min(fussUnten, yFuss)
         fuesse.push({ id: `fuss-${f.id}-${i}`, type: 'line', x: s, y: y(lage.bottomY), x2: s, y2: y(yFuss), stroke: '#3b82f6', strokeWidth: 1.5 })
         fuesse.push({ id: `fussplatte-${f.id}-${i}`, type: 'line', x: s - 0.12, y: y(yFuss), x2: s + 0.12, y2: y(yFuss), stroke: '#3b82f6', strokeWidth: 2 })
@@ -3489,9 +3534,14 @@ function generateAnsichtUmriss(model: CADModel, seite: 'front' | 'back' | 'left'
   const oben = Math.max(dachSpitze, obenGeruest)
   const links = Math.min(0, ...gezeichnet.map((g) => g.a)), rechts = Math.max(laenge, ...gezeichnet.map((g) => g.b))
 
-  elements.push({ id: 'building-gelaende', type: 'line', x: links - 1, y: y(0), x2: rechts + 1, y2: y(0), stroke: '#15803d', strokeWidth: 2 })
-  elements.push({ id: 'building-face', type: 'rect', x: 0, y: y(wandHoehe), width: laenge, height: wandHoehe - Math.min(0, untenGeruest), fill: '#f1f5f9', stroke: '#64748b', strokeWidth: 1 })
+  // Gelände: Linie durch die Aufstandspunkte des Gerüsts (am Hang geneigt bzw. gestuft), ±0,00 zusätzlich als dünne Bezugslinie
+  const gelaende = gelaendeLinieAusPunkten(aufstand, links - 1, rechts + 1)
+  const gelaendeUnten = Math.min(0, ...gelaende.map((q) => q[1]))
+  const amHang = gelaende.some((q) => Math.abs(q[1]) > 0.05)
+  elements.push({ id: 'building-face', type: 'rect', x: 0, y: y(wandHoehe), width: laenge, height: wandHoehe - Math.min(0, untenGeruest, gelaendeUnten), fill: '#f1f5f9', stroke: '#64748b', strokeWidth: 1 })
   if (hatDach && dachSpitze > wandHoehe + 0.05) elements.push({ id: 'building-roof', type: 'path', x: 0, y: 0, d: `M 0,${y(wandHoehe)} L ${laenge},${y(wandHoehe)} L ${laenge},${y(dachSpitze)} L 0,${y(dachSpitze)} Z`, fill: '#94a3b8', stroke: '#475569', strokeWidth: 1 })
+  if (amHang) elements.push({ id: 'building-null', type: 'line', x: links - 1, y: y(0), x2: rechts + 1, y2: y(0), stroke: '#94a3b8', strokeWidth: 1 })
+  elements.push({ id: 'building-gelaende', type: 'path', x: 0, y: 0, d: `M ${gelaende.map(([gx, gh]) => `${gx.toFixed(3)},${y(gh).toFixed(3)}`).join(' L ')}`, fill: 'none', stroke: '#15803d', strokeWidth: 2 })
   for (const g of gezeichnet) elements.push({ id: `field-${g.f.id}`, type: 'rect', x: g.a, y: y(g.lage.topY), width: g.b - g.a, height: g.lage.heightM, fill: 'none', stroke: g.f.durchgang ? '#ea580c' : '#3b82f6', strokeWidth: 1 })
   elements.push(...fuesse)
 
@@ -3500,10 +3550,7 @@ function generateAnsichtUmriss(model: CADModel, seite: 'front' | 'back' | 'left'
   koten.set(0, formatKote(0))
   if (fussUnten < -0.05) koten.set(Math.round(fussUnten * 100) / 100, formatKote(fussUnten))
   for (const g of gezeichnet) { const k = Math.round(g.lage.topY * 100) / 100; if (!koten.has(k)) koten.set(k, formatKote(k)) }
-  for (const [h, t] of koten) {
-    elements.push({ id: `kote-${h}`, type: 'line', x: links - 1.3, y: y(h), x2: links - 0.2, y2: y(h), stroke: '#0f172a', strokeWidth: 1 })
-    elements.push({ id: `kote-text-${h}`, type: 'text', x: links - 2.1, y: y(h) - 0.12, text: t, fill: '#0f172a' })
-  }
+  const zweiSpalten = zeichneKoten(elements, koten, links - 0.2)
   elements.push({ id: 'kote-traufe', type: 'text', x: rechts + 2.4, y: y(wandHoehe) - 0.12, text: `${hatDach ? 'Traufe' : 'Oberkante'} ${formatKote(wandHoehe)}`, fill: '#0f172a', anker: 'start' })
   if (hatDach && dachSpitze > wandHoehe + 0.05) elements.push({ id: 'kote-first', type: 'text', x: rechts + 2.4, y: y(dachSpitze) - 0.12, text: `First ${formatKote(dachSpitze)}`, fill: '#0f172a', anker: 'start' })
   dimensions.push({ id: 'dim-breite', fromX: 0, fromY: y(unten), toX: laenge, toY: y(unten), value: `${laenge.toFixed(2).replace('.', ',')} m`, label: 'Gebäudebreite in dieser Ansicht', offsetY: 1.2 })
@@ -3517,7 +3564,7 @@ function generateAnsichtUmriss(model: CADModel, seite: 'front' | 'back' | 'left'
     elements.push({ id: 'teile-titel', type: 'text', x: legendeX, y: y(oben) + zeile, text: `Teile dieser Ansicht (${nameSeite})`, fill: '#0f172a', anker: 'start' })
     liste.forEach((g, i) => elements.push({ id: `teile-${i}`, type: 'text', x: legendeX, y: y(oben) + zeile * (i + 2), text: `${i + 1}  ${g.name.replace(/(\d)\.(\d)/g, '$1,$2')} · ${g.art} · ${g.n}×`, fill: '#334155', anker: 'start' }))
   }
-  const minX = links - margin - 4.2, maxX = liste.length ? legendeX + 17 : rechts + margin + 3.2
+  const minX = links - margin - 4.2 - (zweiSpalten ? 2.6 : 0), maxX = liste.length ? legendeX + 17 : rechts + margin + 3.2
   return { type: 'ansicht', viewBox: { minX, minY: y(oben) - margin, width: maxX - minX, height: Math.max(oben - unten + 1.2, legendeHoehe) + margin * 2 }, elements, dimensions }
 }
 
@@ -3656,8 +3703,15 @@ function generateSchnittUmriss(model: CADModel): Projection2D | null {
   const links = Math.min(0, ...[...reihen.values()].map((r) => sx(r.mitte) - r.breite / 2))
   const rechts = Math.max(tiefe, ...[...reihen.values()].map((r) => sx(r.mitte) + r.breite / 2))
 
-  elements.push({ id: 'building-null', type: 'line', x: links - 2, y: y(0), x2: rechts + 2, y2: y(0), stroke: '#15803d', strokeWidth: 2 })
+  // Gelände vor und hinter dem Haus auf Höhe der Aufstandspunkte der jeweils äußersten Reihe; ±0,00 als Bezugslinie im Haus
+  const reihenListe = [...reihen.values()]
+  const fussVon = (r?: { unterstes?: { bottomY: number; fuss: number } }) => (r?.unterstes ? r.unterstes.bottomY - r.unterstes.fuss : 0)
+  const gLinks = fussVon(reihenListe.filter((r) => sx(r.mitte) < tiefe / 2).sort((a, b) => a.mitte - b.mitte)[0])
+  const gRechts = fussVon(reihenListe.filter((r) => sx(r.mitte) >= tiefe / 2).sort((a, b) => b.mitte - a.mitte)[0])
   elements.push({ id: 'building-face', type: 'rect', x: 0, y: y(wandHoehe), width: tiefe, height: wandHoehe - Math.min(0, unten), fill: '#f1f5f9', stroke: '#64748b', strokeWidth: 1.5 })
+  elements.push({ id: 'building-null', type: 'line', x: 0, y: y(0), x2: tiefe, y2: y(0), stroke: '#94a3b8', strokeWidth: 1 })
+  elements.push({ id: 'building-gelaende-links', type: 'line', x: links - 2, y: y(gLinks), x2: 0, y2: y(gLinks), stroke: '#15803d', strokeWidth: 2 })
+  elements.push({ id: 'building-gelaende-rechts', type: 'line', x: tiefe, y: y(gRechts), x2: rechts + 2, y2: y(gRechts), stroke: '#15803d', strokeWidth: 2 })
   if (hatDach) elements.push({ id: 'building-roof', type: 'path', x: 0, y: 0, d: `M 0,${y(wandHoehe)} L ${tiefe / 2},${y(dachSpitze)} L ${tiefe},${y(wandHoehe)} Z`, fill: '#94a3b8', stroke: '#475569', strokeWidth: 1.5 })
   let nr = 0
   for (const r of [...reihen.values()].sort((a, b) => a.mitte - b.mitte)) {
@@ -3673,22 +3727,17 @@ function generateSchnittUmriss(model: CADModel): Projection2D | null {
     nr++
   }
   // Höhenkoten der Beläge links, Gebäudehöhen rechts
-  const kotenX = links - 0.3
-  const gesehen = new Set<number>()
-  const kote = (h: number, text: string) => {
-    const k = Math.round(h * 100) / 100
-    if (gesehen.has(k)) return
-    gesehen.add(k)
-    elements.push({ id: `kote-${k}`, type: 'line', x: kotenX - 1, y: y(k), x2: kotenX, y2: y(k), stroke: '#0f172a', strokeWidth: 1 })
-    elements.push({ id: `kote-text-${k}`, type: 'text', x: kotenX - 1.1, y: y(k) - 0.12, text, fill: '#0f172a', anker: 'end' })
-  }
-  kote(0, formatKote(0))
-  for (const l of alleLagen) kote(l.topY, formatKote(l.topY))
+  const kotenS = new Map<number, string>()
+  const kote = (h: number) => { const k = Math.round(h * 100) / 100; if (!kotenS.has(k)) kotenS.set(k, formatKote(k)) }
+  kote(0)
+  for (const g of [gLinks, gRechts]) if (Math.abs(g) > 0.05) kote(g)
+  for (const l of alleLagen) kote(l.topY)
+  const zweiSpalten = zeichneKoten(elements, kotenS, links - 0.3, { anker: 'end' })
   elements.push({ id: 'kote-wand', type: 'text', x: rechts + 0.6, y: y(wandHoehe) - 0.12, text: `${hatDach ? 'Traufe' : 'Oberkante'} ${formatKote(wandHoehe)}`, fill: '#0f172a', anker: 'start' })
   if (hatDach && dachSpitze > wandHoehe + 0.05) elements.push({ id: 'kote-first', type: 'text', x: rechts + 0.6, y: y(dachSpitze) - 0.12, text: `First ${formatKote(dachSpitze)}`, fill: '#0f172a', anker: 'start' })
   dimensions.push({ id: 'dim-tiefe', fromX: 0, fromY: y(unten), toX: tiefe, toY: y(unten), value: `${tiefe.toFixed(2).replace('.', ',')} m`, label: 'Gebäudetiefe im Schnitt', offsetY: 1.2 })
   const margin = 2.5
-  const minX = links - 5, maxX = rechts + 6.5
+  const minX = links - 5 - (zweiSpalten ? 2.6 : 0), maxX = rechts + 6.5
   return { type: 'ansicht', viewBox: { minX, minY: y(oben) - margin, width: maxX - minX, height: oben - unten + margin * 2 + 1.2 }, elements, dimensions }
 }
 
