@@ -84,3 +84,15 @@ export function fangVersaetze(radiusPx: number): { dx: number; dy: number; ring:
   })
   return out
 }
+
+/**
+ * Abstand des ersten Bauteils auf einem Strahl, das nicht hinter einem Verdecker (Gebäudewand) liegt; sonst undefined.
+ * Die Treffer müssen nicht sortiert sein.
+ */
+export function ersterSichtbarerBauteilAbstand(treffer: readonly { abstand: number; bauteil: boolean; verdecker: boolean }[]): number | undefined {
+  for (const t of [...treffer].sort((a, b) => a.abstand - b.abstand)) {
+    if (t.verdecker) return undefined
+    if (t.bauteil) return t.abstand
+  }
+  return undefined
+}

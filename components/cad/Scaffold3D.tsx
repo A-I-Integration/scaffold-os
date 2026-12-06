@@ -13,7 +13,7 @@
 // ============================================================
 
 import { idsImRahmen, istEchterRahmen } from '@/lib/cad/mehrfachauswahl'
-import { baueInstanzIds, loeseInstanz, waehleTreffer, findeDoppelteIds, nurSichtbare, fangVersaetze, fangRadiusPx, type Treffer } from '@/lib/cad/auswahl'
+import { baueInstanzIds, loeseInstanz, waehleTreffer, findeDoppelteIds, nurSichtbare, fangVersaetze, fangRadiusPx, ersterSichtbarerBauteilAbstand, type Treffer } from '@/lib/cad/auswahl'
 import { isTube, instanzMatrix } from '@/lib/cad/instanz-matrix'
 import { useMemo, useState, useRef, useEffect, useCallback, memo, createContext, useContext } from 'react'
 import { Canvas, useThree, useFrame, events as erzeugeZeigerEvents, type ThreeEvent } from '@react-three/fiber'
@@ -753,7 +753,13 @@ const zeigerEventsOhneZoomFehler: NonNullable<React.ComponentProps<typeof Canvas
       if (!ziele(event.clientX, event.clientY)) return
       if (!FANG_EREIGNISSE.has(event.type)) return
       // Fangbereich: liegt unter dem Zeiger kein Bauteil, das nächstgelegene im Umkreis weniger Pixel nehmen (innerer Ring zuerst, dann das vorderste)
-      const bauteilAbstand = () => state.raycaster.intersectObjects(state.scene.children, true).find((h) => !!h.object.userData?.instanzIds)?.distance
+      // Sichtbares Bauteil auf dem Strahl: das erste Bauteil, das VOR der Gebäudewand liegt. Teile hinter der Wand zählen nicht,
+      // sonst gälte ein Klick neben ein dünnes Teil als Treffer (Gerüst der Rückseite) und der Fangbereich griffe nie.
+      const bauteilAbstand = () => ersterSichtbarerBauteilAbstand(state.raycaster.intersectObjects(state.scene.children, true).map((h) => {
+        let verdecker = false
+        for (let o: THREE.Object3D | null = h.object; o; o = o.parent) { if (o.userData?.verdecker) { verdecker = true; break } }
+        return { abstand: h.distance, bauteil: !!h.object.userData?.instanzIds, verdecker }
+      }))
       if (bauteilAbstand() !== undefined) return
       let best: { dx: number; dy: number; ring: number; abstand: number } | null = null
       for (const v of fangVersaetze(fangRadiusPx(typeof window !== 'undefined' ? window.devicePixelRatio : 1))) {
