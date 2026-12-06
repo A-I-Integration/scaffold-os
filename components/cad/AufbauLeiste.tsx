@@ -15,15 +15,8 @@ interface Props {
 
 export default function AufbauLeiste({ schritte, aktiv, onStart, onWeiter, onZurueck, onEnde, onPdf, pdfLaeuft }: Props) {
   if (schritte.length === 0) return null
-  if (aktiv === null) {
-    return (
-      <div className='absolute left-4 bottom-4 z-20 flex gap-2'>
-        <button type='button' onClick={onStart} className='px-3 py-2 rounded-lg bg-white/95 border border-slate-300 shadow text-sm font-medium text-slate-800 hover:bg-white'>
-          Aufbau Schritt für Schritt
-        </button>
-      </div>
-    )
-  }
+  // Gestartet wird über das Menüband (Auswertung → Aufbau Schritt für Schritt); ohne aktiven Schritt liegt nichts über der Zeichenfläche
+  if (aktiv === null) return null
   const s = schritte[Math.min(aktiv, schritte.length - 1)]
   return (
     <div className='absolute left-4 right-4 bottom-4 z-20 max-w-xl rounded-xl bg-white/95 border border-slate-300 shadow-lg p-3' role='region' aria-label='Aufbau Schritt für Schritt'>

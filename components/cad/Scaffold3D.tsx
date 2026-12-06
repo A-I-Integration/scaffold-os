@@ -2976,7 +2976,7 @@ function Scaffold3D({
           target={[0, model.building.heightM / 2, 0]}
         />
       </Canvas>
-      <div className="absolute bottom-4 left-4 bg-white/90 backdrop-blur rounded-xl px-3 py-2 text-xs text-[#424245] border border-black/10 pointer-events-none shadow-sm">
+      <div className="cad-papier absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap bg-white/90 backdrop-blur rounded-xl px-3 py-1.5 text-xs border border-black/10 pointer-events-none shadow-sm">
         <p>
           {placementType
             ? '🧩 Platzierungsmodus: auf das Gerüst klicken, um das Bauteil zu setzen'
@@ -2995,7 +2995,7 @@ function Scaffold3D({
         const bauteilNotizen = (notes || []).filter((n) => n.componentId === selectedComponent)
         if (!infoOffen) {
           return (
-            <div className="absolute top-2 right-2 flex items-center gap-1 bg-white/95 backdrop-blur rounded-full pl-3 pr-1 py-0.5 text-xs border border-black/10 shadow z-50 max-w-[210px]" data-testid="bauteil-kurz">
+            <div className="cad-papier absolute top-2 right-2 flex items-center gap-1 bg-white/95 backdrop-blur rounded-full pl-3 pr-1 py-0.5 text-xs border border-black/10 shadow z-50 max-w-[260px]" data-testid="bauteil-kurz">
               <span className="truncate font-medium text-[#1d1d1f]" title={selectedComponent}>{comp?.name ?? selectedComponent}</span>
               <button type="button" onClick={() => setInfoOffen(true)} aria-label="Details zum Bauteil anzeigen" data-testid="bauteil-mehr" className="px-2 py-0.5 rounded-full text-[#0071e3] hover:bg-black/5">Details</button>
               <button type="button" onClick={() => onSelectComponent(null)} aria-label="Schließen" title="Schließen (Esc)" className="w-5 h-5 flex items-center justify-center rounded-full text-[#86868b] hover:bg-black/5">✕</button>
