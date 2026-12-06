@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Scissors, BoxSelect, Frame, PlusSquare, ChevronsUp, Layers, Undo2, Redo2, RotateCcw, Ruler, Box, Grid2x2, Eye, Home, Building2, Leaf, Sparkles,
   FileText, FileDown, Printer, Save, Package, CalendarClock, Download, Cloud, Camera, Minus, Spline, Circle, Trash2,
-  FilePlus, FolderOpen, LayoutGrid as LayoutGridIcon, PenTool, BrickWall, Layers3, House, Wand2, Footprints, MoveVertical, ClipboardCheck, BarChart3, ClipboardList, HelpCircle, Scan, Table2, ShieldCheck, Moon, CornerRightDown, Grid3x3, Shield, type LucideIcon,
+  FilePlus, FolderOpen, LayoutGrid as LayoutGridIcon, PenTool, BrickWall, Layers3, House, Wand2, Footprints, MoveVertical, ClipboardCheck, BarChart3, ClipboardList, HelpCircle, Scan, Table2, ShieldCheck, Moon, CornerRightDown, Grid3x3, Shield, DoorOpen, PanelTop, Mountain, CheckSquare, XCircle, type LucideIcon,
 } from 'lucide-react'
 import type { Messart } from '@/lib/cad/messen'
 import { ANSICHTS_EINTRAEGE, type AnsichtsId } from './AnsichtsReiter'
@@ -52,6 +52,12 @@ export interface CadBandProps {
   // Bauteile setzen / messen
   placementType: string | null
   onPlacement: (t: string | null) => void
+  /** Bauteil schon vor dem ersten Modell wählbar (die Fläche fragt dann die Maße ab) */
+  bauteilVorModell?: boolean
+  onTuer?: () => void; onBalkon?: () => void; onGelaende?: () => void
+  /** Zeichenebenen und Gerüstlagen links öffnen */
+  onEbenen?: () => void
+  onAlleWaehlen?: () => void; onAuswahlAufheben?: () => void
   measureMode: boolean
   onMeasure: () => void
   // Anzeige
@@ -243,6 +249,9 @@ export default function CadBand(p: CadBandProps) {
               <Knopf icon={BrickWall} label='Wand' aus={!p.onWand} onClick={() => p.onWand?.()} titel='Wandhöhen (Umriss) bzw. Länge, Breite und Höhe ändern' />
               <Knopf icon={Layers3} label='Geschoss' aus={!p.onGeschoss} onClick={() => p.onGeschoss?.()} titel='Anzahl und Höhe der Geschosse' />
               <Knopf icon={House} label='Dach' aus={!p.onDach} onClick={() => p.onDach?.()} titel='Dachform, Traufe, Dachhöhe, Überstand' />
+              {p.onTuer && <Knopf icon={DoorOpen} label='Tür / Öffnung' onClick={p.onTuer} titel='Türen und ihre Lage eingeben' />}
+              {p.onBalkon && <Knopf icon={PanelTop} label='Balkon' onClick={p.onBalkon} titel='Balkone und ihre Lage eingeben' />}
+              {p.onGelaende && <Knopf icon={Mountain} label='Gelände' onClick={p.onGelaende} titel='Geländehöhen, Hang und Geländeprofil eingeben' />}
             </Gruppe>
             <Gruppe name='Zeichnen im Grundriss'>
               {([['linie', Minus, 'Linie'], ['polylinie', Spline, 'Polylinie'], ['kreis', Circle, 'Kreis'], ['mass', Ruler, 'Maßlinie']] as const).map(([art, Icon, name]) => (
@@ -306,7 +315,7 @@ export default function CadBand(p: CadBandProps) {
           <>
             <Gruppe name='Bauteil setzen (Klick ins Modell)'>
               {CATALOG_ITEMS.map((it) => (
-                <Knopf key={it.type} glyph={it.icon} label={it.label} aus={aus} aktiv={p.placementType === it.type} titel={it.description}
+                <Knopf key={it.type} glyph={it.icon} label={it.label} aus={aus && !p.bauteilVorModell} aktiv={p.placementType === it.type} titel={it.description}
                   onClick={() => platziere(it.type)} />
               ))}
             </Gruppe>
@@ -322,6 +331,8 @@ export default function CadBand(p: CadBandProps) {
             <Gruppe name='Auswahl'>
               <Knopf icon={BoxSelect} label={p.auswahlAnzahl && p.auswahlAnzahl > 0 ? `Rahmen (${p.auswahlAnzahl})` : 'Auswahlrahmen'} aus={aus || !p.onRahmen} aktiv={!!p.rahmenAktiv} onClick={() => p.onRahmen?.()} titel='Rahmen aufziehen, um mehrere Bauteile zu wählen (Esc beendet)' />
               <Knopf icon={Frame} label='Hüllen zuerst' aus={aus || !p.onHuellenZuerst} aktiv={!!p.huellenZuerst} onClick={() => p.onHuellenZuerst?.()} titel='Aus: Netz, Plane und Schutzdach werden zuletzt gewählt. An: sie werden zuerst gewählt.' />
+              <Knopf icon={CheckSquare} label='Alles auswählen' aus={aus || !p.onAlleWaehlen} onClick={() => p.onAlleWaehlen?.()} titel='Alle sichtbaren Bauteile auswählen' />
+              <Knopf icon={XCircle} label='Auswahl aufheben' aus={!(p.auswahlAnzahl && p.auswahlAnzahl > 0) || !p.onAuswahlAufheben} onClick={() => p.onAuswahlAufheben?.()} titel='Auswahl aufheben (Esc)' />
             </Gruppe>
           </>
         )}
@@ -395,6 +406,11 @@ export default function CadBand(p: CadBandProps) {
                 <Knopf key={i} icon={Layers} label={`Lage ${i + 1}`} aktiv={p.layerState!.levels[i]} onClick={() => p.onToggleLevel(i)} titel={`Lage ${i + 1} ein- oder ausblenden`} />
               ))}
             </Gruppe>
+            {p.onEbenen && (
+              <Gruppe name='Ebenen'>
+                <Knopf icon={Layers} label='Zeichenebenen' onClick={p.onEbenen} titel='Zeichenebenen und Gerüstlagen links öffnen' />
+              </Gruppe>
+            )}
             <Gruppe name='Alle'>
               <Knopf icon={Eye} label='Alles zeigen' aus={aus} onClick={p.onAlleEin} />
               <Knopf icon={Eye} label='Alles ausblenden' aus={aus} onClick={p.onAlleAus} />

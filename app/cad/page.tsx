@@ -34,7 +34,7 @@ import { aktiverReiter } from '@/components/cad/AnsichtsReiter'
 import { erzeugeAufbauSchritte } from '@/lib/geruest/aufbau-schritte'
 import BaugruppenBaum from '@/components/cad/BaugruppenBaum'
 import type { BereichsWerkzeug } from '@/components/cad/BereichePanel'
-import { CadWerkzeugePanel, type WerkzeugleisteProps } from '@/components/cad/CadWerkzeugleiste'
+import type { WerkzeugleisteProps } from '@/components/cad/CadWerkzeugleiste'
 import GeruestBaum from '@/components/cad/GeruestBaum'
 import LayersPanel from '@/components/cad/LayersPanel'
 import ZeichenebenenPanel, { type EbenenObjekt } from '@/components/cad/ZeichenebenenPanel'
@@ -78,8 +78,6 @@ import ProjektdatenDialog, { type StammdatenEingabe } from '@/components/cad/Pro
 import { projektZeilen } from '@/lib/cad/projekt-info'
 import { SPEICHER_TEXT } from '@/lib/cad/speicherstatus'
 import CadKopfzeile from '@/components/cad/CadKopfzeile'
-import CadWerkzeugBaum from '@/components/cad/CadWerkzeugBaum'
-import { Building2, PenLine, BrickWall, Layers3, House, Zap, DoorOpen, Mountain, PanelTop } from 'lucide-react'
 import { speicherStatus } from '@/lib/cad/speicherstatus'
 import BereichePanel, { BEREICHS_START, eingabeZuAenderung, type BereichsEingabe } from '@/components/cad/BereichePanel'
 import { ansichtDateiname } from '@/lib/cad/ansicht-bild'
@@ -136,7 +134,6 @@ import Scaffold2D from '@/components/cad/Scaffold2D'
 import StartAuswahl from '@/components/cad/StartAuswahl'
 import HausAssistent from '@/components/cad/HausAssistent'
 import LeerStart from '@/components/cad/LeerStart'
-import BauteilLeiste from '@/components/cad/BauteilLeiste'
 import HuellePruefung from '@/components/cad/HuellePruefung'
 import CadSchritte, { type GeruestWahl } from '@/components/cad/CadSchritte'
 import { eingabeStandGeruest, istGeruestVeraltet } from '@/lib/cad/modell-veraltet'
@@ -1118,7 +1115,7 @@ export default function CADPage() {
   const [analyseOffen, setAnalyseOffen] = useState(false)
   const [hilfeOffen, setHilfeOffen] = useState(false)
   const [dockWunsch, setDockWunsch] = useState<{ tab: DockReiter; n: number } | undefined>(undefined)
-  const [linksWunsch, setLinksWunsch] = useState<{ tab: 'gebaeude' | 'geruest'; n: number; ziel?: 'tueren' | 'balkon' | 'gelaende' } | undefined>(undefined)
+  const [linksWunsch, setLinksWunsch] = useState<{ tab: 'werkzeuge' | 'gebaeude' | 'geruest'; n: number; ziel?: 'tueren' | 'balkon' | 'gelaende' } | undefined>(undefined)
   const aufbauSchritte = useMemo(() => (modelWithManual ? erzeugeAufbauSchritte(modelWithManual) : []), [modelWithManual])
   const hiddenLevelsAufbau = useMemo(() => {
     if (aufbauNr === null || !aufbauSchritte[aufbauNr]) return hiddenLevels
@@ -1924,24 +1921,9 @@ export default function CADPage() {
             </div>
           )}
           <BuildingForm reiterWunsch={linksWunsch} registriereZeichner={registriereZeichner} onImportWartet={setImportWartet} building={building} systemId={systemId} onChange={(b) => { setAutoGenerate(true); setBuilding(b); }} onSystemChange={aendereSystem} onGenerate={() => { setAutoGenerate(true); generate(); }} onLadeProjektdatei={ladeProjektdatei} onAussehen={(a, h, v) => { setAussehen(a); setAussehenEin(true); setAussehenEinheit('m'); setAussehenOben('y'); setAussehenAnker(null); setAussehenVersatz(v ?? { x: 0, z: 0, grad: 0 }); setAussehenHinweis(h ?? '') }} onModellUebernehmen={(b) => { setAutoGenerate(true); setBuilding(b); setModel(null) }} registrierePlanUpload={registrierePlanUpload} warnings={allWarnings}
-            werkzeuge={<CadWerkzeugePanel {...werkzeugProps} bauteilTyp={model ? placementType : startBauteil} onBauteilTyp={(t) => (model ? handleSelectPlacementType(t) : setStartBauteil(t))} onUmriss={() => zeichnerOeffnenRef.current?.()}
-              ebenen={ebenenPanels} />}  />
+            werkzeuge={<div className='space-y-3'>{ebenenPanels}</div>}  />
         </div>
         <div className='flex-1 flex min-w-0 min-h-0'>
-        <CadWerkzeugBaum {...werkzeugProps} bauteilTyp={model ? placementType : startBauteil} onBauteilTyp={(t) => (model ? handleSelectPlacementType(t) : setStartBauteil(t))}
-          extraGruppen={[{ name: 'Gebäude', eintraege: [
-            { id: 'gebaeude', label: 'Gebäudedaten', icon: Building2, titel: 'Maße, Geschosse und Dach des Gebäudes eingeben', onClick: () => setLinksWunsch((w) => ({ tab: 'gebaeude', n: (w?.n ?? 0) + 1 })) },
-            { id: 'umriss', label: 'Umriss zeichnen', icon: PenLine, titel: 'Gebäudeumriss per Klick zeichnen', onClick: () => zeichnerOeffnenRef.current?.() },
-            { id: 'wand', label: 'Wand', icon: BrickWall, titel: 'Wandhöhen und Maße ändern', onClick: () => setGebaeudeModus('wand') },
-            { id: 'geschoss', label: 'Geschoss', icon: Layers3, titel: 'Anzahl und Höhen der Geschosse ändern', onClick: () => setGebaeudeModus('geschoss') },
-            { id: 'tuer', label: 'Tür / Öffnung', icon: DoorOpen, titel: 'Türen und ihre Lage eingeben', onClick: () => setLinksWunsch((w) => ({ tab: 'gebaeude', ziel: 'tueren', n: (w?.n ?? 0) + 1 })) },
-            { id: 'balkon', label: 'Balkon', icon: PanelTop, titel: 'Balkone und ihre Lage eingeben', onClick: () => setLinksWunsch((w) => ({ tab: 'gebaeude', ziel: 'balkon', n: (w?.n ?? 0) + 1 })) },
-            { id: 'gelaende', label: 'Gelände', icon: Mountain, titel: 'Geländehöhen, Hang und Geländeprofil eingeben', onClick: () => setLinksWunsch((w) => ({ tab: 'geruest', ziel: 'gelaende', n: (w?.n ?? 0) + 1 })) },
-            { id: 'dach', label: 'Dach', icon: House, titel: 'Dachform, Traufe und Dachhöhe ändern', onClick: () => setGebaeudeModus('dach') },
-          ] }, { name: 'Berechnung', eintraege: [
-            { id: 'automatik', label: 'Automatisch berechnen', icon: Zap, titel: 'Gerüst automatisch berechnen', onClick: () => { setAutoGenerate(true); generate() } },
-          ] }]}
-          ebenen={ebenenPanels} />
         <div className='flex-1 flex flex-col min-w-0 min-h-0 md:overflow-y-auto'>
           <SystemLeiste systemId={systemId} onSystemChange={aendereSystem} gewaehlteArtikel={Object.keys(artikelWahl).length} />
           <CadBand
@@ -1959,7 +1941,11 @@ export default function CADPage() {
             abbauAktiv={abbauAktiv} onAbbau={() => { setAbbauAktiv((a) => !a); setBereicheOffen(false); setViewMode('3d') }}
             kannZurueck={kannZurueck} kannVor={kannVor} onZurueck={schrittZurueck} onVor={schrittVor}
             entferntAnzahl={removedCount} onEntferntZurueck={() => setRemovedGroups((prev) => prev.slice(0, -1))} onEntferntAlleZurueck={() => setRemovedGroups([])}
-            placementType={placementType} onPlacement={handleSelectPlacementType} measureMode={measureMode} onMeasure={() => waehleMessart('abstand')}
+            placementType={model ? placementType : startBauteil} onPlacement={(t) => (model ? handleSelectPlacementType(t) : setStartBauteil(t))} bauteilVorModell
+            onTuer={() => setLinksWunsch((w) => ({ tab: 'gebaeude', ziel: 'tueren', n: (w?.n ?? 0) + 1 }))} onBalkon={() => setLinksWunsch((w) => ({ tab: 'gebaeude', ziel: 'balkon', n: (w?.n ?? 0) + 1 }))}
+            onGelaende={() => setLinksWunsch((w) => ({ tab: 'geruest', ziel: 'gelaende', n: (w?.n ?? 0) + 1 }))} onEbenen={() => setLinksWunsch((w) => ({ tab: 'werkzeuge', n: (w?.n ?? 0) + 1 }))}
+            onAlleWaehlen={werkzeugProps.onAlleWaehlen} onAuswahlAufheben={werkzeugProps.onAuswahlAufheben}
+            measureMode={measureMode} onMeasure={() => waehleMessart('abstand')}
             showBuilding={showBuilding} onShowBuilding={setShowBuilding} showScaffold={showScaffold} onShowScaffold={setShowScaffold}
             showDimensions={showDimensions} onShowDimensions={setShowDimensions} showEnvironment={showEnvironment} onShowEnvironment={setShowEnvironment} hoheQualitaet={hoheQualitaet} onHoheQualitaet={setHoheQualitaet}
             viewAngle={viewAngle} onViewAngle={(a) => setViewAngle(a)} farbModus={farbModus} onFarbModus={setFarbModus}
@@ -1970,7 +1956,6 @@ export default function CADPage() {
             layerState={layerState} onToggleSide={(k) => handleToggleSide(k as keyof SideVisibility)} onToggleLevel={handleToggleLevel}
             onAlleEin={handleShowAllLayers} onAlleAus={handleHideAllLayers} visibleTypes={visibleTypes} onToggleType={toggleType}
           />
-          <BauteilLeiste selectedType={model ? placementType : startBauteil} onSelectType={(t) => (model ? handleSelectPlacementType(t) : setStartBauteil(t))} />
           {building.umriss && building.umriss.length >= 3 && (huelleBestaetigt ? (
             <div className='flex items-center gap-3 border-b border-black/10 bg-white px-4 py-1.5 text-xs'>
               <span className='text-green-700'>✓ Hülle bestätigt</span>
