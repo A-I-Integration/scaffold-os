@@ -223,3 +223,18 @@ describe('Fangbereich beim Klicken', () => {
     expect(fangRadiusPx(8)).toBe(4)
   })
 })
+
+describe('Fangbereich: nur sichtbare Bauteile zählen als Treffer', () => {
+  it('Bauteil vor der Wand zählt, Bauteil hinter der Wand nicht', async () => {
+    const { ersterSichtbarerBauteilAbstand } = await import('@/lib/cad/auswahl')
+    const wand = (abstand: number) => ({ abstand, bauteil: false, verdecker: true })
+    const teil = (abstand: number) => ({ abstand, bauteil: true, verdecker: false })
+    const boden = (abstand: number) => ({ abstand, bauteil: false, verdecker: false })
+    expect(ersterSichtbarerBauteilAbstand([teil(40), wand(45)])).toBe(40)
+    // Klick knapp neben die Treppe: der Strahl trifft die Wand und dahinter das Gerüst der Rückseite → kein Treffer, der Fangbereich greift
+    expect(ersterSichtbarerBauteilAbstand([wand(45), teil(60)])).toBeUndefined()
+    expect(ersterSichtbarerBauteilAbstand([teil(60), wand(45)])).toBeUndefined()
+    expect(ersterSichtbarerBauteilAbstand([boden(30), teil(40)])).toBe(40)
+    expect(ersterSichtbarerBauteilAbstand([])).toBeUndefined()
+  })
+})
