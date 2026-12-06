@@ -21,7 +21,7 @@ import { FUSSPLATTE_AUFSTANDSVERSATZ_M, hangDaten, baueHangFlaeche } from '@/lib
 import { OrbitControls, TransformControls, Grid, Text, AdaptiveDpr, AdaptiveEvents, ContactShadows, Edges, Html, Line } from '@react-three/drei'
 import { lazy, Suspense } from 'react'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { buehnenFarben, BUEHNE_HELL, GRUNDGRENZE_HALBE_BREITE_M, type BuehnenFarben } from '@/lib/cad/buehne'
+import { buehnenFarben, BUEHNE_HELL, GRUNDGRENZE_HALBE_BREITE_M, GEBAEUDE_FARBEN, BUEHNEN_LICHT, STUDIO_LICHT, type BuehnenFarben } from '@/lib/cad/buehne'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { nordVektor } from '@/lib/cad/ausrichtung'
@@ -1302,13 +1302,13 @@ function WandMaterial({ praes, putz = true, doubleSide = false }: { praes: boole
   const backstein = useMemo(() => (praes ? baueBacksteinMaterial(doubleSide) : null), [praes, doubleSide])
   useEffect(() => () => { backstein?.dispose() }, [backstein])
   if (backstein) return <primitive object={backstein} attach="material" />
-  if (!putz) return <meshStandardMaterial color="#e6dfd3" roughness={0.9} side={doubleSide ? THREE.DoubleSide : THREE.FrontSide} />
-  return <meshStandardMaterial color="#e6dfd3" roughness={0.9} map={getPutzTex()} bumpMap={getPutzTex()} bumpScale={0.12} side={doubleSide ? THREE.DoubleSide : THREE.FrontSide} />
+  if (!putz) return <meshStandardMaterial color={GEBAEUDE_FARBEN.wand} roughness={0.9} side={doubleSide ? THREE.DoubleSide : THREE.FrontSide} />
+  return <meshStandardMaterial color={GEBAEUDE_FARBEN.wand} roughness={0.9} map={getPutzTex()} bumpMap={getPutzTex()} bumpScale={0.12} side={doubleSide ? THREE.DoubleSide : THREE.FrontSide} />
 }
 
 function DachMaterial({ praes, doubleSide = false }: { praes: boolean; doubleSide?: boolean }) {
   if (praes) return <meshStandardMaterial color="#ffffff" map={getSchieferTex()} roughness={0.8} side={doubleSide ? THREE.DoubleSide : THREE.FrontSide} />
-  return <meshStandardMaterial color="#8a5a3c" roughness={0.9} side={doubleSide ? THREE.DoubleSide : THREE.FrontSide} />
+  return <meshStandardMaterial color={GEBAEUDE_FARBEN.dach} roughness={0.9} side={doubleSide ? THREE.DoubleSide : THREE.FrontSide} />
 }
 
 /** Turmhaube (Zwiebel mit Laterne): Drehkörper aus dem Profil, nur Ansicht */
@@ -2738,6 +2738,7 @@ function Scene({
   const weiss = praes || statik // weißer Studio-Hintergrund ohne Himmel, Umgebung und Nebel
   const nacht = !!dunklerHintergrund && !weiss
   const buehne = buehnenFarben(nacht)
+  const licht = weiss ? STUDIO_LICHT : BUEHNEN_LICHT
   // Mit eingeblendeter Umgebung (Nachbarhaus, Bäume) braucht die Szene einen sichtbaren Boden mit Horizont; sonst steht das Modell frei auf der Bühne
   const mitUmgebung = !!showEnvironment && !bridgeMode && !weiss
   const target: [number, number, number] = [0, model.building.heightM / 2, 0]
@@ -2769,11 +2770,11 @@ function Scene({
           egal wie gut die Grundfarbe gewählt ist. background={false}: nur
           für Reflexionen/Beleuchtung genutzt, der sichtbare Himmel bleibt <Sky>. */}
       <LokaleUmgebung />
-      <ambientLight intensity={0.55} />
+      <ambientLight intensity={licht.grund} />
       <hemisphereLight args={['#dfe9f5', '#8c7a63', 0.35]} />
       <directionalLight
         position={[25, 35, 18]}
-        intensity={1.3}
+        intensity={licht.sonne}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
