@@ -522,7 +522,15 @@ export default function CADPage() {
   const [customDimensions, setCustomDimensions] = useState<CustomDimension[]>([])
   const [pendingMeasurePoint, setPendingMeasurePoint] = useState<{ point: [number, number, number]; label?: string } | null>(null)
   // NEU (CP-Pro-Marktvergleich, "Drag & Drop"-Lücke): manuell platzierte Bauteile
-  const [manualPlacements, setManualPlacements] = useState<ManualPlacement[]>([])
+  // Von Hand gesetzte Bauteile mit eigenem Verlauf: „Rückgängig“ nimmt auch ein gesetztes, verschobenes oder gelöschtes Bauteil zurück.
+  // Ein ganzer neuer Stand (Projekt laden, Neu starten) beginnt den Verlauf neu; schnelle Folgeänderungen (Ziehen) zählen als ein Schritt.
+  const [manuellVerlauf, setManuellVerlauf] = useState(() => verlaufNeu<ManualPlacement[]>([]))
+  const manualPlacements = manuellVerlauf.aktuell
+  const setManualPlacements = useCallback((x: ManualPlacement[] | ((prev: ManualPlacement[]) => ManualPlacement[])) => {
+    if (typeof x !== 'function') { setManuellVerlauf(verlaufNeu(x)); return }
+    const jetzt = Date.now()
+    setManuellVerlauf((v) => verlaufSetze(v, x(v.aktuell), jetzt))
+  }, [])
   manuellRef.current = manualPlacements
   const [figuren, setFiguren] = useState<Figur[]>([])
   const [zeichenWerkzeug, setZeichenWerkzeug] = useState<FigurArt | null>(null)
@@ -934,16 +942,19 @@ export default function CADPage() {
   }, [sperre, teileDerAuswahl, setzeUeber, setzeTreppeAufFeld, setBuilding])
 
   // Rückgängig: zuerst die letzten manuellen Bauteil-Änderungen am 3D-Modell, danach die Gebäudedaten
-  const kannZurueck = ueberVerlauf.vergangen.length > 0 || verlauf.vergangen.length > 0
-  const kannVor = ueberVerlauf.zukunft.length > 0 || verlauf.zukunft.length > 0
+  const kannZurueck = manuellVerlauf.vergangen.length > 0 || ueberVerlauf.vergangen.length > 0 || verlauf.vergangen.length > 0
+  const kannVor = manuellVerlauf.zukunft.length > 0 || ueberVerlauf.zukunft.length > 0 || verlauf.zukunft.length > 0
+  // Reihenfolge zurück: gesetzte Bauteile, dann Änderungen an berechneten Bauteilen, dann Gebäudedaten. Wiederholen läuft genau umgekehrt.
   const schrittZurueck = useCallback(() => {
+    if (manuellVerlauf.vergangen.length > 0) { setManuellVerlauf(verlaufZurueck); return }
     if (ueberVerlauf.vergangen.length > 0) { setUeberVerlauf((v) => ({ jetzt: v.vergangen[v.vergangen.length - 1], vergangen: v.vergangen.slice(0, -1), zukunft: [v.jetzt, ...v.zukunft] })); return }
     setAutoGenerate(true); setVerlauf(verlaufZurueck)
-  }, [ueberVerlauf.vergangen.length])
+  }, [manuellVerlauf.vergangen.length, ueberVerlauf.vergangen.length])
   const schrittVor = useCallback(() => {
+    if (verlauf.zukunft.length > 0) { setAutoGenerate(true); setVerlauf(verlaufVor); return }
     if (ueberVerlauf.zukunft.length > 0) { setUeberVerlauf((v) => ({ jetzt: v.zukunft[0], vergangen: [...v.vergangen, v.jetzt], zukunft: v.zukunft.slice(1) })); return }
-    setAutoGenerate(true); setVerlauf(verlaufVor)
-  }, [ueberVerlauf.zukunft.length])
+    setManuellVerlauf(verlaufVor)
+  }, [verlauf.zukunft.length, ueberVerlauf.zukunft.length])
 
   // Phase 68-F: 'Neu starten' — setzt ALLES auf den Anfangszustand
   // zurück (Maße, System, erzeugtes Modell, Auswahl, Stunden).

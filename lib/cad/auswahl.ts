@@ -61,7 +61,7 @@ export function nurSichtbare(treffer: readonly Treffer[], grenze: number): Treff
 /**
  * Fangbereich beim Klicken: Versätze in Bildschirmpixeln rund um den Mauszeiger, von innen nach außen.
  * Dünne Teile (Rohre, Geländer, Treppenwangen) sind im Bild oft nur ein bis zwei Pixel breit; trifft der Strahl unter dem Zeiger nichts,
- * werden diese Punkte der Reihe nach geprüft. Drei Ringe mit je acht Richtungen, der innere Ring zuerst.
+ * werden diese Punkte der Reihe nach geprüft. Fünf Ringe mit je acht Richtungen, der innere Ring zuerst.
  */
 /** Fangradius in Gerätepixeln (physische Bildpunkte). */
 export const FANG_RADIUS_GERAETE_PX = 14
@@ -73,15 +73,17 @@ export function fangRadiusPx(devicePixelRatio: number | undefined): number {
   const dpr = devicePixelRatio && devicePixelRatio > 0 ? devicePixelRatio : 1
   return Math.min(40, Math.max(4, FANG_RADIUS_GERAETE_PX / dpr))
 }
+/** Anzahl der Ringe: je feiner, desto eher gewinnt das Teil, das dem Mauszeiger am nächsten liegt (und nicht das vorderste im Umkreis). */
+export const FANG_RINGE = 5
 export function fangVersaetze(radiusPx: number): { dx: number; dy: number; ring: number }[] {
   const out: { dx: number; dy: number; ring: number }[] = []
-  const ringe = [radiusPx / 3, (radiusPx * 2) / 3, radiusPx]
-  ringe.forEach((r, ring) => {
+  for (let ring = 0; ring < FANG_RINGE; ring++) {
+    const r = (radiusPx * (ring + 1)) / FANG_RINGE
     for (let i = 0; i < 8; i++) {
       const w = (i * Math.PI) / 4 + (ring % 2 ? Math.PI / 8 : 0)
       out.push({ dx: Math.round(Math.cos(w) * r * 100) / 100, dy: Math.round(Math.sin(w) * r * 100) / 100, ring })
     }
-  })
+  }
   return out
 }
 
