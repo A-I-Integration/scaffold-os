@@ -21,7 +21,7 @@ import { FUSSPLATTE_AUFSTANDSVERSATZ_M, hangDaten, baueHangFlaeche } from '@/lib
 import { OrbitControls, TransformControls, Grid, Text, AdaptiveDpr, AdaptiveEvents, ContactShadows, Edges, Html, Line } from '@react-three/drei'
 import { lazy, Suspense } from 'react'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { buehnenFarben } from '@/lib/cad/buehne'
+import { buehnenFarben, BUEHNE_HELL, GRUNDGRENZE_HALBE_BREITE_M, type BuehnenFarben } from '@/lib/cad/buehne'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { nordVektor } from '@/lib/cad/ausrichtung'
@@ -157,6 +157,8 @@ const MehrfachKontext = createContext<ReadonlySet<string> | null>(null)
 /** Gesperrte Bauteile: werden grau-bläulich getönt dargestellt (nur Anzeige, ändert nichts am Modell) */
 const GesperrtKontext = createContext<ReadonlySet<string> | null>(null)
 const HuellenZuerstKontext = createContext<boolean>(false)
+/** Farben der Bühne (hell/dunkel) für Darstellungsteile im Modell: Gelände, Grundgrenze */
+const BuehneKontext = createContext<BuehnenFarben>(BUEHNE_HELL)
 const GESPERRT_FARBE = new THREE.Color('#6b7a8c')
 type EchtesGebaeudeDaten = { aussehen: Aussehen; faktor: number; oben: 'x' | 'y' | 'z'; versatzX?: number; versatzZ?: number; drehungGrad?: number; anker?: { wx: number; wz: number; drehungGrad: number } | null; /** Lage des Turms (höchster Abschnitt) in unserem Gebäude: dorthin kommt die Schaftmitte */ ziel?: { x: number; z: number; drehungGrad: number } }
 const EchtesGebaeudeKontext = createContext<EchtesGebaeudeDaten | null>(null)
@@ -1508,12 +1510,13 @@ function abstandZumUmriss(px: number, pz: number, punkte: { x: number; z: number
   return best
 }
 
-/** Grundgrenze aus dem Plan (nur Darstellung, eigenes Objekt – keine Gerüstlage): flache orange Streifen am Boden, folgen dem Gelände. */
+/** Grundgrenze aus dem Plan (nur Darstellung, eigenes Objekt – keine Gerüstlage): schmale graue Linie am Boden, folgt dem Gelände. */
 function Grundgrenze3D({ linien, building, imHang }: { linien: { x1: number; z1: number; x2: number; z2: number }[]; building: CADModel['building']; imHang: boolean }) {
   const hoeheBei = useMemo(() => (imHang ? gelaendeHoeheFn(building) : () => 0), [building, imHang])
+  const buehne = useContext(BuehneKontext)
   const geo = useMemo(() => {
     const pos: number[] = []
-    const b = 0.09
+    const b = GRUNDGRENZE_HALBE_BREITE_M
     for (const l of linien) {
       const dx = l.x2 - l.x1, dz = l.z2 - l.z1, len = Math.hypot(dx, dz)
       if (!(len > 0.01)) continue
@@ -1527,7 +1530,7 @@ function Grundgrenze3D({ linien, building, imHang }: { linien: { x1: number; z1:
     return g
   }, [linien, hoeheBei])
   useEffect(() => () => geo.dispose(), [geo])
-  return <mesh geometry={geo} renderOrder={2}><meshBasicMaterial color="#e8590c" side={THREE.DoubleSide} /></mesh>
+  return <mesh geometry={geo} renderOrder={2}><meshBasicMaterial color={buehne.grundgrenze} side={THREE.DoubleSide} /></mesh>
 }
 
 /** Terrassen und Balkone aus dem Plan (nur Darstellung): Platte auf Geschosshöhe, Geländer (1,0 m) an den Seiten, die nicht an der Gebäudewand liegen. */
@@ -1864,10 +1867,11 @@ function GebaeudeAnzeige({ building, features, visible, onSeiteUmschalten, platz
  */
 function Hanggelaende({ lengthM, widthM, hangM, building }: { lengthM: number; widthM: number; hangM: number; building: CADModel['building'] }) {
   const geo = useMemo(() => baueHangFlaeche(building, lengthM, widthM, hangM), [lengthM, widthM, hangM, building])
+  const buehne = useContext(BuehneKontext)
   if (!(hangM > 0.05)) return null
   return (
     <mesh geometry={geo} receiveShadow castShadow>
-      <meshStandardMaterial color="#97a089" roughness={0.98} side={THREE.DoubleSide} flatShading />
+      <meshStandardMaterial color={buehne.gelaende} roughness={1} side={THREE.DoubleSide} flatShading />
     </mesh>
   )
 }
@@ -2966,6 +2970,7 @@ function Scaffold3D({
         {rahmenModus && onRahmen && <RahmenAuswahl model={model} visibleTypes={visibleTypes} onRahmen={onRahmen} />}
         <AdaptiveEvents />
         <FarbModusKontext.Provider value={farbModus}>
+        <BuehneKontext.Provider value={buehne}>
         <AbbauMarkKontext.Provider value={abbauMarkiert ?? null}>
         <HuellenZuerstKontext.Provider value={!!huellenZuerst}>
         <GesperrtKontext.Provider value={gesperrteIds ?? null}>
@@ -3009,6 +3014,7 @@ function Scaffold3D({
         </GesperrtKontext.Provider>
         </HuellenZuerstKontext.Provider>
         </AbbauMarkKontext.Provider>
+        </BuehneKontext.Provider>
         </FarbModusKontext.Provider>
         {hoheQualitaet && (
           <Suspense fallback={null}>
