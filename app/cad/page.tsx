@@ -1956,6 +1956,8 @@ export default function CADPage() {
             layerState={layerState} onToggleSide={(k) => handleToggleSide(k as keyof SideVisibility)} onToggleLevel={handleToggleLevel}
             onAlleEin={handleShowAllLayers} onAlleAus={handleHideAllLayers} visibleTypes={visibleTypes} onToggleType={toggleType}
           />
+          {/* Ansichts-Reiter direkt unter dem Band: gleiche Stelle in 2D und 3D */}
+          <AnsichtsReiter nordrichtungGrad={building.nordrichtungGrad} viewMode={viewMode} ansicht2d={ansicht2d} hatModell={!!modelWithManual} onWaehle={(id) => { if (id === '3d') setViewMode('3d'); else { setAnsicht2d(id); setViewMode('2d') } }} />
           {building.umriss && building.umriss.length >= 3 && (huelleBestaetigt ? (
             <div className='flex items-center gap-3 border-b border-black/10 bg-white px-4 py-1.5 text-xs'>
               <span className='text-green-700'>✓ Hülle bestätigt</span>
@@ -1973,40 +1975,6 @@ export default function CADPage() {
               onAlle={() => { setGeruestWahl('auto'); setAutoGenerate(true); setBuilding({ ...building, sides: ['front', 'back', 'left', 'right'] }); setModel(null) }}
               onLeer={() => setGeruestWahl('leer')}
             />
-          )}
-          <MessPanel art={messart} aktiv={measureMode} punkteAnzahl={messPunkteAnzahl} ergebnisse={messErgebnisse}
-            onFlaecheAbschliessen={() => { messErgebnisAnfuegen('flaeche', messPunkteRef.current); messPunkteLeeren() }}
-            onLoeschen={(id) => { if (darfAendern('mess', id, 'std-bemassungen')) setMessErgebnisse((l) => l.filter((x) => x.id !== id)) }} onLeeren={() => { const frei = messErgebnisse.filter((m) => darfAendern('mess', m.id, 'std-bemassungen')); setMessErgebnisse((l) => l.filter((m) => !frei.some((x) => x.id === m.id))) }} />
-          {placementType && placementType !== 'geruestfeld' && model && viewMode === '3d' && (
-            <PlatzierKoordinaten name={placementType === 'stair' ? 'Treppe' : 'Bauteil'} einrasten={anschlussEinrasten} onEinrasten={setAnschlussEinrasten}
-              onSetzen={(p) => handlePlacementClick(placementType, p, '', -1)} onZu={() => setPlacementType(null)} />
-          )}
-          {kontext && modelWithManual && (() => {
-            const c = modelWithManual.components3D.find((x) => x.id === kontext.id)
-            if (!c) return null
-            const id = kontext.id
-            return (
-              <BauteilKontextmenue x={kontext.x} y={kontext.y} titel={c.name} onZu={() => setKontext(null)} aktionen={[
-                ...(teileDerBaugruppe(modelWithManual.components3D, id).length > 1 ? [{ id: 'bg', name: `Ganze Baugruppe wählen (${teileDerBaugruppe(modelWithManual.components3D, id).length})`, onWahl: () => handleBaugruppeWaehlen(id) }] : []),
-                { id: 'dup', name: 'Duplizieren', onWahl: () => handleBauteilDuplizieren(id) },
-                { id: 'r90', name: 'Drehen +90°', onWahl: () => handleBauteilLage(id, c.position as [number, number, number], 90) },
-                { id: 'l90', name: 'Drehen −90°', onWahl: () => handleBauteilLage(id, c.position as [number, number, number], -90) },
-                { id: 'rueck', name: istKopieId(id) ? 'Kopie löschen' : 'Auf berechnet zurücksetzen', aus: !istVonHandVeraendert(ueber, id), onWahl: () => handleBauteilZuruecksetzen(id) },
-                { id: 'weg', name: 'Entfernen', gefahr: true, onWahl: () => handleRemoveComponent(id) },
-              ]} />
-            )
-          })()}
-          {feldPanel && model && viewMode === '3d' && (
-            <GeruestfeldPanel key={gewaehltesFeld?.id ?? 'neu'} model={model} gewaehlt={gewaehltesFeld} klickAktiv={placementType === 'geruestfeld'} meldung={feldMeldung}
-              onKlick={(a) => { setFeldKlick(a); setPlacementType(a ? 'geruestfeld' : null) }} onSetzen={setzeGeruestfeld} onAendern={aendereGeruestfeld} onVerschieben={verschiebeGeruestfeld} onLoeschen={loescheGeruestfeld} onZu={() => { setFeldPanel(false); if (placementType === 'geruestfeld') setPlacementType(null) }} />
-          )}
-          {treppePanel && model && viewMode === '3d' && <TreppePanel model={model} treppe={gewaehlteTreppe} meldung={treppeMeldung} onSetzen={setzeTreppeAufFeld} onLeiter={setzeLeiterAufFeld} onDurchstieg={setzeDurchstiegAufFeld} onSchieben={schiebeTreppe} onZu={() => setTreppePanel(false)} />}
-          {modelWithManual && viewMode === '3d' && (
-            <BauteilZustandHinweis verborgen={verborgenAnzahl} isoliert={zustand.isoliert.length > 0} gesperrt={zustand.gesperrt.length} onAlleZeigen={() => setBauteilZustand((z) => zeigeAlle(z))} onAlleEntsperren={() => setBauteilZustand((z) => ({ ...z, gesperrt: [] }))} />
-          )}
-          {befehlOffen && model && viewMode === '3d' && <BefehlsLeiste plane={planeCadBefehl} fuehreAus={fuehreCadBefehlAus} onZu={() => setBefehlOffen(false)} />}
-          {mehrfach.length > 0 && modelWithManual && viewMode === '3d' && !abbauAktiv && (
-            <MehrfachLeiste zustand={{ gesperrt: mehrfach.filter((i) => istGesperrt(zustand, i)).length, onSperren: (an) => handleSperren(mehrfach, an), onAusblenden: () => handleAusblenden(mehrfach), onIsolieren: () => handleIsolieren(mehrfach) }} model={modelWithManual} ids={mehrfach} einrasten={einrasten} rahmenAktiv={rahmenModus} onRahmen={() => setRahmenModus((v) => !v)} onAbwaehlen={() => { setMehrfach([]); setRahmenModus(false) }} onVerschieben={handleGruppeVerschieben} onKopieren={handleGruppeKopieren} onEntfernen={handleGruppeEntfernen} />
           )}
           <div className='flex flex-wrap gap-2 items-center justify-between px-4 py-1 bg-white/50 border-b border-black/5'>
             {model && viewMode === '3d' && <button type='button' className={`rounded border px-2 py-1 text-[12px] ${befehlOffen ? 'border-[#e8590c] bg-orange-50' : 'border-black/15 bg-white'}`} onClick={() => setBefehlOffen((v) => !v)} data-testid='befehl-knopf'>⌨ Befehl</button>}
@@ -2086,8 +2054,44 @@ export default function CADPage() {
               </span>
             )}
           </div>
-          <AnsichtsReiter nordrichtungGrad={building.nordrichtungGrad} viewMode={viewMode} ansicht2d={ansicht2d} hatModell={!!modelWithManual} onWaehle={(id) => { if (id === '3d') setViewMode('3d'); else { setAnsicht2d(id); setViewMode('2d') } }} />
           <div className='relative h-[65vh] min-h-[320px] md:h-auto md:flex-1 p-2 md:min-h-[316px]'>
+            {/* Werkzeug-Eingaben liegen als Karten über der Zeichenfläche: sie verändern ihre Größe und Lage nicht mehr */}
+            <div data-testid='cad-werkzeugkarten' className='pointer-events-none absolute left-20 right-3 top-3 z-20 flex max-h-[70%] flex-col items-start gap-1.5 overflow-y-auto [&>*]:pointer-events-auto [&>*]:max-w-full [&>*]:rounded-lg [&>*]:border [&>*]:border-black/10 [&>*]:shadow-lg'>
+            <MessPanel art={messart} aktiv={measureMode} punkteAnzahl={messPunkteAnzahl} ergebnisse={messErgebnisse}
+              onFlaecheAbschliessen={() => { messErgebnisAnfuegen('flaeche', messPunkteRef.current); messPunkteLeeren() }}
+              onLoeschen={(id) => { if (darfAendern('mess', id, 'std-bemassungen')) setMessErgebnisse((l) => l.filter((x) => x.id !== id)) }} onLeeren={() => { const frei = messErgebnisse.filter((m) => darfAendern('mess', m.id, 'std-bemassungen')); setMessErgebnisse((l) => l.filter((m) => !frei.some((x) => x.id === m.id))) }} />
+            {placementType && placementType !== 'geruestfeld' && model && viewMode === '3d' && (
+              <PlatzierKoordinaten name={placementType === 'stair' ? 'Treppe' : 'Bauteil'} einrasten={anschlussEinrasten} onEinrasten={setAnschlussEinrasten}
+                onSetzen={(p) => handlePlacementClick(placementType, p, '', -1)} onZu={() => setPlacementType(null)} />
+            )}
+            {kontext && modelWithManual && (() => {
+              const c = modelWithManual.components3D.find((x) => x.id === kontext.id)
+              if (!c) return null
+              const id = kontext.id
+              return (
+                <BauteilKontextmenue x={kontext.x} y={kontext.y} titel={c.name} onZu={() => setKontext(null)} aktionen={[
+                  ...(teileDerBaugruppe(modelWithManual.components3D, id).length > 1 ? [{ id: 'bg', name: `Ganze Baugruppe wählen (${teileDerBaugruppe(modelWithManual.components3D, id).length})`, onWahl: () => handleBaugruppeWaehlen(id) }] : []),
+                  { id: 'dup', name: 'Duplizieren', onWahl: () => handleBauteilDuplizieren(id) },
+                  { id: 'r90', name: 'Drehen +90°', onWahl: () => handleBauteilLage(id, c.position as [number, number, number], 90) },
+                  { id: 'l90', name: 'Drehen −90°', onWahl: () => handleBauteilLage(id, c.position as [number, number, number], -90) },
+                  { id: 'rueck', name: istKopieId(id) ? 'Kopie löschen' : 'Auf berechnet zurücksetzen', aus: !istVonHandVeraendert(ueber, id), onWahl: () => handleBauteilZuruecksetzen(id) },
+                  { id: 'weg', name: 'Entfernen', gefahr: true, onWahl: () => handleRemoveComponent(id) },
+                ]} />
+              )
+            })()}
+            {feldPanel && model && viewMode === '3d' && (
+              <GeruestfeldPanel key={gewaehltesFeld?.id ?? 'neu'} model={model} gewaehlt={gewaehltesFeld} klickAktiv={placementType === 'geruestfeld'} meldung={feldMeldung}
+                onKlick={(a) => { setFeldKlick(a); setPlacementType(a ? 'geruestfeld' : null) }} onSetzen={setzeGeruestfeld} onAendern={aendereGeruestfeld} onVerschieben={verschiebeGeruestfeld} onLoeschen={loescheGeruestfeld} onZu={() => { setFeldPanel(false); if (placementType === 'geruestfeld') setPlacementType(null) }} />
+            )}
+            {treppePanel && model && viewMode === '3d' && <TreppePanel model={model} treppe={gewaehlteTreppe} meldung={treppeMeldung} onSetzen={setzeTreppeAufFeld} onLeiter={setzeLeiterAufFeld} onDurchstieg={setzeDurchstiegAufFeld} onSchieben={schiebeTreppe} onZu={() => setTreppePanel(false)} />}
+            {modelWithManual && viewMode === '3d' && (
+              <BauteilZustandHinweis verborgen={verborgenAnzahl} isoliert={zustand.isoliert.length > 0} gesperrt={zustand.gesperrt.length} onAlleZeigen={() => setBauteilZustand((z) => zeigeAlle(z))} onAlleEntsperren={() => setBauteilZustand((z) => ({ ...z, gesperrt: [] }))} />
+            )}
+            {befehlOffen && model && viewMode === '3d' && <BefehlsLeiste plane={planeCadBefehl} fuehreAus={fuehreCadBefehlAus} onZu={() => setBefehlOffen(false)} />}
+            {mehrfach.length > 0 && modelWithManual && viewMode === '3d' && !abbauAktiv && (
+              <MehrfachLeiste zustand={{ gesperrt: mehrfach.filter((i) => istGesperrt(zustand, i)).length, onSperren: (an) => handleSperren(mehrfach, an), onAusblenden: () => handleAusblenden(mehrfach), onIsolieren: () => handleIsolieren(mehrfach) }} model={modelWithManual} ids={mehrfach} einrasten={einrasten} rahmenAktiv={rahmenModus} onRahmen={() => setRahmenModus((v) => !v)} onAbwaehlen={() => { setMehrfach([]); setRahmenModus(false) }} onVerschieben={handleGruppeVerschieben} onKopieren={handleGruppeKopieren} onEntfernen={handleGruppeEntfernen} />
+            )}
+            </div>
             {building.umriss && building.umriss.length >= 3 && !huelleBestaetigt && viewMode === '3d' && (
               <div className='absolute right-3 top-3 z-30 max-h-[calc(100%-1.5rem)] w-[min(460px,calc(100%-1.5rem))] overflow-auto rounded-2xl shadow-2xl'>
                 <HuellePruefung building={building} onChange={(b) => { setAutoGenerate(true); setBuilding(b) }} onZeichnen={() => zeichnerOeffnenRef.current?.()} onBestaetigen={() => setHuelleBestaetigt(true)} />
