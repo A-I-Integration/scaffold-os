@@ -3323,8 +3323,9 @@ function generateGrundrissUmriss(model: CADModel): Projection2D | null {
   untersteFelderJeStandflaeche(fields).filter((f) => f.kante !== undefined && f.yaw !== undefined).forEach((f) => {
     const ux = Math.cos(f.yaw as number), uz = -Math.sin(f.yaw as number)
     const nx = -uz, nz = ux
-    const hl = f.lengthM / 2, hb = (f.widthM || rahmenB) / 2
-    const ecken: Array<[number, number]> = [[-hl, -hb], [hl, -hb], [hl, hb], [-hl, hb]].map(([a, b]) => [f.positionX + ux * a + nx * b, f.positionZ + uz * a + nz * b])
+    // positionX/Z ist die innere Ständerlinie des Feldes; die Feldbreite liegt von dort nach außen (wie im 3D-Modell)
+    const hl = f.lengthM / 2, fb = f.widthM || rahmenB
+    const ecken: Array<[number, number]> = [[-hl, 0], [hl, 0], [hl, fb], [-hl, fb]].map(([a, b]) => [f.positionX + ux * a + nx * b, f.positionZ + uz * a + nz * b])
     alle.push(...ecken)
     elements.push({ id: `field-${f.id}`, type: 'path', x: 0, y: 0, d: pfad(ecken), fill: 'none', stroke: f.durchgang ? '#ea580c' : '#3b82f6', strokeWidth: 1.5 })
   })
@@ -3390,7 +3391,139 @@ export function formatKote(h: number): string {
  * (SVG-y zeigt nach unten). Gezeichnet werden nur die Felder dieser Seite; bei Hang liegt der Fußpunkt auf dem Gelände der Seite.
  * Höhenkoten stehen links an ±0,00, am Gelände und an jedem Belag, rechts an Traufe und First.
  */
+/** Tiefe des Fußausgleichs (Ausgleichsstiel + Spindelauszug) unter der Unterkante eines Feldes, 0 ohne Ausgleich. */
+function fussTiefeM(t?: { stielM: number; spindelM: number }): number {
+  return t ? t.stielM + t.spindelM : 0
+}
+
+/** Blickrichtung (nach außen zeigende Wandrichtung) und Bildachse je Ansicht, in Grundriss-Koordinaten (x, z). Vorne = +z. */
+const ANSICHT_ACHSEN: Record<'front' | 'back' | 'left' | 'right', { n: [number, number]; e: [number, number] }> = {
+  front: { n: [0, 1], e: [1, 0] },
+  back: { n: [0, -1], e: [-1, 0] },
+  left: { n: [-1, 0], e: [0, 1] },
+  right: { n: [1, 0], e: [0, -1] },
+}
+
+/**
+ * Ansicht, zu der ein Feld eines Umriss-Gebäudes gehört: die Seite, zu der seine Außenrichtung am stärksten zeigt.
+ * Der Seitenname des Feldes sagt bei Umriss-Gebäuden nichts aus (alle Felder heißen dort gleich); maßgeblich ist der Drehwinkel.
+ */
+export function ansichtDesFeldes(f: { yaw?: number }): 'front' | 'back' | 'left' | 'right' | null {
+  if (f.yaw === undefined) return null
+  const nx = Math.sin(f.yaw), nz = Math.cos(f.yaw)
+  let beste: 'front' | 'back' | 'left' | 'right' = 'front', wert = -Infinity
+  for (const k of ['front', 'back', 'left', 'right'] as const) {
+    const w = nx * ANSICHT_ACHSEN[k].n[0] + nz * ANSICHT_ACHSEN[k].n[1]
+    if (w > wert + 1e-9) { wert = w; beste = k }
+  }
+  return beste
+}
+
+/** Zusammenstellung der Bauteile einer Ansicht (Bezeichnung, Artikelnummer, Anzahl) für die Felder mit den übergebenen Kennungen. */
+function teileDerFelder(model: CADModel, ids: Set<string>): Array<{ art: string; name: string; typ: string; n: number }> {
+  const gruppen = new Map<string, { art: string; name: string; typ: string; n: number }>()
+  for (const c of model.components3D ?? []) {
+    if (!c.fieldId || !ids.has(c.fieldId) || c.extern) continue
+    const key = `${c.articleNumber}|${c.name}`
+    const g = gruppen.get(key)
+    if (g) g.n++
+    else gruppen.set(key, { art: c.articleNumber, name: c.name, typ: c.type, n: 1 })
+  }
+  const reihenfolge = ['frame', 'deck', 'railing', 'diagonal', 'stair', 'footplate', 'anchor']
+  return [...gruppen.values()].sort((a, b) => (reihenfolge.indexOf(a.typ) + 100) % 100 - (reihenfolge.indexOf(b.typ) + 100) % 100 || a.name.localeCompare(b.name, 'de'))
+}
+
+/**
+ * Ansicht eines Gebäudes mit Umriss: Blick senkrecht auf die gewählte Seite. Gezeichnet werden die Gebäudesilhouette in dieser
+ * Blickrichtung und alle Felder, deren Außenrichtung zu dieser Seite zeigt – auch an Vor- und Rücksprüngen. Schräg stehende Felder
+ * erscheinen verkürzt. Unter dem untersten Feld jeder Standfläche wird der Fußausgleich bis zum Aufstandspunkt gezeichnet.
+ */
+function generateAnsichtUmriss(model: CADModel, seite: 'front' | 'back' | 'left' | 'right'): Projection2D | null {
+  const { building, fields, levels } = model
+  if (!building.umriss || building.umriss.length < 3) return null
+  const poly = zentriereUmriss(normalisiereUmriss(building.umriss))
+  const { e } = ANSICHT_ACHSEN[seite]
+  const proj = (x: number, z: number) => x * e[0] + z * e[1]
+  const sWand = poly.map((q) => proj(q.x, q.z))
+  const s0 = Math.min(...sWand)
+  const laenge = Math.max(...sWand) - s0
+  const sx = (x: number, z: number) => proj(x, z) - s0
+  const y = (h: number) => -h
+  const margin = 2.5
+  const elements: SVGElement2D[] = []
+  const dimensions: Dimension2D[] = []
+  const seitenFelder = fields.filter((f) => ansichtDesFeldes(f) === seite)
+  const lageDes = (f: ScaffoldField) => levels.find((l) => l.index === f.levelIndex && l.fields.some((x) => x.id === f.id)) ?? levels.find((l) => l.index === f.levelIndex)
+  const hatDach = building.roofForm !== 'kein' && building.roofForm !== 'flachdach'
+  const echteTraufe = building.eavesHeightM > 0 && building.eavesHeightM < building.heightM - 0.3
+  const wandHoehe = hatDach && echteTraufe ? building.eavesHeightM : building.heightM
+  const dachSpitze = hatDach ? building.heightM + (echteTraufe ? 0 : 1.5) : wandHoehe
+
+  // Felder mit Bildlage; Fußausgleich nur am untersten Feld je Standfläche
+  const unterste = new Set(untersteFelderJeStandflaeche(seitenFelder).map((f) => f.id))
+  const gezeichnet: Array<{ f: ScaffoldField; lage: ScaffoldLevel; a: number; b: number }> = []
+  let fussUnten = 0
+  const fuesse: SVGElement2D[] = []
+  for (const f of seitenFelder) {
+    const lage = lageDes(f)
+    if (!lage) continue
+    const ux = Math.cos(f.yaw as number), uz = -Math.sin(f.yaw as number)
+    const halb = (f.lengthM / 2) * (ux * e[0] + uz * e[1]) // mit Vorzeichen: Feldanfang liegt bei mitte - halb
+    const mitte = sx(f.positionX, f.positionZ)
+    gezeichnet.push({ f, lage, a: Math.min(mitte - halb, mitte + halb), b: Math.max(mitte - halb, mitte + halb) })
+    if (f.fuss && unterste.has(f.id)) {
+      const enden: Array<[number, AusgleichTeil | undefined]> = [[mitte - halb, f.fuss.von ?? f.fuss], [mitte + halb, f.fuss.bis ?? f.fuss]]
+      enden.forEach(([s, teil], i) => {
+        const t = fussTiefeM(teil)
+        if (t <= 0.005) return
+        const yFuss = lage.bottomY - t
+        fussUnten = Math.min(fussUnten, yFuss)
+        fuesse.push({ id: `fuss-${f.id}-${i}`, type: 'line', x: s, y: y(lage.bottomY), x2: s, y2: y(yFuss), stroke: '#3b82f6', strokeWidth: 1.5 })
+        fuesse.push({ id: `fussplatte-${f.id}-${i}`, type: 'line', x: s - 0.12, y: y(yFuss), x2: s + 0.12, y2: y(yFuss), stroke: '#3b82f6', strokeWidth: 2 })
+      })
+    }
+  }
+  const obenGeruest = gezeichnet.reduce((m, g) => Math.max(m, g.lage.topY), 0)
+  const untenGeruest = gezeichnet.reduce((m, g) => Math.min(m, g.lage.bottomY), 0)
+  const unten = Math.min(0, untenGeruest, fussUnten)
+  const oben = Math.max(dachSpitze, obenGeruest)
+  const links = Math.min(0, ...gezeichnet.map((g) => g.a)), rechts = Math.max(laenge, ...gezeichnet.map((g) => g.b))
+
+  elements.push({ id: 'building-gelaende', type: 'line', x: links - 1, y: y(0), x2: rechts + 1, y2: y(0), stroke: '#15803d', strokeWidth: 2 })
+  elements.push({ id: 'building-face', type: 'rect', x: 0, y: y(wandHoehe), width: laenge, height: wandHoehe - Math.min(0, untenGeruest), fill: '#f1f5f9', stroke: '#64748b', strokeWidth: 1 })
+  if (hatDach && dachSpitze > wandHoehe + 0.05) elements.push({ id: 'building-roof', type: 'path', x: 0, y: 0, d: `M 0,${y(wandHoehe)} L ${laenge},${y(wandHoehe)} L ${laenge},${y(dachSpitze)} L 0,${y(dachSpitze)} Z`, fill: '#94a3b8', stroke: '#475569', strokeWidth: 1 })
+  for (const g of gezeichnet) elements.push({ id: `field-${g.f.id}`, type: 'rect', x: g.a, y: y(g.lage.topY), width: g.b - g.a, height: g.lage.heightM, fill: 'none', stroke: g.f.durchgang ? '#ea580c' : '#3b82f6', strokeWidth: 1 })
+  elements.push(...fuesse)
+
+  // Höhenkoten links: ±0,00, tiefster Aufstandspunkt, jeder Belag
+  const koten = new Map<number, string>()
+  koten.set(0, formatKote(0))
+  if (fussUnten < -0.05) koten.set(Math.round(fussUnten * 100) / 100, formatKote(fussUnten))
+  for (const g of gezeichnet) { const k = Math.round(g.lage.topY * 100) / 100; if (!koten.has(k)) koten.set(k, formatKote(k)) }
+  for (const [h, t] of koten) {
+    elements.push({ id: `kote-${h}`, type: 'line', x: links - 1.3, y: y(h), x2: links - 0.2, y2: y(h), stroke: '#0f172a', strokeWidth: 1 })
+    elements.push({ id: `kote-text-${h}`, type: 'text', x: links - 2.1, y: y(h) - 0.12, text: t, fill: '#0f172a' })
+  }
+  elements.push({ id: 'kote-traufe', type: 'text', x: rechts + 2.4, y: y(wandHoehe) - 0.12, text: `${hatDach ? 'Traufe' : 'Oberkante'} ${formatKote(wandHoehe)}`, fill: '#0f172a', anker: 'start' })
+  if (hatDach && dachSpitze > wandHoehe + 0.05) elements.push({ id: 'kote-first', type: 'text', x: rechts + 2.4, y: y(dachSpitze) - 0.12, text: `First ${formatKote(dachSpitze)}`, fill: '#0f172a', anker: 'start' })
+  dimensions.push({ id: 'dim-breite', fromX: 0, fromY: y(unten), toX: laenge, toY: y(unten), value: `${laenge.toFixed(2).replace('.', ',')} m`, label: 'Gebäudebreite in dieser Ansicht', offsetY: 1.2 })
+  if (gezeichnet.length) dimensions.push({ id: 'dim-scaffold-height', fromX: rechts + 0.5, fromY: y(Math.min(0, fussUnten)), toX: rechts + 0.5, toY: y(obenGeruest), value: `${(obenGeruest - Math.min(0, fussUnten)).toFixed(2).replace('.', ',')} m`, label: 'Gerüsthöhe ab Aufstandspunkt', offsetX: 0.8 })
+
+  const liste = teileDerFelder(model, new Set(seitenFelder.map((f) => f.id)))
+  const legendeX = rechts + 7.5, zeile = 0.75
+  const legendeHoehe = (liste.length + 2) * zeile
+  if (liste.length) {
+    const nameSeite = { front: 'vorne', back: 'hinten', left: 'links', right: 'rechts' }[seite]
+    elements.push({ id: 'teile-titel', type: 'text', x: legendeX, y: y(oben) + zeile, text: `Teile dieser Ansicht (${nameSeite})`, fill: '#0f172a', anker: 'start' })
+    liste.forEach((g, i) => elements.push({ id: `teile-${i}`, type: 'text', x: legendeX, y: y(oben) + zeile * (i + 2), text: `${i + 1}  ${g.name.replace(/(\d)\.(\d)/g, '$1,$2')} · ${g.art} · ${g.n}×`, fill: '#334155', anker: 'start' }))
+  }
+  const minX = links - margin - 4.2, maxX = liste.length ? legendeX + 17 : rechts + margin + 3.2
+  return { type: 'ansicht', viewBox: { minX, minY: y(oben) - margin, width: maxX - minX, height: Math.max(oben - unten + 1.2, legendeHoehe) + margin * 2 }, elements, dimensions }
+}
+
 export function generateAnsicht(model: CADModel, seite: 'front' | 'back' | 'left' | 'right' = 'front'): Projection2D {
+  const umrissAnsicht = generateAnsichtUmriss(model, seite)
+  if (umrissAnsicht) return umrissAnsicht
   const { building, fields, levels } = model
   const quer = seite === 'left' || seite === 'right'
   const laenge = quer ? (building.widthM || 6) : building.lengthM
@@ -3454,17 +3587,7 @@ export function generateAnsicht(model: CADModel, seite: 'front' | 'back' | 'left
   dimensions.push({ id: 'dim-scaffold-height', fromX: laenge + 0.5, fromY: y(gelaende), toX: laenge + 0.5, toY: y(obenGeruest), value: `${(obenGeruest - gelaende).toFixed(2).replace('.', ',')} m`, label: 'Gerüsthöhe ab Gelände', offsetX: 0.8 })
 
   // Teile dieser Ansicht: Zusammenstellung der Bauteile der Seite (Artikelnummer, Bezeichnung, Anzahl), links ausgerichtet rechts neben der Zeichnung
-  const idsSeite = new Set(seitenFelder.map((f) => f.id))
-  const gruppen = new Map<string, { art: string; name: string; typ: string; n: number }>()
-  for (const c of model.components3D ?? []) {
-    if (!c.fieldId || !idsSeite.has(c.fieldId) || c.extern) continue
-    const key = `${c.articleNumber}|${c.name}`
-    const g = gruppen.get(key)
-    if (g) g.n++
-    else gruppen.set(key, { art: c.articleNumber, name: c.name, typ: c.type, n: 1 })
-  }
-  const reihenfolge = ['frame', 'deck', 'railing', 'diagonal', 'stair', 'footplate', 'anchor']
-  const liste = [...gruppen.values()].sort((a, b) => (reihenfolge.indexOf(a.typ) + 100) % 100 - (reihenfolge.indexOf(b.typ) + 100) % 100 || a.name.localeCompare(b.name, 'de'))
+  const liste = teileDerFelder(model, new Set(seitenFelder.map((f) => f.id)))
   const legendeX = laenge + 7.5, zeile = 0.75
   const legendeHoehe = (liste.length + 2) * zeile
   if (liste.length) {
@@ -3504,19 +3627,22 @@ function generateSchnittUmriss(model: CADModel): Projection2D | null {
   const dimensions: Dimension2D[] = []
   const rahmenB = model.system?.rahmenBreitenM[0] || 0.73
   // Reihen: Standflächen, die x = 0 kreuzen
-  const reihen = new Map<string, { mitte: number; breite: number; lagen: ScaffoldLevel[] }>()
+  const reihen = new Map<string, { mitte: number; breite: number; lagen: ScaffoldLevel[]; unterstes?: { bottomY: number; fuss: number } }>()
   for (const f of fields) {
     if (f.yaw === undefined) continue
     const ux = Math.cos(f.yaw), uz = -Math.sin(f.yaw)
     if (Math.abs(ux) < 0.2) continue // Feld läuft (fast) in Blickrichtung: es würde der Länge nach geschnitten
     const t = -f.positionX / ux
     if (Math.abs(t) > f.lengthM / 2 + 1e-6) continue
-    const mitte = f.positionZ + uz * t
+    // positionX/Z ist die innere Ständerlinie; die Feldbreite liegt von dort nach außen (Außenrichtung: sin yaw, cos yaw)
+    const innen = f.positionZ + uz * t
     const breite = (f.widthM || rahmenB) / Math.abs(ux)
+    const mitte = innen + Math.sign(Math.cos(f.yaw)) * breite / 2
     const k = mitte.toFixed(2)
     const r = reihen.get(k) ?? { mitte, breite, lagen: [] }
     const lage = levels.find((l) => l.index === f.levelIndex && l.fields.some((x) => x.id === f.id)) ?? levels.find((l) => l.index === f.levelIndex)
     if (lage && !r.lagen.some((l) => l.id === lage.id)) r.lagen.push(lage)
+    if (lage && (!r.unterstes || lage.bottomY < r.unterstes.bottomY)) r.unterstes = { bottomY: lage.bottomY, fuss: f.fuss ? Math.max(fussTiefeM(f.fuss), fussTiefeM(f.fuss.von), fussTiefeM(f.fuss.bis)) : 0 }
     reihen.set(k, r)
   }
   const alleLagen = [...reihen.values()].flatMap((r) => r.lagen)
@@ -3524,7 +3650,8 @@ function generateSchnittUmriss(model: CADModel): Projection2D | null {
   const echteTraufe = building.eavesHeightM > 0 && building.eavesHeightM < building.heightM - 0.3
   const wandHoehe = hatDach && echteTraufe ? building.eavesHeightM : building.heightM
   const dachSpitze = hatDach ? building.heightM + (echteTraufe ? 0 : 1.5) : wandHoehe
-  const unten = Math.min(0, ...alleLagen.map((l) => l.bottomY))
+  const fussPunkte = [...reihen.values()].map((r) => (r.unterstes ? r.unterstes.bottomY - r.unterstes.fuss : 0))
+  const unten = Math.min(0, ...alleLagen.map((l) => l.bottomY), ...fussPunkte)
   const oben = Math.max(dachSpitze, ...alleLagen.map((l) => l.topY))
   const links = Math.min(0, ...[...reihen.values()].map((r) => sx(r.mitte) - r.breite / 2))
   const rechts = Math.max(tiefe, ...[...reihen.values()].map((r) => sx(r.mitte) + r.breite / 2))
@@ -3535,6 +3662,14 @@ function generateSchnittUmriss(model: CADModel): Projection2D | null {
   let nr = 0
   for (const r of [...reihen.values()].sort((a, b) => a.mitte - b.mitte)) {
     for (const l of r.lagen) elements.push({ id: `field-schnitt-${nr}-${l.id}`, type: 'rect', x: sx(r.mitte) - r.breite / 2, y: y(l.topY), width: r.breite, height: l.heightM, fill: 'none', stroke: '#3b82f6', strokeWidth: 1.5 })
+    // Fußausgleich: beide Ständer der Reihe von der untersten Lage bis zum Aufstandspunkt, mit Fußplatte
+    if (r.unterstes && r.unterstes.fuss > 0.005) {
+      const yF = r.unterstes.bottomY - r.unterstes.fuss
+      ;[sx(r.mitte) - r.breite / 2, sx(r.mitte) + r.breite / 2].forEach((s, i) => {
+        elements.push({ id: `fuss-schnitt-${nr}-${i}`, type: 'line', x: s, y: y(r.unterstes!.bottomY), x2: s, y2: y(yF), stroke: '#3b82f6', strokeWidth: 1.5 })
+        elements.push({ id: `fussplatte-schnitt-${nr}-${i}`, type: 'line', x: s - 0.12, y: y(yF), x2: s + 0.12, y2: y(yF), stroke: '#3b82f6', strokeWidth: 2 })
+      })
+    }
     nr++
   }
   // Höhenkoten der Beläge links, Gebäudehöhen rechts
