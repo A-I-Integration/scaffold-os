@@ -18,9 +18,10 @@ import { isTube, instanzMatrix } from '@/lib/cad/instanz-matrix'
 import { useMemo, useState, useRef, useEffect, useCallback, memo, createContext, useContext } from 'react'
 import { Canvas, useThree, useFrame, events as erzeugeZeigerEvents, type ThreeEvent } from '@react-three/fiber'
 import { FUSSPLATTE_AUFSTANDSVERSATZ_M, hangDaten, baueHangFlaeche } from '@/lib/cad/hang-geometrie'
-import { OrbitControls, TransformControls, Grid, Text, Sky, AdaptiveDpr, AdaptiveEvents, ContactShadows, Edges, Html, Line } from '@react-three/drei'
+import { OrbitControls, TransformControls, Grid, Text, AdaptiveDpr, AdaptiveEvents, ContactShadows, Edges, Html, Line } from '@react-three/drei'
 import { lazy, Suspense } from 'react'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { buehnenFarben } from '@/lib/cad/buehne'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { nordVektor } from '@/lib/cad/ausrichtung'
@@ -159,6 +160,35 @@ const HuellenZuerstKontext = createContext<boolean>(false)
 const GESPERRT_FARBE = new THREE.Color('#6b7a8c')
 type EchtesGebaeudeDaten = { aussehen: Aussehen; faktor: number; oben: 'x' | 'y' | 'z'; versatzX?: number; versatzZ?: number; drehungGrad?: number; anker?: { wx: number; wz: number; drehungGrad: number } | null; /** Lage des Turms (höchster Abschnitt) in unserem Gebäude: dorthin kommt die Schaftmitte */ ziel?: { x: number; z: number; drehungGrad: number } }
 const EchtesGebaeudeKontext = createContext<EchtesGebaeudeDaten | null>(null)
+
+/**
+ * Hintergrund der Bühne: senkrechter Farbverlauf über die ganze Zeichenfläche (bildschirmfest, dreht nicht mit der Kamera).
+ * Ersetzt Himmel und einfarbigen Hintergrund – das Modell steht frei, nichts lenkt ab.
+ */
+function BuehnenHintergrund({ oben, unten }: { oben: string; unten: string }) {
+  const { scene, invalidate } = useThree()
+  useEffect(() => {
+    const vorher = scene.background
+    let tex: THREE.CanvasTexture | null = null
+    const c = document.createElement('canvas')
+    c.width = 4; c.height = 256
+    const ctx = c.getContext('2d')
+    if (ctx) {
+      const g = ctx.createLinearGradient(0, 0, 0, 256)
+      g.addColorStop(0, oben)
+      g.addColorStop(1, unten)
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, 4, 256)
+      tex = new THREE.CanvasTexture(c)
+      tex.colorSpace = THREE.SRGBColorSpace
+    }
+    // ohne 2D-Zeichenfläche (sehr selten): einfarbig in der unteren Verlaufsfarbe
+    Object.assign(scene, { background: tex ?? new THREE.Color(unten) })
+    invalidate()
+    return () => { Object.assign(scene, { background: vorher }); tex?.dispose() }
+  }, [scene, oben, unten, invalidate])
+  return null
+}
 
 /** Nebel in Himmelsfarbe: der Boden läuft in der Ferne aus. Muss an der Szene hängen (ein <fog> in einer Gruppe wirkt nicht). */
 function HorizontNebel({ an, farbe = HORIZONT_FARBE }: { an: boolean; farbe?: string }) {
@@ -2703,6 +2733,9 @@ function Scene({
   const statik = useContext(FarbModusKontext) === 'statik'
   const weiss = praes || statik // weißer Studio-Hintergrund ohne Himmel, Umgebung und Nebel
   const nacht = !!dunklerHintergrund && !weiss
+  const buehne = buehnenFarben(nacht)
+  // Mit eingeblendeter Umgebung (Nachbarhaus, Bäume) braucht die Szene einen sichtbaren Boden mit Horizont; sonst steht das Modell frei auf der Bühne
+  const mitUmgebung = !!showEnvironment && !bridgeMode && !weiss
   const target: [number, number, number] = [0, model.building.heightM / 2, 0]
   // Schatten-Kamera eng ans Modell anpassen (Standardwerte sind viel zu groß
   // und verschwenden Auflösung).
@@ -2725,7 +2758,8 @@ function Scene({
       <ShadowFreeze modelKey={modelKey} />
       <CameraController viewMode={viewMode} target={target} mitteZ={-((model.building.widthM || 0) / 2 + 0.5)} abstand={Math.max(6, (Math.hypot(model.building.lengthM + 3, (model.building.widthM || 6) + 3, model.totalHeightM + 2) * 1.35) / 1.536)} />
       <LODController target={target} onLevelChange={setLodLevel} />
-      {weiss ? <color attach="background" args={[PRAESENTATION_HINTERGRUND]} /> : nacht ? <color attach="background" args={[NACHT_HINTERGRUND]} /> : <Sky sunPosition={[40, 30, 20]} turbidity={6} rayleigh={2} />}
+      {/* Bühne: Präsentation/Statik weiß; sonst ruhiger Farbverlauf (hell oder dunkel) statt Himmel */}
+      {weiss ? <color attach="background" args={[PRAESENTATION_HINTERGRUND]} /> : <BuehnenHintergrund oben={buehne.oben} unten={buehne.unten} />}
       {/* NEU (Optik-Überarbeitung): sorgt für echte Umgebungsreflexionen auf
           dem verzinkten Stahl – ohne das sieht Metall matt/plastikartig aus,
           egal wie gut die Grundfarbe gewählt ist. background={false}: nur
@@ -2737,8 +2771,8 @@ function Scene({
         position={[25, 35, 18]}
         intensity={1.3}
         castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
         shadow-camera-left={-extent}
         shadow-camera-right={extent}
         shadow-camera-top={extent}
@@ -2746,6 +2780,7 @@ function Scene({
         shadow-camera-near={1}
         shadow-camera-far={150}
         shadow-bias={-0.0005}
+        shadow-normalBias={0.02}
       />
       {/* NEU: sanftes Gegenlicht von der anderen Seite – vermeidet komplett
           schwarze/unlesbare Schattenseiten am Gerüst, wie es bei echten
@@ -2783,12 +2818,12 @@ function Scene({
           grau und hebt sich mit harter Kante vom weißen Hintergrund ab). Sonst: großer Boden, der am Horizont
           über den Nebel in die Himmelsfarbe übergeht statt an einer sichtbaren Kante zu enden. */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} receiveShadow userData={{ ohneRahmen: true }}>
-        <planeGeometry args={[weiss ? 120 : 600, weiss ? 120 : 600]} />
-        {weiss
-          ? <shadowMaterial transparent opacity={0.22} />
-          : <meshStandardMaterial color={nacht ? NACHT_BODEN : showEnvironment && !bridgeMode ? '#a3ae9b' : '#b9c0c8'} roughness={0.95} />}
+        <planeGeometry args={[mitUmgebung ? 600 : 120, mitUmgebung ? 600 : 120]} />
+        {mitUmgebung
+          ? <meshStandardMaterial color={nacht ? NACHT_BODEN : '#a3ae9b'} roughness={0.95} />
+          : <shadowMaterial transparent opacity={weiss ? 0.22 : buehne.schatten} />}
       </mesh>
-      <HorizontNebel an={!weiss} farbe={nacht ? NACHT_HINTERGRUND : HORIZONT_FARBE} />
+      <HorizontNebel an={mitUmgebung} farbe={nacht ? NACHT_HINTERGRUND : HORIZONT_FARBE} />
       {praes && <GrasFlaeche model={model} />}
     </group>
   )
@@ -2910,8 +2945,10 @@ function Scaffold3D({
     [cameraDistance]
   )
 
+  // Bühne (Hintergrundverlauf, Raster): dunkel nur außerhalb von Präsentation und Statik
+  const buehne = buehnenFarben(!!dunklerHintergrund && farbModus !== 'praesentation' && farbModus !== 'statik')
   return (
-    <div className="w-full h-full rounded-xl overflow-hidden border border-black/10 bg-[#dfe7ef] relative">
+    <div className="w-full h-full rounded-xl overflow-hidden border border-black/10 relative" style={{ background: buehne.unten }}>
       <Canvas
         shadows
         onPointerMissed={() => { if (rahmenModus) return; if (selectedComponent || (mehrfachAuswahl && mehrfachAuswahl.size > 0)) onSelectComponent(null) }}
@@ -2985,12 +3022,12 @@ function Scaffold3D({
           position={[0, -0.01, 0]}
           args={[80, 80]}
           cellSize={1}
-          cellThickness={0.5}
-          cellColor="#94a3b8"
+          cellThickness={0.4}
+          cellColor={buehne.rasterZelle}
           sectionSize={5}
-          sectionThickness={1}
-          sectionColor="#64748b"
-          fadeDistance={60}
+          sectionThickness={0.8}
+          sectionColor={buehne.rasterHaupt}
+          fadeDistance={45}
           fadeStrength={1}
           infiniteGrid
         />
