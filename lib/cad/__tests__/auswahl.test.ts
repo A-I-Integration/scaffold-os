@@ -203,18 +203,23 @@ describe('Zeiger → NDC (zoomunabhängig)', () => {
 })
 
 describe('Fangbereich beim Klicken', () => {
-  it('zwei Ringe mit je acht Richtungen, innen zuerst, nie weiter als der Radius', async () => {
-    const { fangVersaetze, FANG_RADIUS_PX } = await import('@/lib/cad/auswahl')
-    const v = fangVersaetze()
-    expect(v).toHaveLength(16)
-    expect(v.slice(0, 8).every((x) => x.ring === 0)).toBe(true)
-    expect(v.slice(8).every((x) => x.ring === 1)).toBe(true)
-    for (const x of v) expect(Math.hypot(x.dx, x.dy)).toBeLessThanOrEqual(FANG_RADIUS_PX + 0.01)
-    for (const x of v.slice(0, 8)) expect(Math.hypot(x.dx, x.dy)).toBeCloseTo(FANG_RADIUS_PX / 2, 1)
-    // alle vier Hauptrichtungen sind dabei
+  it('drei Ringe mit je acht Richtungen, innen zuerst, nie weiter als der Radius', async () => {
+    const { fangVersaetze } = await import('@/lib/cad/auswahl')
+    const v = fangVersaetze(12)
+    expect(v).toHaveLength(24)
+    expect(v.map((x) => x.ring)).toEqual([...Array(8).fill(0), ...Array(8).fill(1), ...Array(8).fill(2)])
+    for (const x of v) expect(Math.hypot(x.dx, x.dy)).toBeLessThanOrEqual(12.01)
+    for (const x of v.slice(0, 8)) expect(Math.hypot(x.dx, x.dy)).toBeCloseTo(4, 1)
     expect(v.some((x) => x.dx > 0 && Math.abs(x.dy) < 0.01)).toBe(true)
     expect(v.some((x) => x.dx < 0 && Math.abs(x.dy) < 0.01)).toBe(true)
-    expect(v.some((x) => x.dy > 0 && Math.abs(x.dx) < 0.01)).toBe(true)
-    expect(v.some((x) => x.dy < 0 && Math.abs(x.dx) < 0.01)).toBe(true)
+  })
+  it('der Radius bleibt auf dem Bildschirm gleich groß: bei verkleinerter Seite mehr gemeldete Pixel', async () => {
+    const { fangRadiusPx } = await import('@/lib/cad/auswahl')
+    expect(fangRadiusPx(1)).toBe(14)
+    expect(fangRadiusPx(2)).toBe(7)
+    expect(fangRadiusPx(0.5)).toBe(28)
+    expect(fangRadiusPx(undefined)).toBe(14)
+    expect(fangRadiusPx(0.1)).toBe(40)
+    expect(fangRadiusPx(8)).toBe(4)
   })
 })

@@ -61,15 +61,24 @@ export function nurSichtbare(treffer: readonly Treffer[], grenze: number): Treff
 /**
  * Fangbereich beim Klicken: Versätze in Bildschirmpixeln rund um den Mauszeiger, von innen nach außen.
  * Dünne Teile (Rohre, Geländer, Treppenwangen) sind im Bild oft nur ein bis zwei Pixel breit; trifft der Strahl unter dem Zeiger nichts,
- * werden diese Punkte der Reihe nach geprüft. Je Ring acht Richtungen, der innere Ring zuerst.
+ * werden diese Punkte der Reihe nach geprüft. Drei Ringe mit je acht Richtungen, der innere Ring zuerst.
  */
-export const FANG_RADIUS_PX = 6
-export function fangVersaetze(radiusPx: number = FANG_RADIUS_PX): { dx: number; dy: number; ring: number }[] {
+/** Fangradius in Gerätepixeln (physische Bildpunkte). */
+export const FANG_RADIUS_GERAETE_PX = 14
+/**
+ * Fangradius in den Pixeln, in denen der Browser die Mausposition meldet. Ist die Seite im Browser verkleinert (z. B. 50 %), ist ein gemeldeter
+ * Pixel auf dem Bildschirm nur halb so groß; der Radius wächst dann entsprechend, damit der Fangbereich auf dem Bildschirm gleich groß bleibt.
+ */
+export function fangRadiusPx(devicePixelRatio: number | undefined): number {
+  const dpr = devicePixelRatio && devicePixelRatio > 0 ? devicePixelRatio : 1
+  return Math.min(40, Math.max(4, FANG_RADIUS_GERAETE_PX / dpr))
+}
+export function fangVersaetze(radiusPx: number): { dx: number; dy: number; ring: number }[] {
   const out: { dx: number; dy: number; ring: number }[] = []
-  const ringe = [radiusPx / 2, radiusPx]
+  const ringe = [radiusPx / 3, (radiusPx * 2) / 3, radiusPx]
   ringe.forEach((r, ring) => {
     for (let i = 0; i < 8; i++) {
-      const w = (i * Math.PI) / 4
+      const w = (i * Math.PI) / 4 + (ring % 2 ? Math.PI / 8 : 0)
       out.push({ dx: Math.round(Math.cos(w) * r * 100) / 100, dy: Math.round(Math.sin(w) * r * 100) / 100, ring })
     }
   })

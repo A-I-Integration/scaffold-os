@@ -13,7 +13,7 @@
 // ============================================================
 
 import { idsImRahmen, istEchterRahmen } from '@/lib/cad/mehrfachauswahl'
-import { baueInstanzIds, loeseInstanz, waehleTreffer, findeDoppelteIds, nurSichtbare, fangVersaetze, type Treffer } from '@/lib/cad/auswahl'
+import { baueInstanzIds, loeseInstanz, waehleTreffer, findeDoppelteIds, nurSichtbare, fangVersaetze, fangRadiusPx, type Treffer } from '@/lib/cad/auswahl'
 import { isTube, instanzMatrix } from '@/lib/cad/instanz-matrix'
 import { useMemo, useState, useRef, useEffect, useCallback, memo, createContext, useContext } from 'react'
 import { Canvas, useThree, useFrame, events as erzeugeZeigerEvents, type ThreeEvent } from '@react-three/fiber'
@@ -756,7 +756,7 @@ const zeigerEventsOhneZoomFehler: NonNullable<React.ComponentProps<typeof Canvas
       const bauteilAbstand = () => state.raycaster.intersectObjects(state.scene.children, true).find((h) => !!h.object.userData?.instanzIds)?.distance
       if (bauteilAbstand() !== undefined) return
       let best: { dx: number; dy: number; ring: number; abstand: number } | null = null
-      for (const v of fangVersaetze()) {
+      for (const v of fangVersaetze(fangRadiusPx(typeof window !== 'undefined' ? window.devicePixelRatio : 1))) {
         if (best && v.ring > best.ring) break
         if (!ziele(event.clientX + v.dx, event.clientY + v.dy)) continue
         const d = bauteilAbstand()
