@@ -3296,6 +3296,20 @@ export interface Dimension2D {
 }
 
 /** Grundriss eines Umriss-Gebäudes: echte Gebäudekontur, Gerüstfelder gedreht entlang jeder Kante, Kantenlängen als Maß. */
+/**
+ * Felder der untersten Lage je Standfläche. Die unterste Lage hat nicht immer den Index 0 (Gelände, Unterbau, höher beginnende Bereiche);
+ * im Plan zählt deshalb je Standfläche (Lage und Richtung im Grundriss) das Feld mit dem kleinsten Lagenindex.
+ */
+export function untersteFelderJeStandflaeche(fields: ScaffoldField[]): ScaffoldField[] {
+  const unten = new Map<string, ScaffoldField>()
+  for (const f of fields) {
+    const k = `${f.side}|${f.kante ?? ''}|${f.positionX.toFixed(2)}|${f.positionZ.toFixed(2)}|${(f.yaw ?? 0).toFixed(3)}`
+    const b = unten.get(k)
+    if (!b || f.levelIndex < b.levelIndex) unten.set(k, f)
+  }
+  return [...unten.values()]
+}
+
 function generateGrundrissUmriss(model: CADModel): Projection2D | null {
   const { building, fields } = model
   if (!building.umriss || building.umriss.length < 3) return null
@@ -3306,7 +3320,7 @@ function generateGrundrissUmriss(model: CADModel): Projection2D | null {
   elements.push({ id: 'building', type: 'path', x: 0, y: 0, d: pfad(poly.map((q) => [q.x, q.z])), fill: '#e2e8f0', stroke: '#475569', strokeWidth: 2 })
   const rahmenB = model.system?.rahmenBreitenM[0] || 0.73
   const alle: Array<[number, number]> = poly.map((q) => [q.x, q.z])
-  fields.filter((f) => f.levelIndex === 0 && f.kante !== undefined && f.yaw !== undefined).forEach((f) => {
+  untersteFelderJeStandflaeche(fields).filter((f) => f.kante !== undefined && f.yaw !== undefined).forEach((f) => {
     const ux = Math.cos(f.yaw as number), uz = -Math.sin(f.yaw as number)
     const nx = -uz, nz = ux
     const hl = f.lengthM / 2, hb = (f.widthM || rahmenB) / 2
@@ -3341,7 +3355,7 @@ export function generateGrundriss(model: CADModel): Projection2D {
   const scaffoldWidth = model.system?.rahmenBreitenM[0] || 0.73
   // Felder im Plan: Gebäude liegt bei x 0..L, y 0..B (vorne unten). Seitenfelder liegen mittig um x = 0 bzw. z = -(B/2 + 0,5).
   const tiefe = building.widthM || 6
-  fields.filter((f) => f.levelIndex === 0).forEach((field) => {
+  untersteFelderJeStandflaeche(fields).forEach((field) => {
     if (field.kante !== undefined) {
       elements.push({ id: `field-${field.id}`, type: 'rect', x: field.positionX - field.lengthM / 2, y: field.positionZ, width: field.lengthM, height: scaffoldWidth, fill: 'none', stroke: '#3b82f6', strokeWidth: 1.5 })
       return
@@ -3467,7 +3481,85 @@ export function generateAnsicht(model: CADModel, seite: 'front' | 'back' | 'left
  * Zeigt Gebäudequerschnitt (schematisch, ohne Wandstärken), das Gerüst an Vorder- und Rückseite mit seinen Lagen
  * und das Gelände beider Seiten – bei Hang liegen die Fußpunkte verschieden hoch. Höhen als negative y-Werte (oben = oben).
  */
+/**
+ * Schnitt A-A für Gebäude mit Umriss: senkrechter Schnitt durch die Gebäudemitte (x = 0 im zentrierten Umriss), Blick entlang der x-Achse.
+ * Gezeichnet werden das Gebäude an der Schnittstelle und jede Gerüstreihe, die die Schnittebene kreuzt, mit allen ihren Lagen.
+ */
+function generateSchnittUmriss(model: CADModel): Projection2D | null {
+  const { building, fields, levels } = model
+  if (!building.umriss || building.umriss.length < 3) return null
+  const poly = zentriereUmriss(normalisiereUmriss(building.umriss))
+  // Gebäude an der Schnittebene x = 0: Schnittpunkte der Umrisskanten
+  const zs: number[] = []
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length]
+    if ((a.x <= 0 && b.x > 0) || (b.x <= 0 && a.x > 0)) zs.push(a.z + ((0 - a.x) / (b.x - a.x)) * (b.z - a.z))
+  })
+  if (zs.length < 2) return null
+  const zMin = Math.min(...zs), zMax = Math.max(...zs)
+  const tiefe = zMax - zMin
+  const sx = (z: number) => z - zMin
+  const y = (h: number) => -h
+  const elements: SVGElement2D[] = []
+  const dimensions: Dimension2D[] = []
+  const rahmenB = model.system?.rahmenBreitenM[0] || 0.73
+  // Reihen: Standflächen, die x = 0 kreuzen
+  const reihen = new Map<string, { mitte: number; breite: number; lagen: ScaffoldLevel[] }>()
+  for (const f of fields) {
+    if (f.yaw === undefined) continue
+    const ux = Math.cos(f.yaw), uz = -Math.sin(f.yaw)
+    if (Math.abs(ux) < 0.2) continue // Feld läuft (fast) in Blickrichtung: es würde der Länge nach geschnitten
+    const t = -f.positionX / ux
+    if (Math.abs(t) > f.lengthM / 2 + 1e-6) continue
+    const mitte = f.positionZ + uz * t
+    const breite = (f.widthM || rahmenB) / Math.abs(ux)
+    const k = mitte.toFixed(2)
+    const r = reihen.get(k) ?? { mitte, breite, lagen: [] }
+    const lage = levels.find((l) => l.index === f.levelIndex && l.fields.some((x) => x.id === f.id)) ?? levels.find((l) => l.index === f.levelIndex)
+    if (lage && !r.lagen.some((l) => l.id === lage.id)) r.lagen.push(lage)
+    reihen.set(k, r)
+  }
+  const alleLagen = [...reihen.values()].flatMap((r) => r.lagen)
+  const hatDach = building.roofForm !== 'kein' && building.roofForm !== 'flachdach'
+  const echteTraufe = building.eavesHeightM > 0 && building.eavesHeightM < building.heightM - 0.3
+  const wandHoehe = hatDach && echteTraufe ? building.eavesHeightM : building.heightM
+  const dachSpitze = hatDach ? building.heightM + (echteTraufe ? 0 : 1.5) : wandHoehe
+  const unten = Math.min(0, ...alleLagen.map((l) => l.bottomY))
+  const oben = Math.max(dachSpitze, ...alleLagen.map((l) => l.topY))
+  const links = Math.min(0, ...[...reihen.values()].map((r) => sx(r.mitte) - r.breite / 2))
+  const rechts = Math.max(tiefe, ...[...reihen.values()].map((r) => sx(r.mitte) + r.breite / 2))
+
+  elements.push({ id: 'building-null', type: 'line', x: links - 2, y: y(0), x2: rechts + 2, y2: y(0), stroke: '#15803d', strokeWidth: 2 })
+  elements.push({ id: 'building-face', type: 'rect', x: 0, y: y(wandHoehe), width: tiefe, height: wandHoehe - Math.min(0, unten), fill: '#f1f5f9', stroke: '#64748b', strokeWidth: 1.5 })
+  if (hatDach) elements.push({ id: 'building-roof', type: 'path', x: 0, y: 0, d: `M 0,${y(wandHoehe)} L ${tiefe / 2},${y(dachSpitze)} L ${tiefe},${y(wandHoehe)} Z`, fill: '#94a3b8', stroke: '#475569', strokeWidth: 1.5 })
+  let nr = 0
+  for (const r of [...reihen.values()].sort((a, b) => a.mitte - b.mitte)) {
+    for (const l of r.lagen) elements.push({ id: `field-schnitt-${nr}-${l.id}`, type: 'rect', x: sx(r.mitte) - r.breite / 2, y: y(l.topY), width: r.breite, height: l.heightM, fill: 'none', stroke: '#3b82f6', strokeWidth: 1.5 })
+    nr++
+  }
+  // Höhenkoten der Beläge links, Gebäudehöhen rechts
+  const kotenX = links - 0.3
+  const gesehen = new Set<number>()
+  const kote = (h: number, text: string) => {
+    const k = Math.round(h * 100) / 100
+    if (gesehen.has(k)) return
+    gesehen.add(k)
+    elements.push({ id: `kote-${k}`, type: 'line', x: kotenX - 1, y: y(k), x2: kotenX, y2: y(k), stroke: '#0f172a', strokeWidth: 1 })
+    elements.push({ id: `kote-text-${k}`, type: 'text', x: kotenX - 1.1, y: y(k) - 0.12, text, fill: '#0f172a', anker: 'end' })
+  }
+  kote(0, formatKote(0))
+  for (const l of alleLagen) kote(l.topY, formatKote(l.topY))
+  elements.push({ id: 'kote-wand', type: 'text', x: rechts + 0.6, y: y(wandHoehe) - 0.12, text: `${hatDach ? 'Traufe' : 'Oberkante'} ${formatKote(wandHoehe)}`, fill: '#0f172a', anker: 'start' })
+  if (hatDach && dachSpitze > wandHoehe + 0.05) elements.push({ id: 'kote-first', type: 'text', x: rechts + 0.6, y: y(dachSpitze) - 0.12, text: `First ${formatKote(dachSpitze)}`, fill: '#0f172a', anker: 'start' })
+  dimensions.push({ id: 'dim-tiefe', fromX: 0, fromY: y(unten), toX: tiefe, toY: y(unten), value: `${tiefe.toFixed(2).replace('.', ',')} m`, label: 'Gebäudetiefe im Schnitt', offsetY: 1.2 })
+  const margin = 2.5
+  const minX = links - 5, maxX = rechts + 6.5
+  return { type: 'ansicht', viewBox: { minX, minY: y(oben) - margin, width: maxX - minX, height: oben - unten + margin * 2 + 1.2 }, elements, dimensions }
+}
+
 export function generateSchnitt(model: CADModel): Projection2D {
+  const umrissSchnitt = generateSchnittUmriss(model)
+  if (umrissSchnitt) return umrissSchnitt
   const { building, fields, levels } = model
   const tiefe = building.widthM || 6
   const y = (h: number) => -h

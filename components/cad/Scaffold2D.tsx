@@ -2,13 +2,13 @@
 
 import Nordpfeil from './Nordpfeil'
 import { ansichtsName } from '@/lib/cad/ausrichtung'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import { CADModel, generateGrundriss, generateAnsicht, generateSchnitt } from '@/lib/calculations/cad-engine'
 import Zeichenschicht from './Zeichenschicht'
 import type { Figur, FigurArt } from '@/lib/cad/zeichnung'
 
 export type ViewType = 'grundriss' | 'ansicht-vorne' | 'ansicht-hinten' | 'ansicht-links' | 'ansicht-seite' | 'schnitt-aa' | 'detail-fusspunkt' | 'detail-anker'
-type ScaleType = '1:25' | '1:50' | '1:100' | '1:200'
+type ScaleType = 'fit' | '1:25' | '1:50' | '1:100' | '1:200'
 
 interface Props {
   model: CADModel
@@ -24,7 +24,7 @@ interface Props {
   zeichnung?: { figuren: Figur[]; werkzeug: FigurArt | null; onNeu: (f: Figur) => void; onWerkzeug: (w: FigurArt | null) => void }
 }
 
-const SCALE_FACTORS: Record<ScaleType, number> = {
+const SCALE_FACTORS: Record<Exclude<ScaleType, 'fit'>, number> = {
   '1:25': 40,
   '1:50': 20,
   '1:100': 10,
@@ -34,13 +34,24 @@ const SCALE_FACTORS: Record<ScaleType, number> = {
 export default function Scaffold2D({ model, zeichnung, projektName, objektadresse, firma, ansicht, ebenen }: Props) {
   const [eigeneAnsicht, setActiveView] = useState<ViewType>('grundriss')
   const activeView: ViewType = ansicht ?? eigeneAnsicht
-  const [scale, setScale] = useState<ScaleType>('1:50')
+  // Standard: Zeichnung in die Arbeitsfläche einpassen (feste Maßstäbe bleiben wählbar)
+  const [scale, setScale] = useState<ScaleType>('fit')
+  const flaecheRef = useRef<HTMLDivElement>(null)
+  const [flaeche, setFlaeche] = useState<{ b: number; h: number }>({ b: 900, h: 560 })
+  useEffect(() => {
+    const el = flaecheRef.current
+    if (!el) return
+    const messen = () => setFlaeche((alt) => (alt.b === el.clientWidth && alt.h === el.clientHeight ? alt : { b: el.clientWidth, h: el.clientHeight }))
+    messen()
+    const ro = new ResizeObserver(messen)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const [showDimensions, setShowDimensions] = useState(true)
   const [showBuilding, setShowBuilding] = useState(true)
   const [showScaffold, setShowScaffold] = useState(true)
   const [showLegend, setShowLegend] = useState(true)
 
-  const scaleFactor = SCALE_FACTORS[scale]
   const nord = model.building.nordrichtungGrad ?? null
   const [pdfFehler, setPdfFehler] = useState<string | null>(null)
   const planPdf = async () => {
@@ -76,6 +87,11 @@ export default function Scaffold2D({ model, zeichnung, projektName, objektadress
   }, [activeView, anzeigeModell])
 
   const { viewBox, elements, dimensions } = projection
+  // Einpassen: größter Faktor, bei dem das Blatt (Zeichnung plus Rand, Kopf und Legende) in die Fläche passt
+  const scaleFactor = scale === 'fit'
+    ? Math.max(6, Math.min(60, Math.floor(Math.min((flaeche.b - 32 - 80) / viewBox.width, (flaeche.h - 32 - 150) / viewBox.height))))
+    : SCALE_FACTORS[scale]
+  const feinerStrich = scale === 'fit' ? scaleFactor >= 15 : scale === '1:50' || scale === '1:25'
   const svgWidth = viewBox.width * scaleFactor
   const svgHeight = viewBox.height * scaleFactor
 
@@ -115,6 +131,7 @@ export default function Scaffold2D({ model, zeichnung, projektName, objektadress
         </div>
         <div className='flex flex-wrap items-center gap-x-3 gap-y-1.5'>
           <select value={scale} onChange={(e) => setScale(e.target.value as ScaleType)} className='text-xs border rounded-lg px-2 py-1'>
+            <option value='fit'>Einpassen</option>
             <option value='1:25'>1:25</option>
             <option value='1:50'>1:50</option>
             <option value='1:100'>1:100</option>
@@ -142,7 +159,7 @@ export default function Scaffold2D({ model, zeichnung, projektName, objektadress
       </div>
 
       {/* Zeichnungsbereich */}
-      <div className='flex-1 overflow-auto p-4 flex justify-center'>
+      <div ref={flaecheRef} className='flex-1 min-h-0 overflow-auto p-4 flex justify-center'>
         <div className='cad-papier bg-white rounded-lg shadow-sm border border-black/5' style={{ width: svgWidth + 80, minHeight: svgHeight + 120 }}>
           {/* Titelblock */}
           <div className='px-4 py-2 border-b border-black/5 flex justify-between items-center'>
@@ -150,7 +167,7 @@ export default function Scaffold2D({ model, zeichnung, projektName, objektadress
               <h3 className='text-sm font-semibold text-[#1d1d1f]'>
                 {activeView === 'grundriss' ? 'Grundriss' : activeView === 'ansicht-vorne' ? (nord == null ? 'Ansicht von vorne' : `${ansichtsName('ansicht-vorne', nord)} (Seite vorne)`) : activeView === 'ansicht-hinten' ? (nord == null ? 'Ansicht von hinten' : `${ansichtsName('ansicht-hinten', nord)} (Seite hinten)`) : activeView === 'ansicht-links' ? (nord == null ? 'Ansicht von links' : `${ansichtsName('ansicht-links', nord)} (Seite links)`) : activeView === 'ansicht-seite' ? (nord == null ? 'Ansicht von rechts' : `${ansichtsName('ansicht-seite', nord)} (Seite rechts)`) : activeView === 'schnitt-aa' ? 'Schnitt A-A' : activeView === 'detail-fusspunkt' ? 'Detail: Fußpunkt' : 'Detail: Fassadenanker'}
               </h3>
-              <p className='text-[10px] text-[#86868b]'>M 1:{scale.split(':')[1]} · SCAFFOLD OS CAD</p>
+              <p className='text-[10px] text-[#86868b]'>{scale === 'fit' ? 'eingepasst' : `M 1:${scale.split(':')[1]}`} · SCAFFOLD OS CAD</p>
             </div>
             <div className='text-right text-[10px] text-[#86868b]'>
               <p>{model.system?.hersteller} {model.system?.systemName}</p>
@@ -215,7 +232,7 @@ export default function Scaffold2D({ model, zeichnung, projektName, objektadress
               if ((!showBuilding || ebenen?.gebaeude === false) && el.id.startsWith('building')) return null
               if ((!showScaffold || ebenen?.geruest === false) && el.id.startsWith('field')) return null
 
-              const strokeW = (el.strokeWidth || 1) * (scale === '1:50' || scale === '1:25' ? 1.5 : scale === '1:100' ? 1 : 0.8)
+              const strokeW = (el.strokeWidth || 1) * (feinerStrich ? 1.5 : scale === '1:100' ? 1 : scale === 'fit' ? 1 : 0.8)
 
               switch (el.type) {
                 case 'rect':
@@ -247,7 +264,7 @@ export default function Scaffold2D({ model, zeichnung, projektName, objektadress
                   // d in Metern: auf den Maßstab skalieren, Strichstärke bleibt in Pixeln
                   return <path key={el.id} d={el.d || ''} transform={`scale(${scaleFactor})`} vectorEffect='non-scaling-stroke' fill={el.fill || 'none'} stroke={el.stroke || '#000'} strokeWidth={strokeW} />
                 case 'text':
-                  return <text key={el.id} x={el.x * scaleFactor} y={el.y * scaleFactor} fontSize={scale === '1:50' || scale === '1:25' ? 14 : 12} fill={el.fill || '#000'} textAnchor={el.anker ?? 'middle'} style={{ fontFamily: 'var(--schrift)' }}>{el.text}</text>
+                  return <text key={el.id} x={el.x * scaleFactor} y={el.y * scaleFactor} fontSize={feinerStrich ? 14 : 12} fill={el.fill || '#000'} textAnchor={el.anker ?? 'middle'} style={{ fontFamily: 'var(--schrift)' }}>{el.text}</text>
                 default:
                   return null
               }
