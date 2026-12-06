@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, unauthorizedResponse, requireOwnEmployeeOrAdmin, forbiddenResponse, serverErrorResponse } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
+import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
 
 // ============================================================
 // SCAFFOLD OS – Lohnabrechnung per E-Mail versenden
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
   if (!(await requireAuth())) return unauthorizedResponse();
   try {
     const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) {
+    if (!apiKey && !(await mailVersandMoeglich())) {
       return NextResponse.json({ success: false, error: 'E-Mail-Versand ist für diese Instanz nicht konfiguriert.' }, { status: 503 });
     }
 
@@ -55,8 +56,7 @@ export async function POST(req: NextRequest) {
     if (!fileRes.ok) throw new Error('Datei konnte nicht geladen werden: ' + (await fileRes.text()));
     const buffer = Buffer.from(await fileRes.arrayBuffer());
 
-    const { Resend } = await import('resend');
-    const resend = new Resend(apiKey);
+    const resend = await mailClient(apiKey);
 
     const { error } = await resend.emails.send({
       from: 'SCAFFOLD OS <onboarding@resend.dev>',

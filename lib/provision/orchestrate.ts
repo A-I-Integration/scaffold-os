@@ -198,7 +198,7 @@ export async function runProvision(tenantId: string): Promise<TenantRow> {
         // Gemeinsam genutzte Integrationen vom Master durchreichen
         // (nur wenn auf der Master-Instanz gesetzt – Werte verlassen
         // die Serverumgebung nie Richtung Chat/Client)
-        ...(['KI_API_KEY', 'ANTHROPIC_API_KEY', 'KI_MODEL', 'KI_VISION_MODEL', 'KI_OCR_MODEL', 'RESEND_API_KEY']
+        ...(['KI_API_KEY', 'ANTHROPIC_API_KEY', 'KI_MODEL', 'KI_VISION_MODEL', 'KI_OCR_MODEL', 'RESEND_API_KEY', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_REDIRECT_BASE']
           .filter((k) => process.env[k])
           .map((k) => ({ key: k, value: process.env[k] as string, secret: true }))),
         // Gebuchtes Paket durchreichen → die Kunden-Instanz erzwingt

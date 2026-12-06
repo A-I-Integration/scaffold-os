@@ -31,7 +31,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     // Alle zugänglichen Postfächer: eigenes + gemeinsame (z.B. info@)
     const kontenRes = await fetch(`${url}/rest/v1/email_accounts?or=(employee_id.eq.${user.id},employee_id.is.null)&select=*`, { headers });
     if (!kontenRes.ok) throw new Error(await kontenRes.text());
-    const konten = await kontenRes.json();
+    const konten = (await kontenRes.json()).filter((k: any) => k.provider !== 'microsoft' && k.encrypted_password); // Microsoft-Postfächer dienen nur dem Versand
     if (konten.length === 0) return NextResponse.json({ success: false, error: 'Kein E-Mail-Konto verbunden.', code: 'KEIN_KONTO' }, { status: 400 });
 
     const fehlerJeKonto: string[] = [];
