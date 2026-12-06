@@ -57,3 +57,21 @@ export function waehleTreffer(treffer: readonly Treffer[], opt: { aktuell?: stri
 export function nurSichtbare(treffer: readonly Treffer[], grenze: number): Treffer[] {
   return treffer.filter((t) => t.abstand < grenze)
 }
+
+/**
+ * Fangbereich beim Klicken: Versätze in Bildschirmpixeln rund um den Mauszeiger, von innen nach außen.
+ * Dünne Teile (Rohre, Geländer, Treppenwangen) sind im Bild oft nur ein bis zwei Pixel breit; trifft der Strahl unter dem Zeiger nichts,
+ * werden diese Punkte der Reihe nach geprüft. Je Ring acht Richtungen, der innere Ring zuerst.
+ */
+export const FANG_RADIUS_PX = 6
+export function fangVersaetze(radiusPx: number = FANG_RADIUS_PX): { dx: number; dy: number; ring: number }[] {
+  const out: { dx: number; dy: number; ring: number }[] = []
+  const ringe = [radiusPx / 2, radiusPx]
+  ringe.forEach((r, ring) => {
+    for (let i = 0; i < 8; i++) {
+      const w = (i * Math.PI) / 4
+      out.push({ dx: Math.round(Math.cos(w) * r * 100) / 100, dy: Math.round(Math.sin(w) * r * 100) / 100, ring })
+    }
+  })
+  return out
+}

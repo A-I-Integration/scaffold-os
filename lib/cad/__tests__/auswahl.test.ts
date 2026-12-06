@@ -201,3 +201,20 @@ describe('Zeiger → NDC (zoomunabhängig)', () => {
     expect(n.y).toBeCloseTo(0.106, 2)
   })
 })
+
+describe('Fangbereich beim Klicken', () => {
+  it('zwei Ringe mit je acht Richtungen, innen zuerst, nie weiter als der Radius', async () => {
+    const { fangVersaetze, FANG_RADIUS_PX } = await import('@/lib/cad/auswahl')
+    const v = fangVersaetze()
+    expect(v).toHaveLength(16)
+    expect(v.slice(0, 8).every((x) => x.ring === 0)).toBe(true)
+    expect(v.slice(8).every((x) => x.ring === 1)).toBe(true)
+    for (const x of v) expect(Math.hypot(x.dx, x.dy)).toBeLessThanOrEqual(FANG_RADIUS_PX + 0.01)
+    for (const x of v.slice(0, 8)) expect(Math.hypot(x.dx, x.dy)).toBeCloseTo(FANG_RADIUS_PX / 2, 1)
+    // alle vier Hauptrichtungen sind dabei
+    expect(v.some((x) => x.dx > 0 && Math.abs(x.dy) < 0.01)).toBe(true)
+    expect(v.some((x) => x.dx < 0 && Math.abs(x.dy) < 0.01)).toBe(true)
+    expect(v.some((x) => x.dy > 0 && Math.abs(x.dx) < 0.01)).toBe(true)
+    expect(v.some((x) => x.dy < 0 && Math.abs(x.dx) < 0.01)).toBe(true)
+  })
+})
