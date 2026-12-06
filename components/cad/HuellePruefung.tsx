@@ -46,7 +46,7 @@ export default function HuellePruefung({ building, onChange, onZeichnen, onBesta
       {fehler.length > 0 ? (
         <p className='mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800'>Der Umriss ist nicht brauchbar: {fehler.join(' ')}</p>
       ) : (
-        <div className='mt-3 grid gap-4 sm:grid-cols-[320px_1fr]'>
+        <div className='mt-3 grid grid-cols-[minmax(0,150px)_minmax(0,1fr)] gap-3'>
           <svg viewBox={`0 0 ${B} ${H}`} className='w-full rounded-xl bg-[#f5f5f7]' role='img' aria-label='Draufsicht des Umrisses'>
             <polygon points={umriss.map((p) => `${px(p.x)},${pz(p.z)}`).join(' ')} fill='#e8590c22' stroke='#e8590c' strokeWidth={2} />
             {kanten.map((k) => (
