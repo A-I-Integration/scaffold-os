@@ -48,9 +48,9 @@ export default function KundeEmails({ customerId, kundenEmail }: { customerId: s
     if (!antwortText.trim()) return
     setAntwortSenden(true)
     try {
-      const res = await fetch(`/api/kunden/${customerId}/emails/reply`, {
+      const res = await fetch(`/api/kunden/${customerId}/mail`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ an: kundenEmail, betreff: `Re: ${email.betreff}`, text: antwortText }),
+        body: JSON.stringify({ to: kundenEmail, subject: (/^re:/i.test(email.betreff || '') ? email.betreff : `Re: ${email.betreff || ''}`).slice(0, 200), text: antwortText }),
       })
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
