@@ -713,30 +713,25 @@ function getMaterial(type: string, color: THREE.Color, matt = false, vertexFarbe
  */
 /**
  * Mausposition → Normalized Device Coordinates.
- * Bei per CSS `zoom` skalierten Vorfahren (hier `.os-shell { zoom: 1.15 }`) liefert getBoundingClientRect() Breite und Höhe um den
- * Zoomfaktor zu groß, während die Bildschirmposition (clientX/Y, left/top) stimmt und die Zeichenfläche selbst offsetWidth × offsetHeight
- * groß ist (im Browser gemessen: Rahmen 852×795, offsetWidth/Height 741×691, Verhältnis 1,15). r3f rechnet mit offsetX / size.width und
- * zielte dadurch rechts unten neben den Mauszeiger; eine Rechnung über rect.width zielt links oben daneben.
- * Richtig ist: Abstand von der linken oberen Ecke des Rahmens geteilt durch die Layoutgröße der Zeichenfläche.
- * Ohne Zoom sind Rahmen- und Layoutgröße gleich, dann ändert sich nichts.
+ * Maßgeblich ist allein der Rahmen der Zeichenfläche (getBoundingClientRect): Er liegt im selben Koordinatensystem wie clientX/clientY
+ * und ist genau die Fläche, auf die das Bild gezeichnet wird, auch wenn ein Vorfahre per CSS `zoom` skaliert ist
+ * (hier `.os-shell { zoom: 1.15 }`). Die Layoutgröße (offsetWidth) ist unter Zoom um den Faktor kleiner und darf hier nicht verwendet werden:
+ * im Browser gemessen lag der Treffer damit bei 1/1,15 der Bildposition, also links oberhalb des Bauteils unter dem Mauszeiger.
  */
 export function zeigerZuNdc(
   clientX: number, clientY: number,
   rect: { left: number; top: number; width: number; height: number },
-  layout?: { width: number; height: number },
 ) {
-  const breite = layout && layout.width > 0 ? layout.width : rect.width
-  const hoehe = layout && layout.height > 0 ? layout.height : rect.height
-  if (!breite || !hoehe) return null
+  if (!rect.width || !rect.height) return null
   return {
-    x: ((clientX - rect.left) / breite) * 2 - 1,
-    y: -((clientY - rect.top) / hoehe) * 2 + 1,
+    x: ((clientX - rect.left) / rect.width) * 2 - 1,
+    y: -((clientY - rect.top) / rect.height) * 2 + 1,
   }
 }
 
 /** NDC für ein Zeichenflächen-Element (Canvas) aus Bildschirmkoordinaten. */
 export function zeigerZuNdcImCanvas(clientX: number, clientY: number, el: HTMLElement) {
-  return zeigerZuNdc(clientX, clientY, el.getBoundingClientRect(), { width: el.offsetWidth, height: el.offsetHeight })
+  return zeigerZuNdc(clientX, clientY, el.getBoundingClientRect())
 }
 
 const zeigerEventsOhneZoomFehler: NonNullable<React.ComponentProps<typeof Canvas>['events']> = (store) => {
@@ -2408,21 +2403,24 @@ function RahmenAuswahl({ model, visibleTypes, onRahmen }: { model: CADModel; vis
     el.style.cursor = 'crosshair'
     let start: { x: number; y: number } | null = null
     const lokal = (e: PointerEvent) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
+    // Bildschirmpixel → Layoutpixel des (ggf. per CSS-Zoom skalierten) Elternelements, damit der gezeichnete Rahmen unter dem Mauszeiger liegt
+    const zoom = () => { const r = el.getBoundingClientRect(); return el.offsetWidth > 0 && r.width > 0 ? r.width / el.offsetWidth : 1 }
     const down = (e: PointerEvent) => { if (e.button !== 0) return; start = lokal(e); el.setPointerCapture?.(e.pointerId) }
     const move = (e: PointerEvent) => {
       if (!start) return
       const p = lokal(e)
       box.style.display = 'block'
-      box.style.left = `${Math.min(start.x, p.x)}px`; box.style.top = `${Math.min(start.y, p.y)}px`
-      box.style.width = `${Math.abs(start.x - p.x)}px`; box.style.height = `${Math.abs(start.y - p.y)}px`
+      const z = zoom()
+      box.style.left = `${Math.min(start.x, p.x) / z}px`; box.style.top = `${Math.min(start.y, p.y) / z}px`
+      box.style.width = `${Math.abs(start.x - p.x) / z}px`; box.style.height = `${Math.abs(start.y - p.y) / z}px`
     }
     const up = (e: PointerEvent) => {
       if (!start) return
       const a = start, b = lokal(e)
       start = null; box.style.display = 'none'
       if (!istEchterRahmen(a, b)) return
-      // Layoutgröße statt Rahmengröße: unter CSS-Zoom ist getBoundingClientRect() zu groß (siehe zeigerZuNdc), die Maus liegt in echten Pixeln
-      const breite = el.offsetWidth || el.getBoundingClientRect().width, hoehe = el.offsetHeight || el.getBoundingClientRect().height
+      // Rahmengröße in Bildschirmpixeln: dasselbe Koordinatensystem wie die Mauspunkte a und b (siehe zeigerZuNdc)
+      const rr = el.getBoundingClientRect(); const breite = rr.width, hoehe = rr.height
       const v = new THREE.Vector3()
       const punkte: { id: string; x: number; y: number }[] = []
       for (const comp of refModel.current.components3D) {
@@ -2887,6 +2885,9 @@ function Scaffold3D({
         camera={cameraConfig}
         frameloop="demand"
         events={zeigerEventsOhneZoomFehler}
+        // Größe der Zeichenfläche aus der Layoutgröße des Rahmens (offsetWidth), nicht aus getBoundingClientRect: unter CSS-Zoom wäre die
+        // Fläche sonst um den Zoomfaktor größer als ihr Rahmen, das Bild rechts und unten abgeschnitten und das Modell nicht mittig.
+        resize={{ offsetSize: true }}
         dpr={[1, 2]}
         gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true }}
         onCreated={({ gl }) => { onCanvasReady?.(gl.domElement) }}
