@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { generateCADModel, generateGrundriss, generateSchnitt, generateAnsicht, ansichtDesFeldes, untersteFelderJeStandflaeche, type BuildingParams } from '../cad-engine'
+import { generateCADModel, generateGrundriss, generateSchnitt, generateAnsicht, ansichtDesFeldes, zeichneKoten, gelaendeLinieAusPunkten, untersteFelderJeStandflaeche, type SVGElement2D, type BuildingParams } from '../cad-engine'
 
 const umriss = [{ x: 0, z: 0 }, { x: 13.78, z: 0 }, { x: 13.78, z: 8.68 }, { x: 9.42, z: 8.68 }, { x: 9.42, z: 10.18 }, { x: 3.11, z: 10.18 }, { x: 3.11, z: 8.84 }, { x: 0, z: 8.84 }]
 const basis: BuildingParams = {
@@ -119,6 +119,53 @@ describe('Pläne für Gebäude mit Umriss', () => {
     it('Rechteck-Gebäude ohne Umriss: Ansichten wie bisher nach Seite', () => {
       const r = generateCADModel({ ...basis, umriss: undefined, lengthM: 12, widthM: 9 }, 'layher-allround')
       for (const sd of seiten) expect(felderIn(sd, r).length).toBe(r.fields.filter((f) => f.side === sd).length)
+    })
+  })
+
+  describe('Gelände und Koten', () => {
+    it('ebenes Gelände: Geländelinie liegt auf ±0,00, keine zusätzliche Bezugslinie', () => {
+      const a = generateAnsicht(m, 'front')
+      const g = a.elements.find((e) => e.id === 'building-gelaende')!
+      const hoehen = (g.d as string).replace('M ', '').split(' L ').map((q) => -parseFloat(q.split(',')[1]))
+      hoehen.forEach((h) => expect(Math.abs(h)).toBeLessThan(0.051))
+      expect(a.elements.some((e) => e.id === 'building-null')).toBe(false)
+    })
+
+    it('Hang: Geländelinie läuft durch die Aufstandspunkte, kein Fuß endet unter dem Gelände', () => {
+      // Fußausgleich wächst entlang x: Gelände fällt von links nach rechts
+      const hang = { ...m, fields: m.fields.map((f) => { const t = Math.round((0.2 + (f.positionX + 8) * 0.1) * 100) / 100; return { ...f, fuss: { stielM: 0, spindelM: t, spindel80: false } } }) }
+      const a = generateAnsicht(hang, 'front')
+      const g = a.elements.find((e) => e.id === 'building-gelaende')!
+      const pkt = (g.d as string).replace('M ', '').split(' L ').map((q) => q.split(',').map(parseFloat) as [number, number])
+      const yBei = (x: number) => { for (let i = 1; i < pkt.length; i++) if (x <= pkt[i][0] + 1e-9) { const [x0, y0] = pkt[i - 1], [x1, y1] = pkt[i]; return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0) } return pkt[pkt.length - 1][1] }
+      const platten = a.elements.filter((e) => e.id.startsWith('fussplatte-'))
+      expect(platten.length).toBeGreaterThan(2)
+      platten.forEach((e) => expect(e.y).toBeLessThanOrEqual(yBei((e.x + (e.x2 as number)) / 2) + 0.011)) // y nach unten positiv: Platte nie unter der Linie
+      expect(a.elements.some((e) => e.id === 'building-null')).toBe(true)
+      const s = generateSchnitt(hang)
+      const gl = s.elements.find((e) => e.id === 'building-gelaende-links')!, gr = s.elements.find((e) => e.id === 'building-gelaende-rechts')!
+      expect(gl.y).toBeGreaterThan(0)
+      expect(gr.y).toBeGreaterThan(0)
+      for (const e of s.elements.filter((x) => x.id.startsWith('fussplatte-schnitt'))) expect(e.y).toBeLessThanOrEqual(Math.max(gl.y, gr.y) + 0.001)
+    })
+
+    it('Geländelinie: je Bildlage zählt der vorderste Aufstandspunkt', () => {
+      const l = gelaendeLinieAusPunkten([{ s: 2, h: -1, vorn: 0 }, { s: 2, h: -0.2, vorn: 3 }, { s: 5, h: -0.5, vorn: 3 }], 0, 8)
+      expect(l).toEqual([[0, -0.2], [2, -0.2], [5, -0.5], [8, -0.5]])
+      expect(gelaendeLinieAusPunkten([], 0, 8)).toEqual([[0, 0], [8, 0]])
+    })
+
+    it('Koten: dicht beieinander liegende Höhen stehen in zwei Spalten', () => {
+      const el: SVGElement2D[] = []
+      const zwei = zeichneKoten(el, new Map([[0, '±0,00'], [0.3, '+0,30'], [2.92, '+2,92'], [3.2, '+3,20'], [3.5, '+3,50']]), -0.2)
+      expect(zwei).toBe(true)
+      const x = (h: number) => el.find((e) => e.id === `kote-text-${h}`)!.x
+      expect(x(0.3)).toBeLessThan(x(0) - 2)
+      expect(x(2.92)).toBe(x(0))
+      expect(x(3.2)).toBeLessThan(x(2.92) - 2)
+      expect(x(3.5)).toBe(x(0)) // nach einer versetzten Kote wieder die erste Spalte
+      const el2: SVGElement2D[] = []
+      expect(zeichneKoten(el2, new Map([[0, 'a'], [2, 'b'], [4, 'c']]), -0.2)).toBe(false)
     })
   })
 })

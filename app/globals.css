@@ -386,6 +386,9 @@ body {
 .cad-dunkel .cad-papier .text-\[\#1d1d1f\] { color: #1d1d1f !important; }
 .cad-dunkel .cad-papier .text-\[\#86868b\] { color: #86868b !important; }
 .cad-dunkel .cad-papier [class*="border-"] { border-color: rgba(0,0,0,.08); }
+/* Legende gehört zum weißen Blatt: heller Streifen, dunkle Schrift auch im dunklen CAD */
+.cad-dunkel .cad-papier .cad-legende { background-color: #fafafa !important; }
+.cad-dunkel .cad-papier .cad-legende h4, .cad-dunkel .cad-papier .cad-legende span { color: #424245 !important; }
 
 /* Dock-Tabellen: eigene Farben statt globaler Tabellenfläche */
 .cad-dock table th, .cad-dock table tr, .cad-dock table td { background: transparent !important; color: inherit !important; }
