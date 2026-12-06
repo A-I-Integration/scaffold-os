@@ -11,10 +11,17 @@ export interface BuehnenFarben {
   rasterHaupt: string
   /** Deckkraft des Schattens auf dem unsichtbaren Boden */
   schatten: number
+  /** Hanggelände: ruhiger Ton nah an der Bühne, damit Gebäude und Gerüst im Vordergrund stehen */
+  gelaende: string
+  /** Grundgrenze aus dem Plan: schmale, zurückhaltende Linie */
+  grundgrenze: string
 }
 
-export const BUEHNE_HELL: BuehnenFarben = { oben: '#f6f8fb', unten: '#dde4ec', rasterZelle: '#d3dbe5', rasterHaupt: '#bcc7d4', schatten: 0.2 }
-export const BUEHNE_DUNKEL: BuehnenFarben = { oben: '#0b1220', unten: '#1c2942', rasterZelle: '#263349', rasterHaupt: '#34435e', schatten: 0.45 }
+/** Halbe Breite der Grundgrenze-Linie am Boden in m (vorher 0,09 = 18 cm breit und orange) */
+export const GRUNDGRENZE_HALBE_BREITE_M = 0.035
+
+export const BUEHNE_HELL: BuehnenFarben = { oben: '#f6f8fb', unten: '#dde4ec', rasterZelle: '#d3dbe5', rasterHaupt: '#bcc7d4', schatten: 0.3, gelaende: '#c6cdc3', grundgrenze: '#7b8798' }
+export const BUEHNE_DUNKEL: BuehnenFarben = { oben: '#0b1220', unten: '#1c2942', rasterZelle: '#263349', rasterHaupt: '#34435e', schatten: 0.5, gelaende: '#34425a', grundgrenze: '#8fa0b8' }
 
 export function buehnenFarben(dunkel: boolean): BuehnenFarben {
   return dunkel ? BUEHNE_DUNKEL : BUEHNE_HELL

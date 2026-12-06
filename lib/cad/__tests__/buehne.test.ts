@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BUEHNE_HELL, BUEHNE_DUNKEL, buehnenFarben, helligkeit } from '../buehne'
+import { BUEHNE_HELL, BUEHNE_DUNKEL, GRUNDGRENZE_HALBE_BREITE_M, buehnenFarben, helligkeit } from '../buehne'
 
 const kontrast = (a: string, b: string) => { const [h, d] = [helligkeit(a), helligkeit(b)].sort((x, y) => y - x); return (h + 0.05) / (d + 0.05) }
 
@@ -29,5 +29,25 @@ describe('3D-Bühne', () => {
     expect(t).toContain('<BuehnenHintergrund')
     expect(t).not.toContain('<Sky ')
     expect(t).toContain('buehne.rasterZelle')
+  })
+
+  it('Gelände tritt zurück: näher am Hintergrund als die Gebäudewand', () => {
+    const wand = '#e6dfd3'
+    for (const b of [BUEHNE_HELL, BUEHNE_DUNKEL]) {
+      expect(kontrast(b.gelaende, b.unten)).toBeLessThan(1.6)
+      expect(kontrast(b.gelaende, b.unten)).toBeGreaterThan(1.05) // aber noch als Fläche erkennbar
+    }
+    expect(kontrast(BUEHNE_DUNKEL.gelaende, BUEHNE_DUNKEL.unten)).toBeLessThan(kontrast(wand, BUEHNE_DUNKEL.unten))
+  })
+
+  it('Grundgrenze: schmal und grau statt breit und orange, aber lesbar', () => {
+    expect(GRUNDGRENZE_HALBE_BREITE_M).toBeLessThan(0.05)
+    for (const b of [BUEHNE_HELL, BUEHNE_DUNKEL]) expect(kontrast(b.grundgrenze, b.gelaende)).toBeGreaterThan(2)
+    const t = readFileSync(join(process.cwd(), 'components/cad/Scaffold3D.tsx'), 'utf8')
+    const stelle = t.slice(t.indexOf('function Grundgrenze3D'), t.indexOf('function Grundgrenze3D') + 1800)
+    expect(stelle).not.toContain('#e8590c')
+    expect(stelle).toContain('buehne.grundgrenze')
+    const hang = t.slice(t.indexOf('function Hanggelaende'), t.indexOf('function Hanggelaende') + 700)
+    expect(hang).toContain('buehne.gelaende')
   })
 })
