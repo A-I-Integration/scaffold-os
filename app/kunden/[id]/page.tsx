@@ -538,7 +538,7 @@ export default function KundenDetailPage() {
         // NEU (Phase 38): paid_amount konsistent mit dem Status halten –
         // "als bezahlt markieren" heißt jetzt auch: voll bezahlt (für
         // Teilzahlungen gibt es die eigene "Zahlung erfassen"-Funktion.
-        body: JSON.stringify({ id: inv.id, status: neuerStatus, paid_amount: neuerStatus === 'bezahlt' ? Number(inv.gross_amount) : 0 }),
+        body: JSON.stringify({ id: inv.id, status: neuerStatus, ...(neuerStatus === 'bezahlt' || neuerStatus === 'offen' ? { paid_amount: neuerStatus === 'bezahlt' ? Number(inv.gross_amount) : 0 } : {}) }),
       })
       const json = await res.json()
       if (!json.success) throw new Error(json.error)

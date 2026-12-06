@@ -241,7 +241,7 @@ export default function RechnungAktePage() {
   const bezahltUmschalten = () => lauf(async () => {
     if (!inv) return
     const neu = inv.status === 'bezahlt' ? 'offen' : 'bezahlt'
-    const r = await fetch('/api/invoices', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: inv.id, status: neu, paid_amount: neu === 'bezahlt' ? Number(inv.gross_amount) : 0 }) })
+    const r = await fetch('/api/invoices', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: inv.id, status: neu, ...(neu === 'bezahlt' || neu === 'offen' ? { paid_amount: neu === 'bezahlt' ? Number(inv.gross_amount) : 0 } : {}) }) })
     const j = await r.json()
     if (!j.success) throw new Error(j.error)
     await lade()

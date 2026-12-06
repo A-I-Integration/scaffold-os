@@ -554,7 +554,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         // NEU (Phase 38): paid_amount konsistent mit dem Status halten.
-        body: JSON.stringify({ id: inv.id, status, paid_amount: status === 'bezahlt' ? Number(inv.gross_amount) : 0 }),
+        body: JSON.stringify({ id: inv.id, status, ...(status === 'bezahlt' || status === 'offen' ? { paid_amount: status === 'bezahlt' ? Number(inv.gross_amount) : 0 } : {}) }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
