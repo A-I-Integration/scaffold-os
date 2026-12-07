@@ -378,7 +378,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
         let zuLaden: File[] = [d]
         if (schwaerzbar(d)) {
           const geschwaerzt = await schwaerzen(d)
-          if (!geschwaerzt) { setAnalyseHinweis('Abgebrochen: Es wurde nichts hochgeladen. Pläne gehen nur nach dem Schwärzen der Personendaten an die KI.'); return }
+          if (!geschwaerzt) { setAnalyseLaeuft(false); setAnalyseHinweis('Abgebrochen: Es wurde nichts hochgeladen. Pläne gehen nur nach dem Schwärzen der Personendaten an die KI.'); return }
           zuLaden = geschwaerzt
         }
         for (const f of zuLaden) hochgeladenListe.push(await uploadVertragsdokument(f, 'cad-uploads', 'plaene'))

@@ -59,4 +59,51 @@ describe('findeSchwaerzBereiche', () => {
     expect(offen(/^Bauherr$|^Grundeigentümer$/).length).toBe(2)
   })
   it('ohne Plankopf nichts', () => { expect(findeSchwaerzBereiche(ZEICHNUNG, 3370).bereiche).toEqual([]) })
+
+  describe('Anschriften außerhalb des Plankopfs (z. B. Nachbarn im Lageplan)', () => {
+    const t = (s: string, x: number, y: number) => ({ s, x, y, h: 6, w: s.length * 3.3 })
+    // erfundene Namen und Anschriften
+    const lageplan = [
+      t('EZ 290', 300, 100), t('Erika Mustermann', 300, 110), t('Beispielweg 6', 300, 120), t('A 4048 Musterdorf', 300, 130),
+      t('Max Beispiel (1/1)', 520, 210), t('Hauptstraße 311a', 520, 220), t('4040 Musterstadt', 520, 230),
+      // keine Anschrift: Katastralgemeinde ohne Straßenzeile, Maße, Koten
+      t('1199/7', 800, 400), t('45619 Musterdorf 322', 800, 410), t('8,84', 900, 500), t('+6,94', 900, 520), t('Garage 22,39 m²', 950, 540),
+    ]
+
+    it('Ort, Straße und die Namenszeilen darüber werden zusammen geschwärzt', () => {
+      const r = findeSchwaerzBereiche(lageplan, 3000)
+      const anschriften = r.bereiche.filter((b) => b.grund.startsWith('Anschrift'))
+      expect(anschriften.length).toBe(2)
+      for (const [name, x, y] of [['Erika Mustermann', 300, 110], ['Beispielweg 6', 300, 120], ['A 4048 Musterdorf', 300, 130], ['Max Beispiel (1/1)', 520, 210], ['Hauptstraße 311a', 520, 220], ['4040 Musterstadt', 520, 230]] as const) {
+        expect(istGeschwaerzt(x + 5, y - 2, r.bereiche), name).toBe(true)
+      }
+    })
+
+    it('Maße, Koten, Raumflächen und die Katastralgemeinde bleiben lesbar', () => {
+      const r = findeSchwaerzBereiche(lageplan, 3000)
+      for (const [x, y] of [[805, 408], [905, 498], [905, 518], [955, 538]] as const) expect(istGeschwaerzt(x, y, r.bereiche)).toBe(false)
+    })
+
+    it('gedrehte und mittig gesetzte Anschriften werden ebenfalls erkannt', () => {
+      // um 90° gedreht (Schreibrichtung nach unten): die „nächste Zeile“ liegt links davon
+      const g = (s: string, x: number, y: number) => ({ s, x, y, h: 6, w: s.length * 3.3, x2: x, y2: y + s.length * 3.3 })
+      const gedreht = [g('Erika Mustermann', 420, 100), g('Beispielweg 6', 410, 100), g('A 4048 Musterdorf', 400, 100)]
+      const r1 = findeSchwaerzBereiche(gedreht, 3000)
+      expect(r1.bereiche.filter((b) => b.grund.startsWith('Anschrift')).length).toBe(1)
+      expect(istGeschwaerzt(420, 120, r1.bereiche)).toBe(true)
+      // mittig gesetzt: Zeilenanfänge verschieden, Mitten gleich
+      const m = (s: string, mitte: number, y: number) => ({ s, x: mitte - (s.length * 3.3) / 2, y, h: 6, w: s.length * 3.3 })
+      const mittig = [m('Dr. Erika Mustermann-Beispiel', 700, 300), m('Beispielweg 6', 700, 310), m('4048 Musterdorf', 700, 320)]
+      const r2 = findeSchwaerzBereiche(mittig, 3000)
+      expect(r2.bereiche.filter((b) => b.grund.startsWith('Anschrift')).length).toBe(1)
+      expect(istGeschwaerzt(700, 298, r2.bereiche)).toBe(true)
+    })
+
+    it('ein Name aus einer Anschrift wird auch an anderer Stelle geschwärzt', () => {
+      const r = findeSchwaerzBereiche([...lageplan, t('Zufahrt Mustermann', 1500, 900), t('Zufahrt Nord', 1500, 920)], 3000)
+      expect(r.namen).toContain('Mustermann')
+      expect(istGeschwaerzt(1505, 898, r.bereiche)).toBe(true)
+      expect(istGeschwaerzt(1505, 918, r.bereiche)).toBe(false)
+    })
+  })
 })
