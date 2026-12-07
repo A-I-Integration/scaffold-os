@@ -2468,6 +2468,31 @@ export function generateCADModel(
   return { ...preliminaryModel, components3D }
 }
 
+/** Größter Abstand der ersten Ankerlage über der Aufstandsfläche in m (Vorgabe für den Unterbau am Hang) */
+export const ERSTE_ANKERLAGE_MAX_M = 4.0
+
+/**
+ * Felder, an denen die unterste Ankerlage mehr als `grenzeM` über der Aufstandsfläche des tiefsten Fußes liegt.
+ * Aufstandsfläche = Unterkante der untersten Lage des Feldes minus Fußausgleich (Zusatzrahmen + Stiel + Spindel).
+ * Ohne Anker im Modell: null (dafür gibt es eigene Hinweise).
+ */
+export function ersteAnkerlageZuHoch(fields: ScaffoldField[], levels: ScaffoldLevel[], anchors: Array<{ positionY: number }>, grenzeM = ERSTE_ANKERLAGE_MAX_M): { felder: number; maxM: number; ankerY: number; feldId: string } | null {
+  if (!anchors.length) return null
+  const ankerY = Math.min(...anchors.map((a) => a.positionY))
+  const lageVon = new Map<string, ScaffoldLevel>()
+  levels.forEach((l) => l.fields.forEach((f) => lageVon.set(f.id, l)))
+  let felder = 0, maxM = 0, feldId = ''
+  for (const f of untersteFelderJeStandflaeche(fields)) {
+    const l = lageVon.get(f.id) ?? levels.find((x) => x.index === f.levelIndex)
+    if (!l) continue
+    const fu = f.fuss
+    const tief = fu ? Math.max(fu.von || fu.bis ? 0 : ausgleichHoeheM(fu), ausgleichHoeheM(fu.von), ausgleichHoeheM(fu.bis), ausgleichHoeheM(fu.vonAussen), ausgleichHoeheM(fu.bisAussen)) : 0
+    const abstand = ankerY - (l.bottomY - tief)
+    if (abstand > grenzeM + 1e-6) { felder++; if (abstand > maxM) { maxM = abstand; feldId = f.id } }
+  }
+  return felder ? { felder, maxM, ankerY, feldId } : null
+}
+
 /** Größter Auszug der verstärkten Fußspindel 80 in m; darüber steht ein Fuß nicht mehr auf dem Gelände */
 export const SPINDEL_80_WEG_M = 0.55
 
@@ -2892,7 +2917,7 @@ function generiereUmrissModell(
     const achsen = fields.flatMap((f) => [f.fuss?.von, f.fuss?.bis].filter((t) => (t?.rahmenM ?? 0) > 0).map(() => f))
     if (achsen.length) {
       const namen = [...new Map(achsen.map((f) => [f.id, f])).values()].slice(0, 6).map((f) => `Kante ${(f.kante ?? 0) + 1} Feld ${f.index + 1}`).join(', ')
-      warnings.push({ type: 'warning', code: 'HANG_ZUSATZRAHMEN', fieldId: achsen[0].id, message: `Steiles Gelände: An ${achsen.length} Ständerachse(n) reicht Ausgleichsstiel plus Fußspindel nicht bis zum Boden. Dort steht ein zusätzlicher Stellrahmen unter der untersten Lage, der Rest ist mit Stiel und Spindel ausgeglichen (${namen}). Aussteifung nach Herstellervorgabe ausführen: Horizontalstrebe in Längsrichtung unmittelbar über den Fußspindeln, Stellrahmen in Querrichtung mit Querdiagonale oder Rohr und Kupplung. Das weicht von der Regelausführung ab – statischer Einzelnachweis erforderlich; Anzahl und Lage von Fußriegeln, Diagonalen und Ankern legt der Nachweis fest.` })
+      warnings.push({ type: 'warning', code: 'HANG_ZUSATZRAHMEN', fieldId: achsen[0].id, message: `Steiles Gelände: An ${achsen.length} Ständerachse(n) reicht Ausgleichsstiel plus Fußspindel nicht bis zum Boden. Dort steht ein zusätzlicher Stellrahmen unter der untersten Lage, der Rest ist mit Stiel und Spindel ausgeglichen (${namen}). Auflagen für den Unterbau: (1) Längsrichtung: Horizontalstrebe unmittelbar über den Fußspindeln; Geländerholme oder Rohre mit Kupplungen an der Außenseite des unterbauten Rahmens; den unterbauten Bereich in das Diagonalsystem einbinden, sonst Gerüstrohr mit Drehkupplungen diagonal bis unmittelbar über die Fußspindel. (2) Querrichtung: Ständerfuß mit Gerüstrohr und Normalkupplungen oder Querdiagonale an das Gerüst oder einen festen Punkt anschließen, wenn auf Höhe des Unterbaus keine Belagebene eingehängt ist. (3) Fußspindeln nicht schief belasten: Hartholzkeile unterlegen oder schwenkbare Fußspindeln (bis 10° Neigung) mit Aussteifung in Längs- und Querrichtung direkt über den Spindeln. Diese Teile sind nicht in der Stückliste. Abweichung von der Regelausführung: statischer Einzelnachweis erforderlich; Anzahl und Lage von Fußriegeln, Diagonalen und Ankern legt der Nachweis fest. Vorgaben vor dem Einsatz mit der Aufbau- und Verwendungsanleitung des Herstellers abgleichen.` })
     }
   }
   // Prüfung wie beim Rechteck-Gebäude (HANG_FUSS_SCHWEBT), hier je Ständer (innen/außen, Feldanfang/-ende): Bei stark fallendem Gelände
@@ -3011,6 +3036,11 @@ function generiereUmrissModell(
     }
   }
 
+  // Erste Ankerlage am Hang: Durch den Fußausgleich wächst die ungestützte Höhe der talseitigen Ständer
+  if (hangU) {
+    const hoch = ersteAnkerlageZuHoch(fields, levels, anchors)
+    if (hoch) warnings.push({ type: 'warning', code: 'HANG_ERSTE_ANKERLAGE', fieldId: hoch.feldId, message: `Erste Ankerlage zu hoch über dem Gelände: An ${hoch.felder} Feld(ern) liegt die unterste Verankerung mehr als ${ERSTE_ANKERLAGE_MAX_M.toFixed(2).replace('.', ',')} m über der Aufstandsfläche (größter Abstand ${hoch.maxM.toFixed(2).replace('.', ',')} m, unterste Ankerlage ${hoch.ankerY >= 0 ? '+' : '−'}${Math.abs(hoch.ankerY).toFixed(2).replace('.', ',')}). Dort ist eine zusätzliche Verankerung auf Höhe des Unterbaus nötig (Druck-/Zuganker am Gebäude oder an einer festen Abstützung). Grenzwert vor dem Einsatz mit der Aufbau- und Verwendungsanleitung des Herstellers abgleichen.` })
+  }
   // Am Hang kann die unterste Lage leer sein (Abtreppung): Kennzahlen nach der am stärksten besetzten Lage
   const jeLage = new Map<number, ScaffoldField[]>()
   fields.forEach((f) => jeLage.set(f.levelIndex, [...(jeLage.get(f.levelIndex) ?? []), f]))
