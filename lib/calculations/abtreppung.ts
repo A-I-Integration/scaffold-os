@@ -28,7 +28,44 @@ export interface FeldAbtreppung {
 
 const r2 = (x: number) => Math.round(x * 100) / 100
 
-export interface AusgleichTeil { stielM: number; spindelM: number; spindel80: boolean }
+export interface AusgleichTeil {
+  stielM: number
+  spindelM: number
+  spindel80: boolean
+  /** Höhe zusätzlicher Stellrahmen unter diesem Ständer in m (Vielfaches der Rasterhöhe), wenn Ausgleichsstiel plus Fußspindel die Lücke nicht schließen */
+  rahmenM?: number
+}
+
+/** Größter Auszug der verstärkten Fußspindel 80 in m */
+export const SPINDEL_80_MAX_M = 0.55
+
+/** Gesamthöhe des Fußausgleichs unter der Rahmenunterkante: Zusatzrahmen + Ausgleichsstiel + Spindelauszug */
+export function ausgleichHoeheM(t?: { stielM: number; spindelM: number; rahmenM?: number } | null): number {
+  return t ? (t.rahmenM ?? 0) + t.stielM + t.spindelM : 0
+}
+
+/**
+ * Fußausgleich einer Ständerachse (innerer und äußerer Ständer stehen im selben Stellrahmen): Reichen Ausgleichsstiel plus Fußspindel
+ * an einem der beiden Ständer nicht, bekommt die Achse zusätzliche Stellrahmen nach unten (je Rasterhöhe) und nur der Rest wird mit
+ * Stiel und Spindel ausgeglichen. Ein Zusatzrahmen ist nur möglich, wenn BEIDE Ständer mindestens eine Rasterhöhe über dem Gelände
+ * enden – sonst stünde der Rahmen an einer Seite im Boden; dann bleibt es beim einfachen Ausgleich (die Prüfung meldet den Fuß).
+ * Null, wenn das System keine Ausgleichsdaten hat.
+ */
+export function ausgleichAchse(lueckeInnenM: number, lueckeAussenM: number, system: GeruestSystem, maxRahmen = 3): { innen: AusgleichTeil; aussen: AusgleichTeil } | null {
+  const gi = Math.max(0, lueckeInnenM), ga = Math.max(0, lueckeAussenM)
+  const i0 = ausgleichTeile(gi, system), a0 = ausgleichTeile(ga, system)
+  if (!i0 || !a0) return null
+  const passt = (t: AusgleichTeil) => t.spindelM <= SPINDEL_80_MAX_M + 1e-6
+  if (passt(i0) && passt(a0)) return { innen: i0, aussen: a0 }
+  const raster = system.rasterHoeheM
+  for (let n = 1; n <= maxRahmen; n++) {
+    const ri = gi - n * raster, ra = ga - n * raster
+    if (ri < -1e-6 || ra < -1e-6) break
+    const ti = ausgleichTeile(Math.max(0, ri), system), ta = ausgleichTeile(Math.max(0, ra), system)
+    if (ti && ta && passt(ti) && passt(ta)) return { innen: { ...ti, rahmenM: r2(n * raster) }, aussen: { ...ta, rahmenM: r2(n * raster) } }
+  }
+  return { innen: i0, aussen: a0 }
+}
 
 /**
  * Für eine einzelne Fußlücke `ausgleichM` (0 .. < Rasterhöhe) den größten Standard-Ausgleichsstiel plus Fußspindel wählen.

@@ -63,6 +63,24 @@ describe('Detailzeichnungen', () => {
     expect(texte(p).some((t) => t.includes('Kante') || t.includes('Seite'))).toBe(true)
   })
 
+  it('Fußpunkt mit Zusatzrahmen: Rahmen, Stiel und Spindel ergeben zusammen die Lücke; Maß und Text nennen den Zusatzrahmen', () => {
+    const zr: CADModel = { ...m, fields: m.fields.map((f, i) => ({ ...f, fuss: i === 2
+      ? { stielM: 0.5, spindelM: 0.38, spindel80: false, rahmenM: 2, von: { stielM: 0.5, spindelM: 0.38, spindel80: false, rahmenM: 2 }, vonAussen: { stielM: 1, spindelM: 0, spindel80: false, rahmenM: 2 } }
+      : { stielM: 0.5, spindelM: 0.2, spindel80: false } })) }
+    const p = generateDetailFusspunkt(zr)
+    svg(p, '/tmp/detail-fuss-zr.svg')
+    expect(mass(p, 'dim-innen-rahmen')!.value).toBe('2,00 m')
+    expect(mass(p, 'dim-innen-stiel')!.value).toBe('0,50 m')
+    expect(mass(p, 'dim-innen-spindel')!.value).toBe('0,38 m')
+    const platte = p.elements.find((e) => e.id === 'detail-fuss-innen-platte')!
+    expect(platte.y + (platte.height || 0)).toBeCloseTo(2.88, 6)
+    const rahmen = p.elements.find((e) => e.id === 'detail-fuss-innen-zusatzrahmen')!
+    expect(rahmen.y).toBeCloseTo(0, 6) // beginnt an der Unterkante der untersten Lage
+    expect(rahmen.height).toBeCloseTo(2, 6)
+    expect(texte(p).some((t) => t.includes('Zusatzrahmen 2,00 m') && t.includes('Einzelnachweis'))).toBe(true)
+    expect(texte(p).some((t) => t.includes('überschreitet'))).toBe(false)
+  })
+
   it('Fußpunkt: Auszug über dem zulässigen Wert wird rot gemeldet', () => {
     const zuWeit: CADModel = { ...m, fields: m.fields.map((f) => ({ ...f, fuss: { stielM: 0, spindelM: SPINDEL_AUSZUG_MAX_M.s60 + 0.1, spindel80: false } })) }
     const p = generateDetailFusspunkt(zuWeit)

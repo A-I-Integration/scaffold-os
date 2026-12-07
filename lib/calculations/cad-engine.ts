@@ -5,7 +5,7 @@
 // ============================================================
 
 import { GeruestSystem, findeSystem } from './geruest-systeme'
-import { ausgleichTeile, type AusgleichTeil } from './abtreppung'
+import { ausgleichTeile, ausgleichAchse, ausgleichHoeheM, type AusgleichTeil } from './abtreppung'
 import { Terrain, type GelaendeProfil } from './gelaende'
 import { MaterialItem } from '@/types/scaffold'
 import { modellHash } from './modell-stand'
@@ -382,7 +382,7 @@ export interface ScaffoldField {
   id: string
   /** Nur am Hang: unterstes Feld einer Spalte steht auf dem Gelände – Ausgleichsstiel und Fußspindel dieses Feldes (je Rahmenstiel) */
   /** Fußausgleich am untersten Belag dieses Feldes (Feldmitte). `von`/`bis`: Ausgleich der beiden Ständer am Feldanfang/-ende (in Richtung der Seite wie die Geländelinie), da das Gelände unter dem Feld abfällt. */
-  fuss?: { stielM: number; spindelM: number; spindel80: boolean; von?: AusgleichTeil; bis?: AusgleichTeil; /** äußere Ständerreihe, wenn dort anderes Gelände liegt als innen */ vonAussen?: AusgleichTeil; bisAussen?: AusgleichTeil }
+  fuss?: { stielM: number; spindelM: number; spindel80: boolean; rahmenM?: number; von?: AusgleichTeil; bis?: AusgleichTeil; /** äußere Ständerreihe, wenn dort anderes Gelände liegt als innen */ vonAussen?: AusgleichTeil; bisAussen?: AusgleichTeil }
   index: number
   lengthM: number
   widthM: number
@@ -1012,15 +1012,20 @@ export function generateScaffoldComponents(model: CADModel): ScaffoldComponent3D
         const spNameP = fp.spindel80 ? 'Fußspindel 80 (Auszug bis 0,55 m)' : 'Fußspindel 60 (Auszug bis 0,41 m)'
         const agArtP = `AG-${String(Math.round(fp.stielM * 100)).padStart(3, '0')}`
         const agNameP = `Ausgleichsstiel ${fp.stielM.toFixed(2).replace('.', ',')} m`
-        const yStielUnten = yBottom - fp.stielM
+        // Zusatzrahmen unter der Achse (tiefes Gelände): ein Stellrahmen je Achse (am inneren Ständer geführt, trägt innen und außen);
+        // Stiel und Spindel beginnen erst darunter
+        const rahmenM = fp.rahmenM ?? 0
+        const yAb = yBottom - rahmenM
+        if (rahmenM > 0 && !tag.endsWith('-aussen')) components.push({ id: `zusatzrahmen-${field.id}-${tag}`, type: 'frame', articleNumber: getFrameArticle(lengthM), name: `Rahmen ${lengthM}m`, position: [positionX + dx, yBottom - rahmenM / 2, positionZ], rotation: [0, 0, 0], scale: [0.073, rahmenM, 0.04], rahmenBreiteM: widthM, color: colorFrame, fieldId: field.id, levelId: level.id })
+        const yStielUnten = yAb - fp.stielM
         // Stiel und Spindel-Auszug werden als ein durchgehender Pfosten bis zur Fußplatte gezeichnet (Stückliste: beide Teile getrennt)
         const pfostenH = fp.stielM + fp.spindelM
-        if (fp.stielM > 0) components.push({ id: `ausgleich-${field.id}-${tag}`, type: 'ausgleich', articleNumber: agArtP, name: agNameP, position: [positionX + dx, yBottom - pfostenH / 2, positionZ + dz], rotation: [0, 0, 0], scale: [0.05, pfostenH, 0.05], color: colorFoot, fieldId: field.id, levelId: level.id })
-        if (fp.stielM <= 0 && fp.spindelM > 0.01) components.push({ id: `spindelschaft-${field.id}-${tag}`, type: 'ausgleich', articleNumber: spArtP, name: spNameP, extern: true, position: [positionX + dx, yBottom - fp.spindelM / 2, positionZ + dz], rotation: [0, 0, 0], scale: [0.04, fp.spindelM, 0.04], color: colorFoot, fieldId: field.id, levelId: level.id }) // nur Darstellung, nicht in der Stückliste
+        if (fp.stielM > 0) components.push({ id: `ausgleich-${field.id}-${tag}`, type: 'ausgleich', articleNumber: agArtP, name: agNameP, position: [positionX + dx, yAb - pfostenH / 2, positionZ + dz], rotation: [0, 0, 0], scale: [0.05, pfostenH, 0.05], color: colorFoot, fieldId: field.id, levelId: level.id })
+        if (fp.stielM <= 0 && fp.spindelM > 0.01) components.push({ id: `spindelschaft-${field.id}-${tag}`, type: 'ausgleich', articleNumber: spArtP, name: spNameP, extern: true, position: [positionX + dx, yAb - fp.spindelM / 2, positionZ + dz], rotation: [0, 0, 0], scale: [0.04, fp.spindelM, 0.04], color: colorFoot, fieldId: field.id, levelId: level.id }) // nur Darstellung, nicht in der Stückliste
         components.push({ id: `spindel-${field.id}-${tag}`, type: 'footplate', articleNumber: spArtP, name: spNameP, position: [positionX + dx, yStielUnten - fp.spindelM - 0.02, positionZ + dz], rotation: [0, 0, 0], scale: [0.15, 0.04, 0.15], color: colorFoot, fieldId: field.id, levelId: level.id })
       })
       // Tiefe Lücke bis zum Gelände: der Stiel-Abschnitt braucht wie eine Lage Riegel (innen/außen) und ab 1 m Höhe eine Diagonale
-      const gapM = Math.max(fu.stielM + fu.spindelM, fu.von ? fu.von.stielM + fu.von.spindelM : 0, fu.bis ? fu.bis.stielM + fu.bis.spindelM : 0)
+      const gapM = Math.max(fu.von || fu.bis ? 0 : ausgleichHoeheM(fu), ausgleichHoeheM(fu.von), ausgleichHoeheM(fu.bis), ausgleichHoeheM(fu.vonAussen), ausgleichHoeheM(fu.bisAussen))
       if (gapM >= 0.5 && !field.durchgang) {
         const yR = yBottom - gapM + 0.5
         ;[0, widthM - 0.075].forEach((dz, k) => components.push({ id: `ausgleich-riegel-${field.id}-${k}`, type: 'frame', articleNumber: 'QR-001', name: 'Querriegel', position: [positionX, yR, positionZ + dz], rotation: [0, 0, 0], scale: [lengthM, 0.04, 0.04], color: colorFrame, fieldId: field.id, levelId: level.id }))
@@ -1252,7 +1257,7 @@ export function generateScaffoldComponents(model: CADModel): ScaffoldComponent3D
     const zS = treppeIm ? az + fa.widthM / 2 - 0.02 : az + fa.widthM - 0.045 + TREPPEN_ABSTAND_M + W / 2 // Mitte der Treppe: im Feld in der Feldmitte, sonst vor der Belag-Außenkante
     const lv = (j: number) => lage(fa.side, treppeUnten + j)!
     // Am Hang steht der Gerüstfuß unter der untersten Lage (Ausgleichsstiel + Spindel): die Treppe beginnt auf dem Gelände, nicht auf dem Belag
-    const tiefe = (t?: { stielM: number; spindelM: number }) => (t ? t.stielM + t.spindelM : 0)
+    const tiefe = (t?: { stielM: number; spindelM: number; rahmenM?: number }) => ausgleichHoeheM(t)
     const fussUnter = (f: ScaffoldField) => (f.fuss ? Math.max(tiefe(f.fuss), tiefe(f.fuss.von), tiefe(f.fuss.bis)) : 0)
     // Die Treppe ist ein starres Teil mit waagerechten Podesten: Sie steht am bergseitigen (höheren) Ende auf dem Gelände.
     // Die Pfosten am tieferen Ende werden bis zu ihrem Geländepunkt verlängert (Ausgleich), damit nichts im Boden steckt oder schwebt.
@@ -2852,8 +2857,10 @@ function generiereUmrissModell(
             const te = ausgleichTeile(ld.bottomY - gM, ausgleichSys!)
             if (!te) { luecken.n++; luecken.maxM = Math.max(luecken.maxM, ld.bottomY - fussHoch) } // keine belegten Ausgleichsdaten: Fuß steht frei über dem Gelände
             if (te) {
-              const f2 = (g: number) => ausgleichTeile(Math.max(0, ld.bottomY - g), ausgleichSys!) ?? undefined
-              fussTU = { ...te, von: f2(gA), bis: f2(gB), vonAussen: f2(gAo), bisAussen: f2(gBo) }
+              // je Ständerachse (Feldanfang, Feldende): innerer und äußerer Ständer gemeinsam – bei zu großer Lücke Zusatzrahmen nach unten
+              const achseVon = ausgleichAchse(ld.bottomY - gA, ld.bottomY - gAo, ausgleichSys!)
+              const achseBis = ausgleichAchse(ld.bottomY - gB, ld.bottomY - gBo, ausgleichSys!)
+              fussTU = { ...te, von: achseVon?.innen, bis: achseBis?.innen, vonAussen: achseVon?.aussen, bisAussen: achseBis?.aussen }
               abtreppFuesseU.push({ ausgleichM: Math.round((ld.bottomY - gM) * 100) / 100, ...te })
             }
           }
@@ -2880,6 +2887,14 @@ function generiereUmrissModell(
     levels.push({ id: `level-umriss-${ld.index}`, index: ld.index, heightM: levelCalc.levelHeightM, bottomY: ld.bottomY, topY: ld.topY, fields: lageFelder })
   })
   if (hangU && system && ausgleichAnnahme && abtreppFuesseU.length > 0) warnings.push({ type: 'warning', code: 'HANG_AUSGLEICH_ANNAHME', message: `Hang: Für ${system.hersteller} ${system.systemName} liegen keine belegten Daten zum Höhenausgleich vor. Der Fuß ist mit üblichen Rahmengerüst-Werten gerechnet (Fußspindel bis 0,40 m, Ausgleichsstiele 0,5 / 1,0 / 1,5 m) – das ist eine Annahme, keine Herstellerangabe. Vor dem Einsatz mit dem Hersteller prüfen.` })
+  // Zusatzrahmen unter einzelnen Achsen: Hinweis mit den Herstellervorgaben zur Aussteifung und zum Einzelnachweis
+  if (hangU) {
+    const achsen = fields.flatMap((f) => [f.fuss?.von, f.fuss?.bis].filter((t) => (t?.rahmenM ?? 0) > 0).map(() => f))
+    if (achsen.length) {
+      const namen = [...new Map(achsen.map((f) => [f.id, f])).values()].slice(0, 6).map((f) => `Kante ${(f.kante ?? 0) + 1} Feld ${f.index + 1}`).join(', ')
+      warnings.push({ type: 'warning', code: 'HANG_ZUSATZRAHMEN', fieldId: achsen[0].id, message: `Steiles Gelände: An ${achsen.length} Ständerachse(n) reicht Ausgleichsstiel plus Fußspindel nicht bis zum Boden. Dort steht ein zusätzlicher Stellrahmen unter der untersten Lage, der Rest ist mit Stiel und Spindel ausgeglichen (${namen}). Aussteifung nach Herstellervorgabe ausführen: Horizontalstrebe in Längsrichtung unmittelbar über den Fußspindeln, Stellrahmen in Querrichtung mit Querdiagonale oder Rohr und Kupplung. Das weicht von der Regelausführung ab – statischer Einzelnachweis erforderlich; Anzahl und Lage von Fußriegeln, Diagonalen und Ankern legt der Nachweis fest.` })
+    }
+  }
   // Prüfung wie beim Rechteck-Gebäude (HANG_FUSS_SCHWEBT), hier je Ständer (innen/außen, Feldanfang/-ende): Bei stark fallendem Gelände
   // unter EINEM Feld richtet sich die unterste Lage nach dem höchsten Punkt – am tiefen Ende reicht Ausgleichsstiel plus Fußspindel dann nicht.
   if (hangU) {
@@ -3426,8 +3441,8 @@ export function formatKote(h: number): string {
  * Höhenkoten stehen links an ±0,00, am Gelände und an jedem Belag, rechts an Traufe und First.
  */
 /** Tiefe des Fußausgleichs (Ausgleichsstiel + Spindelauszug) unter der Unterkante eines Feldes, 0 ohne Ausgleich. */
-function fussTiefeM(t?: { stielM: number; spindelM: number }): number {
-  return t ? t.stielM + t.spindelM : 0
+function fussTiefeM(t?: { stielM: number; spindelM: number; rahmenM?: number }): number {
+  return ausgleichHoeheM(t)
 }
 
 /**
