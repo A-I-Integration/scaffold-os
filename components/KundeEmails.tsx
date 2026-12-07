@@ -73,7 +73,7 @@ export default function KundeEmails({ customerId, kundenEmail }: { customerId: s
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           {fehler}
           {fehler.includes('Kein E-Mail-Konto') && (
-            <> Unter <a href="/meine-email" className="underline font-medium">Meine E-Mail</a> verbinden.</>
+            <> Unter <a href="/meine-email" className="underline font-medium">E-Mail</a> verbinden.</>
           )}
         </p>
         <button onClick={laden_fn} className="text-xs text-[#e8590c] font-medium hover:underline">Erneut versuchen</button>

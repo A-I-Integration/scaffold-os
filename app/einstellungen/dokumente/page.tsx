@@ -107,7 +107,7 @@ export default function DokumenteMaker() {
   const firmaFehlt = !firma.company_name || !firma.street || !firma.city
   return (
     <main className="mx-auto max-w-6xl p-4">
-      <h1 className="mb-1 text-2xl font-semibold">Dokumenten-Maker</h1>
+      <h1 className="mb-1 text-2xl font-semibold">Dokumente</h1>
       <p className="mb-4 text-sm text-slate-600">Briefpapier für Rechnung und Angebot: Logo, Farbe, Kopf, Fußzeile und AGB-Rückseite. Die Firmendaten stehen unter <Link href="/einstellungen" className="underline">Einstellungen</Link>.</p>
       {warnung && <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">{warnung}</div>}
       {!eingerichtet && <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">Solange du nichts speicherst, behalten alle Dokumente ihr bisheriges Aussehen.</div>}

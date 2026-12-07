@@ -198,7 +198,7 @@ export async function sendeUeberMicrosoft(konto: MsKonto, n: MailNachricht): Pro
     let token: TokenAntwort
     try { token = await tokenErneuern(alt) }
     catch (e: any) {
-      return { data: null, error: { message: `Die Microsoft-Verbindung ist abgelaufen oder wurde widerrufen (${e.message}). Bitte unter „Meine E-Mail" neu verbinden.` } }
+      return { data: null, error: { message: `Die Microsoft-Verbindung ist abgelaufen oder wurde widerrufen (${e.message}). Bitte unter „E-Mail" neu verbinden.` } }
     }
     if (token.refresh_token && token.refresh_token !== alt) {
       // Microsoft rotiert den Refresh-Token: neuen Wert sofort ablegen (Fehler hier dürfen den Versand nicht verhindern)

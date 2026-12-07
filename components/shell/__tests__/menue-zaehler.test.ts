@@ -1,0 +1,55 @@
+import { describe, it, expect } from 'vitest'
+import { ZAEHLER_QUELLEN, quellenFuer, zahlAusAntwort } from '../menue-zaehler'
+import { NAV_GRUPPEN, type Rolle } from '../nav-config'
+
+const eintraege = NAV_GRUPPEN.flatMap((g) => g.eintraege)
+const quelle = (href: string) => ZAEHLER_QUELLEN.find((q) => q.href === href)!
+
+describe('Hinweiszahlen im Menü', () => {
+  it('jede Zahl hängt an einem vorhandenen Menüpunkt, und niemand fragt etwas ab, dessen Menüpunkt er nicht sieht', () => {
+    for (const q of ZAEHLER_QUELLEN) {
+      const e = eintraege.find((x) => x.href === q.href)
+      expect(e, q.href).toBeTruthy()
+      for (const r of q.rollen) expect(!e!.roles || e!.roles.includes(r), `${q.href}: ${r}`).toBe(true)
+    }
+    expect(new Set(ZAEHLER_QUELLEN.map((q) => q.href)).size).toBe(ZAEHLER_QUELLEN.length)
+  })
+
+  it('Lager fragt nichts ab, Mitarbeiter und Bauleitung nur die eigenen Aufgaben, das Büro alles', () => {
+    const h = (r: Rolle) => quellenFuer(r).map((q) => q.href)
+    expect(h('lager')).toEqual([])
+    expect(h('mitarbeiter')).toEqual(['/aufgaben'])
+    expect(h('bauleiter')).toEqual(['/aufgaben'])
+    expect(h('admin')).toEqual(['/externe-anfragen', '/aufgaben', '/regiebericht', '/kunden', '/monatsabrechnung'])
+    expect(h('disponent')).toEqual(h('admin'))
+  })
+
+  it('liest die Zahl aus der Antwort der Schnittstelle', () => {
+    expect(zahlAusAntwort(quelle('/externe-anfragen'), { success: true, neu: 3, fehlerMail: 1 })).toBe(3)
+    expect(zahlAusAntwort(quelle('/aufgaben'), { success: true, aufgaben: [{}, {}] })).toBe(2)
+    expect(zahlAusAntwort(quelle('/regiebericht'), { success: true, offen: 4 })).toBe(4)
+    expect(zahlAusAntwort(quelle('/kunden'), { success: true, genehmigungen: [{}] })).toBe(1)
+    expect(zahlAusAntwort(quelle('/monatsabrechnung'), { success: true, ohneRechnung: 7 })).toBe(7)
+  })
+
+  it('Fehler, fehlende Berechtigung oder unklare Antwort ergeben 0 – nie eine geschätzte Zahl', () => {
+    for (const q of ZAEHLER_QUELLEN) {
+      for (const j of [null, undefined, 'x', {}, { success: false, error: 'Keine Berechtigung.' }, { success: true }, { success: true, neu: -2, offen: 'viele', ohneRechnung: NaN, aufgaben: 'x', genehmigungen: null }]) {
+        expect(zahlAusAntwort(q, j), `${q.href} ${JSON.stringify(j)}`).toBe(0)
+      }
+    }
+  })
+
+  it('Hinweistexte in Einzahl und Mehrzahl', () => {
+    expect(quelle('/aufgaben').text(1)).toBe('1 Aufgabe fällig oder überfällig')
+    expect(quelle('/regiebericht').text(2)).toBe('2 Regieberichte noch nicht in einer Rechnung')
+    expect(quelle('/kunden').text(1)).toBe('1 Genehmigung läuft bald ab oder ist abgelaufen')
+    expect(quelle('/monatsabrechnung').text(3)).toBe('3 Baustellen mit gestelltem Gerüst und noch ohne Rechnung')
+  })
+
+  it('die schwere Abfrage (Monatsabrechnung) läuft selten und nicht bei jedem Seitenwechsel', () => {
+    const m = quelle('/monatsabrechnung')
+    expect(m.beiSeitenwechsel).toBe(false)
+    expect(m.minuten).toBeGreaterThanOrEqual(30)
+  })
+})

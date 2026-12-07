@@ -181,3 +181,17 @@ describe('Übernahme in die Rechnung', () => {
     expect(db.regieberichte[0].rechnung_nummer ?? null).toBeNull()
   })
 })
+
+describe('Zähler für das Menü', () => {
+  const zaehle = async () => { const { GET } = await import('@/app/api/regieberichte/route'); return (await GET(new Request('http://x/api/regieberichte?anzahl=1') as never)).json() }
+  it('zählt Berichte ohne Rechnung, egal in welchem Stand; abgerechnete zählen nicht', async () => {
+    await anlegenBericht(); await anlegenBericht(); await anlegenBericht()
+    db.regieberichte[0].status = 'unterschrieben'
+    db.regieberichte[1].rechnung_id = 'inv-1'
+    expect(await zaehle()).toEqual({ success: true, offen: 2 })
+  })
+  it('liefert keine Inhalte und für Bauleitung und Mitarbeiter die Zahl 0', async () => {
+    await anlegenBericht()
+    for (const r of ['bauleiter', 'mitarbeiter']) { ctx.rolle = r; expect(await zaehle()).toEqual({ success: true, offen: 0 }) }
+  })
+})

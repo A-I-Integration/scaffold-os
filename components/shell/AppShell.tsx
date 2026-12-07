@@ -12,6 +12,7 @@ import {
   NAV_UEBERSICHT, ROLLEN_NAME, erlaubt, findeAktuell, istAktiverPfad, seitenPfad, sichtbareGruppen,
   type NavEintrag, type Rolle,
 } from './nav-config'
+import { useMenueZaehler } from './menue-zaehler'
 
 // ============================================================
 // SCAFFOLD OS – Oberfläche "Industrial": dunkle Navigation, helle Arbeitsfläche, Orange nur als Akzent.
@@ -78,35 +79,13 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
     void ladeDokumentLayout()
   }, [rolle])
 
-  // Hinweis in der App: Zahl neuer externer Anfragen am Menüpunkt (nur Büro; ein Fehler blendet den Hinweis einfach aus)
-  const [neueAnfragen, setNeueAnfragen] = useState(0)
-  useEffect(() => {
-    if (rolle !== 'admin' && rolle !== 'disponent') return
-    let weg = false
-    const lade = () => fetch('/api/anfragen?anzahl=1').then((r) => r.json()).then((j) => { if (!weg && j?.success) setNeueAnfragen((j.neu || 0)) }).catch(() => {})
-    lade()
-    const t = setInterval(lade, 60000)
-    return () => { weg = true; clearInterval(t) }
-  }, [rolle, pathname])
+  // Hinweiszahlen an Menüpunkten (neue Anfragen, fällige Aufgaben, offene Regieberichte, Genehmigungen, Baustellen ohne Rechnung)
+  const zahlen = useMenueZaehler(rolle, pathname)
+  const zaehler = (e: NavEintrag) => zahlen[e.href] ?? null
+  const marke = (z: { n: number; text: string }, extra = '') => <span className={`rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900 ${extra}`} title={z.text} aria-label={z.text}>{z.n}</span>
 
   // Abkürzung auf einen Reiter, während die Seite schon offen ist: Die Seite liest den Reiter nur beim Öffnen – deshalb neu laden
   const istReiterDerOffenenSeite = (e: NavEintrag) => e.href.includes('?') && seitenPfad(e.href) === pathname
-  // Hinweis am Menüpunkt „Meine Aufgaben": eigene offene Aufgaben, die überfällig oder in den nächsten 3 Tagen fällig sind
-  // (dieselbe Abfrage wie die Karte auf der Übersicht; ein Fehler blendet den Hinweis einfach aus)
-  const [faelligeAufgaben, setFaelligeAufgaben] = useState(0)
-  useEffect(() => {
-    if (rolle === 'lager') return
-    let weg = false
-    const lade = () => fetch('/api/aufgaben?faellig=1', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (!weg && j?.success) setFaelligeAufgaben(Array.isArray(j.aufgaben) ? j.aufgaben.length : 0) }).catch(() => {})
-    lade()
-    const t = setInterval(lade, 300000)
-    return () => { weg = true; clearInterval(t) }
-  }, [rolle, pathname])
-  const zaehler = (e: NavEintrag): { n: number; text: string } | null =>
-    e.href === '/externe-anfragen' && neueAnfragen > 0 ? { n: neueAnfragen, text: `${neueAnfragen} neue Anfragen` }
-      : e.href === '/aufgaben' && faelligeAufgaben > 0 ? { n: faelligeAufgaben, text: `${faelligeAufgaben} Aufgaben fällig oder überfällig` }
-        : null
-
   const klick = (e: NavEintrag) => (ev: { preventDefault: () => void }) => {
     setSchublade(false)
     if (e.neuAufmass) starteNeuesAufmass()
@@ -119,7 +98,7 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
     return (
       <Link key={e.href} href={e.href} onClick={klick(e)} aria-current={aktiv ? 'page' : undefined} className={`${klasse} ${aktiv ? 'os-nav-aktiv' : ''}`}>
         <e.icon className="h-[18px] w-[18px] shrink-0 opacity-70" /><span className="min-w-0 flex-1 truncate">{e.label}</span>
-        {zaehler(e) && <span className="ml-auto rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900" title={zaehler(e)!.text} aria-label={zaehler(e)!.text}>{zaehler(e)!.n}</span>}
+        {zaehler(e) && marke(zaehler(e)!, 'ml-auto')}
       </Link>
     )
   }
@@ -154,6 +133,7 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
           {bereiche.map((g) => {
             const hatAktiv = aktuell?.gruppe.key === g.key
             const aufgeklappt = offen[g.key] ?? hatAktiv // ohne eigene Wahl: der Bereich der aktuellen Seite ist offen
+            const summe = g.eintraege.reduce((n, e) => n + (zahlen[e.href]?.n ?? 0), 0) // zugeklappt: Summe der Hinweise am Bereich
             return (
               <div key={g.key} className="mt-0.5">
                 <button type="button" onClick={() => klappe(g.key, !aufgeklappt)}
@@ -162,7 +142,7 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
                   style={hatAktiv ? { boxShadow: 'inset 2px 0 0 var(--os-akzent)', borderRadius: '0 4px 4px 0' } : undefined}>
                   <span className="w-5 shrink-0 text-center font-mono text-[13px] opacity-60">{g.nummer ?? ''}</span>
                   <span className="flex-1 font-medium">{g.label}</span>
-                  {g.key === 'kunden' && !aufgeklappt && neueAnfragen > 0 && <span className="rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900" aria-label={`${neueAnfragen} neue Anfragen`}>{neueAnfragen}</span>}
+                  {!aufgeklappt && summe > 0 && marke({ n: summe, text: `${summe} Hinweise in diesem Bereich` })}
                   {aufgeklappt ? <ChevronDown className="h-4 w-4 opacity-60" /> : <ChevronRight className="h-4 w-4 opacity-60" />}
                 </button>
                 {aufgeklappt && (

@@ -18,7 +18,7 @@ export default function MeineEmailPage() {
         <div className="flex items-center gap-3">
           <Mail className="h-8 w-8 text-[#e8590c]" />
           <div>
-            <h1 className="text-2xl font-bold text-[#1d1d1f]">Meine E-Mail</h1>
+            <h1 className="text-2xl font-bold text-[#1d1d1f]">E-Mail</h1>
             <p className="text-sm text-[#86868b]">Dein Firmenpostfach – für Versand und Anzeige beim Kunden</p>
           </div>
         </div>

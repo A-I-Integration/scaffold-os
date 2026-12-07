@@ -25,6 +25,12 @@ export async function GET(req: NextRequest) {
   const p = new URL(req.url).searchParams;
   const id = p.get('id'), projectId = p.get('project_id');
   try {
+    // Zähler für das Menü: Berichte, die noch in keiner Rechnung stecken (nur Büro; ohne Inhalte)
+    if (p.get('anzahl') === '1') {
+      if (!BUERO_ROLLEN.includes(rolle.role)) return NextResponse.json({ success: true, offen: 0 });
+      const z = await fetch(`${sbUrl()}/rest/v1/regieberichte?rechnung_id=is.null&select=id&limit=5000`, { headers: sbHeaders() });
+      return NextResponse.json({ success: true, offen: z.ok ? ((await z.json()) as unknown[]).length : 0 });
+    }
     let q = 'select=*&order=created_at.desc&limit=500';
     if (id) { if (!UUID.test(id)) return fehler('Ungültige id'); q = `id=eq.${id}&select=*`; }
     else if (projectId) { if (!UUID.test(projectId)) return fehler('Ungültige project_id'); q = `project_id=eq.${projectId}&${p.get('offen') === '1' ? 'rechnung_id=is.null&' : ''}${q}`; }
