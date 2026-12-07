@@ -59,11 +59,11 @@ describe('Dateien', () => {
     const zahl = (s: string, a: string) => o.liste.filter((x) => x.seite === s && x.art === a).length
     expect([zahl('front', 'fenster'), zahl('back', 'fenster'), zahl('left', 'fenster'), zahl('right', 'fenster'), zahl('front', 'tuer')]).toEqual([6, 6, 4, 4, 1])
     expect(o.hinweise).toEqual([])
-    expect([...new Set(o.liste.filter((x) => x.seite === 'front' && x.art === 'fenster').map((x) => x.mitteM))].sort((a, b) => a - b)).toEqual([-3.99, -0.49, 3.51])
-    expect([...new Set(o.liste.filter((x) => x.seite === 'back').map((x) => x.mitteM))].sort((a, b) => a - b)).toEqual([-3.99, -0.49, 3.51])
+    expect([...new Set(o.liste.filter((x) => x.seite === 'front' && x.art === 'fenster').map((x) => x.mitteM))].sort((a, b) => a - b)).toEqual([-3.995, -0.495, 3.505])
+    expect([...new Set(o.liste.filter((x) => x.seite === 'back').map((x) => x.mitteM))].sort((a, b) => a - b)).toEqual([-3.995, -0.495, 3.505])
     expect([...new Set(o.liste.filter((x) => x.seite === 'right').map((x) => x.mitteM))].sort((a, b) => a - b)).toEqual([-1.63, 1.87])
     expect([...new Set(o.liste.filter((x) => x.seite === 'left').map((x) => x.mitteM))].sort((a, b) => a - b)).toEqual([-1.63, 1.87])
-    expect(o.liste.find((x) => x.art === 'tuer')).toMatchObject({ seite: 'front', mitteM: 1.46, untenM: 0 })
+    expect(o.liste.find((x) => x.art === 'tuer')).toMatchObject({ seite: 'front', mitteM: 1.455, untenM: 0 })
     expect(Math.max(...o.liste.map((x) => x.geschoss))).toBe(1)
   })
   it('Testblatt 12 × 8 × 6: Vorderansicht 3 Fenster und 1 Tür; Seitenansicht als rechts, mit Hinweis', () => {

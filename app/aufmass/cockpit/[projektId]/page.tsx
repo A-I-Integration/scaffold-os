@@ -11,9 +11,13 @@ import { setzeFassade, neueFassade, entferneFassade, SEITEN_NAMEN, type FassadeE
 import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
 import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oeffnung, type OeffnungArt } from '@/lib/aufmass-oeffnungen'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
+import { leseDxfUmriss, type DxfLeseErgebnis } from '@/lib/cad/dxf-umriss'
+import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } from '@/lib/aufmass-planerkennung'
 
 const zahl = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const AKZENT = '#e8590c'
+const PLAN_NAME: Record<PlanStatus, string> = { erkannt: 'Erkannt', pruefen: 'Prüfen', fehlt: 'Fehlt' }
+const PLAN_FARBE: Record<PlanStatus, string> = { erkannt: 'bg-green-50 text-green-800', pruefen: 'bg-amber-50 text-amber-800', fehlt: 'bg-black/[0.06] text-[#424245]' }
 
 export default function AufmassCockpitSeite({ params }: { params: Promise<{ projektId: string }> }) {
   const { projektId } = use(params)
@@ -30,6 +34,10 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [oeffnungId, setOeffnungId] = useState<string | null>(null)
   const [oe, setOe] = useState({ breite: '', hoehe: '', abstand: '', bruestung: '' })
   const feldLaenge = useRef<HTMLInputElement>(null), feldHoehe = useRef<HTMLInputElement>(null)
+  // Planerkennung: gelesene DXF-Zeichnung (bleibt im Browser) und Rückfrage vor dem Ersetzen vorhandener Fassaden
+  const [plan, setPlan] = useState<{ name: string; ergebnis: DxfLeseErgebnis } | null>(null)
+  const [planFrage, setPlanFrage] = useState(false)
+  const [planMeldung, setPlanMeldung] = useState('')
 
   useEffect(() => {
     fetch(`/api/projects?id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
@@ -113,6 +121,22 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     void speichere(r.step2, null)
   }
 
+  async function planLesen(datei: File) {
+    setPlanMeldung(''); setPlanFrage(false)
+    if (!/\.dxf$/i.test(datei.name)) { setPlan(null); setPlanMeldung('Hier werden DXF-Zeichnungen gelesen. PDF, Foto oder Scan bitte in Schritt 2 auswerten.'); return }
+    try { setPlan({ name: datei.name, ergebnis: leseDxfUmriss(await datei.text()) }) }
+    catch { setPlan(null); setPlanMeldung('Die Datei konnte nicht gelesen werden.') }
+  }
+  async function planUebernehmen() {
+    if (!plan || !plan.ergebnis.ok) return
+    if (hatVorhandeneFassaden(step2) && !planFrage) { setPlanFrage(true); return }
+    const r = uebernimmPlan(step2, plan.ergebnis, () => crypto.randomUUID())
+    if (await speichere(r.step2, null)) {
+      setPlanMeldung(`${r.fassaden} Fassaden und ${r.oeffnungen} Öffnungen aus „${plan.name}“ übernommen. Orange markierte Fassaden bitte ansehen und speichern, damit sie als geprüft gelten.`)
+      setPlan(null); setPlanFrage(false)
+    }
+  }
+
   if (fehler) return <main className='mx-auto max-w-5xl p-6'><p role='alert' className='rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800'>{fehler}</p></main>
   if (!cockpit) return <main className='mx-auto max-w-5xl p-6 text-sm text-[#86868b]'>Aufmaß wird geladen …</main>
 
@@ -173,8 +197,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
         <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
           {c.fassaden.map((f, i) => (
             <button key={i} type='button' onClick={() => (c.art === 'bruecke' ? undefined : oeffne(i))} aria-pressed={offen === i} className={`${kachel} block text-left hover:border-black/25`} style={offen === i ? { borderColor: AKZENT, boxShadow: `0 0 0 1px ${AKZENT}` } : undefined} data-testid='cockpit-fassade'>
-              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${f.erfasst ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>
-                {f.erfasst ? <Check className='h-3 w-3' aria-hidden='true' /> : <CircleDashed className='h-3 w-3' aria-hidden='true' />}{f.erfasst ? 'Erfasst' : 'Offen'}
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${f.erfasst && !f.ausPlan ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>
+                {f.erfasst && !f.ausPlan ? <Check className='h-3 w-3' aria-hidden='true' /> : <CircleDashed className='h-3 w-3' aria-hidden='true' />}{f.ausPlan ? 'Aus Plan – prüfen' : f.erfasst ? 'Erfasst' : 'Offen'}
               </span>
               <p className='mt-2 truncate font-semibold text-[#1d1d1f]'>{f.name}{i === 0 && c.art !== 'bruecke' ? <span className='font-normal text-[#86868b]'> · Vorderseite</span> : null}</p>
               {f.erfasst ? (
@@ -244,6 +268,40 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
           </form>
         )}
       </section>
+
+      {c.art !== 'bruecke' && (
+        <details className='rounded-2xl border border-black/10 bg-white' data-testid='cockpit-plan'>
+          <summary className='cursor-pointer select-none px-5 py-4 text-base font-semibold text-[#1d1d1f]'>Planerkennung <span className='text-sm font-normal text-[#86868b]'>· DXF-Zeichnung lesen und Fassaden übernehmen</span></summary>
+          <div className='space-y-3 border-t border-black/5 p-5'>
+            <p className='text-sm text-[#424245]'>Die Zeichnung wird in diesem Browser gelesen und nicht hochgeladen. Erkannt werden Umriss, Einheit, Wandhöhe, Dach sowie Fenster und Türen aus den Ansichten. PDF, Foto und Scan werden in Schritt 2 ausgewertet.</p>
+            <label className='flex h-12 w-full cursor-pointer items-center justify-center rounded-xl border border-dashed border-black/25 text-sm font-medium hover:bg-black/[0.03] sm:w-auto sm:px-6'>
+              DXF-Datei wählen
+              <input type='file' accept='.dxf' className='hidden' onChange={(e) => { const f = e.target.files?.[0]; if (f) void planLesen(f); e.target.value = '' }} data-testid='cockpit-plan-datei' />
+            </label>
+            {planMeldung && <p role='status' className='rounded-xl bg-black/[0.04] p-3 text-sm text-[#1d1d1f]' data-testid='cockpit-plan-meldung'>{planMeldung}</p>}
+            {plan && (
+              <div className='space-y-3' data-testid='cockpit-plan-ergebnis'>
+                <p className='text-sm font-semibold text-[#1d1d1f]'>{plan.name}</p>
+                <ul className='divide-y divide-black/5 rounded-xl border border-black/10'>
+                  {planPunkte(plan.ergebnis).map((pkt) => (
+                    <li key={pkt.id} className='flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm' data-testid='cockpit-plan-punkt'>
+                      <span className={`inline-flex w-[92px] shrink-0 justify-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${PLAN_FARBE[pkt.status]}`}>{PLAN_NAME[pkt.status]}</span>
+                      <span className='w-[150px] shrink-0 font-medium text-[#1d1d1f]'>{pkt.name}</span>
+                      <span className='min-w-0 flex-1 text-[#424245]'>{pkt.text}</span>
+                    </li>
+                  ))}
+                </ul>
+                {plan.ergebnis.ok && (
+                  planFrage
+                    ? <div className='flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'>Die vorhandenen Fassaden mit ihren Maßen und Öffnungen werden ersetzt. Fortfahren?<button type='button' disabled={laeuft} onClick={() => void planUebernehmen()} className='h-10 rounded-xl px-4 font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-plan-ersetzen'>Ja, ersetzen</button><button type='button' onClick={() => setPlanFrage(false)} className='h-10 rounded-xl border border-black/15 bg-white px-4'>Nein</button></div>
+                    : <button type='button' disabled={laeuft} onClick={() => void planUebernehmen()} className='h-12 rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-plan-uebernehmen'>Erkannte Gebäudedaten übernehmen</button>
+                )}
+                {meldung && offen === null && <p role='alert' className='rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
+              </div>
+            )}
+          </div>
+        </details>
+      )}
 
       <section aria-label='Schritte'>
         <h2 className='mb-2 text-base font-semibold text-[#1d1d1f]'>Schritte</h2>

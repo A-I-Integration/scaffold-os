@@ -98,7 +98,7 @@ export function oeffnungenAusAnsichten(ansichten: { figur: Punkt2[]; titel: stri
       if (flaeche(k) < (r.x1 - r.x0) * (r.y1 - r.y0) * 0.9) continue   // kein Rechteck
       const unten = (r.y0 - a.r.y0) * faktor
       const tuer = unten <= 0.15 && hh >= 1.8
-      liste.push({ art: tuer ? 'tuer' : 'fenster', seite, mitteM: cm(vorzeichen * ((r.x0 + r.x1) / 2 - mitte) * faktor), untenM: cm(Math.max(0, unten)), breiteM: cm(bb), hoeheM: cm(hh), geschoss: 0, untenRoh: unten })
+      liste.push({ art: tuer ? 'tuer' : 'fenster', seite, mitteM: Math.round(vorzeichen * ((r.x0 + r.x1) / 2 - mitte) * faktor * 1000) / 1000, untenM: cm(Math.max(0, unten)), breiteM: cm(bb), hoeheM: cm(hh), geschoss: 0, untenRoh: unten })
     }
   }
   if (liste.length === 0) return null
