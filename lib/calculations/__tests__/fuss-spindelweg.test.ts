@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { generateCADModel, fuesseUeberSpindelweg, SPINDEL_80_WEG_M, type BuildingParams, type ScaffoldField } from '../cad-engine'
+import { generateCADModel, fuesseUeberSpindelweg, ersteAnkerlageZuHoch, ERSTE_ANKERLAGE_MAX_M, SPINDEL_80_WEG_M, type ScaffoldLevel, type BuildingParams, type ScaffoldField } from '../cad-engine'
 import { ausgleichAchse, ausgleichHoeheM } from '../abtreppung'
 import { findeSystem } from '../geruest-systeme'
 
@@ -76,6 +76,29 @@ describe('Füße über dem Spindelweg', () => {
     // Prüfung: was mit Zusatzrahmen lösbar ist, steht nicht mehr als schwebend in der Liste; Rest wird weiter gemeldet
     const im = fuesseUeberSpindelweg(steil.fields)
     expect(steil.warnings.some((w) => w.code === 'HANG_FUSS_SCHWEBT')).toBe(im.fuesse > 0)
+  })
+
+  it('erste Ankerlage: Abstand zur Aufstandsfläche des tiefsten Fußes, Grenze 4,00 m', () => {
+    const fa = feld('a', { ...t(0.5, 0.38), rahmenM: 2, von: { ...t(0.5, 0.38), rahmenM: 2 }, bis: t(0.5, 0.42) }, 7, 17) // Boden 2,88 m unter Unterkante
+    const fb = feld('b', t(0.5, 0.42), 1, 3)
+    const lage = { id: 'l', index: 0, heightM: 2, bottomY: 0.92, topY: 2.92, fields: [fa, fb] } as ScaffoldLevel
+    // Anker bei +0,92: 0,92 − (0,92 − 2,88) = 2,88 m über dem Boden → zulässig
+    expect(ersteAnkerlageZuHoch([fa, fb], [lage], [{ positionY: 0.92 }, { positionY: 4.92 }])).toBeNull()
+    // unterste Ankerlage erst bei +2,92: 4,88 m über dem Boden an Feld a, an Feld b nur 2,92 m
+    const r = ersteAnkerlageZuHoch([fa, fb], [lage], [{ positionY: 2.92 }, { positionY: 4.92 }])!
+    expect(r.felder).toBe(1)
+    expect(r.feldId).toBe('a')
+    expect(r.maxM).toBeCloseTo(4.88, 6)
+    expect(ersteAnkerlageZuHoch([fa], [lage], [])).toBeNull()
+    expect(ERSTE_ANKERLAGE_MAX_M).toBe(4)
+  })
+
+  it('Hinweis zum Unterbau nennt die Auflagen: Längs- und Queraussteifung, Keile bzw. schwenkbare Spindeln, Einzelnachweis', () => {
+    const steil = generateCADModel({ ...basis, geruestOptionen: { gelaendeSeiteM: { front: 0, back: -6, left: 0, right: 0 } } } as BuildingParams, 'layher-allround')
+    const h = steil.warnings.find((w) => w.code === 'HANG_ZUSATZRAHMEN')!.message
+    for (const wort of ['Horizontalstrebe', 'Geländerholme', 'Drehkupplungen', 'Normalkupplungen', 'Hartholzkeile', '10°', 'nicht in der Stückliste', 'Einzelnachweis', 'Aufbau- und Verwendungsanleitung']) expect(h).toContain(wort)
+    // Meldung zur ersten Ankerlage erscheint genau dann, wenn die Prüfung etwas findet
+    expect(steil.warnings.some((w) => w.code === 'HANG_ERSTE_ANKERLAGE')).toBe(!!ersteAnkerlageZuHoch(steil.fields, steil.levels, steil.anchors))
   })
 
   it('Umriss-Gebäude am flachen Hang: Füße reichen, keine Meldung', () => {
