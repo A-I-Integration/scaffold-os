@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import type { Messart } from '@/lib/cad/messen'
 import { festPunkt, shellZoom } from '@/lib/cad/fest-position'
+import { rollZustand, rollSchritt, type RollZustand } from '@/lib/cad/band-rollen'
 import { ANSICHTS_EINTRAEGE, type AnsichtsId } from './AnsichtsReiter'
 import type { DockReiter } from './CadDock'
 import { CATALOG_ITEMS } from './ComponentCatalog'
@@ -186,6 +187,21 @@ export default function CadBand(p: CadBandProps) {
   const [zu, setZu] = useState(false)
   const datei = useRef<HTMLInputElement>(null)
   useEffect(() => { try { const v = localStorage.getItem('cad-band-zu'); setZu(v === null ? bandStartZu(window.innerHeight) : v === '1') } catch { /* ohne Speicher: offen */ } }, [])
+  // Seitlich rollen: Pfeil am Rand, solange dort noch Werkzeuge verdeckt sind
+  const rollRef = useRef<HTMLDivElement>(null)
+  const [roll, setRoll] = useState<RollZustand>({ links: false, rechts: false })
+  useEffect(() => {
+    const el = rollRef.current
+    if (!el) return
+    const messen = () => setRoll((alt) => { const n = rollZustand(el.scrollLeft, el.clientWidth, el.scrollWidth); return n.links === alt.links && n.rechts === alt.rechts ? alt : n })
+    const beobachter = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(messen) : null
+    beobachter?.observe(el)
+    for (const kind of Array.from(el.children)) beobachter?.observe(kind)
+    el.addEventListener('scroll', messen, { passive: true })
+    const bild = requestAnimationFrame(messen)
+    return () => { beobachter?.disconnect(); el.removeEventListener('scroll', messen); cancelAnimationFrame(bild) }
+  }, [reiter, zu, p.hatModell, p.layerState])
+  const rolle = (richtung: -1 | 1) => { const el = rollRef.current; if (el) el.scrollBy({ left: richtung * rollSchritt(el.clientWidth), behavior: 'smooth' }) }
   const zuSetzen = (v: boolean) => { setZu(v); try { localStorage.setItem('cad-band-zu', v ? '1' : '0') } catch { /* egal */ } }
   const aus = !p.hatModell
   const bereich = (w: BereichsWerkzeug) => p.onBereichWerkzeug(w)
@@ -210,7 +226,16 @@ export default function CadBand(p: CadBandProps) {
       <input ref={datei} type='file' accept='.json,application/json' className='hidden' data-testid='band-oeffnen'
         onChange={(e) => { const f = e.target.files?.[0]; if (f) p.onOeffnen?.(f); e.target.value = '' }} />
 
-      <div className={`${zu ? 'hidden' : 'flex'} min-h-[104px] flex-nowrap cad-scroll overflow-x-auto overflow-y-hidden`}>
+      <div className='relative'>
+      {!zu && roll.links && (
+        <button type='button' onClick={() => rolle(-1)} aria-label='Band nach links rollen' title='Weitere Werkzeuge links' data-testid='band-rollen-links'
+          className='absolute bottom-0 left-0 top-0 z-10 flex w-8 items-center justify-center border-r text-[20px] font-bold' style={{ background: 'var(--cad-f1)', borderColor: 'var(--os-akzent)', color: 'var(--os-akzent)' }}>‹</button>
+      )}
+      {!zu && roll.rechts && (
+        <button type='button' onClick={() => rolle(1)} aria-label='Band nach rechts rollen' title='Weitere Werkzeuge rechts' data-testid='band-rollen-rechts'
+          className='absolute bottom-0 right-0 top-0 z-10 flex w-8 flex-col items-center justify-center gap-1 border-l text-[20px] font-bold' style={{ background: 'var(--cad-f1)', borderColor: 'var(--os-akzent)', color: 'var(--os-akzent)' }}>›<span className='text-[10px] font-semibold leading-none'>mehr</span></button>
+      )}
+      <div ref={rollRef} className={`${zu ? 'hidden' : 'flex'} min-h-[104px] flex-nowrap cad-scroll overflow-x-auto overflow-y-hidden`}>
         {reiter === 'datei' && (
           <>
             <Gruppe name='Projekt'>
@@ -434,6 +459,7 @@ export default function CadBand(p: CadBandProps) {
             <Knopf icon={HelpCircle} label='Hilfe' aus={!p.onHilfe} onClick={() => p.onHilfe?.()} titel='Kurzübersicht der Funktionen' />
           </Gruppe>
         )}
+      </div>
       </div>
     </div>
   )
