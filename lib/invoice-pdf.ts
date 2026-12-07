@@ -198,6 +198,22 @@ export function zeichneProjektnummer(doc: jsPDF, projektnummer: string | null | 
   doc.setFont('helvetica', 'normal');
 }
 
+/**
+ * Firmenname links im Kopf (ohne eigenes Briefpapier): so groß wie möglich, aber nie in den Dokumenttitel rechts hinein.
+ * Auf Kundendokumenten steht der Name des Betriebs, nicht der Name der Software.
+ */
+export function zeichneKopfName(doc: jsPDF, name: unknown, titel: string, titelGroesse: number) {
+  const text = typeof name === 'string' && name.trim() ? name.trim() : 'SCAFFOLD OS'
+  const B = doc.internal.pageSize.getWidth()
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(titelGroesse)
+  const platz = B - 28 - doc.getTextWidth(titel) - 8
+  let g = 18
+  doc.setFontSize(g)
+  while (g > 9 && doc.getTextWidth(text) > platz) { g -= 0.5; doc.setFontSize(g) }
+  doc.setTextColor(255, 255, 255)
+  doc.text(doc.getTextWidth(text) > platz ? (doc.splitTextToSize(text, platz) as string[])[0] : text, 14, 18)
+}
+
 export function generateInvoicePDF(inv: Invoice) {
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -205,10 +221,9 @@ export function generateInvoicePDF(inv: Invoice) {
   // Kopf: eigenes Layout aus dem Dokumenten-Maker, sonst der bisherige blaue Kopf wie beim Angebot
   if (!zeichneKopf(doc, TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', inv.company_snapshot || {})) {
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
-    doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
+    zeichneKopfName(doc, inv.company_snapshot?.company_name, TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', 22);
     doc.setFontSize(22); doc.text(TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', pageWidth - 14, 18, { align: 'right' });
     doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-    doc.text('KI-gestützte Gerüstbau-Kalkulation', pageWidth - 14, 26, { align: 'right' });
   }
 
   // Phase 14: Absenderzeile aus dem Firmen-Snapshot (GoBD)
@@ -401,7 +416,7 @@ export function generateMahnungPDF(inv: Invoice, stufe: 1 | 2, mahnkosten?: { pa
   const gesamtMitZinsen = Math.round((offen + zinsen + pauschale) * 100) / 100;
 
   doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
-  doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
+  zeichneKopfName(doc, inv.company_snapshot?.company_name, stufe === 1 ? '1. MAHNUNG' : '2. MAHNUNG', 22);
   doc.setFontSize(22); doc.text(stufe === 1 ? '1. MAHNUNG' : '2. MAHNUNG', pageWidth - 14, 18, { align: 'right' });
   doc.setFontSize(9); doc.setFont('helvetica', 'normal');
   doc.text('Zahlungserinnerung', pageWidth - 14, 26, { align: 'right' });
@@ -457,7 +472,7 @@ export function generateZahlungserinnerungPDF(inv: Invoice) {
   const cs = inv.company_snapshot || {};
 
   doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
-  doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
+  zeichneKopfName(doc, cs.company_name, 'ZAHLUNGSERINNERUNG', 20);
   doc.setFontSize(20); doc.text('ZAHLUNGSERINNERUNG', pageWidth - 14, 18, { align: 'right' });
 
   const senderLine = [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • ');
@@ -525,7 +540,7 @@ export function generateLieferscheinPDF(ln: DeliveryNote) {
   const cs = ln.company_snapshot || {};
 
   doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
-  doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
+  zeichneKopfName(doc, cs.company_name, 'LIEFERSCHEIN', 20);
   doc.setFontSize(20); doc.text('LIEFERSCHEIN', pageWidth - 14, 18, { align: 'right' });
   doc.setFontSize(9); doc.setFont('helvetica', 'normal');
   doc.text(ln.type === 'aufbau' ? 'Bestätigung Gerüstaufbau' : 'Bestätigung Gerüstabbau', pageWidth - 14, 26, { align: 'right' });

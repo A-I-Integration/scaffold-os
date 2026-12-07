@@ -47,8 +47,13 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
 
   // Kopf
   page.drawRectangle({ x: 0, y: y - 35, width: W, height: 35, color: blau });
-  page.drawText('SCAFFOLD OS', { x: 14, y: y - 23, size: 18, font: fontBold, color: weiss });
   const titel = typeLabel[inv.invoice_type || 'standard'] || 'RECHNUNG';
+  // Firmenname des Betriebs (nicht der Name der Software); so groß wie möglich, ohne in den Titel rechts zu laufen
+  const kopfName = typeof cs.company_name === 'string' && cs.company_name.trim() ? cs.company_name.trim() : 'SCAFFOLD OS';
+  const kopfPlatz = W - 28 - fontBold.widthOfTextAtSize(titel, 22) - 22;
+  let kopfGroesse = 18;
+  while (kopfGroesse > 9 && fontBold.widthOfTextAtSize(kopfName, kopfGroesse) > kopfPlatz) kopfGroesse -= 0.5;
+  page.drawText(kopfName, { x: 14, y: y - 23, size: kopfGroesse, font: fontBold, color: weiss, maxWidth: kopfPlatz });
   page.drawText(titel, { x: W - 14 - fontBold.widthOfTextAtSize(titel, 22), y: y - 23, size: 22, font: fontBold, color: weiss });
   y -= 45;
 

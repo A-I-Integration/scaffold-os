@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { adresseMitLand } from '@/lib/land';
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme';
-import { zeichneProjektnummer } from '@/lib/invoice-pdf';
+import { zeichneProjektnummer, zeichneKopfName } from '@/lib/invoice-pdf';
 import { zeichneKopf, schliesseDokumentAb, akzent } from '@/lib/dokument-layout-pdf';
 import { fahrtText } from '@/lib/kunden-preis';
 import { gueltigeZusatzpositionen } from '@/lib/schlussrechnung';
@@ -61,9 +61,8 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   const eigenesLayout = zeichneKopf(doc, 'ANGEBOT', companyProfile || {});
   if (!eigenesLayout) {
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
-    doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.text('SCAFFOLD OS', 14, 18);
+    zeichneKopfName(doc, companyProfile?.company_name, 'ANGEBOT', 22);
     doc.setFontSize(22); doc.text('ANGEBOT', pageWidth - 14, 18, { align: 'right' });
-    doc.setFontSize(9); doc.text('KI-gestützte Gerüstbau-Kalkulation', pageWidth - 14, 26, { align: 'right' });
   }
   zeichneProjektnummer(doc, projektnummer, e.kundennummer);
   // Phase 87: Absender in der Kopfleiste (gleiche Daten wie Rechnung); mit eigenem Layout steht er dort, wo die Firma es gewählt hat
