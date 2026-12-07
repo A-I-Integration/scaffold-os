@@ -10,7 +10,7 @@ describe('Menüband: Beschriftungen überlappen nicht', () => {
   it('Knöpfe haben keine feste Breite mehr, sondern wachsen mit einem langen Wort (z. B. „Leistungsverzeichnis“)', () => {
     expect(knopf).not.toMatch(/\bw-\[\d+px\]\s+flex-col/)
     expect(knopf).toContain('min-w-[72px]')
-    expect(knopf).toContain('max-w-[124px]')
+    expect(knopf).toContain('max-w-[136px]')
     expect(knopf).toContain('shrink-0')
     expect(knopf).toContain('break-words')
   })
