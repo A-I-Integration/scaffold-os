@@ -4,6 +4,7 @@ import Nordpfeil from './Nordpfeil'
 import { ansichtsName } from '@/lib/cad/ausrichtung'
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { CADModel, generateGrundriss, generateAnsicht, generateSchnitt } from '@/lib/calculations/cad-engine'
+import { generateDetailFusspunkt, generateDetailAnker } from '@/lib/cad/plan-details'
 import Zeichenschicht from './Zeichenschicht'
 import type { Figur, FigurArt } from '@/lib/cad/zeichnung'
 
@@ -80,16 +81,18 @@ export default function Scaffold2D({ model, zeichnung, projektName, objektadress
       case 'ansicht-links': return generateAnsicht(model, 'left')
       case 'ansicht-seite': return generateAnsicht(model, 'right')
       case 'schnitt-aa': return generateSchnitt(model)
-      case 'detail-fusspunkt': return generateGrundriss(model)
-      case 'detail-anker': return generateAnsicht(model, 'front')
+      case 'detail-fusspunkt': return generateDetailFusspunkt(model)
+      case 'detail-anker': return generateDetailAnker(model)
       default: return generateGrundriss(model)
     }
   }, [activeView, anzeigeModell])
 
   const { viewBox, elements, dimensions } = projection
+  // Detailzeichnungen zeigen nur ein bis zwei Meter: dort darf der eingepasste Maßstab deutlich größer werden als bei Gebäudeplänen
+  const istDetail = activeView === 'detail-fusspunkt' || activeView === 'detail-anker'
   // Einpassen: größter Faktor, bei dem das Blatt (Zeichnung plus Rand, Kopf und Legende) in die Fläche passt
   const scaleFactor = scale === 'fit'
-    ? Math.max(6, Math.min(60, Math.floor(Math.min((flaeche.b - 32 - 80) / viewBox.width, (flaeche.h - 32 - 150) / viewBox.height))))
+    ? Math.max(6, Math.min(istDetail ? 320 : 60, Math.floor(Math.min((flaeche.b - 32 - 80) / viewBox.width, (flaeche.h - 32 - 150) / viewBox.height))))
     : SCALE_FACTORS[scale]
   const feinerStrich = scale === 'fit' ? scaleFactor >= 15 : scale === '1:50' || scale === '1:25'
   const svgWidth = viewBox.width * scaleFactor
