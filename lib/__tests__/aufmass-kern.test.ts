@@ -199,3 +199,75 @@ describe('Hinweise statt stiller Fehler', () => {
     expect(berechneAufmass({ bereiche: [], ereignisse: [], positionen: [], zeilen: [] })).toMatchObject({ bereiche: [], positionen: [], hinweise: [] })
   })
 })
+
+import { entfernbar, naechsteKennung, normalisiereStand, ohneBereich, ohneEreignis, ohnePosition, ohneZeile } from '../aufmass-kern'
+
+describe('Stand je Auftrag: lesen und bearbeiten', () => {
+  const stand = { aufmass: AUFMASS, abrechnungsende: '2027-01-31', rechnungNr: 'RE-1' }
+  it('ein gespeicherter Stand kommt unverändert zurück und rechnet dasselbe', () => {
+    const n = normalisiereStand(JSON.parse(JSON.stringify(stand)))
+    expect(n.abrechnungsende).toBe('2027-01-31')
+    expect(n.rechnungNr).toBe('RE-1')
+    expect(n.aufmass.zeilen.length).toBe(AUFMASS.zeilen.length)
+    const a = berechneAufmass(AUFMASS, { abrechnungsende: '2027-01-31' }), b = berechneAufmass(n.aufmass, { abrechnungsende: n.abrechnungsende })
+    expect(b.positionen.map((p) => [p.position.oz, p.summeMenge, p.summeAbgebaut])).toEqual(a.positionen.map((p) => [p.position.oz, p.summeMenge, p.summeAbgebaut]))
+    expect(b.hinweise).toEqual([])
+  })
+  it('Unbrauchbares wird nie zum Fehler: leer, falscher Typ, doppelte Ids, tote Verweise', () => {
+    for (const roh of [null, undefined, 'x', 42, [], { aufmass: 'x' }, { aufmass: { bereiche: 'x', zeilen: [null, 3] } }]) {
+      expect(normalisiereStand(roh)).toEqual({ aufmass: { bereiche: [], ereignisse: [], positionen: [], zeilen: [] }, abrechnungsende: '', rechnungNr: '' })
+    }
+    const n = normalisiereStand({
+      abrechnungsende: '31.01.2027',
+      aufmass: {
+        bereiche: [{ id: 'b', nr: 'x', bezeichnung: 'A' }, { id: 'b', nr: 2, bezeichnung: 'doppelt' }],
+        ereignisse: [{ id: 'e1', bereichId: 'b', art: 'aufbau', datum: '2026-01-10' }, { id: 'e2', bereichId: 'weg', art: 'abbau', datum: '2026-02-01' }, { id: 'e3', bereichId: 'b', art: 'quatsch', datum: 'kein Datum', schluss: true }],
+        positionen: [{ id: 'p', oz: '1.1', art: 'leistung', kurztext: 'L', einheit: 'm²', mietPositionId: 'gibt-es-nicht', grundvorhaltungWochen: -4 }, { id: 't', oz: '1', art: 'titel', kurztext: 'T', einheit: 'm' }],
+        zeilen: [
+          { id: 'z1', kennung: '1-G0010', positionId: 'p', bereichId: 'b', bezeichnung: 'ok', laenge: 5, hoehe: '2,5', aufbauEreignisId: 'e1', abbauEreignisId: 'e2' },
+          { id: 'z2', kennung: 'x', positionId: 't', bereichId: 'b', bezeichnung: 'an Titel' },
+          { id: 'z3', kennung: 'y', positionId: 'p', bereichId: 'b', bezeichnung: 'Teilabbau ohne Mutter', teilabbauVon: 'weg' },
+        ],
+      },
+    })
+    expect(n.abrechnungsende).toBe('')
+    expect(n.aufmass.bereiche).toEqual([{ id: 'b', nr: 1, bezeichnung: 'A' }])
+    expect(n.aufmass.ereignisse.map((e) => [e.id, e.art, e.datum, e.schluss])).toEqual([['e1', 'aufbau', '2026-01-10', undefined], ['e3', 'aufbau', '', undefined]])
+    expect(n.aufmass.positionen[0]).toMatchObject({ mietPositionId: undefined, grundvorhaltungWochen: 0, einheit: 'm²' })
+    expect(n.aufmass.positionen[1].einheit).toBeUndefined() // Titel hat keine Einheit
+    expect(n.aufmass.zeilen).toHaveLength(1)
+    expect(n.aufmass.zeilen[0]).toMatchObject({ id: 'z1', laenge: '5', hoehe: '2,5', aufbauEreignisId: 'e1', abbauEreignisId: null })
+  })
+  it('nächste Kennung je Bereich in Zehnerschritten', () => {
+    expect(naechsteKennung({ ...AUFMASS, zeilen: [] }, 'b1')).toBe('1-G0010')
+    const a = { ...AUFMASS, zeilen: [{ ...AUFMASS.zeilen[0], kennung: '1-G0010' }, { ...AUFMASS.zeilen[1], kennung: '1-G0835' }, { ...AUFMASS.zeilen[2], kennung: '5-G9000' }, { ...AUFMASS.zeilen[3], kennung: 'frei' }] }
+    expect(naechsteKennung(a, 'b1')).toBe('1-G0840')
+    expect(naechsteKennung(a, 'b2')).toBe('2-G0010')
+    expect(naechsteKennung(a, 'b5')).toBe('5-G9010')
+  })
+  it('Maßzeile entfernen nimmt ihre Teilabbauten mit', () => {
+    const a = ohneZeile(AUFMASS, 'G0010')
+    expect(a.zeilen.some((x) => x.id === 'G0010' || x.id === 'G0830')).toBe(false)
+    expect(a.zeilen.length).toBe(AUFMASS.zeilen.length - 2)
+    expect(ohneZeile(AUFMASS, 'G0830').zeilen.length).toBe(AUFMASS.zeilen.length - 1)
+  })
+  it('Ereignis entfernen löst nur die Verweise, die Maße bleiben', () => {
+    const a = ohneEreignis(AUFMASS, 'd1-3')
+    expect(a.ereignisse.some((e) => e.id === 'd1-3')).toBe(false)
+    expect(a.zeilen.find((x) => x.id === 'G0010')).toMatchObject({ abbauEreignisId: null, laenge: '9,50', aufbauEreignisId: 'a1-E' })
+    expect(a.zeilen.length).toBe(AUFMASS.zeilen.length)
+  })
+  it('Bereich und Position mit Maßzeilen bleiben stehen und nennen den Grund', () => {
+    expect(entfernbar(AUFMASS, 'bereich', 'b1')).toMatch(/gehören noch \d+ Maßzeilen/)
+    expect(ohneBereich(AUFMASS, 'b1')).toBe(AUFMASS)
+    expect(entfernbar(AUFMASS, 'position', 'p211')).toMatch(/gehört noch 1 Maßzeile/)
+    expect(ohnePosition(AUFMASS, 'p111')).toBe(AUFMASS)
+    expect(entfernbar(AUFMASS, 'position', 'p112')).toMatch(/einer Leistung zugeordnet/)
+    expect(entfernbar(AUFMASS, 'position', 't1')).toBeNull()
+    expect(ohnePosition(AUFMASS, 't1').positionen.some((p) => p.id === 't1')).toBe(false)
+    const leer: Aufmass = { ...AUFMASS, zeilen: [] }
+    const ohne = ohneBereich(leer, 'b5')
+    expect(ohne.bereiche.map((b) => b.id)).toEqual(['b1', 'b2'])
+    expect(ohne.ereignisse.some((e) => e.bereichId === 'b5')).toBe(false)
+  })
+})

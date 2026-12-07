@@ -314,3 +314,67 @@ export function berechneAufmass(a: Aufmass, opts: { abrechnungsende?: string | n
   })
   return { abrechnungsende: stichtag, bereiche, positionen, hinweise }
 }
+
+// ─── Speichern und Bearbeiten (reine Logik für die Erfassung) ────────────
+/** Stand je Auftrag (liegt in projects.data.aufmassStand): das Aufmaß und bis wann abgerechnet wird. */
+export interface AufmassStand { aufmass: Aufmass; abrechnungsende: string; rechnungNr: string }
+export const LEERER_STAND: AufmassStand = { aufmass: LEERES_AUFMASS, abrechnungsende: '', rechnungNr: '' }
+
+const txt = (v: unknown, max: number) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').slice(0, max)
+const idVon = (v: unknown) => txt(v, 60).trim()
+const fak = (v: unknown): string | null => { const t = txt(v, 60).trim(); return t === '' ? null : t }
+const liste = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [])
+
+/** Gespeicherten Stand lesen: Unbekanntes fällt weg, Verweise auf nicht (mehr) vorhandene Einträge werden gelöst. Nie ein Fehler. */
+export function normalisiereStand(roh: unknown): AufmassStand {
+  const r = roh && typeof roh === 'object' ? (roh as Record<string, unknown>) : {}
+  const a = r.aufmass && typeof r.aufmass === 'object' ? (r.aufmass as Record<string, unknown>) : {}
+  const einmal = <T extends { id: string }>(xs: T[]) => { const s = new Set<string>(); return xs.filter((x) => x.id && !s.has(x.id) && !!s.add(x.id)) }
+  const bereiche = einmal(liste(a.bereiche).map((b, i) => ({ id: idVon(b.id), nr: Math.max(1, Math.floor(Number(b.nr)) || i + 1), bezeichnung: txt(b.bezeichnung, 120) })))
+  const bIds = new Set(bereiche.map((b) => b.id))
+  const ereignisse = einmal(liste(a.ereignisse).map((e): AmEreignis => ({ id: idVon(e.id), bereichId: idVon(e.bereichId), art: e.art === 'abbau' ? 'abbau' : 'aufbau', datum: istIso(e.datum) ? e.datum : '', ...(e.art === 'abbau' && e.schluss === true ? { schluss: true } : {}) }))).filter((e) => bIds.has(e.bereichId))
+  const eIds = new Set(ereignisse.map((e) => e.id))
+  const positionenRoh = einmal(liste(a.positionen).map((p): AmPosition => {
+    const art: AmPositionArt = p.art === 'titel' || p.art === 'miete' ? p.art : 'leistung'
+    const gvh = Math.max(0, Math.min(520, Math.floor(Number(p.grundvorhaltungWochen)) || 0))
+    return { id: idVon(p.id), oz: txt(p.oz, 30).trim(), art, kurztext: txt(p.kurztext, 200), langtext: txt(p.langtext, 6000), ...(art === 'leistung' ? { einheit: txt(p.einheit, 12).trim(), mietPositionId: idVon(p.mietPositionId) || undefined, grundvorhaltungWochen: gvh } : {}) }
+  }))
+  const mietIds = new Set(positionenRoh.filter((p) => p.art === 'miete').map((p) => p.id))
+  const positionen = positionenRoh.map((p) => (p.mietPositionId && !mietIds.has(p.mietPositionId) ? { ...p, mietPositionId: undefined } : p))
+  const leistungIds = new Set(positionen.filter((p) => p.art === 'leistung').map((p) => p.id))
+  const zeilenRoh = einmal(liste(a.zeilen).map((z): AmZeile => ({
+    id: idVon(z.id), kennung: txt(z.kennung, 30).trim(), positionId: idVon(z.positionId), bereichId: idVon(z.bereichId), bezeichnung: txt(z.bezeichnung, 300),
+    anzahl: fak(z.anzahl), laenge: fak(z.laenge), hoehe: fak(z.hoehe),
+    aufbauEreignisId: eIds.has(idVon(z.aufbauEreignisId)) ? idVon(z.aufbauEreignisId) : null,
+    abbauEreignisId: eIds.has(idVon(z.abbauEreignisId)) ? idVon(z.abbauEreignisId) : null,
+    teilabbauVon: idVon(z.teilabbauVon) || null,
+  }))).filter((z) => leistungIds.has(z.positionId) && bIds.has(z.bereichId))
+  const mutterIds = new Set(zeilenRoh.filter((z) => !z.teilabbauVon).map((z) => z.id))
+  const zeilen = zeilenRoh.filter((z) => !z.teilabbauVon || mutterIds.has(z.teilabbauVon))
+  return { aufmass: { bereiche, ereignisse, positionen, zeilen }, abrechnungsende: istIso(r.abrechnungsende) ? r.abrechnungsende : '', rechnungNr: txt(r.rechnungNr, 40).trim() }
+}
+
+/** Nächste freie Kennung im Bereich: „<Bereichsnummer>-G0010“, in Zehnerschritten weiter (Platz für spätere Einschübe). */
+export function naechsteKennung(a: Aufmass, bereichId: string): string {
+  const nr = a.bereiche.find((b) => b.id === bereichId)?.nr ?? 0
+  const vor = `${nr}-G`
+  const hoechste = a.zeilen.reduce((m, z) => { const t = z.kennung.startsWith(vor) ? Number(z.kennung.slice(vor.length)) : NaN; return Number.isFinite(t) && t > m ? t : m }, 0)
+  return `${vor}${String(Math.floor(hoechste / 10) * 10 + 10).padStart(4, '0')}`
+}
+
+/** Entfernt eine Maßzeile samt ihrer Teilabbau-Zeilen. */
+export const ohneZeile = (a: Aufmass, id: string): Aufmass => ({ ...a, zeilen: a.zeilen.filter((z) => z.id !== id && z.teilabbauVon !== id) })
+/** Entfernt ein Ereignis; Zeilen, die darauf zeigen, verlieren nur den Verweis (die Maße bleiben). */
+export const ohneEreignis = (a: Aufmass, id: string): Aufmass => ({
+  ...a, ereignisse: a.ereignisse.filter((e) => e.id !== id),
+  zeilen: a.zeilen.map((z) => ({ ...z, aufbauEreignisId: z.aufbauEreignisId === id ? null : z.aufbauEreignisId, abbauEreignisId: z.abbauEreignisId === id ? null : z.abbauEreignisId })),
+})
+/** Bereich oder Position mit Maßzeilen lassen sich nicht entfernen (erst die Zeilen löschen): liefert dann den Grund. */
+export function entfernbar(a: Aufmass, art: 'bereich' | 'position', id: string): string | null {
+  const n = a.zeilen.filter((z) => (art === 'bereich' ? z.bereichId : z.positionId) === id).length
+  if (n > 0) return `Dazu ${n === 1 ? 'gehört noch 1 Maßzeile' : `gehören noch ${n} Maßzeilen`}. Bitte zuerst die Zeilen löschen.`
+  if (art === 'position' && a.positionen.some((p) => p.mietPositionId === id)) return 'Diese Vorhalteposition ist einer Leistung zugeordnet. Bitte dort zuerst die Zuordnung lösen.'
+  return null
+}
+export const ohneBereich = (a: Aufmass, id: string): Aufmass => (entfernbar(a, 'bereich', id) ? a : { ...a, bereiche: a.bereiche.filter((b) => b.id !== id), ereignisse: a.ereignisse.filter((e) => e.bereichId !== id) })
+export const ohnePosition = (a: Aufmass, id: string): Aufmass => (entfernbar(a, 'position', id) ? a : { ...a, positionen: a.positionen.filter((p) => p.id !== id) })
