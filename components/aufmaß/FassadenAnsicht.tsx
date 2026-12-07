@@ -7,7 +7,9 @@ import { useRef, useState } from 'react'
 import { massKette, rasteAbstand, type Oeffnung } from '@/lib/aufmass-oeffnungen'
 
 const B = 1000          // Breite der Zeichnung in Zeichnungseinheiten
-const RAND_L = 30, RAND_R = 90, RAND_O = 24, RAND_U = 92
+const RAND_L = 30, RAND_R = 128, RAND_O = 24, RAND_U = 92
+/** größte Höhe der Zeichnung am Bildschirm; breite Bildschirme würden sie sonst bildschirmfüllend machen */
+const MAX_HOEHE_PX = 440
 const m2 = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export default function FassadenAnsicht({ laengeM, hoeheM, oeffnungen, gewaehlt, onWaehlen, onVerschieben, onLaenge, onHoehe }: {
@@ -28,7 +30,7 @@ export default function FassadenAnsicht({ laengeM, hoeheM, oeffnungen, gewaehlt,
   const lageVon = (o: Oeffnung) => (zieh && zieh.id === o.id ? zieh.abstand : o.abstandM)
 
   return (
-    <svg ref={svg} viewBox={`0 0 ${B} ${H}`} className='w-full touch-none select-none rounded-xl border border-black/10 bg-white' role='img' aria-label={`Fassade ${m2(laengeM)} m lang, ${m2(hoeheM)} m hoch, ${oeffnungen.length} Öffnungen`} data-testid='fassaden-ansicht'
+    <svg ref={svg} viewBox={`0 0 ${B} ${H}`} className='w-full touch-none select-none rounded-xl border border-black/10 bg-white' style={{ maxHeight: MAX_HOEHE_PX }} role='img' aria-label={`Fassade ${m2(laengeM)} m lang, ${m2(hoeheM)} m hoch, ${oeffnungen.length} Öffnungen`} data-testid='fassaden-ansicht'
       onPointerDown={() => onWaehlen(null)}>
       {/* Gelände und Wand */}
       <line x1={0} y1={yBoden} x2={B} y2={yBoden} stroke='#8a8f98' strokeWidth={2} />
@@ -46,7 +48,7 @@ export default function FassadenAnsicht({ laengeM, hoeheM, oeffnungen, gewaehlt,
               if (!r || r.width === 0) return
               ;(e.currentTarget as SVGGElement).setPointerCapture?.(e.pointerId)
               onWaehlen(o.id)
-              setZieh({ id: o.id, startX: e.clientX, startAbstand: o.abstandM, abstand: o.abstandM, bewegt: false, mProPx: B / r.width / s })
+              setZieh({ id: o.id, startX: e.clientX, startAbstand: o.abstandM, abstand: o.abstandM, bewegt: false, mProPx: 1 / (Math.min(r.width / B, r.height / H) * s) })   // die Zeichnung wird eingepasst (kleinerer der beiden Maßstäbe)
             }}
             onPointerMove={(e) => {
               if (!zieh || zieh.id !== o.id) return
