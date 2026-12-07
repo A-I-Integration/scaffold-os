@@ -217,3 +217,16 @@ export function leiteStepsAusKiResultAb(
   }
   return ergaenzung;
 }
+
+/**
+ * Nach einer Änderung außerhalb des Assistenten (Aufmaß-Cockpit): Hat der Assistent dieses Projekt in diesem Browser
+ * schon geladen, wird sein zwischengespeicherter Stand des Schritts ersetzt – sonst würde er beim nächsten Öffnen den
+ * alten Stand zeigen und die Änderung beim Speichern überschreiben.
+ */
+export function aktualisiereSchrittCache(schritt: number, projectId: string, form: unknown) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (localStorage.getItem(MARKER_KEY) !== projectId && localStorage.getItem(SCHRITT_GELADEN_PREFIX + schritt) !== projectId) return;
+    localStorage.setItem(`scaffold_step${schritt}`, JSON.stringify(form));
+  } catch { /* Speicher gesperrt: der Assistent lädt dann vom Server */ }
+}

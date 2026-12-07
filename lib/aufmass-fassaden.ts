@@ -1,0 +1,62 @@
+// ============================================================
+// SCAFFOLD OS – Aufmaß-Cockpit: Fassaden direkt bearbeiten (reine Logik)
+//
+// Gespeichert wird im selben Format wie im Assistenten (Schritt 2): die Hauptfassade in `laenge`/`hoehe`, weitere
+// Fassaden in `abschnitte` (Bezeichnung, Länge, Höhe). Alle übrigen Felder von Schritt 2 bleiben unberührt.
+// Index 0 = Hauptfassade, 1.. = Abschnitte in ihrer Reihenfolge.
+//
+// Balkone verweisen auf ihren Abschnitt über dessen Nummer als Text ('0' = Hauptfassade, '1' = erster Abschnitt …).
+// Wird ein Abschnitt entfernt, entfallen seine Balkone und die Verweise der folgenden rücken nach.
+// ============================================================
+
+type Obj = Record<string, unknown>
+const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? { ...(v as Obj) } : {})
+const liste = (v: unknown): Obj[] => (Array.isArray(v) ? v.map(obj) : [])
+
+/** Namen der vier Gebäudeseiten; die Hauptfassade gilt als Vorderseite. */
+export const SEITEN_NAMEN = ['Rückseite', 'Linke Seite', 'Rechte Seite'] as const
+
+export interface FassadeEingabe { bezeichnung: string; laenge: string; hoehe: string }
+
+/** Maß als Text prüfen: leer ist erlaubt (noch offen), sonst eine positive Zahl mit Komma oder Punkt. Gibt den Text mit Komma→Punkt-neutraler Schreibweise unverändert zurück oder null bei Unsinn. */
+export function pruefeMass(text: string): { ok: true; wert: string } | { ok: false; fehler: string } {
+  const t = text.trim()
+  if (t === '') return { ok: true, wert: '' }
+  if (!/^\d+([.,]\d+)?$/.test(t) || !(Number(t.replace(',', '.')) > 0)) return { ok: false, fehler: `„${text}“ ist kein Maß – bitte eine Zahl in Metern eintragen, z. B. 12,50.` }
+  if (Number(t.replace(',', '.')) > 500) return { ok: false, fehler: `${t} m ist für eine Fassade zu groß – bitte prüfen.` }
+  return { ok: true, wert: t }
+}
+
+/** Fassade ändern. Index 0 = Hauptfassade (ihre Bezeichnung ist fest). Ungültige Maße oder unbekannter Index: Fehler, nichts geändert. */
+export function setzeFassade(step2: unknown, index: number, e: FassadeEingabe): { step2: Obj } | { fehler: string } {
+  const s = obj(step2)
+  const l = pruefeMass(e.laenge), h = pruefeMass(e.hoehe)
+  if (!l.ok) return { fehler: l.fehler }
+  if (!h.ok) return { fehler: h.fehler }
+  if (index === 0) return { step2: { ...s, laenge: l.wert, hoehe: h.wert } }
+  const ab = liste(s.abschnitte)
+  if (!Number.isInteger(index) || index < 1 || index > ab.length) return { fehler: 'Diese Fassade gibt es nicht mehr – bitte die Seite neu laden.' }
+  ab[index - 1] = { ...ab[index - 1], bezeichnung: e.bezeichnung.trim(), laenge: l.wert, hoehe: h.wert }
+  return { step2: { ...s, abschnitte: ab } }
+}
+
+/** Neue Fassade anhängen (noch ohne Maß). Eine Bezeichnung, die es schon gibt, wird nicht doppelt angelegt. */
+export function neueFassade(step2: unknown, bezeichnung: string): { step2: Obj; index: number } | { fehler: string } {
+  const s = obj(step2)
+  const ab = liste(s.abschnitte)
+  const name = bezeichnung.trim()
+  if (name && ab.some((a) => String(a.bezeichnung ?? '').trim().toLowerCase() === name.toLowerCase())) return { fehler: `„${name}“ gibt es schon.` }
+  if (ab.length >= 30) return { fehler: 'Mehr als 30 weitere Fassaden sind nicht möglich.' }
+  return { step2: { ...s, abschnitte: [...ab, { bezeichnung: name, laenge: '', hoehe: '' }] }, index: ab.length + 1 }
+}
+
+/** Fassade entfernen (nicht die Hauptfassade). Balkone dieser Fassade entfallen, Verweise der folgenden rücken nach. */
+export function entferneFassade(step2: unknown, index: number): { step2: Obj; balkoneEntfernt: number } | { fehler: string } {
+  const s = obj(step2)
+  const ab = liste(s.abschnitte)
+  if (index === 0) return { fehler: 'Die Hauptfassade kann nicht entfernt werden – ihre Maße lassen sich leeren.' }
+  if (!Number.isInteger(index) || index < 1 || index > ab.length) return { fehler: 'Diese Fassade gibt es nicht mehr – bitte die Seite neu laden.' }
+  const balkone = liste(s.balkone)
+  const bleiben = balkone.filter((b) => Number(b.abschnitt) !== index).map((b) => { const n = Number(b.abschnitt); return Number.isInteger(n) && n > index ? { ...b, abschnitt: String(n - 1) } : b })
+  return { step2: { ...s, abschnitte: ab.filter((_, i) => i !== index - 1), ...(Array.isArray(s.balkone) ? { balkone: bleiben } : {}) }, balkoneEntfernt: balkone.length - bleiben.length }
+}
