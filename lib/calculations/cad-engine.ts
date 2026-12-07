@@ -3419,21 +3419,56 @@ export function zeichneKoten(elements: SVGElement2D[], koten: Map<number, string
 
 /**
  * Geländelinie einer Ansicht aus den Aufstandspunkten des Gerüsts (Bildlage, Höhe): Das Gelände ist dort bekannt, wo ein Ständer steht.
- * Je Bildlage zählt der vorderste Punkt (größte `vorn`-Angabe); dazwischen wird gerade verbunden, nach außen waagerecht verlängert.
+ * Die Punkte werden nach Gerüstreihe gruppiert (gleiche Tiefe `vorn`). An jeder Bildlage zählt die vorderste Reihe, die dort
+ * tatsächlich steht (zwischen ihrem ersten und letzten Ständer) – eine dahinter liegende Reihe auf anderer Höhe (z. B. am Anbau
+ * oder im Rücksprung) erzeugt dann keinen Zacken mehr. Dazwischen wird gerade verbunden, nach außen waagerecht verlängert.
  */
 export function gelaendeLinieAusPunkten(punkte: Array<{ s: number; h: number; vorn: number }>, links: number, rechts: number): Array<[number, number]> {
-  const jeLage = new Map<string, { s: number; h: number; vorn: number }>()
-  for (const p of punkte) {
-    const k = p.s.toFixed(1)
-    const b = jeLage.get(k)
-    if (!b || p.vorn > b.vorn + 1e-6 || (Math.abs(p.vorn - b.vorn) <= 1e-6 && p.h < b.h)) jeLage.set(k, p)
+  if (!punkte.length) return [[links, 0], [rechts, 0]]
+  const geordnet = gelaendeReihen(punkte)
+  const hoeheIn = (pkt: Array<{ s: number; h: number }>, s: number): number => {
+    for (let i = 1; i < pkt.length; i++) if (s <= pkt[i].s + 1e-9) {
+      const a = pkt[i - 1], b = pkt[i]
+      return b.s - a.s < 1e-9 ? b.h : a.h + ((b.h - a.h) * (s - a.s)) / (b.s - a.s)
+    }
+    return pkt[pkt.length - 1].h
   }
-  const sortiert = [...jeLage.values()].sort((a, b) => a.s - b.s)
-  if (!sortiert.length) return [[links, 0], [rechts, 0]]
-  const linie: Array<[number, number]> = [[Math.min(links, sortiert[0].s), sortiert[0].h]]
-  for (const p of sortiert) linie.push([p.s, p.h])
-  linie.push([Math.max(rechts, sortiert[sortiert.length - 1].s), sortiert[sortiert.length - 1].h])
-  return linie
+  const lagen = [...new Set(geordnet.flatMap((r) => r.pkt.map((q) => q.s)))].sort((a, b) => a - b)
+  const linie: Array<[number, number]> = []
+  for (const s of lagen) {
+    const reihe = geordnet.find((r) => s >= r.von - 0.051 && s <= r.bis + 0.051)
+    if (!reihe) continue
+    linie.push([s, hoeheIn(reihe.pkt, Math.min(Math.max(s, reihe.von), reihe.bis))])
+  }
+  if (!linie.length) return [[links, 0], [rechts, 0]]
+  return [[Math.min(links, linie[0][0]), linie[0][1]], ...linie, [Math.max(rechts, linie[linie.length - 1][0]), linie[linie.length - 1][1]]]
+}
+
+/**
+ * Aufstandspunkte nach Gerüstreihe gruppiert, vorderste Reihe zuerst; je Reihe die Punkte von links nach rechts
+ * (bei gleichem Ständer zählt der tiefere Aufstandspunkt).
+ */
+export function gelaendeReihen(punkte: Array<{ s: number; h: number; vorn: number }>): Array<{ vorn: number; pkt: Array<{ s: number; h: number }>; von: number; bis: number }> {
+  // Reihen bilden: nach Tiefe sortiert, Punkte gehören zur selben Reihe, solange sie höchstens REIHEN_ABSTAND_M hinter dem
+  // vordersten Punkt der Reihe liegen (kein festes Raster – das würde eine Reihe an einer Rastergrenze zufällig teilen)
+  const REIHEN_ABSTAND_M = 0.5
+  const STAENDER_TOLERANZ_M = 0.06 // derselbe Ständer zweier Nachbarfelder (kein Runden auf ein Raster: 7,949 und 7,951 sind derselbe Ständer)
+  const reihen: Array<{ vorn: number; roh: Array<{ s: number; h: number }> }> = []
+  for (const p of [...punkte].sort((a, b) => b.vorn - a.vorn)) {
+    let r = reihen[reihen.length - 1]
+    if (!r || r.vorn - p.vorn > REIHEN_ABSTAND_M) { r = { vorn: p.vorn, roh: [] }; reihen.push(r) }
+    r.roh.push({ s: p.s, h: p.h })
+  }
+  return reihen
+    .map((r) => {
+      const pkt: Array<{ s: number; h: number }> = []
+      for (const q of r.roh.sort((a, b) => a.s - b.s)) {
+        const l = pkt[pkt.length - 1]
+        if (l && q.s - l.s <= STAENDER_TOLERANZ_M) { if (q.h < l.h) l.h = q.h } else pkt.push({ ...q })
+      }
+      return { vorn: r.vorn, pkt, von: pkt[0].s, bis: pkt[pkt.length - 1].s }
+    })
+    .sort((a, b) => b.vorn - a.vorn) // vorderste Reihe zuerst
 }
 
 /** Blickrichtung (nach außen zeigende Wandrichtung) und Bildachse je Ansicht, in Grundriss-Koordinaten (x, z). Vorne = +z. */
@@ -3541,6 +3576,11 @@ function generateAnsichtUmriss(model: CADModel, seite: 'front' | 'back' | 'left'
   elements.push({ id: 'building-face', type: 'rect', x: 0, y: y(wandHoehe), width: laenge, height: wandHoehe - Math.min(0, untenGeruest, gelaendeUnten), fill: '#f1f5f9', stroke: '#64748b', strokeWidth: 1 })
   if (hatDach && dachSpitze > wandHoehe + 0.05) elements.push({ id: 'building-roof', type: 'path', x: 0, y: 0, d: `M 0,${y(wandHoehe)} L ${laenge},${y(wandHoehe)} L ${laenge},${y(dachSpitze)} L 0,${y(dachSpitze)} Z`, fill: '#94a3b8', stroke: '#475569', strokeWidth: 1 })
   if (amHang) elements.push({ id: 'building-null', type: 'line', x: links - 1, y: y(0), x2: rechts + 1, y2: y(0), stroke: '#94a3b8', strokeWidth: 1 })
+  // Gelände an den Reihen dahinter (Rücksprung, Anbau): eigene dünne Linie über die Länge der Reihe, damit auch deren Füße auf einer Linie enden
+  gelaendeReihen(aufstand).slice(1).forEach((r, i) => {
+    if (r.pkt.length < 2) return
+    elements.push({ id: `building-gelaende-hinten-${i}`, type: 'path', x: 0, y: 0, d: `M ${r.pkt.map((q) => `${q.s.toFixed(3)},${y(q.h).toFixed(3)}`).join(' L ')}`, fill: 'none', stroke: '#86b79a', strokeWidth: 1 })
+  })
   elements.push({ id: 'building-gelaende', type: 'path', x: 0, y: 0, d: `M ${gelaende.map(([gx, gh]) => `${gx.toFixed(3)},${y(gh).toFixed(3)}`).join(' L ')}`, fill: 'none', stroke: '#15803d', strokeWidth: 2 })
   for (const g of gezeichnet) elements.push({ id: `field-${g.f.id}`, type: 'rect', x: g.a, y: y(g.lage.topY), width: g.b - g.a, height: g.lage.heightM, fill: 'none', stroke: g.f.durchgang ? '#ea580c' : '#3b82f6', strokeWidth: 1 })
   elements.push(...fuesse)
