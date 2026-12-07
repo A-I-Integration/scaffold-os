@@ -122,6 +122,7 @@ import { KEINE_UEBERLAGERUNG, wendeBauteilAenderungenAn, setzeBauteilLage, setze
 import { buildTopologyGraph, pruefeKnotenIsolation } from '@/lib/calculations/topology-graph'
 import { wendeLagerAn, type LagerZeile } from '@/lib/calculations/cad-lager'
 import { rasteEntlangBewegung } from '@/lib/cad/einrasten'
+import { eigenschaftenBeimSetzen } from '@/lib/cad/setz-werkzeug'
 import { platzierungAusTreffer, verschiebePlatzierung, gleicheLage, platzierungIdVon } from '@/lib/calculations/cad-platzierung'
 import { generatePDFHTML, downloadPDF, generateMontageplanHTML } from '@/lib/export/pdf-export'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
@@ -2278,7 +2279,7 @@ export default function CADPage() {
         <div className='w-full md:w-64 lg:w-72 2xl:w-96 md:shrink-0 min-w-0 min-h-0 md:overflow-y-auto'>
           <RechteLeiste auswahlId={selectedComponent} hatModell={!!modelWithManual}
             objekt={modelWithManual ? (<>
-          {selectedComponent && modelWithManual && viewMode === '3d' && !abbauAktiv && !placementType && !measureMode && (
+          {selectedComponent && modelWithManual && viewMode === '3d' && !abbauAktiv && eigenschaftenBeimSetzen(placementType, !!platzierungIdVonBauteil(selectedComponent)) && !measureMode && (
               <EigenschaftenLeiste zustand={{ gesperrt: istGesperrt(zustand, selectedComponent), isoliert: zustand.isoliert.length > 0, onSperren: (an) => handleSperren([selectedComponent], an), onAusblenden: () => handleAusblenden([selectedComponent]), onIsolieren: () => handleIsolieren([selectedComponent]), onIsolierungAufheben: () => setBauteilZustand((z) => hebeIsolierungAuf(z)) }} model={modelWithManual} id={selectedComponent} baugruppeAnzahl={teileDerBaugruppe(modelWithManual.components3D, selectedComponent).length} onBaugruppe={() => handleBaugruppeWaehlen(selectedComponent)} onMasseDrehung={(a) => handleMasseDrehung(selectedComponent, a)} lagenVersatzM={ueber.aenderungen.find((a) => a.id === selectedComponent)?.dy ?? ueber.kopien.find((k) => k.id === selectedComponent)?.dy ?? 0} onLageOp={(op) => handleLageOp(selectedComponent, op)} griffModus={griffModus} onGriffModus={setGriffModus} einrasten={einrasten} onEinrasten={setEinrasten} anschlussEinrasten={anschlussEinrasten} onAnschlussEinrasten={setAnschlussEinrasten} veraendert={istVonHandVeraendert(ueber, selectedComponent)} onLage={(p, d) => handleBauteilLage(selectedComponent, p, d, true)} onDuplizieren={() => handleBauteilDuplizieren(selectedComponent)} onZuruecksetzen={() => handleBauteilZuruecksetzen(selectedComponent)} artikelWahl={artikelWahl} manuell={!!platzierungIdVonBauteil(selectedComponent)}
                 onEntfernen={() => handleRemoveComponent(selectedComponent)} onFeldEntfernen={(ids) => { if (sperre.fuerBauteile(ids)) return; setRemovedGroups((prev) => [...prev, ids]); setSelectedComponent(null); setAktionsHinweis(entferntHinweis({ berechnet: ids.length })) }}
                 onFeldLaenge={(seite, spalte, laengeM) => feldAendern(selectedComponent, () => setBereichsListe((l) => [...l, { art: 'laenge', seite, spalte, feldlaengeM: laengeM }]))}
