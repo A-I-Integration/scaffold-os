@@ -46,6 +46,8 @@ export interface AmPosition {
   grundvorhaltungWochen?: number
   /** Leistung und Vorhaltung: Einheitspreis netto je Einheit (bei Vorhaltung je Einheit und Woche) */
   einheitspreis?: number
+  /** Leistung und Vorhaltung: Menge laut Leistungsverzeichnis (Angebotsmenge); die abgerechnete Menge kommt aus dem Aufmaß */
+  lvMenge?: number
 }
 
 export interface AmZeile {
@@ -319,8 +321,8 @@ export function berechneAufmass(a: Aufmass, opts: { abrechnungsende?: string | n
 
 // ─── Speichern und Bearbeiten (reine Logik für die Erfassung) ────────────
 /** Stand je Auftrag (liegt in projects.data.aufmassStand): das Aufmaß und bis wann abgerechnet wird. */
-export interface AufmassStand { aufmass: Aufmass; abrechnungsende: string; rechnungNr: string }
-export const LEERER_STAND: AufmassStand = { aufmass: LEERES_AUFMASS, abrechnungsende: '', rechnungNr: '' }
+export interface AufmassStand { aufmass: Aufmass; abrechnungsende: string; rechnungNr: string; angebotNr: string }
+export const LEERER_STAND: AufmassStand = { aufmass: LEERES_AUFMASS, abrechnungsende: '', rechnungNr: '', angebotNr: '' }
 
 const txt = (v: unknown, max: number) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').slice(0, max)
 const idVon = (v: unknown) => txt(v, 60).trim()
@@ -341,7 +343,9 @@ export function normalisiereStand(roh: unknown): AufmassStand {
     const gvh = Math.max(0, Math.min(520, Math.floor(Number(p.grundvorhaltungWochen)) || 0))
     const ep = typeof p.einheitspreis === 'string' ? Number(p.einheitspreis.replace(',', '.')) : Number(p.einheitspreis)
     const preis = art !== 'titel' && p.einheitspreis !== null && p.einheitspreis !== undefined && p.einheitspreis !== '' && Number.isFinite(ep) && ep >= 0 ? { einheitspreis: runde(ep, 4) } : {}
-    return { id: idVon(p.id), oz: txt(p.oz, 30).trim(), art, kurztext: txt(p.kurztext, 200), langtext: txt(p.langtext, 6000), ...(art === 'leistung' ? { einheit: txt(p.einheit, 12).trim(), mietPositionId: idVon(p.mietPositionId) || undefined, grundvorhaltungWochen: gvh } : {}), ...preis }
+    const lm = typeof p.lvMenge === 'string' ? Number(p.lvMenge.replace(',', '.')) : Number(p.lvMenge)
+    const lvMenge = art !== 'titel' && p.lvMenge !== null && p.lvMenge !== undefined && p.lvMenge !== '' && Number.isFinite(lm) && lm >= 0 ? { lvMenge: runde(lm) } : {}
+    return { id: idVon(p.id), oz: txt(p.oz, 30).trim(), art, kurztext: txt(p.kurztext, 200), langtext: txt(p.langtext, 6000), ...(art === 'leistung' ? { einheit: txt(p.einheit, 12).trim(), mietPositionId: idVon(p.mietPositionId) || undefined, grundvorhaltungWochen: gvh } : {}), ...preis, ...lvMenge }
   }))
   const mietIds = new Set(positionenRoh.filter((p) => p.art === 'miete').map((p) => p.id))
   const positionen = positionenRoh.map((p) => (p.mietPositionId && !mietIds.has(p.mietPositionId) ? { ...p, mietPositionId: undefined } : p))
@@ -355,7 +359,7 @@ export function normalisiereStand(roh: unknown): AufmassStand {
   }))).filter((z) => leistungIds.has(z.positionId) && bIds.has(z.bereichId))
   const mutterIds = new Set(zeilenRoh.filter((z) => !z.teilabbauVon).map((z) => z.id))
   const zeilen = zeilenRoh.filter((z) => !z.teilabbauVon || mutterIds.has(z.teilabbauVon))
-  return { aufmass: { bereiche, ereignisse, positionen, zeilen }, abrechnungsende: istIso(r.abrechnungsende) ? r.abrechnungsende : '', rechnungNr: txt(r.rechnungNr, 40).trim() }
+  return { aufmass: { bereiche, ereignisse, positionen, zeilen }, abrechnungsende: istIso(r.abrechnungsende) ? r.abrechnungsende : '', rechnungNr: txt(r.rechnungNr, 40).trim(), angebotNr: txt(r.angebotNr, 40).trim() }
 }
 
 /** Nächste freie Kennung im Bereich: „<Bereichsnummer>-G0010“, in Zehnerschritten weiter (Platz für spätere Einschübe). */
@@ -417,4 +421,29 @@ export function rechnungsPositionen(e: AufmassErgebnis): { positionen: AmRechnun
     positionen.push({ bezeichnung: name, menge: z.menge, einheit: z.einheit, einzelpreis: z.einheitspreis, art: z.art === 'miete' ? 'miete' : /^m[²2]$/i.test(z.einheit) ? 'geruest' : 'sonstiges' })
   }
   return { positionen, uebersprungen, netto: runde(positionen.reduce((s, p) => s + runde(p.menge * p.einzelpreis, 2), 0), 2) }
+}
+
+// ─── Angebot aus dem Leistungsverzeichnis ────────────────────────────────
+/** Einheit einer Position: Leistung = ihre Einheit, Vorhaltung = Einheit der zugehörigen Leistung + „Wo“. */
+export function positionsEinheit(a: Aufmass, p: AmPosition): string {
+  if (p.art === 'leistung') return p.einheit ?? ''
+  if (p.art === 'miete') { const l = a.positionen.find((x) => x.art === 'leistung' && x.mietPositionId === p.id); return `${l?.einheit ?? ''}Wo` }
+  return ''
+}
+export interface AmAngebotZeile { art: AmPositionArt; oz: string; kurztext: string; langtext: string; menge: number | null; einheit: string; einheitspreis: number | null; gesamt: number | null }
+export interface AmAngebot { zeilen: AmAngebotZeile[]; netto: number; /** Positionen mit Preis, aber ohne LV-Menge: stehen als Einheitspreis im Angebot und zählen nicht in die Summe */ nurEinheitspreis: string[]; /** Positionen ohne Preis */ ohnePreis: string[] }
+
+/** Angebot: je Position LV-Menge × Einheitspreis (auf Cent); Titel als Gliederung. Gerechnet wird nur, was Menge und Preis hat. */
+export function angebot(a: Aufmass): AmAngebot {
+  const zeilen: AmAngebotZeile[] = []
+  const nurEinheitspreis: string[] = [], ohnePreis: string[] = []
+  for (const p of [...a.positionen].sort((x, y) => vergleicheOz(x.oz, y.oz))) {
+    if (p.art === 'titel') { zeilen.push({ art: 'titel', oz: p.oz, kurztext: p.kurztext, langtext: '', menge: null, einheit: '', einheitspreis: null, gesamt: null }); continue }
+    const ep = typeof p.einheitspreis === 'number' && Number.isFinite(p.einheitspreis) ? p.einheitspreis : null
+    const menge = typeof p.lvMenge === 'number' && Number.isFinite(p.lvMenge) ? p.lvMenge : null
+    if (ep === null) ohnePreis.push(p.oz || p.kurztext)
+    else if (menge === null) nurEinheitspreis.push(p.oz || p.kurztext)
+    zeilen.push({ art: p.art, oz: p.oz, kurztext: p.kurztext, langtext: p.langtext ?? '', menge, einheit: positionsEinheit(a, p), einheitspreis: ep, gesamt: ep !== null && menge !== null ? runde(menge * ep, 2) : null })
+  }
+  return { zeilen, netto: runde(zeilen.reduce((s, z) => s + (z.gesamt ?? 0), 0), 2), nurEinheitspreis, ohnePreis }
 }
