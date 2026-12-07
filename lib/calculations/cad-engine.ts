@@ -2463,6 +2463,31 @@ export function generateCADModel(
   return { ...preliminaryModel, components3D }
 }
 
+/** Größter Auszug der verstärkten Fußspindel 80 in m; darüber steht ein Fuß nicht mehr auf dem Gelände */
+export const SPINDEL_80_WEG_M = 0.55
+
+/**
+ * Ständerfüße, deren Spindelauszug über dem Weg der Fußspindel 80 liegt – je Feld alle vier Füße (Feldanfang/-ende, innen/außen);
+ * ohne Einzelangaben zählt der Fuß des Feldes. Liefert Anzahl, betroffene Felder (größter Auszug zuerst) und die größte Lücke (Stiel + Spindel).
+ */
+export function fuesseUeberSpindelweg(fields: ScaffoldField[], grenzeM = SPINDEL_80_WEG_M): { fuesse: number; maxLueckeM: number; felder: Array<{ id: string; kante?: number; index: number; maxSpindelM: number }> } {
+  let fuesse = 0, maxLueckeM = 0
+  const felder: Array<{ id: string; kante?: number; index: number; maxSpindelM: number }> = []
+  for (const f of fields) {
+    const fu = f.fuss
+    if (!fu) continue
+    const einzeln = [fu.von, fu.bis, fu.vonAussen, fu.bisAussen].filter((t): t is AusgleichTeil => !!t)
+    const teile = einzeln.length ? einzeln : [fu]
+    const drueber = teile.filter((t) => t.spindelM > grenzeM + 1e-6)
+    if (!drueber.length) continue
+    fuesse += drueber.length
+    maxLueckeM = Math.max(maxLueckeM, ...drueber.map((t) => t.stielM + t.spindelM))
+    felder.push({ id: f.id, kante: f.kante, index: f.index, maxSpindelM: Math.max(...drueber.map((t) => t.spindelM)) })
+  }
+  felder.sort((a, b) => b.maxSpindelM - a.maxSpindelM)
+  return { fuesse, maxLueckeM, felder }
+}
+
 /** Übliche Werte für Rahmengerüste, NUR als gekennzeichnete Annahme, wenn ein System keine belegten Ausgleichsdaten hat (siehe HANG_AUSGLEICH_ANNAHME). */
 const AUSGLEICH_ANNAHME = { fussspindelWegM: 0.4, anschlagRasterM: 0.5, stielLaengenM: [0.5, 1.0, 1.5], quelle: 'Annahme (nicht herstellerbelegt)' }
 const hangIgnoriert = (o: GeruestOptionen | undefined): CADWarning | null => {
@@ -2855,6 +2880,15 @@ function generiereUmrissModell(
     levels.push({ id: `level-umriss-${ld.index}`, index: ld.index, heightM: levelCalc.levelHeightM, bottomY: ld.bottomY, topY: ld.topY, fields: lageFelder })
   })
   if (hangU && system && ausgleichAnnahme && abtreppFuesseU.length > 0) warnings.push({ type: 'warning', code: 'HANG_AUSGLEICH_ANNAHME', message: `Hang: Für ${system.hersteller} ${system.systemName} liegen keine belegten Daten zum Höhenausgleich vor. Der Fuß ist mit üblichen Rahmengerüst-Werten gerechnet (Fußspindel bis 0,40 m, Ausgleichsstiele 0,5 / 1,0 / 1,5 m) – das ist eine Annahme, keine Herstellerangabe. Vor dem Einsatz mit dem Hersteller prüfen.` })
+  // Prüfung wie beim Rechteck-Gebäude (HANG_FUSS_SCHWEBT), hier je Ständer (innen/außen, Feldanfang/-ende): Bei stark fallendem Gelände
+  // unter EINEM Feld richtet sich die unterste Lage nach dem höchsten Punkt – am tiefen Ende reicht Ausgleichsstiel plus Fußspindel dann nicht.
+  if (hangU) {
+    const schwebend = fuesseUeberSpindelweg(fields)
+    if (schwebend.fuesse > 0) {
+      const namen = schwebend.felder.slice(0, 6).map((f) => `Kante ${(f.kante ?? 0) + 1} Feld ${f.index + 1} (bis ${f.maxSpindelM.toFixed(2).replace('.', ',')} m)`).join(', ')
+      warnings.push({ type: 'error', code: 'HANG_FUSS_SCHWEBT', fieldId: schwebend.felder[0].id, message: `${schwebend.fuesse} Ständer an ${schwebend.felder.length} Feld(ern) stehen nicht auf dem Gelände: Die Lücke ist größer als Ausgleichsstiel plus Fußspindel (zulässiger Spindelauszug ${SPINDEL_80_WEG_M.toFixed(2).replace('.', ',')} m, größte Lücke ${schwebend.maxLueckeM.toFixed(2).replace('.', ',')} m). Betroffen: ${namen}${schwebend.felder.length > 6 ? ' …' : ''}. Das Gelände fällt dort innerhalb eines Feldes zu stark; an diesen Ständern ist ein zusätzlicher Rahmen nach unten oder eine andere Gründung nötig. Stückliste und Zeichnung zeigen dort keinen tragfähigen Fuß.` })
+    }
+  }
   if (hangU && system && luecken.n > 0) warnings.push({ type: 'warning', code: 'HANG_AUSGLEICH_FEHLT', message: `Hang: Für ${system.hersteller} ${system.systemName} liegen keine belegten Daten zum Höhenausgleich am Fuß (Ausgleichsstiele, Fußspindeln) vor. An ${luecken.n} Feldern steht der Gerüstfuß bis zu ${luecken.maxM.toFixed(2).replace('.', ',')} m über dem Gelände – Fußausgleich bitte vor Ort festlegen (Unterbau/Stiele nach Herstellerangabe).` })
   if (hangU && abtreppFuesseU.length) {
     const stielZahl = new Map<number, number>()
