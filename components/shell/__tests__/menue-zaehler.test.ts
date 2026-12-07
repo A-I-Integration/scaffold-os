@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ZAEHLER_QUELLEN, quellenFuer, zahlAusAntwort } from '../menue-zaehler'
+import { ZAEHLER_QUELLEN, quellenFuer, zahlAusAntwort, freigabenAusAntwort } from '../menue-zaehler'
 import { NAV_GRUPPEN, type Rolle } from '../nav-config'
 
 const eintraege = NAV_GRUPPEN.flatMap((g) => g.eintraege)
@@ -19,8 +19,8 @@ describe('Hinweiszahlen im Menü', () => {
     const h = (r: Rolle) => quellenFuer(r).map((q) => q.href)
     expect(h('lager')).toEqual([])
     expect(h('mitarbeiter')).toEqual(['/aufgaben'])
-    expect(h('bauleiter')).toEqual(['/aufgaben'])
-    expect(h('admin')).toEqual(['/externe-anfragen', '/aufgaben', '/regiebericht', '/kunden', '/monatsabrechnung'])
+    expect(h('bauleiter')).toEqual(['/aufgaben', '/genehmigungen'])
+    expect(h('admin')).toEqual(['/externe-anfragen', '/aufgaben', '/regiebericht', '/genehmigungen', '/monatsabrechnung'])
     expect(h('disponent')).toEqual(h('admin'))
   })
 
@@ -28,7 +28,7 @@ describe('Hinweiszahlen im Menü', () => {
     expect(zahlAusAntwort(quelle('/externe-anfragen'), { success: true, neu: 3, fehlerMail: 1 })).toBe(3)
     expect(zahlAusAntwort(quelle('/aufgaben'), { success: true, aufgaben: [{}, {}] })).toBe(2)
     expect(zahlAusAntwort(quelle('/regiebericht'), { success: true, offen: 4 })).toBe(4)
-    expect(zahlAusAntwort(quelle('/kunden'), { success: true, genehmigungen: [{}] })).toBe(1)
+    expect(zahlAusAntwort(quelle('/genehmigungen'), { success: true, genehmigungen: [{}] })).toBe(1)
     expect(zahlAusAntwort(quelle('/monatsabrechnung'), { success: true, ohneRechnung: 7 })).toBe(7)
   })
 
@@ -43,8 +43,15 @@ describe('Hinweiszahlen im Menü', () => {
   it('Hinweistexte in Einzahl und Mehrzahl', () => {
     expect(quelle('/aufgaben').text(1)).toBe('1 Aufgabe fällig oder überfällig')
     expect(quelle('/regiebericht').text(2)).toBe('2 Regieberichte noch nicht in einer Rechnung')
-    expect(quelle('/kunden').text(1)).toBe('1 Genehmigung läuft bald ab oder ist abgelaufen')
+    expect(quelle('/genehmigungen').text(1)).toBe('1 Genehmigung läuft bald ab oder ist abgelaufen')
     expect(quelle('/monatsabrechnung').text(3)).toBe('3 Baustellen mit gestelltem Gerüst und noch ohne Rechnung')
+  })
+
+  it('Cockpit-Freigabe kommt nur aus einer gültigen Antwort der Monatsabrechnung', () => {
+    const m = quelle('/monatsabrechnung')
+    expect(freigabenAusAntwort(m, { success: true, ohneRechnung: 0, cockpit: true })).toEqual(['cockpit'])
+    for (const j of [null, {}, { success: true }, { success: true, cockpit: false }, { success: true, cockpit: 'ja' }, { success: false, cockpit: true }]) expect(freigabenAusAntwort(m, j)).toEqual([])
+    expect(freigabenAusAntwort(quelle('/aufgaben'), { success: true, cockpit: true })).toEqual([])
   })
 
   it('die schwere Abfrage (Monatsabrechnung) läuft selten und nicht bei jedem Seitenwechsel', () => {

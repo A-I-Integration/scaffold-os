@@ -84,7 +84,7 @@ export default function MonatsabrechnungSeite() {
       {d.istAdmin && <CockpitZugriff onGeaendert={laden} />}
 
       {d.cockpit && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4" data-testid="cockpit">
+        <section id="cockpit" className="scroll-mt-4 rounded-xl border border-slate-200 bg-white p-4" data-testid="cockpit">
           <h2 className="mb-3 font-semibold">Umsatz-Cockpit {monatsName(d.monat)} <span className="text-xs font-normal text-slate-500">(netto, nur für freigeschaltete Personen)</span></h2>
           <dl className="grid gap-3 sm:grid-cols-4 text-sm">
             <div><dt className="text-slate-500">Bereits fakturiert</dt><dd className="text-xl font-semibold">{eur(d.cockpit.fakturiert)}</dd><dd className="text-xs text-slate-500">davon Miete {eur(d.cockpit.fakturiertMiete)}</dd></div>

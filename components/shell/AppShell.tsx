@@ -60,9 +60,7 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
   const inhaltRef = useRef<HTMLElement>(null)
   useOhneBuntSymbole(true, inhaltRef)
 
-  const gruppen = useMemo(() => sichtbareGruppen(rolle), [rolle])
   const zeigeUebersicht = erlaubt(NAV_UEBERSICHT, rolle)
-  const aktuell = findeAktuell(rolle, pathname)
 
   useEffect(() => {
     const taste = (e: KeyboardEvent) => {
@@ -80,7 +78,21 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
   }, [rolle])
 
   // Hinweiszahlen an Menüpunkten (neue Anfragen, fällige Aufgaben, offene Regieberichte, Genehmigungen, Baustellen ohne Rechnung)
-  const zahlen = useMenueZaehler(rolle, pathname)
+  const { zahlen, freigaben } = useMenueZaehler(rolle, pathname)
+  const gruppen = useMemo(() => sichtbareGruppen(rolle, freigaben), [rolle, freigaben])
+  const aktuell = findeAktuell(rolle, pathname, freigaben)
+
+  // Abkürzung auf einen Abschnitt (…#kalkulation): Die Seite lädt ihre Daten erst nach – warten, bis der Abschnitt da ist, dann hinrollen
+  useEffect(() => {
+    const ziel = window.location.hash.slice(1)
+    if (!ziel) return
+    let versuche = 0
+    const t = setInterval(() => {
+      const el = document.getElementById(ziel)
+      if (el) { el.scrollIntoView({ block: 'start' }); clearInterval(t) } else if (++versuche > 40) clearInterval(t)
+    }, 150)
+    return () => clearInterval(t)
+  }, [pathname])
   const zaehler = (e: NavEintrag) => zahlen[e.href] ?? null
   const marke = (z: { n: number; text: string }, extra = '') => <span className={`rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900 ${extra}`} title={z.text} aria-label={z.text}>{z.n}</span>
 
@@ -203,22 +215,22 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
       </div>
 
       {suche && (
-        <Suche rolle={rolle} onZu={() => setSuche(false)}
+        <Suche rolle={rolle} freigaben={freigaben} onZu={() => setSuche(false)}
           onWahl={(e) => { setSuche(false); if (e.neuAufmass) starteNeuesAufmass(); if (istReiterDerOffenenSeite(e)) window.location.assign(e.href); else router.push(e.href) }} />
       )}
     </div>
   )
 }
 
-function Suche({ rolle, onZu, onWahl }: { rolle: Rolle; onZu: () => void; onWahl: (e: NavEintrag) => void }) {
+function Suche({ rolle, freigaben, onZu, onWahl }: { rolle: Rolle; freigaben: string[]; onZu: () => void; onWahl: (e: NavEintrag) => void }) {
   const [q, setQ] = useState('')
   const [i, setI] = useState(0)
   const alle = useMemo(() => {
     const liste: { e: NavEintrag; gruppe: string }[] = []
     if (erlaubt(NAV_UEBERSICHT, rolle)) liste.push({ e: NAV_UEBERSICHT, gruppe: 'Arbeitsplatz' })
-    for (const g of sichtbareGruppen(rolle)) for (const e of g.eintraege) liste.push({ e, gruppe: g.label })
+    for (const g of sichtbareGruppen(rolle, freigaben)) for (const e of g.eintraege) liste.push({ e, gruppe: g.label })
     return liste
-  }, [rolle])
+  }, [rolle, freigaben])
   const treffer = alle.filter(({ e, gruppe }) => `${e.label} ${gruppe} ${e.stichwoerter || ''}`.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/40 px-4 pt-[12vh]" onMouseDown={onZu}>

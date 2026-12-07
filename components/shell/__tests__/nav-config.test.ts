@@ -45,11 +45,11 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
     expect(NAV_UEBERSICHT.roles).toEqual(['admin', 'disponent'])
   })
 
-  it('neu im Menü ist nur die Rechnungsliste; alles andere Neue sind Abkürzungen auf Reiter', () => {
+  it('neu im Menü sind nur die Rechnungsliste und die Genehmigungen; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
     const neu = NAV_GRUPPEN.flatMap((g) => g.eintraege).filter((e) => !(e.href in VORHER))
-    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/rechnungen'])
+    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/genehmigungen', '/rechnungen'])
     expect(neu.filter((e) => e.href.includes('?')).map((e) => e.href).sort()).toEqual(
-      ['/disposition?bereich=baustellen', '/disposition?bereich=plan', '/disposition?bereich=ressourcen', '/lager?reiter=verkauf'])
+      ['/disposition?bereich=baustellen', '/disposition?bereich=plan', '/disposition?bereich=ressourcen', '/einstellungen?bereich=kalkulation#kalkulation', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
   })
 
   it('Abkürzungen auf Reiter: die Seite steht selbst im Menü, und die Abkürzung zeigt niemand, den die Seitensperre abweist', () => {
@@ -98,11 +98,11 @@ describe('Zuordnung der Bereiche', () => {
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
     expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/kunden', '/auftragsliste', '/meine-email'])
-    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/gaeb', '/aufmass/massenermittlung', '/aufmass/ki-angebot'])
-    expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/dokumentation', '/nachunternehmer'])
+    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/gaeb', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/einstellungen?bereich=kalkulation#kalkulation'])
+    expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
-    expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/rechnung-erfassen', '/monatsabrechnung', '/buchhaltung'])
+    expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/buchhaltung'])
     expect(gruppe('verwaltung')).toEqual(['/fahrzeuge', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/hilfe'])
   })
   it('Personal je Rolle wie bisher', () => {
@@ -139,6 +139,18 @@ describe('aktive Seite', () => {
   it('Dokumente (Briefpapier) und Einstellungen sind getrennt markiert', () => {
     expect(findeAktuell('admin', '/einstellungen/dokumente')?.eintrag.label).toBe('Dokumente')
     expect(findeAktuell('admin', '/einstellungen')?.eintrag.label).toBe('Einstellungen')
+  })
+  it('Umsatz-Cockpit erscheint nur mit persönlicher Freigabe, Kalkulation nur für den Chef', () => {
+    const c = '/monatsabrechnung?bereich=cockpit#cockpit', k = '/einstellungen?bereich=kalkulation#kalkulation'
+    const links = (r: Rolle, f: string[] = []) => sichtbareGruppen(r, f).flatMap((g) => g.eintraege.map((e) => e.href))
+    for (const r of ROLLEN) expect(links(r)).not.toContain(c)
+    expect(links('admin', ['cockpit'])).toContain(c)
+    expect(links('disponent', ['cockpit'])).toContain(c)
+    expect(links('bauleiter', ['cockpit'])).not.toContain(c) // Freigabe ersetzt die Rolle nicht
+    expect(links('admin')).toContain(k)
+    expect(links('disponent')).not.toContain(k)
+    expect(seitenPfad(k)).toBe('/einstellungen')
+    expect(findeAktuell('admin', '/genehmigungen')?.eintrag.label).toBe('Genehmigungen')
   })
   it('unbekannte Seite hat keinen aktiven Punkt', () => {
     expect(findeAktuell('admin', '/gibt-es-nicht')).toBeNull()

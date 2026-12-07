@@ -266,7 +266,7 @@ export default function EinstellungenPage() {
 
         {/* ─── Kalkulations-Grundlagen (Angebots-Kalkulation) ─── */}
         {!loading && !error && (
-          <div className="bg-[#f5f5f7] rounded-xl p-6 border border-[#e8590c]/30 space-y-4">
+          <div id="kalkulation" className="scroll-mt-4 bg-[#f5f5f7] rounded-xl p-6 border border-[#e8590c]/30 space-y-4">
             <div>
               <h2 className="text-lg font-bold text-[#1d1d1f]">Kalkulations-Grundlagen</h2>
               <p className="text-sm text-[#86868b]">

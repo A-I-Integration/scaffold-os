@@ -59,7 +59,11 @@ export async function GET(req: NextRequest) {
     const miete = baueMietVorschlaege(projekte, heute);
     const ohneRechnung = baueOhneRechnung(projekte, rechnungen, offeneRegie, heute, kran, offeneGenehmigungen);
     // Zähler für das Menü: nur die Anzahl „Gerüst gestellt, noch keine Rechnung“ – dieselbe Rechnung wie auf der Seite, ohne Beträge
-    if (req.nextUrl.searchParams.get('anzahl') === '1') return NextResponse.json({ success: true, ohneRechnung: ohneRechnung.length });
+    // cockpit: ob diese Person das Umsatz-Cockpit sehen darf (steuert nur den Menüpunkt; Beträge liefert weiterhin nur der volle Abruf)
+    if (req.nextUrl.searchParams.get('anzahl') === '1') {
+      const frei = await ladeCockpitFreigaben({ url, headers });
+      return NextResponse.json({ success: true, ohneRechnung: ohneRechnung.length, cockpit: !!frei?.has(user.id) });
+    }
     const antwort: Record<string, unknown> = { success: true, ...monatsGrenzen(heute), heute, miete, ohneRechnung, regieHinweis, istAdmin: rolle === 'admin' };
     const freigaben = await ladeCockpitFreigaben({ url, headers });
     if (freigaben?.has(user.id)) antwort.cockpit = baueCockpit(rechnungen, miete, ohneRechnung, heute);

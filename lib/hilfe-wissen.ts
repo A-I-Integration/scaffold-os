@@ -47,11 +47,11 @@ export const FUNKTIONEN: WissensEintrag[] = [
 /** Alle Einträge: Menü (Rollen aus dem Menü), Handbuch, Funktionen. */
 export function alleEintraege(): WissensEintrag[] {
   const liste: WissensEintrag[] = []
-  const menue = (g: string, e: { href: string; label: string; roles?: Rolle[]; stichwoerter?: string }, gruppe: string) => {
+  const menue = (g: string, e: { href: string; label: string; roles?: Rolle[]; stichwoerter?: string; nurMit?: string }, gruppe: string) => {
     const wer = e.roles ? e.roles.map((r) => ROLLEN_NAME[r]).join(', ') : 'alle Rollen'
     liste.push({
       id: `m-${e.href}`, titel: e.label, pfad: e.href.split('?')[0], rollen: e.roles, stichwoerter: e.stichwoerter,
-      text: `Menüpunkt „${e.label}“ in der Gruppe „${gruppe}“ der linken Menüleiste. Sichtbar für: ${wer}.`,
+      text: `Menüpunkt „${e.label}“ in der Gruppe „${gruppe}“ der linken Menüleiste. Sichtbar für: ${wer}${e.nurMit ? ', aber nur mit persönlicher Freigabe' : ''}.`,
     })
     void g
   }
