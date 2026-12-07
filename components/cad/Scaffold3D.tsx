@@ -894,7 +894,10 @@ function InstancedBauteile({
     mesh.computeBoundingSphere()
     mesh.computeBoundingBox()
     invalidate() // frameloop="demand": Neuzeichnen anstoßen
-  }, [items, dummy, invalidate, tube, type])
+    // geometry/material gehören in die Abhängigkeiten: Ändert sich eines davon (Wechsel der Darstellung, z. B. Real → Präsentation),
+    // baut die 3D-Schicht die Instanzgruppe neu auf – mit leeren Lagen. Ohne erneutes Setzen lägen dann alle Bauteile dieser Gruppe
+    // in Einheitsgröße im Ursprung (lange schwarze Stangen quer durchs Bild).
+  }, [items, dummy, invalidate, tube, type, geometry, material])
 
   // ─── Farben nur bei Selection/Hover-Änderung ───
   useEffect(() => {
@@ -913,7 +916,7 @@ function InstancedBauteile({
     })
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     invalidate()
-  }, [items, selectedComponent, hoveredId, baseColor, invalidate, abbauMarkiert, mehrfach, gesperrt])
+  }, [items, selectedComponent, hoveredId, baseColor, invalidate, abbauMarkiert, mehrfach, gesperrt, geometry, material])
 
   const handleClick = useCallback(
     (e: ThreeEvent<PointerEvent>) => {
