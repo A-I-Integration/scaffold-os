@@ -42,6 +42,11 @@ interface CountedItem {
 export default function LagerPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>('overview');
+  // Direktlink aus dem Menü (z. B. /lager?reiter=verkauf) öffnet den Reiter; der Inhalt bleibt wie bisher an die Rolle gebunden
+  useEffect(() => {
+    const r = new URLSearchParams(window.location.search).get('reiter');
+    if (r && (['overview', 'warehouse', 'sites', 'transports', 'inventur', 'umbuchen', 'bewegungen', 'lagerorte', 'foto', 'verkauf'] as string[]).includes(r)) setActiveTab(r as Tab);
+  }, []);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [siteStock, setSiteStock] = useState<SiteStockWithDetails[]>([]);
   const [transports, setTransports] = useState<TransportOrder[]>([]);

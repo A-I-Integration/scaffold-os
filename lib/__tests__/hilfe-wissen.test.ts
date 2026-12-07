@@ -8,7 +8,7 @@ describe('Wissensbasis', () => {
   it('enthält jeden Menüpunkt mit seinen Rollen', () => {
     const l = alleEintraege()
     for (const g of NAV_GRUPPEN) for (const e of g.eintraege) {
-      const w = l.find((x) => x.id === `m-${e.href.split('?')[0]}`)
+      const w = l.find((x) => x.id === `m-${e.href}`)
       expect(w, e.href).toBeTruthy()
       expect(w!.rollen).toEqual(e.roles)
     }
