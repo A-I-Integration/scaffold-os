@@ -19,6 +19,7 @@ type Seite = 'front' | 'back' | 'left' | 'right'
 const NAME_ZU_SEITE: Record<string, Seite> = { 'rückseite': 'back', 'rueckseite': 'back', 'linke seite': 'left', 'rechte seite': 'right' }
 const zahl = (v: unknown): number => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : 0 }
 const r3 = (v: number) => Math.round(v * 1000) / 1000
+const de = (v: number) => String(v).replace('.', ',')
 const passt = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.05, b * 0.02)
 
 export interface SeitenGebaeude {
@@ -49,8 +50,8 @@ export function seitenGebaeude(step2: unknown): { gebaeude: SeitenGebaeude } | {
     seiten.set(seite, { index: i + 1, laenge: l, hoehe: h })
   }
   const back = seiten.get('back'), left = seiten.get('left'), right = seiten.get('right')
-  if (back && !passt(back.laenge, laenge)) return { gebaeude: null, grund: `die Rückseite ist ${back.laenge} m lang, die Hauptfassade ${laenge} m` }
-  if (left && right && !passt(left.laenge, right.laenge)) return { gebaeude: null, grund: `linke und rechte Seite sind unterschiedlich lang (${left.laenge} m und ${right.laenge} m)` }
+  if (back && !passt(back.laenge, laenge)) return { gebaeude: null, grund: `die Rückseite ist ${de(back.laenge)} m lang, die Hauptfassade ${de(laenge)} m` }
+  if (left && right && !passt(left.laenge, right.laenge)) return { gebaeude: null, grund: `linke und rechte Seite sind unterschiedlich lang (${de(left.laenge)} m und ${de(right.laenge)} m)` }
   if (!left && !right) return { gebaeude: null, grund: 'die Gebäudebreite fehlt (linke oder rechte Seite ohne Maß)' }
   if ([...seiten.values()].some((x) => Math.abs(x.hoehe - hoehe) > 0.05)) return { gebaeude: null, grund: 'die Seiten sind unterschiedlich hoch' }
   const widthM = (left ?? right)!.laenge

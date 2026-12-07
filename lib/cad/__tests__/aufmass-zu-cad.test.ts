@@ -23,7 +23,8 @@ describe('Aufmaß → CAD', () => {
   it('unbekanntes System und Dachform → Hinweis, kein Absturz', () => {
     const r = aufmassZuCad({ step2: { ...s2, dachform: 'Tonnendach' }, step3: { system: 'xyz' } })
     expect(r.ok).toBe(true)
-    expect(r.hinweise.join(' ')).toMatch(/Layher Allround/)
+    expect(r.systemId).toBe('mj-uniconnect')
+    expect(r.hinweise.join(' ')).toMatch(/es wurde MJ.*Uni-Connect gesetzt/)   // der Hinweis nennt das wirklich gesetzte System
     expect(r.hinweise.join(' ')).toMatch(/Tonnendach/)
   })
   it('CAD-Projekt: stimmt das Aufmaß überein, bleibt das gespeicherte Gebäude erhalten', () => {
