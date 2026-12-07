@@ -271,3 +271,52 @@ describe('Stand je Auftrag: lesen und bearbeiten', () => {
     expect(ohne.ereignisse.some((e) => e.bereichId === 'b5')).toBe(false)
   })
 })
+
+import { leistungsstand, rechnungsPositionen } from '../aufmass-kern'
+
+describe('Leistungsstand in Euro und Übergabe an die Rechnung', () => {
+  const preise: Record<string, number> = { p111: 6.5, p112: 0.12, p1519: 18, p12210: 4.2 } // p1520, p12211 und p211 ohne Preis
+  const mitPreis: Aufmass = { ...AUFMASS, positionen: AUFMASS.positionen.map((p) => (p.id in preise ? { ...p, einheitspreis: preise[p.id] } : p)) }
+  const e = berechneAufmass(mitPreis, { abrechnungsende: '2027-01-31' })
+  it('Betrag = aufgelaufene Menge × Einheitspreis, auf Cent gerundet', () => {
+    const l = leistungsstand(e)
+    const z = (oz: string) => l.zeilen.find((x) => x.oz === oz)!
+    expect(z('1.1.1')).toMatchObject({ menge: 1912.7, einheit: 'm²', einheitspreis: 6.5, betrag: 12432.55 })
+    expect(z('1.1.2')).toMatchObject({ menge: 75995.99, einheit: 'm²Wo', betrag: 9119.52 })
+    expect(z('1.5.19')).toMatchObject({ menge: 253.5, betrag: 4563 })
+    expect(l.netto).toBe(runde(12432.55 + 9119.52 + 4563 + runde(29 * 4.2, 2), 2))
+  })
+  it('Positionen ohne Preis werden genannt und nie mit 0 Euro gerechnet', () => {
+    const l = leistungsstand(e)
+    expect(l.ohnePreis).toEqual(['1.5.20', '2.1.1', '12.2.11'])
+    expect(l.zeilen.find((x) => x.oz === '1.5.20')).toMatchObject({ einheitspreis: null, betrag: null, menge: 5304 })
+    expect(leistungsstand(berechneAufmass(AUFMASS, { abrechnungsende: '2027-01-31' }))).toMatchObject({ netto: 0 })
+  })
+  it('Rechnungspositionen: eine Zeile je LV-Position, Art nach Position, Übersprungenes mit Grund', () => {
+    const r = rechnungsPositionen(e)
+    expect(r.positionen).toEqual([
+      { bezeichnung: '1.1.1 Fassadengerüst', menge: 1912.7, einheit: 'm²', einzelpreis: 6.5, art: 'geruest' },
+      { bezeichnung: '1.1.2 Fassadengerüst vorhalten', menge: 75995.99, einheit: 'm²Wo', einzelpreis: 0.12, art: 'miete' },
+      { bezeichnung: '1.5.19 Schutztunnel', menge: 253.5, einheit: 'm²', einzelpreis: 18, art: 'geruest' },
+      { bezeichnung: '12.2.10 Innengeländer', menge: 29, einheit: 'm', einzelpreis: 4.2, art: 'sonstiges' },
+    ])
+    expect(r.uebersprungen).toEqual(['1.5.20 Schutztunnel vorhalten: kein Einheitspreis', '2.1.1 Tagespauschale: kein Einheitspreis', '12.2.11 Innengeländer vorhalten: kein Einheitspreis'])
+    expect(r.netto).toBe(leistungsstand(e).netto)
+  })
+  it('zum früheren Stichtag wird nur abgerechnet, was bis dahin aufgelaufen ist', () => {
+    const frueh = rechnungsPositionen(berechneAufmass(mitPreis, { abrechnungsende: '2025-10-01' }))
+    expect(frueh.positionen.map((p) => p.bezeichnung)).toEqual(['1.1.1 Fassadengerüst']) // nur der Erstaufbau, noch keine Miete
+    expect(frueh.positionen[0].menge).toBe(runde(153.9 + 1004.4))
+  })
+  it('der Einheitspreis übersteht das Speichern; Unsinn und Titelpreise fallen weg', () => {
+    const n = normalisiereStand({ aufmass: { ...mitPreis, positionen: [...mitPreis.positionen.map((p) => ({ ...p })), { id: 'x1', oz: '9.1', art: 'leistung', kurztext: 'Komma', einheitspreis: '12,345' }, { id: 'x2', oz: '9.2', art: 'leistung', kurztext: 'negativ', einheitspreis: -3 }, { id: 'x3', oz: '9', art: 'titel', kurztext: 'Titel', einheitspreis: 5 }, { id: 'x4', oz: '9.3', art: 'miete', kurztext: 'leer', einheitspreis: '' }] } })
+    const ep = (id: string) => n.aufmass.positionen.find((p) => p.id === id)?.einheitspreis
+    expect(ep('p111')).toBe(6.5)
+    expect(ep('p112')).toBe(0.12)
+    expect(ep('x1')).toBe(12.345)
+    expect(ep('x2')).toBeUndefined()
+    expect(ep('x3')).toBeUndefined()
+    expect(ep('x4')).toBeUndefined()
+    expect(ep('p211')).toBeUndefined()
+  })
+})

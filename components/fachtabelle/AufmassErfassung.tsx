@@ -1,13 +1,14 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
-  berechneAufmass, datumKurz, entfernbar, ereignisTexte, naechsteKennung, normalisiereStand, ohneBereich, ohneEreignis, ohnePosition, ohneZeile, vergleicheOz,
+  berechneAufmass, datumKurz, entfernbar, ereignisTexte, leistungsstand, naechsteKennung, rechnungsPositionen, normalisiereStand, ohneBereich, ohneEreignis, ohnePosition, ohneZeile, vergleicheOz,
   LEERER_STAND, type AmBereich, type AmEreignis, type AmPosition, type AmPositionArt, type AmZeile, type Aufmass, type AufmassStand,
 } from '@/lib/aufmass-kern'
 import { erzeugeZusammenstellungPdf } from '@/lib/aufmass-zusammenstellung-pdf'
-import { DICHT, FELD, KNOPF, KNOPF_HAUPT, KNOPF_WARN, LABEL, TD, TD_TEXT, TH_L, TH_R, ZAHL, ZELLE_IN, Fehlerzeile, Feldgruppe, Seitenkopf, Tabellenrahmen } from '@/components/fachtabelle/dicht'
+import { DICHT, FELD, KNOPF, KNOPF_HAUPT, KNOPF_WARN, LABEL, TD, TD_TEXT, TH_L, TH_R, ZAHL, ZELLE_IN, Fehlerzeile, Feldgruppe, Seitenkopf, eur } from '@/components/fachtabelle/dicht'
 
 // ============================================================
 // SCAFFOLD OS – Aufmaß eines Auftrags erfassen (Bereiche, Aufbau/Abbau, LV-Positionen, Maßzeilen, Teilabbau)
@@ -24,6 +25,18 @@ const neueId = () => crypto.randomUUID()
 const zeileText = (teile: (string | null | undefined)[]) => teile.map((t) => (t ?? '').trim()).filter(Boolean).join(' · ')
 const ART_NAME: Record<AmPositionArt, string> = { titel: 'Titel', leistung: 'Leistung', miete: 'Vorhaltung' }
 
+/** Abschnitt mit Titelzeile ÜBER der Tabelle: Titel, Knöpfe, kurzer Hinweis. */
+function Abschnitt({ titel, knoepfe, hinweis, children }: { titel: string; knoepfe?: ReactNode; hinweis?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="border bg-white" style={{ borderColor: DICHT.rand }}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 border-b text-[12.5px]" style={{ background: DICHT.kopfFlaeche, borderColor: DICHT.rand }}>
+        <h2 className="font-bold">{titel}</h2>{knoepfe}{hinweis && <span className="text-[12px]">{hinweis}</span>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
 export default function AufmassErfassung({ projectId }: { projectId: string }) {
   const [projekt, setProjekt] = useState<Projekt | null>(null)
   const [firma, setFirma] = useState<Adresse | null>(null)
@@ -35,6 +48,7 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
   const [fehler, setFehler] = useState('')
   const [meldung, setMeldung] = useState('')
   const [langtextOffen, setLangtextOffen] = useState<string | null>(null)
+  const router = useRouter()
 
   const laden = useCallback(() => fetch(`/api/projects?id=${encodeURIComponent(projectId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
     if (!j.success) throw new Error(j.error || 'Der Auftrag konnte nicht geladen werden.')
@@ -62,6 +76,8 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
   const ergebnis = useMemo(() => berechneAufmass(a, { abrechnungsende: stand.abrechnungsende || null }), [a, stand.abrechnungsende])
   const texte = useMemo(() => ereignisTexte(a), [a])
   const mengeVon = useMemo(() => { const m = new Map<string, { menge: number; abgebaut: number }>(); for (const p of ergebnis.positionen) for (const z of p.zeilen) m.set(z.zeile.id, { menge: z.menge, abgebaut: z.abgebaut }); return m }, [ergebnis])
+  const stand_ = useMemo(() => leistungsstand(ergebnis), [ergebnis])
+  const betragVon = useMemo(() => new Map(stand_.zeilen.map((z) => [z.positionId, z])), [stand_])
   const hinweisZeilen = useMemo(() => new Set(ergebnis.hinweise.map((h) => h.zeileId).filter(Boolean)), [ergebnis])
   const positionen = useMemo(() => [...a.positionen].sort((x, y) => vergleicheOz(x.oz, y.oz)), [a.positionen])
   const leistungen = positionen.filter((p) => p.art === 'leistung')
@@ -88,6 +104,25 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
       kundennummer: kunde?.kundennummer != null && kunde.kundennummer !== '' ? String(kunde.kundennummer) : undefined,
     })
     doc.save(`Zusammenstellung_${(projekt?.name || 'Auftrag').replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim().slice(0, 60) || 'Auftrag'}_${heute()}.pdf`)
+  }
+
+  // Übergabe an das Rechnungsformular (dort gelten alle Rechnungsregeln; angelegt wird erst dort auf Knopfdruck)
+  function rechnungVorbereiten() {
+    setFehler('')
+    if (geaendert) { setFehler('Bitte zuerst speichern, dann die Rechnung vorbereiten.'); return }
+    const r = rechnungsPositionen(ergebnis)
+    if (!r.positionen.length) { setFehler('Keine Position mit Menge und Einheitspreis – nichts abzurechnen.'); return }
+    const notiz = [
+      `Leistungsstand laut Aufmaß${stand.abrechnungsende ? ` bis ${datumKurz(stand.abrechnungsende)}` : ''} (aufgelaufene Mengen). Bereits gestellte Abschlagsrechnungen bitte abziehen.`,
+      r.uebersprungen.length ? `Nicht übernommen: ${r.uebersprungen.join('; ')}` : '',
+    ].filter(Boolean).join('\n')
+    try {
+      sessionStorage.setItem('scaffold_invoice_draft', JSON.stringify({
+        customer_name: kunde?.name || '', customer_address: zeileText([kunde?.street, zeileText([kunde?.zip, kunde?.city]).replace(' · ', ' ')]).replace(' · ', ', '),
+        notes: notiz, positions: r.positionen, project_id: projectId,
+      }))
+    } catch { setFehler('Der Rechnungsentwurf konnte nicht zwischengespeichert werden.'); return }
+    router.push('/rechnungen?neu=1')
   }
 
   // ── Bereiche und Ereignisse ──
@@ -155,7 +190,7 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
       {fehler && <Fehlerzeile>{fehler}</Fehlerzeile>}
 
       {/* ── 1. Bereiche ── */}
-      <Tabellenrahmen leiste={<><b>1. Aufmaßbereiche</b><button type="button" className={KNOPF} onClick={neuerBereich} data-testid="aufmass-bereich-neu">+ Bereich</button><span>Aufbau und Abbau je Bereich mit Datum eintragen; die Nummern (Erstaufbau, 2. Teilaufbau, 1. Teilabbau …) ergeben sich aus der Datumsfolge.</span></>}>
+      <Abschnitt titel="1. Aufmaßbereiche" knoepfe={<><button type="button" className={KNOPF} onClick={neuerBereich} data-testid="aufmass-bereich-neu">+ Bereich</button></>} hinweis="Aufbau und Abbau je Bereich mit Datum eintragen; die Nummern (Erstaufbau, 2. Teilaufbau, 1. Teilabbau …) ergeben sich aus der Datumsfolge.">
         <table className="w-full border-collapse">
           <thead><tr><th className={`${TH_R} w-[50px]`}>Nr.</th><th className={`${TH_L} w-[260px]`}>Bezeichnung</th><th className={TH_L}>Montagen und Demontagen</th><th className={`${TH_L} w-[30px]`} /></tr></thead>
           <tbody>
@@ -186,14 +221,14 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
             ))}
           </tbody>
         </table>
-      </Tabellenrahmen>
+      </Abschnitt>
 
       {/* ── 2. Positionen ── */}
-      <Tabellenrahmen leiste={<><b>2. LV-Positionen</b><button type="button" className={KNOPF} onClick={() => neuePosition('titel')}>+ Titel</button><button type="button" className={KNOPF} onClick={() => neuePosition('leistung')} data-testid="aufmass-leistung-neu">+ Leistung</button><button type="button" className={KNOPF} onClick={() => neuePosition('miete')} data-testid="aufmass-miete-neu">+ Vorhaltung</button><span>Zur Leistung gehört ihre Vorhalteposition; dort entstehen die Mietzeilen von selbst.</span></>}>
+      <Abschnitt titel="2. LV-Positionen" knoepfe={<><button type="button" className={KNOPF} onClick={() => neuePosition('titel')}>+ Titel</button><button type="button" className={KNOPF} onClick={() => neuePosition('leistung')} data-testid="aufmass-leistung-neu">+ Leistung</button><button type="button" className={KNOPF} onClick={() => neuePosition('miete')} data-testid="aufmass-miete-neu">+ Vorhaltung</button></>} hinweis="Zur Leistung gehört ihre Vorhalteposition; dort entstehen die Mietzeilen von selbst. Preis der Vorhaltung je Einheit und Woche.">
         <table className="w-full border-collapse">
-          <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={`${TH_L} w-[100px]`}>Art</th><th className={TH_L}>Kurztext</th><th className={`${TH_L} w-[70px]`}>Einheit</th><th className={`${TH_R} w-[110px]`} title="Freie Vorhaltezeit in Wochen ab Aufbau; 0 = Miete ab dem Aufbautag">Grundvorh. (Wo)</th><th className={`${TH_L} w-[220px]`}>Vorhalteposition</th><th className={`${TH_L} w-[80px]`}>Langtext</th><th className={`${TH_L} w-[30px]`} /></tr></thead>
+          <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={`${TH_L} w-[100px]`}>Art</th><th className={TH_L}>Kurztext</th><th className={`${TH_L} w-[70px]`}>Einheit</th><th className={`${TH_R} w-[110px]`} title="Freie Vorhaltezeit in Wochen ab Aufbau; 0 = Miete ab dem Aufbautag">Grundvorh. (Wo)</th><th className={`${TH_L} w-[220px]`}>Vorhalteposition</th><th className={`${TH_R} w-[100px]`} title="Einheitspreis netto je Einheit; bei Vorhaltung je Einheit und Woche">EP netto (€)</th><th className={`${TH_L} w-[80px]`}>Langtext</th><th className={`${TH_L} w-[30px]`} /></tr></thead>
           <tbody>
-            {positionen.length === 0 && <tr><td colSpan={8} className={TD_TEXT}>Noch keine Position.</td></tr>}
+            {positionen.length === 0 && <tr><td colSpan={9} className={TD_TEXT}>Noch keine Position.</td></tr>}
             {positionen.map((p) => (
               <Fragment key={p.id}>
                 <tr data-testid="aufmass-position" style={p.art === 'titel' ? { background: DICHT.gruppeFlaeche, fontWeight: 600 } : undefined}>
@@ -203,18 +238,19 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
                   <td className={TD}>{p.art === 'leistung' ? zelle(p.einheit, (v) => aenderePosition(p.id, { einheit: v })) : <span className="px-1.5">{p.art === 'miete' ? (ergebnis.positionen.find((x) => x.position.id === p.id)?.einheit ?? '') : ''}</span>}</td>
                   <td className={TD}>{p.art === 'leistung' ? zelle(p.grundvorhaltungWochen ?? 0, (v) => aenderePosition(p.id, { grundvorhaltungWochen: Math.max(0, Math.floor(Number(v)) || 0) }), ZAHL) : null}</td>
                   <td className={TD}>{p.art === 'leistung' ? wahl(p.mietPositionId ?? '', (v) => aenderePosition(p.id, { mietPositionId: v || undefined }), mieten.map((m) => ({ id: m.id, text: `${m.oz} ${m.kurztext}`.trim() })), 'keine Miete') : null}</td>
+                  <td className={TD}>{p.art !== 'titel' && <input type="number" min={0} step="0.01" inputMode="decimal" className={`${ZELLE_IN} ${ZAHL}`} value={p.einheitspreis ?? ''} onChange={(e) => aenderePosition(p.id, { einheitspreis: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value) || 0) })} aria-label={`Einheitspreis ${p.oz}`} data-testid="aufmass-preis" />}</td>
                   <td className={TD}>{p.art !== 'titel' && <button type="button" className="h-[22px] w-full hover:bg-[#f3f5f7]" onClick={() => setLangtextOffen(langtextOffen === p.id ? null : p.id)}>{p.langtext ? 'ändern' : 'erfassen'}</button>}</td>
                   <td className={TD}>{loeschen(entfernbar(a, 'position', p.id) ?? 'Position entfernen', () => setze(ohnePosition(a, p.id)), !!entfernbar(a, 'position', p.id))}</td>
                 </tr>
-                {langtextOffen === p.id && <tr><td colSpan={8} className="border-b border-[#c9ced3] p-1"><textarea className="w-full border p-1.5 text-[12.5px]" rows={6} value={p.langtext ?? ''} placeholder="Langtext der Position (erscheint in der Zusammenstellung unter dem Kurztext)" onChange={(e) => aenderePosition(p.id, { langtext: e.target.value })} /></td></tr>}
+                {langtextOffen === p.id && <tr><td colSpan={9} className="border-b border-[#c9ced3] p-1"><textarea className="w-full border p-1.5 text-[12.5px]" rows={6} value={p.langtext ?? ''} placeholder="Langtext der Position (erscheint in der Zusammenstellung unter dem Kurztext)" onChange={(e) => aenderePosition(p.id, { langtext: e.target.value })} /></td></tr>}
               </Fragment>
             ))}
           </tbody>
         </table>
-      </Tabellenrahmen>
+      </Abschnitt>
 
       {/* ── 3. Maßzeilen ── */}
-      <Tabellenrahmen leiste={<><b>3. Maßzeilen</b><button type="button" className={KNOPF} onClick={neueZeile} data-testid="aufmass-zeile-neu">+ Maßzeile</button><span>Ein Maß darf eine Rechnung sein, z. B. 2,65+2,5+2,65 oder 2*9,0. Abzug: Anzahl −1.</span></>}>
+      <Abschnitt titel="3. Maßzeilen" knoepfe={<><button type="button" className={KNOPF} onClick={neueZeile} data-testid="aufmass-zeile-neu">+ Maßzeile</button></>} hinweis="Ein Maß darf eine Rechnung sein, z. B. 2,65+2,5+2,65 oder 2*9,0. Abzug: Anzahl −1.">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse min-w-[1180px]">
             <thead><tr>
@@ -249,28 +285,35 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
             </tbody>
           </table>
         </div>
-      </Tabellenrahmen>
+      </Abschnitt>
 
       {/* ── 4. Ergebnis ── */}
       {ergebnis.hinweise.length > 0 && <Fehlerzeile><b>Bitte prüfen:</b><ul className="list-disc pl-5">{ergebnis.hinweise.map((h, i) => <li key={i}>{h.text}</li>)}</ul></Fehlerzeile>}
-      <Tabellenrahmen leiste={<><b>4. Ergebnis</b><span>{stand.abrechnungsende ? `gerechnet bis ${datumKurz(stand.abrechnungsende)}; stehendes Gerüst zählt mit vollen Wochen (vorläufig)` : 'Ohne Abrechnungsende wird nur für abgebautes Gerüst Miete gerechnet.'}</span></>}>
+      <Abschnitt titel="4. Ergebnis" knoepfe={<><button type="button" className={KNOPF} onClick={rechnungVorbereiten} data-testid="aufmass-rechnung">Rechnung vorbereiten</button></>} hinweis={stand.abrechnungsende ? `Leistungsstand bis ${datumKurz(stand.abrechnungsende)}; stehendes Gerüst zählt mit vollen Wochen (vorläufig)` : 'Ohne Abrechnungsende wird nur für abgebautes Gerüst Miete gerechnet.'}>
         <table className="w-full border-collapse" data-testid="aufmass-ergebnis">
-          <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={TH_L}>Position</th><th className={`${TH_R} w-[80px]`}>Zeilen</th><th className={`${TH_R} w-[150px]`}>abgebaut</th><th className={`${TH_R} w-[170px]`}>Menge</th></tr></thead>
+          <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={TH_L}>Position</th><th className={`${TH_R} w-[70px]`}>Zeilen</th><th className={`${TH_R} w-[140px]`}>abgebaut</th><th className={`${TH_R} w-[170px]`}>Menge</th><th className={`${TH_R} w-[100px]`}>EP netto</th><th className={`${TH_R} w-[130px]`}>Betrag netto</th></tr></thead>
           <tbody>
             {ergebnis.positionen.filter((p) => p.position.art !== 'titel').map((p) => {
               const n = p.position.art === 'miete' ? p.mietZeilen.length : p.zeilen.filter((z) => !z.teilabbau).length
+              const b = betragVon.get(p.position.id)
               return (
                 <tr key={p.position.id}>
                   <td className={TD_TEXT}>{p.position.oz}</td><td className={TD_TEXT}>{p.position.kurztext}{p.position.art === 'miete' && p.mietZeilen.some((m) => m.vorlaeufig) ? ' (teils vorläufig)' : ''}</td>
                   <td className={`${TD_TEXT} ${ZAHL}`}>{n}</td>
                   <td className={`${TD_TEXT} ${ZAHL}`}>{p.position.art === 'leistung' && n > 0 ? `${zahl(p.summeAbgebaut)} ${p.einheit}` : ''}</td>
                   <td className={`${TD_TEXT} ${ZAHL} font-semibold`}>{n > 0 ? `${zahl(p.summeMenge)} ${p.einheit}` : ''}</td>
+                  <td className={`${TD_TEXT} ${ZAHL}`}>{b?.einheitspreis != null ? eur(b.einheitspreis) : n > 0 ? 'fehlt' : ''}</td>
+                  <td className={`${TD_TEXT} ${ZAHL} font-semibold`}>{b?.betrag != null ? `${eur(b.betrag)} €` : ''}</td>
                 </tr>
               )
             })}
+            <tr style={{ background: DICHT.summeFlaeche }} data-testid="aufmass-netto">
+              <td className={TD_TEXT} /><td className={`${TD_TEXT} font-bold`} colSpan={5}>Leistungsstand netto{stand_.ohnePreis.length ? ` (ohne ${stand_.ohnePreis.length === 1 ? 'Position' : 'Positionen'} ${stand_.ohnePreis.join(', ')}: Preis fehlt)` : ''}</td>
+              <td className={`${TD_TEXT} ${ZAHL} font-bold`}>{eur(stand_.netto)} €</td>
+            </tr>
           </tbody>
         </table>
-      </Tabellenrahmen>
+      </Abschnitt>
       <div className="flex justify-end"><button type="button" className={KNOPF_WARN} onClick={() => { if (window.confirm('Alle ungespeicherten Änderungen verwerfen und den gespeicherten Stand neu laden?')) void laden() }} disabled={!geaendert}>Änderungen verwerfen</button></div>
     </div>
   )
