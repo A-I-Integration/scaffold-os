@@ -5,7 +5,7 @@ import HilfeAssistent from '@/components/HilfeAssistent'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, LogOut, Menu, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react'
 import { starteNeuesAufmass } from '@/lib/aufmass-projekt-session'
 import { useOhneBuntSymbole } from '../win/useOhneBuntSymbole'
 import {
@@ -24,6 +24,10 @@ function leseOffen(): Record<string, boolean> {
   try { const w = JSON.parse(localStorage.getItem(OFFEN_SCHLUESSEL) || '{}'); return w && typeof w === 'object' ? w : {} } catch { return {} }
 }
 
+// Leiste von Hand eingeklappt (z. B. auf dem Tablet): dann gibt es sie nur als Schublade über das Menü-Symbol
+const ZU_SCHLUESSEL = 'os-nav-zu'
+const leseZu = () => { try { return localStorage.getItem(ZU_SCHLUESSEL) === '1' } catch { return false } }
+
 function useSchmal() {
   return useSyncExternalStore(
     (cb) => { window.addEventListener('resize', cb); return () => window.removeEventListener('resize', cb) },
@@ -37,7 +41,13 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
   const router = useRouter()
   const schmal = useSchmal()
   // CAD ist ein Vollbild-Arbeitsplatz: Menü nur als Schublade, damit die 3D-Fläche die Breite bekommt
-  const nurSchublade = schmal || !!pathname?.startsWith('/cad')
+  const [eingeklappt, setEingeklappt] = useState(leseZu)
+  const immerSchublade = schmal || !!pathname?.startsWith('/cad') // hier entscheidet der Platz, nicht der Knopf
+  const nurSchublade = immerSchublade || eingeklappt
+  const klappeLeiste = (zu: boolean) => {
+    setEingeklappt(zu); setSchublade(false)
+    try { localStorage.setItem(ZU_SCHLUESSEL, zu ? '1' : '0') } catch { /* privater Modus: gilt bis zum Neuladen */ }
+  }
   const [schublade, setSchublade] = useState(false)
   const [offen, setOffen] = useState<Record<string, boolean>>(leseOffen)
   const klappe = (key: string, auf: boolean) => setOffen((o) => {
@@ -81,6 +91,22 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
 
   // Abkürzung auf einen Reiter, während die Seite schon offen ist: Die Seite liest den Reiter nur beim Öffnen – deshalb neu laden
   const istReiterDerOffenenSeite = (e: NavEintrag) => e.href.includes('?') && seitenPfad(e.href) === pathname
+  // Hinweis am Menüpunkt „Meine Aufgaben": eigene offene Aufgaben, die überfällig oder in den nächsten 3 Tagen fällig sind
+  // (dieselbe Abfrage wie die Karte auf der Übersicht; ein Fehler blendet den Hinweis einfach aus)
+  const [faelligeAufgaben, setFaelligeAufgaben] = useState(0)
+  useEffect(() => {
+    if (rolle === 'lager') return
+    let weg = false
+    const lade = () => fetch('/api/aufgaben?faellig=1', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (!weg && j?.success) setFaelligeAufgaben(Array.isArray(j.aufgaben) ? j.aufgaben.length : 0) }).catch(() => {})
+    lade()
+    const t = setInterval(lade, 300000)
+    return () => { weg = true; clearInterval(t) }
+  }, [rolle, pathname])
+  const zaehler = (e: NavEintrag): { n: number; text: string } | null =>
+    e.href === '/externe-anfragen' && neueAnfragen > 0 ? { n: neueAnfragen, text: `${neueAnfragen} neue Anfragen` }
+      : e.href === '/aufgaben' && faelligeAufgaben > 0 ? { n: faelligeAufgaben, text: `${faelligeAufgaben} Aufgaben fällig oder überfällig` }
+        : null
+
   const klick = (e: NavEintrag) => (ev: { preventDefault: () => void }) => {
     setSchublade(false)
     if (e.neuAufmass) starteNeuesAufmass()
@@ -93,20 +119,27 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
     return (
       <Link key={e.href} href={e.href} onClick={klick(e)} aria-current={aktiv ? 'page' : undefined} className={`${klasse} ${aktiv ? 'os-nav-aktiv' : ''}`}>
         <e.icon className="h-[18px] w-[18px] shrink-0 opacity-70" /><span className="min-w-0 flex-1 truncate">{e.label}</span>
-        {e.href === '/externe-anfragen' && neueAnfragen > 0 && <span className="ml-auto rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900" aria-label={`${neueAnfragen} neue Anfragen`}>{neueAnfragen}</span>}
+        {zaehler(e) && <span className="ml-auto rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900" title={zaehler(e)!.text} aria-label={zaehler(e)!.text}>{zaehler(e)!.n}</span>}
       </Link>
     )
   }
   const uebersichtAktiv = istAktiverPfad(NAV_UEBERSICHT.href, pathname)
 
   const navigation = (
-    <nav aria-label="Hauptmenü" className="flex h-full flex-col px-3 pb-3 pt-5" style={{ background: 'var(--os-nav)', color: 'var(--os-nav-text)' }}>
+    <nav aria-label="Hauptmenü" className="relative flex h-full flex-col px-3 pb-3 pt-5" style={{ background: 'var(--os-nav)', color: 'var(--os-nav-text)' }}>
       <Link href="/" className="flex items-center gap-2.5 px-2.5 pb-4">
         <span className="flex w-6 flex-col gap-[3px]" aria-hidden="true">
           <span className="h-1 bg-[var(--os-akzent)]" /><span className="h-1 bg-[#e7ebef]" /><span className="h-1 bg-[#e7ebef]" />
         </span>
         <span className="text-[18px] font-bold tracking-[0.8px] text-white">SCAFFOLD OS</span>
       </Link>
+      {!immerSchublade && (
+        <button type="button" onClick={() => klappeLeiste(!eingeklappt)} data-testid="nav-einklappen"
+          title={eingeklappt ? 'Menü wieder fest anzeigen' : 'Menü einklappen'} aria-label={eingeklappt ? 'Menü wieder fest anzeigen' : 'Menü einklappen'}
+          className="absolute right-3 top-4 rounded p-1.5 opacity-60 hover:bg-white/10 hover:opacity-100">
+          {eingeklappt ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+        </button>
+      )}
 
       <div className="flex-1 overflow-y-auto pr-0.5">
         {(zeigeUebersicht || arbeitsplatz) && <div className="os-nav-kopf" style={{ paddingTop: 4 }}>Arbeitsplatz</div>}
