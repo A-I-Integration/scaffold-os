@@ -232,6 +232,8 @@ export default function CADPage() {
   // Die Hülle gilt nur für genau den Umriss, der bestätigt wurde; ändert sich der Umriss, ist sie automatisch wieder unbestätigt (kein Effekt nötig)
   const [huelleOkFuer, setHuelleOkFuer] = useState<unknown>(null)
   const huelleBestaetigt = building.umriss != null && huelleOkFuer === building.umriss
+  // Karte „Hülle prüfen“ verkleinern: sie verdeckt sonst die rechte Seite des Modells und den Namen des gewählten Bauteils
+  const [huelleKlein, setHuelleKlein] = useState(false)
   const setHuelleBestaetigt = (ok: boolean) => setHuelleOkFuer(ok ? building.umriss ?? null : null)
   // Wie das Gerüst entsteht: 'auto' = wird gebaut (Standard, auch beim Datei-Import); 'offen' = Haus von Hand angelegt, Auswahl steht noch aus; 'leer' = ohne Gerüst starten
   const [geruestWahl, setGeruestWahl] = useState<GeruestWahl>('auto')
@@ -805,10 +807,11 @@ export default function CADPage() {
       const neu: ManualPlacement = { ...quelle, id: `manual-${quelle.type}-${Date.now()}`, positionX: quelle.positionX + 0.5 }
       setManualPlacements((prev) => [...prev, neu]); setSelectedComponent(neu.id); return
     }
-    let neueId = ''
-    setzeUeber((u) => { const r = dupliziereBauteil(u, id); neueId = r.neueId; return r.ueberlagerung })
-    setSelectedComponent(neueId)
-  }, [manualPlacements, setzeUeber, sperre])
+    // Kennung der Kopie VOR dem Setzen bestimmen: der Setzer läuft erst später – vorher blieb die Auswahl deshalb leer
+    const r = dupliziereBauteil(ueber, id)
+    setzeUeber(() => r.ueberlagerung)
+    setSelectedComponent(r.neueId)
+  }, [manualPlacements, setzeUeber, sperre, ueber])
   const handleLageOp = useCallback((id: string, op: { art: 'verschieben' | 'kopieren'; levelIndex: number; alleSeiten: boolean; dyM: number }) => {
     if (sperre.fuerId(id)) return
     const mdl = modelWithManualRef.current
@@ -1850,7 +1853,7 @@ export default function CADPage() {
   })
   const werkzeugProps: WerkzeugleisteProps = {
     onAlleWaehlen: model && viewMode === '3d' ? alleWaehlen : undefined,
-    hatModell: !!modelWithManual, rahmenAktiv: rahmenModus, onRahmen: () => setRahmenModus((v) => !v), huellenZuerst, onHuellenZuerst: () => setHuellenZuerst((v) => !v), auswahlAnzahl: mehrfach.length,
+    hatModell: !!modelWithManual, rahmenAktiv: rahmenModus, onRahmen: () => setRahmenModus((v) => !v), huellenZuerst, onHuellenZuerst: () => setHuellenZuerst((v) => !v), auswahlAnzahl: Math.max(mehrfach.length, selectedComponent ? 1 : 0),
     bereicheOffen, bereichWerkzeug: bereichEin.werkzeug, onBereichWerkzeug: waehleBereichWerkzeug,
     abbauAktiv, onAbbau: () => { setAbbauAktiv((a) => !a); setBereicheOffen(false); setViewMode('3d') },
     measureMode, messart, onMessart: waehleMessart,
@@ -2135,9 +2138,14 @@ export default function CADPage() {
             )}
             </div>
             {building.umriss && building.umriss.length >= 3 && !huelleBestaetigt && viewMode === '3d' && (
-              <div className='absolute right-3 top-3 z-30 max-h-[calc(100%-1.5rem)] w-[min(460px,calc(100%-1.5rem))] overflow-auto rounded-2xl shadow-2xl'>
-                <HuellePruefung building={building} onChange={(b) => { setAutoGenerate(true); setBuilding(b) }} onZeichnen={() => zeichnerOeffnenRef.current?.()} onBestaetigen={() => setHuelleBestaetigt(true)} />
-              </div>
+              huelleKlein ? (
+                <button type='button' data-testid='huelle-ausklappen' onClick={() => setHuelleKlein(false)} className='cad-papier absolute right-3 top-12 z-30 rounded-full border border-black/10 bg-white px-3 py-1.5 text-xs font-semibold text-[#1d1d1f] shadow-lg' title='Die Prüfung des Außenumrisses wieder anzeigen'>Hülle prüfen ▸</button>
+              ) : (
+                <div className='absolute right-3 top-3 z-30 max-h-[calc(100%-1.5rem)] w-[min(460px,calc(100%-1.5rem))] overflow-auto rounded-2xl shadow-2xl'>
+                  <button type='button' data-testid='huelle-einklappen' onClick={() => setHuelleKlein(true)} className='cad-papier absolute right-3 top-3 z-10 rounded-md border border-black/10 bg-white px-2 py-0.5 text-[11px] text-[#424245]' title='Karte verkleinern, um am Modell zu arbeiten – die Hülle bleibt unbestätigt'>Einklappen</button>
+                  <HuellePruefung building={building} onChange={(b) => { setAutoGenerate(true); setBuilding(b) }} onZeichnen={() => zeichnerOeffnenRef.current?.()} onBestaetigen={() => setHuelleBestaetigt(true)} />
+                </div>
+              )
             )}
             {viewMode === '3d' && modelWithManual && (
               <div role='toolbar' aria-label='Kameraansicht' className='absolute left-6 top-6 z-10 flex flex-col gap-1 rounded-md border p-1 shadow-lg' style={{ background: 'var(--cad-f0)', borderColor: 'var(--os-linie)' }}>
