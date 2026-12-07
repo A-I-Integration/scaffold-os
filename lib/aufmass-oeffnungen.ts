@@ -63,11 +63,19 @@ export function pruefeOeffnung(o: Oeffnung, laengeM: number, hoeheM: number): st
   return null
 }
 
+/** Zwei Öffnungen überdecken sich (gemeinsame Fläche; bloßes Berühren zählt nicht). */
+export function ueberlappen(a: Oeffnung, b: Oeffnung): boolean {
+  const e = 0.001
+  return a.abstandM < b.abstandM + b.breiteM - e && b.abstandM < a.abstandM + a.breiteM - e && a.bruestungM < b.bruestungM + b.hoeheM - e && b.bruestungM < a.bruestungM + a.hoeheM - e
+}
+
 /** Öffnung anlegen oder ändern (nach `id`). Passt sie nicht in die Fassade: Fehler, nichts geändert. */
 export function setzeOeffnung(step2: unknown, index: number, o: Oeffnung, laengeM: number, hoeheM: number): { step2: Obj } | { fehler: string } {
   const f = pruefeOeffnung(o, laengeM, hoeheM)
   if (f) return { fehler: f }
   const alt = leseOeffnungen(step2, index)
+  const stoert = alt.find((x) => x.id !== o.id && ueberlappen(o, x))
+  if (stoert) return { fehler: `${o.art === 'tuer' ? 'Die Tür' : 'Das Fenster'} würde ${stoert.art === 'tuer' ? 'eine Tür' : 'ein Fenster'} überdecken (bei ${text(stoert.abstandM)} m von links) – bitte Abstand oder Brüstung ändern.` }
   const neu = alt.some((x) => x.id === o.id) ? alt.map((x) => (x.id === o.id ? o : x)) : [...alt, o]
   const s = schreibe(step2, index, neu)
   return s ? { step2: s } : { fehler: 'Diese Fassade gibt es nicht mehr – bitte die Seite neu laden.' }
@@ -87,8 +95,7 @@ export function neueOeffnung(vorhandene: Oeffnung[], art: OeffnungArt, laengeM: 
   const rechts = vorhandene.reduce((m, o) => Math.max(m, o.abstandM + o.breiteM), 0)
   const o: Oeffnung = { id, art, breiteM: Math.min(st.breiteM, Math.max(0.3, laengeM - 0.2)), hoeheM: Math.min(st.hoeheM, Math.max(0.3, hoeheM - st.bruestungM)), abstandM: Math.round((rechts + 0.5) * 100) / 100, bruestungM: st.bruestungM }
   if (o.abstandM + o.breiteM > laengeM) o.abstandM = Math.max(0, Math.round((laengeM - o.breiteM) * 100) / 100)
-  const ueberlappt = vorhandene.some((x) => o.abstandM < x.abstandM + x.breiteM && x.abstandM < o.abstandM + o.breiteM && o.bruestungM < x.bruestungM + x.hoeheM && x.bruestungM < o.bruestungM + o.hoeheM)
-  return pruefeOeffnung(o, laengeM, hoeheM) === null && !ueberlappt ? o : null
+  return pruefeOeffnung(o, laengeM, hoeheM) === null && !vorhandene.some((x) => ueberlappen(o, x)) ? o : null
 }
 
 /** Beim Ziehen in der Zeichnung: Abstand auf 5 cm einrasten und in der Fassade halten. */

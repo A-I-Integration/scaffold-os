@@ -68,3 +68,18 @@ describe('Ziehen und Maßkette', () => {
     expect(massKette([], 12)).toEqual([{ vonM: 0, bisM: 12, oeffnung: false }])
   })
 })
+
+import { ueberlappen } from '../aufmass-oeffnungen'
+describe('Öffnungen dürfen sich nicht überdecken', () => {
+  it('überdecken, berühren, übereinander', () => {
+    expect(ueberlappen(F('a', 1), F('b', 2))).toBe(true)
+    expect(ueberlappen(F('a', 1), F('b', 2.2))).toBe(false)
+    expect(ueberlappen(F('a', 1), F('b', 1, { bruestungM: 3.7 }))).toBe(false)
+  })
+  it('ändern oder anlegen auf einer belegten Stelle wird mit Begründung abgelehnt; die Öffnung selbst zählt nicht', () => {
+    let r = setzeOeffnung(S2, 0, F('t', 2.2, { art: 'tuer', breiteM: 1, hoeheM: 2.1, bruestungM: 0 }), 12, 6); if ('fehler' in r) throw new Error(r.fehler)
+    expect(setzeOeffnung(r.step2, 0, F('a', 3), 12, 6)).toEqual({ fehler: 'Das Fenster würde eine Tür überdecken (bei 2,20 m von links) – bitte Abstand oder Brüstung ändern.' })
+    r = setzeOeffnung(r.step2, 0, F('t', 2.5, { art: 'tuer', breiteM: 1, hoeheM: 2.1, bruestungM: 0 }), 12, 6)
+    expect('step2' in r).toBe(true)
+  })
+})
