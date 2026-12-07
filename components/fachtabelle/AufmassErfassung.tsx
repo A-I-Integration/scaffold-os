@@ -4,11 +4,13 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
-  angebot, berechneAufmass, datumKurz, entfernbar, ereignisTexte, leistungsstand, naechsteKennung, rechnungsPositionen, normalisiereStand, ohneBereich, ohneEreignis, ohnePosition, ohneZeile, vergleicheOz,
+  angebot, berechneAufmass, datumKurz, entfernbar, ereignisTexte, haltStandFest, leistungsstand, letzterStand, naechsteKennung, rechnungsPositionen, rechnungsPositionenZuwachs, zuwachs, normalisiereStand, ohneBereich, ohneEreignis, ohnePosition, ohneZeile, vergleicheOz,
   LEERER_STAND, type AmBereich, type AmEreignis, type AmPosition, type AmPositionArt, type AmZeile, type Aufmass, type AufmassStand,
 } from '@/lib/aufmass-kern'
 import { erzeugeZusammenstellungPdf } from '@/lib/aufmass-zusammenstellung-pdf'
 import { erzeugeAufmassAngebotPdf } from '@/lib/aufmass-angebot-pdf'
+import { positionenAusLv } from '@/lib/aufmass-lv'
+import { LV_ART_LABEL, type ProjektLv } from '@/lib/projekt-lv'
 import { DICHT, FELD, KNOPF, KNOPF_HAUPT, KNOPF_WARN, LABEL, TD, TD_TEXT, TH_L, TH_R, ZAHL, ZELLE_IN, Fehlerzeile, Feldgruppe, Seitenkopf, eur } from '@/components/fachtabelle/dicht'
 
 // ============================================================
@@ -50,6 +52,9 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
   const [meldung, setMeldung] = useState('')
   const [langtextOffen, setLangtextOffen] = useState<string | null>(null)
   const router = useRouter()
+  // Gespeicherte Leistungsverzeichnisse des Auftrags (erst auf Wunsch geladen)
+  const [lvListe, setLvListe] = useState<ProjektLv[] | null>(null)
+  const [lvWahl, setLvWahl] = useState('')
 
   const laden = useCallback(() => fetch(`/api/projects?id=${encodeURIComponent(projectId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
     if (!j.success) throw new Error(j.error || 'Der Auftrag konnte nicht geladen werden.')
@@ -79,6 +84,9 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
   const mengeVon = useMemo(() => { const m = new Map<string, { menge: number; abgebaut: number }>(); for (const p of ergebnis.positionen) for (const z of p.zeilen) m.set(z.zeile.id, { menge: z.menge, abgebaut: z.abgebaut }); return m }, [ergebnis])
   const stand_ = useMemo(() => leistungsstand(ergebnis), [ergebnis])
   const betragVon = useMemo(() => new Map(stand_.zeilen.map((z) => [z.positionId, z])), [stand_])
+  const letzter = useMemo(() => letzterStand(stand.abrechnungen), [stand.abrechnungen])
+  const zuwachs_ = useMemo(() => zuwachs(ergebnis, letzter), [ergebnis, letzter])
+  const zuwachsVon = useMemo(() => new Map(zuwachs_.zeilen.map((z) => [z.positionId, z])), [zuwachs_])
   const hinweisZeilen = useMemo(() => new Set(ergebnis.hinweise.map((h) => h.zeileId).filter(Boolean)), [ergebnis])
   const positionen = useMemo(() => [...a.positionen].sort((x, y) => vergleicheOz(x.oz, y.oz)), [a.positionen])
   const leistungen = positionen.filter((p) => p.art === 'leistung')
@@ -122,13 +130,17 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
   }
 
   // Übergabe an das Rechnungsformular (dort gelten alle Rechnungsregeln; angelegt wird erst dort auf Knopfdruck)
-  function rechnungVorbereiten() {
+  function rechnungVorbereiten(nurZuwachs: boolean) {
     setFehler('')
     if (geaendert) { setFehler('Bitte zuerst speichern, dann die Rechnung vorbereiten.'); return }
-    const r = rechnungsPositionen(ergebnis)
-    if (!r.positionen.length) { setFehler('Keine Position mit Menge und Einheitspreis – nichts abzurechnen.'); return }
+    const r = nurZuwachs ? rechnungsPositionenZuwachs(ergebnis, letzter) : { ...rechnungsPositionen(ergebnis), minderungen: [] as string[] }
+    if (!r.positionen.length) { setFehler(nurZuwachs ? 'Seit dem letzten festgehaltenen Stand ist nichts dazugekommen.' : 'Keine Position mit Menge und Einheitspreis – nichts abzurechnen.'); return }
+    const bis = stand.abrechnungsende ? ` bis ${datumKurz(stand.abrechnungsende)}` : ''
     const notiz = [
-      `Leistungsstand laut Aufmaß${stand.abrechnungsende ? ` bis ${datumKurz(stand.abrechnungsende)}` : ''} (aufgelaufene Mengen). Bereits gestellte Abschlagsrechnungen bitte abziehen.`,
+      nurZuwachs && letzter
+        ? `Zuwachs laut Aufmaß${bis} seit dem Stand vom ${datumKurz(letzter.stichtag)}${letzter.rechnungNr ? ` (Rechnung ${letzter.rechnungNr})` : ''}.`
+        : `Leistungsstand laut Aufmaß${bis} (aufgelaufene Mengen). Bereits gestellte Abschlagsrechnungen bitte abziehen.`,
+      r.minderungen.length ? `Minderung gegenüber dem letzten Stand: ${r.minderungen.join('; ')}` : '',
       r.uebersprungen.length ? `Nicht übernommen: ${r.uebersprungen.join('; ')}` : '',
     ].filter(Boolean).join('\n')
     try {
@@ -140,6 +152,15 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
     router.push('/rechnungen?neu=1')
   }
 
+  // Abrechnungsstand festhalten: merkt sich die bis zum Abrechnungsende aufgelaufenen Mengen als abgerechnet
+  function standFesthalten() {
+    const r = haltStandFest(ergebnis, stand.abrechnungen, { id: neueId(), rechnungNr: stand.rechnungNr, heute: heute() })
+    if (!r.ok) { setFehler(r.grund); return }
+    if (!window.confirm(`Den Leistungsstand bis ${datumKurz(r.stand.stichtag)}${r.stand.rechnungNr ? ` als mit Rechnung ${r.stand.rechnungNr} abgerechnet` : ' als abgerechnet'} festhalten?\n\nDanach zeigt das Ergebnis nur noch, was seither dazukommt.`)) return
+    setFehler('')
+    setzeKopf({ abrechnungen: [...stand.abrechnungen, r.stand] })
+  }
+
   // ── Bereiche und Ereignisse ──
   const neuerBereich = () => setze({ ...a, bereiche: [...a.bereiche, { id: neueId(), nr: Math.max(0, ...a.bereiche.map((b) => b.nr)) + 1, bezeichnung: '' }] })
   const aendereBereich = (id: string, p: Partial<AmBereich>) => setze({ ...a, bereiche: a.bereiche.map((b) => (b.id === id ? { ...b, ...p } : b)) })
@@ -149,6 +170,27 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
   // ── Positionen ──
   const neuePosition = (art: AmPositionArt) => setze({ ...a, positionen: [...a.positionen, { id: neueId(), oz: '', art, kurztext: '', langtext: '', ...(art === 'leistung' ? { einheit: 'm²', grundvorhaltungWochen: 0 } : {}) }] })
   const aenderePosition = (id: string, p: Partial<AmPosition>) => setze({ ...a, positionen: a.positionen.map((x) => (x.id === id ? { ...x, ...p } : x)) })
+
+  // ── Positionen aus einem gespeicherten Leistungsverzeichnis übernehmen ──
+  function lvLaden() {
+    setFehler(''); setMeldung('')
+    fetch(`/api/projekt-lv?project_id=${encodeURIComponent(projectId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+      const liste: ProjektLv[] = j?.success && Array.isArray(j.versionen) ? j.versionen : []
+      setLvListe(liste); setLvWahl(liste[0]?.id ?? '')
+      if (!liste.length) setFehler('Zu diesem Auftrag ist kein Leistungsverzeichnis gespeichert (Kundenordner, Reiter „Leistungsverzeichnis“).')
+    }).catch(() => setFehler('Die Leistungsverzeichnisse konnten nicht geladen werden.'))
+  }
+  function lvUebernehmen() {
+    const v = lvListe?.find((x) => x.id === lvWahl)
+    if (!v) return
+    const r = positionenAusLv(v.lv, a.positionen.map((p) => p.oz), neueId)
+    if (!r.positionen.length) { setFehler(`Nichts übernommen${r.uebersprungen.length ? `: ${r.uebersprungen.join('; ')}` : '.'}`); return }
+    setFehler('')
+    setze({ ...a, positionen: [...a.positionen, ...r.positionen] })
+    const n = r.positionen.filter((p) => p.art !== 'titel').length
+    setMeldung(`${n} ${n === 1 ? 'Position' : 'Positionen'} übernommen${r.zugeordnet ? `, ${r.zugeordnet} ${r.zugeordnet === 1 ? 'Vorhalteposition' : 'Vorhaltepositionen'} zugeordnet` : ''}${r.uebersprungen.length ? `; nicht übernommen: ${r.uebersprungen.join('; ')}` : ''}. Bitte Zuordnung und Grundvorhaltezeit prüfen.`)
+    setLvListe(null)
+  }
 
   // ── Maßzeilen ──
   const letzte = a.zeilen.filter((z) => !z.teilabbauVon).at(-1)
@@ -241,7 +283,9 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
       </Abschnitt>
 
       {/* ── 2. Positionen ── */}
-      <Abschnitt titel="2. LV-Positionen" knoepfe={<><button type="button" className={KNOPF} onClick={() => neuePosition('titel')}>+ Titel</button><button type="button" className={KNOPF} onClick={() => neuePosition('leistung')} data-testid="aufmass-leistung-neu">+ Leistung</button><button type="button" className={KNOPF} onClick={() => neuePosition('miete')} data-testid="aufmass-miete-neu">+ Vorhaltung</button></>} hinweis="Zur Leistung gehört ihre Vorhalteposition; dort entstehen die Mietzeilen von selbst. Preis der Vorhaltung je Einheit und Woche.">
+      <Abschnitt titel="2. LV-Positionen" knoepfe={<><button type="button" className={KNOPF} onClick={() => neuePosition('titel')}>+ Titel</button><button type="button" className={KNOPF} onClick={() => neuePosition('leistung')} data-testid="aufmass-leistung-neu">+ Leistung</button><button type="button" className={KNOPF} onClick={() => neuePosition('miete')} data-testid="aufmass-miete-neu">+ Vorhaltung</button>{lvListe && lvListe.length > 0
+        ? <><select className={`${FELD} max-w-[300px]`} value={lvWahl} onChange={(e) => setLvWahl(e.target.value)} data-testid="aufmass-lv-wahl" aria-label="Leistungsverzeichnis wählen">{lvListe.map((v) => <option key={v.id} value={v.id}>{`Version ${v.version} · ${LV_ART_LABEL[v.art] ?? v.art}${v.titel ? ` · ${v.titel}` : ''}`}</option>)}</select><button type="button" className={KNOPF} onClick={lvUebernehmen} data-testid="aufmass-lv-uebernehmen">Übernehmen</button><button type="button" className={KNOPF} onClick={() => setLvListe(null)}>Abbrechen</button></>
+        : <button type="button" className={KNOPF} onClick={lvLaden} data-testid="aufmass-lv-laden">Aus Leistungsverzeichnis übernehmen</button>}</>} hinweis="Zur Leistung gehört ihre Vorhalteposition; dort entstehen die Mietzeilen von selbst. Preis der Vorhaltung je Einheit und Woche.">
         <table className="w-full border-collapse">
           <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={`${TH_L} w-[100px]`}>Art</th><th className={TH_L}>Kurztext</th><th className={`${TH_L} w-[70px]`}>Einheit</th><th className={`${TH_R} w-[110px]`} title="Freie Vorhaltezeit in Wochen ab Aufbau; 0 = Miete ab dem Aufbautag">Grundvorh. (Wo)</th><th className={`${TH_L} w-[220px]`}>Vorhalteposition</th><th className={`${TH_R} w-[100px]`} title="Menge laut Leistungsverzeichnis: Grundlage für das Angebot. Abgerechnet wird die Menge aus dem Aufmaß.">LV-Menge</th><th className={`${TH_R} w-[100px]`} title="Einheitspreis netto je Einheit; bei Vorhaltung je Einheit und Woche">EP netto (€)</th><th className={`${TH_L} w-[80px]`}>Langtext</th><th className={`${TH_L} w-[30px]`} /></tr></thead>
           <tbody>
@@ -307,13 +351,14 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
 
       {/* ── 4. Ergebnis ── */}
       {ergebnis.hinweise.length > 0 && <Fehlerzeile><b>Bitte prüfen:</b><ul className="list-disc pl-5">{ergebnis.hinweise.map((h, i) => <li key={i}>{h.text}</li>)}</ul></Fehlerzeile>}
-      <Abschnitt titel="4. Ergebnis" knoepfe={<><button type="button" className={KNOPF} onClick={rechnungVorbereiten} data-testid="aufmass-rechnung">Rechnung vorbereiten</button></>} hinweis={stand.abrechnungsende ? `Leistungsstand bis ${datumKurz(stand.abrechnungsende)}; stehendes Gerüst zählt mit vollen Wochen (vorläufig)` : 'Ohne Abrechnungsende wird nur für abgebautes Gerüst Miete gerechnet.'}>
+      <Abschnitt titel="4. Ergebnis" knoepfe={<><button type="button" className={KNOPF} onClick={() => rechnungVorbereiten(false)} data-testid="aufmass-rechnung">Rechnung vorbereiten</button>{letzter && <button type="button" className={KNOPF} onClick={() => rechnungVorbereiten(true)} data-testid="aufmass-rechnung-zuwachs" title="Nur die Mengen übergeben, die seit dem letzten festgehaltenen Stand dazugekommen sind">Nur Zuwachs abrechnen</button>}<button type="button" className={KNOPF} onClick={standFesthalten} data-testid="aufmass-stand-festhalten" title="Die bis zum Abrechnungsende aufgelaufenen Mengen als abgerechnet merken">Stand als abgerechnet festhalten</button></>} hinweis={stand.abrechnungsende ? `Leistungsstand bis ${datumKurz(stand.abrechnungsende)}; stehendes Gerüst zählt mit vollen Wochen (vorläufig)` : 'Ohne Abrechnungsende wird nur für abgebautes Gerüst Miete gerechnet.'}>
         <table className="w-full border-collapse" data-testid="aufmass-ergebnis">
-          <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={TH_L}>Position</th><th className={`${TH_R} w-[70px]`}>Zeilen</th><th className={`${TH_R} w-[140px]`}>abgebaut</th><th className={`${TH_R} w-[170px]`}>Menge</th><th className={`${TH_R} w-[120px]`}>LV-Menge</th><th className={`${TH_R} w-[120px]`} title="Aufmaß minus LV-Menge: plus = Mehrmenge, minus = Mindermenge">Abweichung</th><th className={`${TH_R} w-[100px]`}>EP netto</th><th className={`${TH_R} w-[130px]`}>Betrag netto</th></tr></thead>
+          <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={TH_L}>Position</th><th className={`${TH_R} w-[70px]`}>Zeilen</th><th className={`${TH_R} w-[140px]`}>abgebaut</th><th className={`${TH_R} w-[170px]`}>Menge</th><th className={`${TH_R} w-[120px]`}>LV-Menge</th><th className={`${TH_R} w-[120px]`} title="Aufmaß minus LV-Menge: plus = Mehrmenge, minus = Mindermenge">Abweichung</th><th className={`${TH_R} w-[90px]`}>EP netto</th><th className={`${TH_R} w-[120px]`}>Betrag netto</th><th className={`${TH_R} w-[130px]`} title="Menge des letzten festgehaltenen Abrechnungsstands">bisher abger.</th><th className={`${TH_R} w-[130px]`} title="Aufgelaufene Menge minus bisher abgerechnet">Zuwachs</th><th className={`${TH_R} w-[120px]`}>Zuwachs netto</th></tr></thead>
           <tbody>
             {ergebnis.positionen.filter((p) => p.position.art !== 'titel').map((p) => {
               const n = p.position.art === 'miete' ? p.mietZeilen.length : p.zeilen.filter((z) => !z.teilabbau).length
               const b = betragVon.get(p.position.id)
+              const zw = zuwachsVon.get(p.position.id)
               return (
                 <tr key={p.position.id}>
                   <td className={TD_TEXT}>{p.position.oz}</td><td className={TD_TEXT}>{p.position.kurztext}{p.position.art === 'miete' && p.mietZeilen.some((m) => m.vorlaeufig) ? ' (teils vorläufig)' : ''}</td>
@@ -324,16 +369,36 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
                   <td className={`${TD_TEXT} ${ZAHL}`} style={p.position.lvMenge != null && n > 0 && p.summeMenge > p.position.lvMenge ? { color: DICHT.fehler } : undefined}>{p.position.lvMenge != null && n > 0 ? `${p.summeMenge - p.position.lvMenge > 0 ? '+' : ''}${zahl(p.summeMenge - p.position.lvMenge)}` : ''}</td>
                   <td className={`${TD_TEXT} ${ZAHL}`}>{b?.einheitspreis != null ? eur(b.einheitspreis) : n > 0 ? 'fehlt' : ''}</td>
                   <td className={`${TD_TEXT} ${ZAHL} font-semibold`}>{b?.betrag != null ? `${eur(b.betrag)} €` : ''}</td>
+                  <td className={`${TD_TEXT} ${ZAHL}`}>{letzter && zw ? zahl(zw.bisher) : ''}</td>
+                  <td className={`${TD_TEXT} ${ZAHL}`} style={zw && zw.zuwachs < 0 ? { color: DICHT.fehler } : undefined}>{letzter && zw ? zahl(zw.zuwachs) : ''}</td>
+                  <td className={`${TD_TEXT} ${ZAHL} font-semibold`}>{letzter && zw?.zuwachsBetrag != null ? `${eur(zw.zuwachsBetrag)} €` : ''}</td>
                 </tr>
               )
             })}
             <tr style={{ background: DICHT.summeFlaeche }} data-testid="aufmass-netto">
               <td className={TD_TEXT} /><td className={`${TD_TEXT} font-bold`} colSpan={7}>Leistungsstand netto{stand_.ohnePreis.length ? ` (ohne ${stand_.ohnePreis.length === 1 ? 'Position' : 'Positionen'} ${stand_.ohnePreis.join(', ')}: Preis fehlt)` : ''}</td>
               <td className={`${TD_TEXT} ${ZAHL} font-bold`}>{eur(stand_.netto)} €</td>
+              <td className={TD_TEXT} colSpan={2}>{letzter ? `seit ${datumKurz(letzter.stichtag)}` : ''}</td>
+              <td className={`${TD_TEXT} ${ZAHL} font-bold`} data-testid="aufmass-zuwachs-netto">{letzter ? `${eur(zuwachs_.netto)} €` : ''}</td>
             </tr>
           </tbody>
         </table>
       </Abschnitt>
+      {stand.abrechnungen.length > 0 && (
+        <Abschnitt titel="5. Festgehaltene Abrechnungsstände" hinweis="Der letzte Stand bestimmt „bisher abgerechnet“. Nur der letzte lässt sich wieder entfernen.">
+          <table className="w-full border-collapse" data-testid="aufmass-staende">
+            <thead><tr><th className={`${TH_L} w-[120px]`}>Stichtag</th><th className={`${TH_L} w-[200px]`}>Rechnungs-Nr.</th><th className={`${TH_R} w-[150px]`}>Leistungsstand netto</th><th className={TH_L}>festgehalten am</th><th className={`${TH_L} w-[30px]`} /></tr></thead>
+            <tbody>
+              {stand.abrechnungen.map((x, i) => (
+                <tr key={x.id}>
+                  <td className={TD_TEXT}>{datumKurz(x.stichtag)}</td><td className={TD_TEXT}>{x.rechnungNr || '–'}</td><td className={`${TD_TEXT} ${ZAHL}`}>{eur(x.netto)} €</td><td className={TD_TEXT}>{datumKurz(x.festgehaltenAm)}</td>
+                  <td className={TD}>{i === stand.abrechnungen.length - 1 ? loeschen('Diesen Stand entfernen', () => { if (window.confirm('Diesen festgehaltenen Stand entfernen? „Bisher abgerechnet“ fällt dann auf den Stand davor zurück.')) setzeKopf({ abrechnungen: stand.abrechnungen.slice(0, -1) }) }) : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Abschnitt>
+      )}
       <div className="flex justify-end"><button type="button" className={KNOPF_WARN} onClick={() => { if (window.confirm('Alle ungespeicherten Änderungen verwerfen und den gespeicherten Stand neu laden?')) void laden() }} disabled={!geaendert}>Änderungen verwerfen</button></div>
     </div>
   )
