@@ -19,6 +19,7 @@ import { useMemo, useState, useRef, useEffect, useCallback, memo, createContext,
 import { Canvas, useThree, useFrame, events as erzeugeZeigerEvents, type ThreeEvent } from '@react-three/fiber'
 import { FUSSPLATTE_AUFSTANDSVERSATZ_M, hangDaten, baueHangFlaeche } from '@/lib/cad/hang-geometrie'
 import { hochachsenWinkelGrad } from '@/lib/cad/drehwinkel'
+import { SETZ_HINWEIS } from '@/lib/cad/setz-werkzeug'
 import { ZOOM_NAH_M, ZOOM_FERN_M, lodStufe } from '@/lib/cad/kamera-zoom'
 import { OrbitControls, TransformControls, Grid, Text, AdaptiveDpr, AdaptiveEvents, ContactShadows, Edges, Html, Line } from '@react-three/drei'
 import { lazy, Suspense } from 'react'
@@ -3110,7 +3111,7 @@ function Scaffold3D({
       <div className="cad-papier absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap bg-white/90 backdrop-blur rounded-xl px-3 py-1.5 text-xs border border-black/10 pointer-events-none shadow-sm">
         <p>
           {placementType
-            ? '🧩 Platzierungsmodus: auf das Gerüst klicken, um das Bauteil zu setzen'
+            ? SETZ_HINWEIS
             : ziehId
               ? '✋ Ziehen: an die gewünschte Stelle am Gerüst bewegen, dann loslassen'
               : platzierungIdVon
