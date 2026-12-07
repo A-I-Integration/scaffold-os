@@ -46,6 +46,10 @@ export interface DxfTextAngaben {
   traufhoeheM?: number
   hoeheM?: number
   dachform?: string
+  /** Ausdrücklich als Gesamtzahl genannt („Geschosse: 2“, „Fenster: 16“); Angaben je Seite zählen nicht */
+  geschosse?: number
+  fenster?: number
+  tueren?: number
 }
 
 export interface DxfUmrissErgebnis {
@@ -750,6 +754,30 @@ function ordneHoehenZu(e: DxfUmrissErgebnis, zeilen: string[], weitereFiguren: n
   return { gesetzt, gefunden: true }
 }
 
+/** „Wandhöhe 6.000 mm“ / „Traufhöhe: 6000 mm“ → 6 (Meter). Nur mit ausdrücklicher Einheit mm; der Punkt ist dann das Tausenderzeichen. */
+export function wandhoeheAusMillimetern(text: string): number | null {
+  const m = /(?:wand|trauf)h(?:ö|oe)he\s*[:=]?\s*(\d{1,2})\.?(\d{3})\s*mm\b/i.exec(text)
+  if (!m) return null
+  const v = Number(`${m[1]}${m[2]}`) / 1000
+  return v >= 2 && v <= 30 ? v : null
+}
+
+/**
+ * Gesamtzahlen aus dem Plantext, nur wenn sie ausdrücklich so dastehen: „Geschosse: 2“, „2 Vollgeschosse“, „Fenster: 16“, „Türen: 1“.
+ * „Vorderseite: 3 Fenster“ ist eine Angabe je Seite und wird nicht übernommen (die Summe wäre geraten).
+ */
+export function zaehlwerteAusText(text: string): Pick<DxfTextAngaben, 'geschosse' | 'fenster' | 'tueren'> {
+  const out: Pick<DxfTextAngaben, 'geschosse' | 'fenster' | 'tueren'> = {}
+  const zahl = (re: RegExp, min: number, max: number): number | undefined => { const m = re.exec(text); const v = m ? Number(m[1]) : NaN; return Number.isInteger(v) && v >= min && v <= max ? v : undefined }
+  const g = zahl(/(?:^|[\n|,;])\s*(?:anzahl\s+)?(?:voll)?geschosse\s*[:=]\s*(\d{1,2})\b/i, 1, 30) ?? zahl(/\b(\d{1,2})\s+vollgeschosse\b/i, 1, 30)
+  const f = zahl(/(?:^|[\n|,;])\s*(?:anzahl\s+)?fenster(?:\s+gesamt)?\s*[:=]\s*(\d{1,3})\b/i, 0, 400)
+  const t = zahl(/(?:^|[\n|,;])\s*(?:anzahl\s+)?t(?:ü|ue)ren(?:\s+gesamt)?\s*[:=]\s*(\d{1,2})\b/i, 0, 60)
+  if (g !== undefined) out.geschosse = g
+  if (f !== undefined) out.fenster = f
+  if (t !== undefined) out.tueren = t
+  return out
+}
+
 function textAngabenVon(text: string): DxfTextAngaben {
   const out: DxfTextAngaben = { text }
   if (!text) return out
@@ -758,6 +786,8 @@ function textAngabenVon(text: string): DxfTextAngaben {
   if (gueltig(det.traufhoehe, 2, 30)) out.traufhoeheM = det.traufhoehe
   if (gueltig(det.hoehe, 2, 40)) out.hoeheM = det.hoehe
   if (typeof det.dachform === 'string') out.dachform = det.dachform
+  if (out.traufhoeheM === undefined) { const mm = wandhoeheAusMillimetern(text); if (mm !== null) out.traufhoeheM = mm }
+  Object.assign(out, zaehlwerteAusText(text))
   return out
 }
 
