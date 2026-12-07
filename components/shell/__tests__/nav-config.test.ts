@@ -10,7 +10,7 @@ const gruppe = (k: string) => NAV_GRUPPEN.find((g) => g.key === k)!.eintraege.ma
 const BUERO = ['admin', 'disponent'], BAU = ['admin', 'disponent', 'bauleiter'], ALLE = [...ROLLEN]
 const VORHER: Record<string, string[]> = {
   '/aufgaben': ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], '/externe-anfragen': BUERO, '/kunden': BUERO, '/meine-email': ALLE,
-  '/aufmass/schritt1': ['admin', 'bauleiter', 'mitarbeiter'], '/aufmass/massenermittlung': BUERO, '/aufmass/ki-angebot': BUERO,
+  '/aufmass/schritt1': ['admin', 'bauleiter', 'mitarbeiter'], '/aufmass/massenermittlung': ['admin', 'disponent', 'bauleiter'], '/aufmass/ki-angebot': BUERO,
   '/cad': BAU, '/cad/maker': BAU, '/cad/bruecke': BAU, '/cad/traggeruest': BAU, '/cad/pylon': BAU,
   '/mj-katalog': ['admin', 'disponent', 'bauleiter', 'lager'], '/gaeb': ['admin', 'disponent', 'mitarbeiter'],
   '/disposition': BAU, '/kolonnen': BAU, '/nachunternehmer': BUERO, '/dokumentation': ALLE,

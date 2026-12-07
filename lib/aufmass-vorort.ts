@@ -52,3 +52,24 @@ export function uebernimmVorOrt(a: Aufmass, step2: unknown, ziel: { positionId: 
   }
   return { aufmass, neu, unveraendert, abweichend }
 }
+
+// ── Schnellerfassung (Tablet): eine Maßzeile aus wenigen großen Feldern ──
+export interface SchnellEingabe { positionId: string; bereichId: string; bezeichnung: string; anzahl: string; laenge: string; hoehe: string }
+
+const lesbar = (v: string) => { if (!v.trim()) return true; const f = faktor(v); return f !== null && !Number.isNaN(f) }
+
+/** Hängt eine Maßzeile an oder nennt, was fehlt. Länge ist Pflicht; Höhe und Anzahl dürfen leer bleiben (z. B. laufende Meter). */
+export function zeileAusEingabe(a: Aufmass, e: SchnellEingabe, neueId: () => string): { aufmass: Aufmass } | { fehler: string } {
+  if (!a.positionen.some((p) => p.id === e.positionId && p.art === 'leistung')) return { fehler: 'Bitte eine Leistungsposition wählen.' }
+  if (!a.bereiche.some((b) => b.id === e.bereichId)) return { fehler: 'Bitte einen Bereich wählen.' }
+  if (!hatMass(e.laenge)) return { fehler: 'Bitte eine Länge eintragen, z. B. 12,50.' }
+  if (!lesbar(e.hoehe)) return { fehler: 'Die Höhe ist nicht lesbar.' }
+  if (!lesbar(e.anzahl)) return { fehler: 'Die Anzahl ist nicht lesbar.' }
+  const ersterAufbau = a.ereignisse.filter((x) => x.bereichId === e.bereichId && x.art === 'aufbau').sort((x, y) => x.datum.localeCompare(y.datum))[0]
+  const zeile: AmZeile = {
+    id: neueId(), kennung: naechsteKennung(a, e.bereichId), positionId: e.positionId, bereichId: e.bereichId, bezeichnung: e.bezeichnung.trim(),
+    ...(e.anzahl.trim() ? { anzahl: e.anzahl.trim() } : {}), laenge: e.laenge.trim(), ...(e.hoehe.trim() ? { hoehe: e.hoehe.trim() } : {}),
+    aufbauEreignisId: ersterAufbau?.id ?? null,
+  }
+  return { aufmass: { ...a, zeilen: [...a.zeilen, zeile] } }
+}
