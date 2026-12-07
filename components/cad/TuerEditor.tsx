@@ -36,7 +36,7 @@ export default function TuerEditor({ building, onChange }: Props) {
   return (
     <div className='col-span-2 rounded-xl border border-black/10 bg-black/[0.03] p-3 space-y-2'>
       <div className='text-xs font-medium text-[#424245]'>Türen einzeln planen</div>
-      <p className='text-[10px] text-[#86868b]'>
+      <p className='text-[11px] text-[#86868b]'>
         {tueren.length > 0
           ? 'Die Zahl „Türen“ oben wird ignoriert, solange hier Türen stehen. '
           : 'Ohne Einträge werden die Türen oben gleichmäßig verteilt. '}
@@ -56,21 +56,21 @@ export default function TuerEditor({ building, onChange }: Props) {
         <div key={t.id} className='rounded-lg border border-black/10 bg-white/70 p-2 space-y-1.5'>
           {t.durchfahrt && <div className='text-[10px] font-semibold text-[#e8590c] mb-1'>Durchfahrt</div>}
           <div className='grid grid-cols-2 gap-1.5'>
-            <label className='text-[10px] text-[#86868b]'>Seite
+            <label className='text-[11px] text-[#86868b]'>Seite
               <select className={eingaben} value={t.side} onChange={(e) => aendere(idx, { side: e.target.value as CadTuer['side'] })}>
                 {SEITEN.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </select>
             </label>
-            <label className='text-[10px] text-[#86868b]'>Mitte ab Fassadenmitte (m)
+            <label className='text-[11px] text-[#86868b]'>Mitte ab Fassadenmitte (m)
               <input type='number' step='0.1' className={eingaben} value={t.offsetAlongM} onChange={(e) => aendere(idx, { offsetAlongM: zahl(e.target.value) })} />
             </label>
-            <label className='text-[10px] text-[#86868b]'>Breite (m)
+            <label className='text-[11px] text-[#86868b]'>Breite (m)
               <input type='number' step='0.05' min={0.3} className={eingaben} value={t.widthM} onChange={(e) => aendere(idx, { widthM: zahl(e.target.value) })} />
             </label>
-            <label className='text-[10px] text-[#86868b]'>Höhe (m)
+            <label className='text-[11px] text-[#86868b]'>Höhe (m)
               <input type='number' step='0.05' min={0.5} className={eingaben} value={t.heightM} onChange={(e) => aendere(idx, { heightM: zahl(e.target.value) })} />
             </label>
-            <label className='text-[10px] text-[#86868b]'>Aufschlag
+            <label className='text-[11px] text-[#86868b]'>Aufschlag
               <select className={eingaben} value={t.aufschlag ?? 'innen'} onChange={(e) => aendere(idx, { aufschlag: e.target.value as 'innen' | 'aussen' })}>
                 <option value='innen'>nach innen</option>
                 <option value='aussen'>nach außen (ins Gerüst)</option>
@@ -78,14 +78,14 @@ export default function TuerEditor({ building, onChange }: Props) {
             </label>
             {t.aufschlag === 'aussen' && (
               <>
-                <label className='text-[10px] text-[#86868b]'>Flügel
+                <label className='text-[11px] text-[#86868b]'>Flügel
                   <select className={eingaben} value={t.fluegel ?? 1} onChange={(e) => aendere(idx, { fluegel: parseInt(e.target.value, 10) === 2 ? 2 : 1 })}>
                     <option value={1}>1 Flügel</option>
                     <option value={2}>2 Flügel</option>
                   </select>
                 </label>
                 {(t.fluegel ?? 1) === 1 && (
-                  <label className='text-[10px] text-[#86868b] col-span-2'>Flügel klappt zurück nach
+                  <label className='text-[11px] text-[#86868b] col-span-2'>Flügel klappt zurück nach
                     <select className={eingaben} value={t.anschlag ?? 'minus'} onChange={(e) => aendere(idx, { anschlag: e.target.value as 'minus' | 'plus' })}>
                       <option value='minus'>Minus-Seite (kleinere Zahl bei „Mitte ab Fassadenmitte“)</option>
                       <option value='plus'>Plus-Seite (größere Zahl)</option>
@@ -95,7 +95,7 @@ export default function TuerEditor({ building, onChange }: Props) {
               </>
             )}
           </div>
-          <label className='text-[10px] text-[#86868b] block'>Gerüst vor dieser Tür
+          <label className='text-[11px] text-[#86868b] block'>Gerüst vor dieser Tür
             <select className={eingaben} value={t.ueberbauen ? 'zu' : 'frei'} onChange={(e) => aendere(idx, { ueberbauen: e.target.value === 'zu' ? true : undefined })}>
               <option value='frei'>Durchgang freihalten (Eingang)</option>
               <option value='zu'>überbauen (Tür wird nicht benutzt)</option>

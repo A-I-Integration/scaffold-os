@@ -64,7 +64,7 @@ export default function BalkonEditor({ building, onChange }: Props) {
   return (
     <div className='col-span-2 rounded-xl border border-black/10 bg-black/[0.03] p-3 space-y-2'>
       <div className='text-xs font-medium text-[#424245]'>Balkone einzeln planen</div>
-      <p className='text-[10px] text-[#86868b]'>
+      <p className='text-[11px] text-[#86868b]'>
         {balkone.length > 0
           ? 'Die Zahl „Balkone“ oben wird ignoriert, solange hier Balkone stehen. '
           : 'Ohne Einträge werden die Balkone oben gleichmäßig verteilt. '}
@@ -73,21 +73,21 @@ export default function BalkonEditor({ building, onChange }: Props) {
       {balkone.map((b, idx) => (
         <div key={b.id} className='rounded-lg border border-black/10 bg-white/70 p-2 space-y-1.5'>
           <div className='grid grid-cols-2 gap-1.5'>
-            <label className='text-[10px] text-[#86868b]'>Seite
+            <label className='text-[11px] text-[#86868b]'>Seite
               <select className={eingaben} value={b.side} onChange={(e) => aendere(idx, { side: e.target.value as CadBalkon['side'] })}>
                 {SEITEN.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </select>
             </label>
-            <label className='text-[10px] text-[#86868b]'>Mitte ab Fassadenmitte (m)
+            <label className='text-[11px] text-[#86868b]'>Mitte ab Fassadenmitte (m)
               <input type='number' step='0.1' className={eingaben} value={b.offsetAlongM} onChange={(e) => aendere(idx, { offsetAlongM: zahl(e.target.value) })} />
             </label>
-            <label className='text-[10px] text-[#86868b]'>Breite (m)
+            <label className='text-[11px] text-[#86868b]'>Breite (m)
               <input type='number' step='0.1' min={0} className={eingaben} value={b.widthM} onChange={(e) => aendere(idx, { widthM: zahl(e.target.value) })} />
             </label>
-            <label className='text-[10px] text-[#86868b]'>Auskragung (m)
+            <label className='text-[11px] text-[#86868b]'>Auskragung (m)
               <input type='number' step='0.1' min={0} className={eingaben} value={b.depthM} onChange={(e) => aendere(idx, { depthM: zahl(e.target.value) })} />
             </label>
-            <label className='text-[10px] text-[#86868b]'>Geschoss
+            <label className='text-[11px] text-[#86868b]'>Geschoss
               <select
                 className={eingaben}
                 value={b.alleLagen ? 'alle' : String(b.floorIndex)}
@@ -99,7 +99,7 @@ export default function BalkonEditor({ building, onChange }: Props) {
                 ))}
               </select>
             </label>
-            <label className='text-[10px] text-[#86868b]'>Gerüst am Balkon
+            <label className='text-[11px] text-[#86868b]'>Gerüst am Balkon
               <select className={eingaben} value={b.modus} onChange={(e) => aendere(idx, { modus: e.target.value as CadBalkon['modus'] })}>
                 <option value='durchlaufend'>läuft davor durch (Konsolen)</option>
                 <option value='ausgespart'>ausgespart (kein Feld)</option>
