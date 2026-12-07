@@ -50,6 +50,18 @@ describe('Linke Leiste', () => {
     expect(n).not.toContain('Übersicht')
   })
 
+  it('selbst zugeklappter Bereich klappt wieder auf, wenn man auf eine Seite darin wechselt; andere bleiben zu', () => {
+    const speicher: Record<string, string> = { 'os-nav-offen': JSON.stringify({ baustellen: false, lager: false, verwaltung: true }) }
+    vi.stubGlobal('localStorage', { getItem: (k: string) => speicher[k] ?? null, setItem: (k: string, v: string) => { speicher[k] = v } })
+    try {
+      const n = nav(html('admin', '/kolonnen'))
+      expect(n).toMatch(/href="\/kolonnen"[^>]*aria-current="page"/)
+      expect(n).not.toContain('Materialmanager') // Lager bleibt zugeklappt
+      expect(n).toContain('Datenimport') // Verwaltung bleibt offen
+      expect(JSON.parse(speicher['os-nav-offen'])).toMatchObject({ baustellen: true, lager: false, verwaltung: true })
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('im CAD gibt es die Leiste nur als Schublade und keinen Einklapp-Knopf', () => {
     const h = html('admin', '/cad')
     expect(h).not.toContain('<aside')
