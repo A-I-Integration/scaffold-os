@@ -21,6 +21,7 @@ import { FUSSPLATTE_AUFSTANDSVERSATZ_M, hangDaten, baueHangFlaeche } from '@/lib
 import { OrbitControls, TransformControls, Grid, Text, AdaptiveDpr, AdaptiveEvents, ContactShadows, Edges, Html, Line } from '@react-three/drei'
 import { lazy, Suspense } from 'react'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { aufnahmePixelVerhaeltnis, type BildAufnahme } from '@/lib/cad/ansicht-bild'
 import { buehnenFarben, BUEHNE_HELL, GRUNDGRENZE_HALBE_BREITE_M, GEBAEUDE_FARBEN, BUEHNEN_LICHT, STUDIO_LICHT, type BuehnenFarben } from '@/lib/cad/buehne'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -75,6 +76,8 @@ interface Props {
   // NEU (Marktvergleich-Lücke 3): erlaubt der aufrufenden Seite, die
   // 3D-Ansicht als Bild für die Angebots-Anlage zu erfassen.
   onCanvasReady?: (canvas: HTMLCanvasElement) => void
+  // Aufnahme in hoher Auflösung (Bild speichern, Präsentationsbogen, Angebotsanlage): einmaliges Zeichnen ohne Arbeitsraster
+  onBildAufnahmeBereit?: (aufnahme: BildAufnahme | null) => void
   // Inhaltsgruppe (Gerüst + Gebäude) für den AR-/GLB-Export der Ansichtsseite
   onInhaltBereit?: (inhalt: THREE.Object3D) => void
   // NEU: Brücken-Zugangsgerüst – ersetzt den Gebäude-Baukörper durch
@@ -189,6 +192,42 @@ function BuehnenHintergrund({ oben, unten }: { oben: string; unten: string }) {
     invalidate()
     return () => { Object.assign(scene, { background: vorher }); tex?.dispose() }
   }, [scene, oben, unten, invalidate])
+  return null
+}
+
+/**
+ * Stellt der Seite eine Aufnahmefunktion bereit: zeichnet die aktuelle Ansicht einmalig in hoher Auflösung
+ * (Arbeitsraster ausgeblendet), liefert das Bild und stellt danach die Anzeige-Auflösung wieder her.
+ */
+function BildAufnahmeGeber({ onBereit }: { onBereit?: (aufnahme: BildAufnahme | null) => void }) {
+  const gl = useThree((s) => s.gl)
+  const scene = useThree((s) => s.scene)
+  const camera = useThree((s) => s.camera)
+  const size = useThree((s) => s.size)
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => {
+    if (!onBereit) return
+    const aufnahme: BildAufnahme = (typ = 'image/png', qualitaet) => new Promise((resolve) => {
+      const vorher = gl.getPixelRatio()
+      const versteckt: THREE.Object3D[] = []
+      const zurueck = () => {
+        versteckt.forEach((o) => { o.visible = true })
+        gl.setPixelRatio(vorher)
+        invalidate()
+      }
+      try {
+        scene.traverse((o) => { if (o.userData?.nichtImBild && o.visible) { o.visible = false; versteckt.push(o) } })
+        gl.setPixelRatio(aufnahmePixelVerhaeltnis(size.width, size.height, vorher))
+        gl.render(scene, camera)
+        gl.domElement.toBlob((blob) => { zurueck(); resolve(blob) }, typ, qualitaet)
+      } catch {
+        zurueck()
+        resolve(null)
+      }
+    })
+    onBereit(aufnahme)
+    return () => onBereit(null)
+  }, [gl, scene, camera, size.width, size.height, invalidate, onBereit])
   return null
 }
 
@@ -2858,6 +2897,7 @@ function Scaffold3D({
   visibleTypes,
   viewMode,
   onCanvasReady,
+  onBildAufnahmeBereit,
   onInhaltBereit,
   bridgeMode,
   notes,
@@ -3030,7 +3070,9 @@ function Scaffold3D({
         )}
         <AutoFraming targetRef={contentRef} modelKey={modelKey} modellBox={modellBox} />
         <GroundingShadow targetRef={contentRef} modelKey={modelKey} />
+        <BildAufnahmeGeber onBereit={onBildAufnahmeBereit} />
         {!(showEnvironment && !bridgeMode) && (
+          <group userData={{ nichtImBild: true }}>
           <Grid
           position={[0, -0.01, 0]}
           args={[80, 80]}
@@ -3044,6 +3086,7 @@ function Scaffold3D({
           fadeStrength={1}
           infiniteGrid
         />
+          </group>
         )}
         <OrbitControls
           makeDefault
