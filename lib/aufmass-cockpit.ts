@@ -12,7 +12,7 @@
 export const COCKPIT_SCHRITTE = ['Projekt', 'Gebäude', 'Gerüst', 'Sicherheit', 'Material', 'Planung'] as const
 
 export interface CockpitSchritt { nr: number; name: string; fertig: boolean; /** was fehlt bzw. was eingetragen ist, in einem kurzen Satz */ stand: string }
-export interface CockpitFassade { name: string; laengeM: number | null; hoeheM: number | null; flaecheM2: number | null; erfasst: boolean; fehlt: string }
+export interface CockpitFassade { name: string; laengeM: number | null; hoeheM: number | null; flaecheM2: number | null; erfasst: boolean; fehlt: string; /** aus einem Plan übernommen und noch nicht von Hand bestätigt */ ausPlan?: boolean }
 export interface Cockpit {
   projekt: string
   adresse: string
@@ -39,10 +39,10 @@ export function mass(v: unknown): number | null {
 }
 const r2 = (v: number) => Math.round(v * 100) / 100
 
-function fassade(name: string, laenge: unknown, hoehe: unknown): CockpitFassade {
+function fassade(name: string, laenge: unknown, hoehe: unknown, ausPlan = false): CockpitFassade {
   const l = mass(laenge), h = mass(hoehe)
   const fehlt = l === null && h === null ? 'Maße fehlen' : l === null ? 'Länge fehlt' : h === null ? 'Höhe fehlt' : ''
-  return { name, laengeM: l, hoeheM: h, flaecheM2: l !== null && h !== null ? r2(l * h) : null, erfasst: l !== null && h !== null, fehlt }
+  return { name, laengeM: l, hoeheM: h, flaecheM2: l !== null && h !== null ? r2(l * h) : null, erfasst: l !== null && h !== null, fehlt, ...(ausPlan ? { ausPlan: true } : {}) }
 }
 
 /** Übersicht aus den Projektdaten (`projects.data`); beschädigte oder fehlende Daten führen nie zu einem Fehler. */
@@ -60,7 +60,7 @@ export function cockpitAus(projekt: { name?: unknown; adresse?: unknown; data?: 
         const fehlt = l === null && b === null ? 'Maße fehlen' : l === null ? 'Spannweite fehlt' : b === null ? 'Breite fehlt' : ''
         return { name: text(f.bezeichnung) || `Feld ${i + 1}`, laengeM: l, hoeheM: b, flaecheM2: l !== null && b !== null ? r2(l * b) : null, erfasst: l !== null && b !== null, fehlt }
       })
-    : [fassade('Hauptfassade', s2.laenge, s2.hoehe), ...abschnitte.map((a, i) => fassade(text(a.bezeichnung) || `Abschnitt ${i + 2}`, a.laenge, a.hoehe))]
+    : [fassade('Hauptfassade', s2.laenge, s2.hoehe, s2.hauptAusPlan === true), ...abschnitte.map((a, i) => fassade(text(a.bezeichnung) || `Abschnitt ${i + 2}`, a.laenge, a.hoehe, a.ausPlan === true))]
   const erfasste = fassaden.filter((f) => f.erfasst)
   const flaecheM2 = erfasste.length > 0 ? r2(erfasste.reduce((s, f) => s + (f.flaecheM2 ?? 0), 0)) : null
 

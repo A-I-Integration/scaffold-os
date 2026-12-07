@@ -33,10 +33,12 @@ export function setzeFassade(step2: unknown, index: number, e: FassadeEingabe): 
   const l = pruefeMass(e.laenge), h = pruefeMass(e.hoehe)
   if (!l.ok) return { fehler: l.fehler }
   if (!h.ok) return { fehler: h.fehler }
-  if (index === 0) return { step2: { ...s, laenge: l.wert, hoehe: h.wert } }
+  // Von Hand gespeichert = bestätigt: das Kennzeichen „aus dem Plan“ entfällt
+  if (index === 0) { const { hauptAusPlan: _weg, ...rest } = s; void _weg; return { step2: { ...rest, laenge: l.wert, hoehe: h.wert } } }
   const ab = liste(s.abschnitte)
   if (!Number.isInteger(index) || index < 1 || index > ab.length) return { fehler: 'Diese Fassade gibt es nicht mehr – bitte die Seite neu laden.' }
-  ab[index - 1] = { ...ab[index - 1], bezeichnung: e.bezeichnung.trim(), laenge: l.wert, hoehe: h.wert }
+  const { ausPlan: _weg, ...abRest } = ab[index - 1]; void _weg
+  ab[index - 1] = { ...abRest, bezeichnung: e.bezeichnung.trim(), laenge: l.wert, hoehe: h.wert }
   return { step2: { ...s, abschnitte: ab } }
 }
 
