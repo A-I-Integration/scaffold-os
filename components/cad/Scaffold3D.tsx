@@ -18,6 +18,7 @@ import { isTube, instanzMatrix } from '@/lib/cad/instanz-matrix'
 import { useMemo, useState, useRef, useEffect, useCallback, memo, createContext, useContext } from 'react'
 import { Canvas, useThree, useFrame, events as erzeugeZeigerEvents, type ThreeEvent } from '@react-three/fiber'
 import { FUSSPLATTE_AUFSTANDSVERSATZ_M, hangDaten, baueHangFlaeche } from '@/lib/cad/hang-geometrie'
+import { hochachsenWinkelGrad } from '@/lib/cad/drehwinkel'
 import { ZOOM_NAH_M, ZOOM_FERN_M, lodStufe } from '@/lib/cad/kamera-zoom'
 import { OrbitControls, TransformControls, Grid, Text, AdaptiveDpr, AdaptiveEvents, ContactShadows, Edges, Html, Line } from '@react-three/drei'
 import { lazy, Suspense } from 'react'
@@ -1116,7 +1117,8 @@ function BauteilGriff({ model, id, griff }: { model: CADModel; id: string; griff
         onMouseUp={() => {
           const g = ref.current
           if (!g) return
-          griff.onAendern(id, [g.position.x, g.position.y, g.position.z], dreh ? (g.rotation.y * 180) / Math.PI : 0)
+          // Winkel aus der Quaternion: der Euler-Winkel y reicht nur von −90° bis +90° (135° käme als 45° an)
+          griff.onAendern(id, [g.position.x, g.position.y, g.position.z], dreh ? hochachsenWinkelGrad(g.quaternion) : 0)
           invalidate()
         }}
       />
