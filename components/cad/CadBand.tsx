@@ -13,6 +13,7 @@ import {
 import type { Messart } from '@/lib/cad/messen'
 import { festPunkt, shellZoom } from '@/lib/cad/fest-position'
 import { rollZustand, rollSchritt, type RollZustand } from '@/lib/cad/band-rollen'
+import { REITER_ZEILE } from './leisten-masse'
 import { ANSICHTS_EINTRAEGE, type AnsichtsId } from './AnsichtsReiter'
 import type { DockReiter } from './CadDock'
 import { CATALOG_ITEMS } from './ComponentCatalog'
@@ -212,7 +213,7 @@ export default function CadBand(p: CadBandProps) {
 
   return (
     <div className='border-b' style={{ background: 'var(--cad-f0)', borderColor: 'var(--os-linie)' }} data-testid='cad-band'>
-      <div className='flex items-end gap-0.5 cad-scroll overflow-x-auto px-3 pt-1.5' style={{ background: 'var(--cad-f1)', borderBottom: '1px solid var(--os-linie)' }} role='tablist' aria-label='Menü'>
+      <div className={`${REITER_ZEILE} flex items-end gap-0.5 cad-scroll overflow-x-auto overflow-y-hidden px-3`} style={{ background: 'var(--cad-f1)', borderBottom: '1px solid var(--os-linie)' }} role='tablist' aria-label='Menü' data-testid='cad-reiter-mitte'>
         {REITER.map(([k, name]) => (
           <button key={k} type='button' role='tab' aria-selected={reiter === k} onClick={() => { if (reiter === k) zuSetzen(!zu); else { setReiter(k); if (zu) zuSetzen(false) } }} aria-expanded={!zu && reiter === k}
             className='whitespace-nowrap rounded-t border border-b-0 px-2.5 py-1.5 text-[13px]'

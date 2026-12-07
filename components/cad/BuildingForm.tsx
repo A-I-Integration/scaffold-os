@@ -1,5 +1,6 @@
 'use client'
 
+import { KOPF_BLOCK, REITER_ZEILE } from './leisten-masse'
 import AusrichtungBereich from './AusrichtungBereich'
 import GiebelBereich from './GiebelBereich'
 import { STANDARD_LASTKLASSE, VERWENDUNGEN, verwendungMitId, breiteVonBreitenklasse } from '@/lib/geruestklassen'
@@ -710,13 +711,13 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   return (
     <div className='h-full flex flex-col bg-white border-r border-black/5'>
       {schwaerzDialog}
-      <div className='p-4 border-b border-black/5'>
-        <h2 className='font-semibold text-[#1d1d1f]'>CAD Planung</h2>
-        <p className='text-xs text-[#86868b] mt-0.5'>Gebäude & Gerüst definieren</p>
+      <div className={`${KOPF_BLOCK} flex flex-col justify-center overflow-hidden px-4 border-b border-black/5`} data-testid='cad-kopfblock-links'>
+        <h2 className='text-[14px] font-semibold leading-tight text-[#1d1d1f]'>CAD Planung</h2>
+        <p className='text-xs leading-tight text-[#86868b] mt-0.5'>Gebäude & Gerüst definieren</p>
       </div>
-      <div className='flex border-b border-black/5'>
+      <div className={`${REITER_ZEILE} flex border-b border-black/5`} data-testid='cad-reiter-links'>
         {((werkzeuge ? ['werkzeuge', 'gebaeude', 'geruest', 'system'] : ['gebaeude', 'geruest', 'system']) as ('werkzeuge' | 'gebaeude' | 'geruest' | 'system')[]).map((tab) => (
-          <button key={tab} onClick={() => setActiveTab(tab)} className={`flex-1 py-2 text-xs font-medium capitalize transition-colors ${activeTab === tab ? 'text-[#e8590c] border-b-2 border-[#e8590c]' : 'text-[#86868b] hover:text-[#424245]'}`}>
+          <button key={tab} onClick={() => setActiveTab(tab)} className={`flex-1 h-full text-xs font-medium capitalize transition-colors ${activeTab === tab ? 'text-[#e8590c] border-b-2 border-[#e8590c]' : 'text-[#86868b] hover:text-[#424245]'}`}>
             {tab === 'werkzeuge' ? 'Ebenen' : tab === 'gebaeude' ? 'Gebäude' : tab === 'geruest' ? 'Gerüst' : 'System'}
           </button>
         ))}
