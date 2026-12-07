@@ -21,8 +21,8 @@ export const SPINDEL_AUSZUG_MAX_M = { s60: 0.41, s80: 0.55 } as const
 const ROHR = 0.048, SPINDEL = 0.036, PLATTE_B = 0.15, PLATTE_H = 0.02
 const BLAU = '#2563eb', STAHL = '#475569', ROT = '#b91c1c', ERDE = '#15803d', TEXT = '#0f172a', GRAU = '#64748b'
 
-type Teil = { stielM: number; spindelM: number; spindel80: boolean }
-const tiefe = (t?: Teil) => (t ? t.stielM + t.spindelM : 0)
+type Teil = { stielM: number; spindelM: number; spindel80: boolean; rahmenM?: number }
+const tiefe = (t?: Teil) => (t ? (t.rahmenM ?? 0) + t.stielM + t.spindelM : 0)
 
 /** Umriss der Außenwand in Modellkoordinaten (zentriert): echter Umriss oder das Rechteck aus Länge × Breite */
 function wandPolygon(model: CADModel): Array<{ x: number; z: number }> {
@@ -95,6 +95,8 @@ function fuss(elements: SVGElement2D[], id: string, x: number, hGelaende: number
     elements.push({ id: `${id}-mutter`, type: 'rect', x: x - 0.05, y: y(hGelaende + sp), width: 0.1, height: 0.025, fill: STAHL, stroke: STAHL, strokeWidth: 1 })
   }
   if (st > 0.005) elements.push({ id: `${id}-stiel`, type: 'rect', x: x - ROHR / 2, y: y(hGelaende + sp + st), width: ROHR, height: st, fill: '#fde68a', stroke: '#b45309', strokeWidth: 1 })
+  const rm = t?.rahmenM ?? 0
+  if (rm > 0.005) elements.push({ id: `${id}-zusatzrahmen`, type: 'rect', x: x - ROHR / 2, y: y(hGelaende + sp + st + rm), width: ROHR, height: rm, fill: '#bfdbfe', stroke: BLAU, strokeWidth: 1.2 })
   elements.push({ id: `${id}-staender`, type: 'rect', x: x - ROHR / 2, y: y(hOben), width: ROHR, height: hOben - hRahmenUK, fill: '#dbeafe', stroke: BLAU, strokeWidth: 1 })
 }
 
@@ -121,6 +123,8 @@ export function generateDetailFusspunkt(model: CADModel): Projection2D {
   elements.push({ id: 'detail-gelaende-text', type: 'text', x: xa + 0.62, y: y(ga) + 0.04, text: 'Gelände', fill: ERDE, anker: 'start' })
   fuss(elements, 'detail-fuss-innen', xi, gi, innen, 0, hOben)
   fuss(elements, 'detail-fuss-aussen', xa, ga, aussen, 0, hOben)
+  // Zusatzrahmen: unterer Querriegel des Rahmens zwischen den Ständern
+  if ((innen?.rahmenM ?? 0) > 0.005 && (aussen?.rahmenM ?? 0) > 0.005) elements.push({ id: 'detail-zusatzrahmen-riegel', type: 'rect', x: xi, y: y(-(innen!.rahmenM as number) + 0.06), width: xa - xi, height: 0.045, fill: '#bfdbfe', stroke: BLAU, strokeWidth: 1 })
   // Unterkante Rahmen (Querriegel zwischen den Ständern) und Bruchlinie oben
   elements.push({ id: 'detail-riegel', type: 'rect', x: xi, y: y(0.06), width: xa - xi, height: 0.045, fill: '#dbeafe', stroke: BLAU, strokeWidth: 1 })
   elements.push({ id: 'detail-uk', type: 'line', x: xi - 0.45, y: y(0), x2: xa + 0.3, y2: y(0), stroke: GRAU, strokeWidth: 0.6 })
@@ -133,7 +137,8 @@ export function generateDetailFusspunkt(model: CADModel): Projection2D {
   const massFuss = (id: string, x: number, g: number, t: Teil | undefined, seite: 1 | -1) => {
     if (!t || tiefe(t) <= 0.005) return
     if (t.spindelM > 0.005) dimensions.push({ id: `${id}-spindel`, fromX: x, fromY: y(g), toX: x, toY: y(g + t.spindelM), value: m2(t.spindelM), label: 'Spindelauszug', offsetX: 0.16 * seite })
-    if (t.stielM > 0.005) dimensions.push({ id: `${id}-stiel`, fromX: x, fromY: y(g + t.spindelM), toX: x, toY: y(0), value: m2(t.stielM), label: 'Ausgleichsstiel', offsetX: 0.16 * seite })
+    if (t.stielM > 0.005) dimensions.push({ id: `${id}-stiel`, fromX: x, fromY: y(g + t.spindelM), toX: x, toY: y(g + t.spindelM + t.stielM), value: m2(t.stielM), label: 'Ausgleichsstiel', offsetX: 0.16 * seite })
+    if ((t.rahmenM ?? 0) > 0.005) dimensions.push({ id: `${id}-rahmen`, fromX: x, fromY: y(g + t.spindelM + t.stielM), toX: x, toY: y(0), value: m2(t.rahmenM ?? 0), label: 'Zusatzrahmen', offsetX: 0.16 * seite })
   }
   massFuss('dim-innen', xi, gi, innen, 1)
   massFuss('dim-aussen', xa, ga, aussen, 1)
@@ -146,6 +151,7 @@ export function generateDetailFusspunkt(model: CADModel): Projection2D {
     zeilen.push([`${name}: Fußspindel ${t.spindel80 ? '80' : '60'}, Auszug ${m2(t.spindelM)} (zulässig bis ${m2(max)})`, t.spindelM > max + 0.005 ? ROT : TEXT])
     if (t.spindelM > max + 0.005) zeilen.push([`Auszug überschreitet den zulässigen Wert um ${m2(t.spindelM - max)}`, ROT])
     if (t.stielM > 0.005) zeilen.push([`${name}: Ausgleichsstiel ${m2(t.stielM)}`, TEXT])
+    if ((t.rahmenM ?? 0) > 0.005) zeilen.push([`${name}: Zusatzrahmen ${m2(t.rahmenM ?? 0)} (Einzelnachweis erforderlich)`, TEXT])
     zeilen.push([`${name}: Gelände ${m2(tiefe(t))} unter Unterkante Rahmen`, GRAU])
   }
   zeileFuss('Innen', innen)
