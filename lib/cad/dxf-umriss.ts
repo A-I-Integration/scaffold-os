@@ -95,10 +95,13 @@ export type DxfLeseErgebnis = DxfUmrissErgebnis | DxfFehlschlag
 interface Segment { ax: number; ay: number; bx: number; by: number; ebene: string }
 /** Polylinie (LWPOLYLINE/POLYLINE) als Ganzes: geschlossene Polylinien sind je eine eigene Figur, auch wenn sie sich berühren */
 interface Kette { ebene: string; punkte: { x: number; y: number }[]; geschlossen: boolean }
+interface TextOrt { text: string; x: number; y: number }
 interface Gelesen {
   segmente: Segment[]
   ketten: Kette[]
   texte: string[]
+  /** Texte mit ihrem Einfügepunkt (Zeichnungseinheiten): für Blatt-Titel wie „Grundriss“ oder „Vorderansicht“ */
+  textOrte?: TextOrt[]
   insunits: number | null
   bogen: boolean
   ignoriert: Record<string, number>
@@ -142,7 +145,7 @@ export function leseDxf(inhalt: string): Gelesen | null {
   if (!saetze.some((s) => s.typ === 'SECTION')) return null
 
   const erste = (s: Satz, c: number) => s.paare.find(([k]) => k === c)?.[1]
-  const out: Gelesen = { segmente: [], ketten: [], texte: [], insunits: null, bogen: false, ignoriert: {} }
+  const out: Gelesen = { segmente: [], ketten: [], texte: [], textOrte: [], insunits: null, bogen: false, ignoriert: {} }
   let abschnitt = ''
   let poly: { ebene: string; geschlossen: boolean; punkte: { x: number; y: number }[]; netz: boolean } | null = null
 
@@ -192,7 +195,10 @@ export function leseDxf(inhalt: string): Gelesen | null {
       const f = Math.round(zahl(erste(s, 70)) ?? 0)
       poly = { ebene, geschlossen: (f & 1) === 1, punkte: [], netz: (f & (16 | 64)) !== 0 }
     } else if (s.typ === 'TEXT' || s.typ === 'MTEXT' || s.typ === 'ATTRIB') {
-      for (const [k, v] of s.paare) if (k === 1 || (s.typ === 'MTEXT' && k === 3)) out.texte.push(v)
+      const teile: string[] = []
+      for (const [k, v] of s.paare) if (k === 1 || (s.typ === 'MTEXT' && k === 3)) { out.texte.push(v); teile.push(v) }
+      const tx = zahl(erste(s, 10)), ty = zahl(erste(s, 20))
+      if (teile.length > 0 && tx !== null && ty !== null) out.textOrte!.push({ text: bereinigeText([teile.join('')]), x: tx, y: ty })
     } else if (ZAEHLE_ALS_UNGELESEN.includes(s.typ)) {
       out.ignoriert[s.typ] = (out.ignoriert[s.typ] ?? 0) + 1
     }
@@ -204,8 +210,8 @@ export function leseDxf(inhalt: string): Gelesen | null {
 
 // ---------------------------------------------------------------- Ebenen
 
-const RAUSCHEN = /(bema|dim|text|txt|schraff|hatch|achs|axis|raster|grid|m[öo]e?bel|furn|t[üu]e?r|door|fenst|window|symbol|rahmen|frame|border|titel|title|plankopf|blatt|legend|defpoints|gel[äa]e?nde|terrain|kote|notiz|note|anno|stair|treppe|hilf|aux|sanit)/i
-const WAND = /(wand|w[äa]e?nde|wall|mauer|au(ss|ß)en|outline|umriss|contour|geb[äa]e?ude|building|footprint|grundriss)/i
+const RAUSCHEN = /(bema|ma(ss|ß)(e|kette|linie)?$|^ma(ss|ß)|dim|text|txt|[öo]e?ffnung|opening|dach|roof|schraff|hatch|achs|axis|raster|grid|m[öo]e?bel|furn|t[üu]e?r|door|fenst|window|symbol|rahmen|frame|border|titel|title|plankopf|blatt|legend|defpoints|gel[äa]e?nde|terrain|kote|notiz|note|anno|stair|treppe|hilf|aux|sanit)/i
+const WAND = /(wand|w[äa]e?nde|wall|mauer|au(ss|ß)en|outline|umriss|contour|kontur|geb[äa]e?ude|building|footprint|grundriss|geometr|bauk[öo]e?rper|rohbau)/i
 
 // ---------------------------------------------------------------- Linien → Umrisse
 
@@ -317,6 +323,75 @@ export function findeFiguren(segmente: Segment[], ketten: Kette[], tol: number):
   }
   return [...ringe, ...findeUmrisse(lose.filter((g) => Math.hypot(g.bx - g.ax, g.by - g.ay) > 1e-9), tol)]
     .sort((a, b) => flaecheVon(b) - flaecheVon(a))
+}
+
+// ---------------------------------------------------------------- Blatt mit Grundriss und Ansichten
+//
+// Auf einem Zeichnungsblatt stehen oft mehrere Darstellungen nebeneinander: Grundriss, Vorderansicht, Seitenansicht, Schnitt.
+// Für den Gebäudeumriss zählt nur der Grundriss; eine Ansicht ist kein Gebäudeteil, liefert aber die Wandhöhe.
+// Erkannt wird das an den Titeln („1. GRUNDRISS“, „Ansicht Nord“, „Schnitt A-A“): jede Figur gehört zum nächstgelegenen Titel.
+// Ohne Grundriss-Titel UND Ansichts-Titel bleibt alles beim bisherigen Verhalten.
+
+type BlattArt = 'grundriss' | 'ansicht'
+const TITEL_GRUNDRISS = /(grundriss|draufsicht|lageplan|floor ?plan|plan ?view)/i
+const TITEL_ANSICHT = /(ansicht|schnitt|fassade|elevation|section)/i
+
+/** Titel einer Darstellung: kurzer Text (Nummer plus höchstens drei Wörter, kein Verweis, kein Hinweissatz) mit dem Schlüsselwort. */
+export function blattTitelArt(text: string): BlattArt | null {
+  const t = text.replace(/\s+/g, ' ').trim().replace(/^\d+\s*[.)]?\s*/, '')
+  // Verweise und Hinweise („Türposition siehe Vorderansicht“, „im Grundriss nur schematisch“) sind keine Titel
+  if (!t || t.length > 40 || /[:;!?]/.test(t) || t.split(' ').length > 3 || /\b(siehe|s\.|vgl|see|wie|laut|gem|im|in|der|des|aus|zur|zum|nur)\b/i.test(t)) return null
+  if (TITEL_GRUNDRISS.test(t)) return 'grundriss'
+  if (TITEL_ANSICHT.test(t)) return 'ansicht'
+  return null
+}
+
+interface Rahmen { x0: number; x1: number; y0: number; y1: number }
+const rahmenVon = (f: Punkt2[]): Rahmen => ({ x0: Math.min(...f.map((p) => p[0])), x1: Math.max(...f.map((p) => p[0])), y0: Math.min(...f.map((p) => p[1])), y1: Math.max(...f.map((p) => p[1])) })
+
+/** Abstand Titel → Figur; ein Titel UNTER der Figur zählt anderthalbfach (Titel stehen meist über ihrer Darstellung). */
+function titelAbstand(t: TextOrt, r: Rahmen): number {
+  const dx = t.x < r.x0 ? r.x0 - t.x : t.x > r.x1 ? t.x - r.x1 : 0
+  const dy = t.y > r.y1 ? t.y - r.y1 : t.y < r.y0 ? (r.y0 - t.y) * 1.5 : 0
+  return Math.hypot(dx, dy)
+}
+
+/** Teilt die Figuren eines Blatts in Grundriss und Ansichten. null = kein Blatt mit beiden Arten von Titeln (oder kein Grundriss gefunden). */
+export function teileBlatt(figuren: Punkt2[][], texte: TextOrt[]): { grundriss: Punkt2[][]; ansichten: Punkt2[][] } | null {
+  const titel = texte.map((t) => ({ ort: t, art: blattTitelArt(t.text) })).filter((t): t is { ort: TextOrt; art: BlattArt } => t.art !== null)
+  if (!titel.some((t) => t.art === 'grundriss') || !titel.some((t) => t.art === 'ansicht')) return null
+  const grundriss: Punkt2[][] = [], ansichten: Punkt2[][] = []
+  for (const f of figuren) {
+    const r = rahmenVon(f)
+    const naechster = titel.reduce((b, t) => (titelAbstand(t.ort, r) < titelAbstand(b.ort, r) ? t : b), titel[0])
+    ;(naechster.art === 'grundriss' ? grundriss : ansichten).push(f)
+  }
+  return grundriss.length > 0 ? { grundriss, ansichten } : null
+}
+
+export interface AnsichtMass { breiteM: number; wandhoeheM: number; gesamtM: number }
+
+/** Maße einer Ansicht: Breite, Gesamthöhe und Wandhöhe (Länge der senkrechten Außenkanten links und rechts; bei einem Giebel ist das die Traufe). */
+export function ansichtMass(figur: Punkt2[], faktor: number): AnsichtMass | null {
+  const r = rahmenVon(figur)
+  const b = (r.x1 - r.x0) * faktor, h = (r.y1 - r.y0) * faktor
+  if (!(b > 0.5) || !(h > 0.5)) return null
+  const tol = Math.max(r.x1 - r.x0, r.y1 - r.y0) * 0.002
+  const kante = (x: number) => { const ys = figur.filter((p) => Math.abs(p[0] - x) <= tol).map((p) => p[1]); return ys.length >= 2 ? (Math.max(...ys) - Math.min(...ys)) * faktor : 0 }
+  const links = kante(r.x0), rechts = kante(r.x1)
+  const wand = links > 0.5 && rechts > 0.5 ? Math.min(links, rechts) : Math.max(links, rechts)
+  const cm = (v: number) => Math.round(v * 100) / 100
+  return wand > 0.5 ? { breiteM: cm(b), wandhoeheM: cm(wand), gesamtM: cm(h) } : null
+}
+
+/** Wandhöhe aus den Ansichten, deren Breite zu Länge oder Breite des Grundrisses passt. Mehrere Ansichten: die kleinste Wandhöhe (Giebelseite zeigt die Traufe). */
+export function hoeheAusAnsichten(ansichten: Punkt2[][], faktor: number, laengeM: number, breiteM: number): { hoeheM: number; firstM: number | null; anzahl: number; uneinig: boolean } | null {
+  const passt = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.05, b * 0.01)
+  const masse = ansichten.map((f) => ansichtMass(f, faktor)).filter((m): m is AnsichtMass => m !== null && m.wandhoeheM >= 2 && m.wandhoeheM <= 40 && (passt(m.breiteM, laengeM) || passt(m.breiteM, breiteM)))
+  if (masse.length === 0) return null
+  const hoeheM = Math.min(...masse.map((m) => m.wandhoeheM))
+  const first = Math.max(...masse.map((m) => m.gesamtM))
+  return { hoeheM, firstM: first > hoeheM + 0.05 ? first : null, anzahl: masse.length, uneinig: masse.some((m) => m.wandhoeheM > hoeheM + 0.1) }
 }
 
 // ---------------------------------------------------------------- Geometrie-Helfer
@@ -725,7 +800,10 @@ function umrissAusGelesen(gelesen: Gelesen, text: string, opt: DxfOptionen): Dxf
     const diag = Math.hypot(x1 - x0, y1 - y0)
     const luecke = opt.luckeM ?? 0.1
     const tol = faktorBekannt ? luecke / faktorBekannt : diag * 0.0025
-    const kandidaten = findeFiguren(segs, ketten, tol)
+    const alleFiguren = findeFiguren(segs, ketten, tol)
+    // Blatt mit Grundriss und Ansichten: nur die Figuren des Grundrisses sind Gebäude; die Ansichten liefern die Wandhöhe
+    const blatt = teileBlatt(alleFiguren, gelesen.textOrte ?? [])
+    const kandidaten = blatt ? blatt.grundriss : alleFiguren
     for (let ki = 0; ki < Math.min(5, kandidaten.length); ki++) {
       const roh = kandidaten[ki]
       let einheit: Einheit | null, faktor: number, quelle: DxfUmrissErgebnis['einheitQuelle']
@@ -753,6 +831,17 @@ function umrissAusGelesen(gelesen: Gelesen, text: string, opt: DxfOptionen): Dxf
       if (!e.rechtwinklig) e.hinweise.push('Der Umriss hat schräge Wände – er wird als Vieleck (Umriss) übernommen; ein Gerüstplan ist dafür noch nicht verfügbar.')
       const zeilen = gelesen.texte.flatMap((t) => bereinigeText([t]).split('\n'))
       wendeTextHoehenAn(e, ordneHoehenZu(e, zeilen, weitereFiguren))
+      if (blatt) {
+        e.hinweise.push(`Auf dem Blatt stehen Grundriss und ${blatt.ansichten.length === 1 ? 'eine weitere Darstellung' : 'weitere Darstellungen'} (Ansicht/Schnitt); für den Umriss wurde nur der Grundriss verwendet.`)
+        const ha = hoeheAusAnsichten(blatt.ansichten, faktor, e.laengeM, e.breiteM)
+        const offen = e.teile?.filter((t) => !(t.hoeheM > 0)) ?? []
+        if (ha && e.teile && e.figuren === 1 && offen.length > 0) {
+          const m = (v: number) => v.toFixed(2).replace('.', ',')
+          for (const t of offen) { t.hoeheM = ha.hoeheM; t.hinweis = `Höhe aus der Ansicht im Plan (${m(ha.hoeheM)} m) – bitte prüfen` }
+          if (ha.uneinig) e.hinweise.push(`Die Ansichten zeigen unterschiedliche Wandhöhen; übernommen wurde die kleinste (${m(ha.hoeheM)} m) – bitte prüfen.`)
+          if (ha.firstM !== null) e.hinweise.push(`Eine Ansicht reicht bis ${m(ha.firstM)} m (First oder Attika); als Wandhöhe gilt ${m(ha.hoeheM)} m.`)
+        }
+      }
       e.hinweise = [...h, ...e.hinweise.filter((x) => !h.includes(x))]
       if (opt.quelle === 'ifc' && e.teile) e.teile = e.teile.map((t) => ({ ...t, id: t.id.replace(/^dxf-/, 'ifc-'), quelle: 'ifc' as const }))
       return e
