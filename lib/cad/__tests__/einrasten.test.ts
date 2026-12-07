@@ -64,3 +64,30 @@ describe('rasteBauteilAnAnschluesse', () => {
     expect(rasteBauteilAnAnschluesse(liste, 'x', [1, 2, 3]).position).toEqual([1, 2, 3])
   })
 })
+
+import { rasteEntlangBewegung } from '@/lib/cad/einrasten'
+describe('Einrasten nur entlang der gezogenen Achse', () => {
+  const liste = [rahmen('u', 0, 1), rahmen('n', 0.5, 3.06)]
+  it('am x-Pfeil gezogen: x rastet ein, die Höhe bleibt genau stehen', () => {
+    const r = rasteEntlangBewegung(liste, 'n', [0.5, 3.06, 0], [0.03, 3.06, 0])
+    expect(r.vorschlag).not.toBeNull()
+    expect(r.position[0]).toBeCloseTo(0, 6)
+    expect(r.position[1]).toBe(3.06)
+    expect(r.position[2]).toBe(0)
+  })
+  it('am Höhen-Pfeil gezogen: nur die Höhe rastet ein', () => {
+    const r = rasteEntlangBewegung(liste, 'n', [0.03, 3.4, 0], [0.03, 3.05, 0])
+    expect(r.position[0]).toBe(0.03)
+    expect(r.position[1]).toBeCloseTo(3, 6)
+  })
+  it('in der Ebene gezogen (zwei Achsen): beide rasten ein, die dritte bleibt', () => {
+    const r = rasteEntlangBewegung(liste, 'n', [0.5, 3.4, 0.04], [0.03, 3.05, 0.04])
+    expect(r.position[0]).toBeCloseTo(0, 6)
+    expect(r.position[1]).toBeCloseTo(3, 6)
+    expect(r.position[2]).toBe(0.04)
+  })
+  it('nicht bewegt oder nichts in Reichweite: Position bleibt', () => {
+    expect(rasteEntlangBewegung(liste, 'n', [0.03, 3.05, 0], [0.03, 3.05, 0])).toEqual({ position: [0.03, 3.05, 0], vorschlag: null })
+    expect(rasteEntlangBewegung(liste, 'n', [4, 3, 0], [5, 3, 0]).position).toEqual([5, 3, 0])
+  })
+})

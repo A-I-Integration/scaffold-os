@@ -121,7 +121,7 @@ import BauteilZustandHinweis from '@/components/cad/BauteilZustandHinweis'
 import { KEINE_UEBERLAGERUNG, wendeBauteilAenderungenAn, setzeBauteilLage, setzeBauteilMasseDrehung, dupliziereBauteil, setzeBauteilZurueck, bauteileDerLage, verschiebeBauteile, kopiereBauteile, istKopieId, istVonHandVeraendert, type BauteilUeberlagerung } from '@/lib/cad/bauteil-aenderungen'
 import { buildTopologyGraph, pruefeKnotenIsolation } from '@/lib/calculations/topology-graph'
 import { wendeLagerAn, type LagerZeile } from '@/lib/calculations/cad-lager'
-import { rasteBauteilAnAnschluesse } from '@/lib/cad/einrasten'
+import { rasteEntlangBewegung } from '@/lib/cad/einrasten'
 import { platzierungAusTreffer, verschiebePlatzierung, gleicheLage, platzierungIdVon } from '@/lib/calculations/cad-platzierung'
 import { generatePDFHTML, downloadPDF, generateMontageplanHTML } from '@/lib/export/pdf-export'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
@@ -771,14 +771,15 @@ export default function CADPage() {
   }, [model, sperre])
 
   // Griff/Zahleneingabe: neue Lage des ausgewählten Bauteils. Von Hand gesetzte Bauteile ändern ihre Platzierung, erzeugte bekommen eine Überlagerung.
-  const handleBauteilLage = useCallback((id: string, positionGriff: [number, number, number], drehGrad: number) => {
+  const handleBauteilLage = useCallback((id: string, positionGriff: [number, number, number], drehGrad: number, genau = false) => {
     if (sperre.fuerId(id)) return
     const pid = platzierungIdVon(id, manualPlacements)
     const angezeigt = modelWithManualRef.current?.components3D.find((c) => c.id === id)
     // Nur beim Verschieben (nicht beim Drehen) und nur für Einzelteile; Treppen rasten über ihre eigene Feldlogik ein
     const einzelteil = !(pid && manualPlacements.find((x) => x.id === pid)?.type === 'stair')
-    const position = anschlussEinrasten && drehGrad === 0 && einzelteil && modelWithManualRef.current
-      ? rasteBauteilAnAnschluesse(modelWithManualRef.current.components3D, id, positionGriff).position
+    // Eingerastet wird nur entlang der gezogenen Achsen; eingetippte Werte (genau) gelten so, wie sie eingegeben wurden
+    const position = anschlussEinrasten && !genau && drehGrad === 0 && einzelteil && angezeigt && modelWithManualRef.current
+      ? rasteEntlangBewegung(modelWithManualRef.current.components3D, id, angezeigt.position as [number, number, number], positionGriff).position
       : positionGriff
     if (pid) {
       setManualPlacements((prev) => prev.map((x) => {
@@ -2271,7 +2272,7 @@ export default function CADPage() {
           <RechteLeiste auswahlId={selectedComponent} hatModell={!!modelWithManual}
             objekt={modelWithManual ? (<>
           {selectedComponent && modelWithManual && viewMode === '3d' && !abbauAktiv && !placementType && !measureMode && (
-              <EigenschaftenLeiste zustand={{ gesperrt: istGesperrt(zustand, selectedComponent), isoliert: zustand.isoliert.length > 0, onSperren: (an) => handleSperren([selectedComponent], an), onAusblenden: () => handleAusblenden([selectedComponent]), onIsolieren: () => handleIsolieren([selectedComponent]), onIsolierungAufheben: () => setBauteilZustand((z) => hebeIsolierungAuf(z)) }} model={modelWithManual} id={selectedComponent} baugruppeAnzahl={teileDerBaugruppe(modelWithManual.components3D, selectedComponent).length} onBaugruppe={() => handleBaugruppeWaehlen(selectedComponent)} onMasseDrehung={(a) => handleMasseDrehung(selectedComponent, a)} lagenVersatzM={ueber.aenderungen.find((a) => a.id === selectedComponent)?.dy ?? ueber.kopien.find((k) => k.id === selectedComponent)?.dy ?? 0} onLageOp={(op) => handleLageOp(selectedComponent, op)} griffModus={griffModus} onGriffModus={setGriffModus} einrasten={einrasten} onEinrasten={setEinrasten} anschlussEinrasten={anschlussEinrasten} onAnschlussEinrasten={setAnschlussEinrasten} veraendert={istVonHandVeraendert(ueber, selectedComponent)} onLage={(p, d) => handleBauteilLage(selectedComponent, p, d)} onDuplizieren={() => handleBauteilDuplizieren(selectedComponent)} onZuruecksetzen={() => handleBauteilZuruecksetzen(selectedComponent)} artikelWahl={artikelWahl} manuell={!!platzierungIdVonBauteil(selectedComponent)}
+              <EigenschaftenLeiste zustand={{ gesperrt: istGesperrt(zustand, selectedComponent), isoliert: zustand.isoliert.length > 0, onSperren: (an) => handleSperren([selectedComponent], an), onAusblenden: () => handleAusblenden([selectedComponent]), onIsolieren: () => handleIsolieren([selectedComponent]), onIsolierungAufheben: () => setBauteilZustand((z) => hebeIsolierungAuf(z)) }} model={modelWithManual} id={selectedComponent} baugruppeAnzahl={teileDerBaugruppe(modelWithManual.components3D, selectedComponent).length} onBaugruppe={() => handleBaugruppeWaehlen(selectedComponent)} onMasseDrehung={(a) => handleMasseDrehung(selectedComponent, a)} lagenVersatzM={ueber.aenderungen.find((a) => a.id === selectedComponent)?.dy ?? ueber.kopien.find((k) => k.id === selectedComponent)?.dy ?? 0} onLageOp={(op) => handleLageOp(selectedComponent, op)} griffModus={griffModus} onGriffModus={setGriffModus} einrasten={einrasten} onEinrasten={setEinrasten} anschlussEinrasten={anschlussEinrasten} onAnschlussEinrasten={setAnschlussEinrasten} veraendert={istVonHandVeraendert(ueber, selectedComponent)} onLage={(p, d) => handleBauteilLage(selectedComponent, p, d, true)} onDuplizieren={() => handleBauteilDuplizieren(selectedComponent)} onZuruecksetzen={() => handleBauteilZuruecksetzen(selectedComponent)} artikelWahl={artikelWahl} manuell={!!platzierungIdVonBauteil(selectedComponent)}
                 onEntfernen={() => handleRemoveComponent(selectedComponent)} onFeldEntfernen={(ids) => { if (sperre.fuerBauteile(ids)) return; setRemovedGroups((prev) => [...prev, ids]); setSelectedComponent(null); setAktionsHinweis(entferntHinweis({ berechnet: ids.length })) }}
                 onFeldLaenge={(seite, spalte, laengeM) => feldAendern(selectedComponent, () => setBereichsListe((l) => [...l, { art: 'laenge', seite, spalte, feldlaengeM: laengeM }]))}
                 onFeldAnhaengen={(seite, ende, laengeM) => setBereichsListe((l) => [...l, { art: 'erweitern', seite, ende, anzahl: 1, feldlaengeM: laengeM }])}
