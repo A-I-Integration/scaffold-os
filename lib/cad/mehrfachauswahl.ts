@@ -21,3 +21,30 @@ export function rahmenErgebnis(bisher: readonly string[], neu: readonly string[]
 export function istEchterRahmen(a: { x: number; y: number }, b: { x: number; y: number }, mindestPx = 6): boolean {
   return Math.abs(a.x - b.x) >= mindestPx && Math.abs(a.y - b.y) >= mindestPx
 }
+
+// ── Nur wählen, was im Bild zu sehen ist ──
+// Auswahlrahmen und „Alles auswählen“ dürfen keine Bauteile erfassen, die über Bauteilart, Seite oder Lage ausgeblendet sind:
+// sonst würden Gruppenaktionen (Entfernen, Verschieben) Teile treffen, die man gar nicht sieht.
+export interface SichtFilter {
+  visibleTypes: Record<string, boolean>
+  hiddenSides?: ReadonlySet<string>
+  hiddenLevels?: ReadonlySet<number>
+  /** Umriss-Gebäude: Feld → Kantenschlüssel („k0“ …); ohne Eintrag gilt die Seite aus der Feldkennung */
+  seiteVonFeld?: ReadonlyMap<string, string>
+}
+interface SichtTeil { id: string; type: string; articleNumber?: string; fieldId?: string }
+
+/** Treppenstufen sind Beläge, gehören in der Anzeige aber zur Bauteilart Treppe. */
+const anzeigeTyp = (c: SichtTeil): string => (c.type === 'deck' && (c.articleNumber === 'ST-001' || c.articleNumber === 'ST-002') ? 'stair' : c.type)
+
+/** Gleiche Regel wie beim Zeichnen des Modells: Bauteilart, Seite und Lage (Feldkennung „field-Seite-Lage-Feld“). Teile ohne Feld sind immer sichtbar. */
+export function imBildSichtbar(c: SichtTeil, f: SichtFilter): boolean {
+  if (f.visibleTypes[anzeigeTyp(c)] === false) return false
+  if (!c.fieldId || !(f.hiddenSides?.size || f.hiddenLevels?.size)) return true
+  const teile = c.fieldId.split('-')
+  if (teile.length < 3) return true
+  const seite = f.seiteVonFeld?.get(c.fieldId) ?? teile[1]
+  if (f.hiddenSides?.has(seite)) return false
+  const lage = parseInt(teile[2], 10)
+  return !(!Number.isNaN(lage) && f.hiddenLevels?.has(lage))
+}
