@@ -3,7 +3,8 @@
 // Eigenschaften des angeklickten Bauteils im 3D-Modell (Anzeige, Entfernen; von Hand gesetzte Bauteile auch Position ändern).
 // Alle Werte kommen aus dem Modell; es wird nichts berechnet oder erfunden.
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { GRUPPEN_SCHLUESSEL, GRUPPEN_TITEL, leseOffeneGruppen, setzeGruppe, type EigenschaftenGruppe } from '@/lib/cad/eigenschaften-gruppen'
 import { imHoehenraster, masseAnzeige, masseZuBoxAchsen, eulerGrad, positionNachVersatz } from '@/lib/cad/bauteil-aenderungen'
 import type { CADModel } from '@/lib/calculations/cad-engine'
 import { waehleFeld, feldSpalteVonBauteil, pruefeSpaltenOperation, type FeldUmfang, type Seite } from '@/lib/cad/bereiche'
@@ -35,6 +36,15 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
   onLage?: (position: [number, number, number], drehGrad: number) => void; onDuplizieren?: () => void; onZuruecksetzen?: () => void
   model: CADModel; id: string; artikelWahl: Record<string, string>; manuell: boolean; onEntfernen: () => void; onFeldEntfernen?: (bauteilIds: string[]) => void; onFeldLaenge?: (seite: Seite, spalte: number, laengeM: number) => void; onFeldAnhaengen?: (seite: Seite, ende: 'anfang' | 'ende', laengeM: number) => void; onPositionAendern?: (position: [number, number, number]) => void; platzierungPosition?: [number, number, number]; onZu: () => void
 }) {
+  // Aufklappbare Gruppen: welche offen sind, merkt sich der Browser
+  const [offen, setOffen] = useState<EigenschaftenGruppe[]>(() => { try { return leseOffeneGruppen(window.localStorage.getItem(GRUPPEN_SCHLUESSEL)) } catch { return leseOffeneGruppen(null) } })
+  const gruppe = (g: EigenschaftenGruppe, inhalt: ReactNode, titel: string = GRUPPEN_TITEL[g]) => (
+    <details className='w-full border-t' style={{ borderColor: '#eef0f3' }} open={offen.includes(g)} data-testid={`eigenschaften-gruppe-${g}`}
+      onToggle={(e) => { const auf = e.currentTarget.open; if (auf === offen.includes(g)) return; const neu = setzeGruppe(offen, g, auf); setOffen(neu); try { window.localStorage.setItem(GRUPPEN_SCHLUESSEL, JSON.stringify(neu)) } catch { /* Speicher gesperrt: gilt bis zum Neuladen */ } }}>
+      <summary className='cursor-pointer select-none py-1.5 text-[12.5px] font-semibold'>{titel}</summary>
+      <div className='space-y-1.5 pb-2'>{inhalt}</div>
+    </details>
+  )
   const c = model.components3D.find((x) => x.id === id)
   if (!c) return null
   const feld = c.fieldId ? model.fields.find((f) => f.id === c.fieldId) : undefined
@@ -53,12 +63,12 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
     ...(manuell ? [['Herkunft', 'von Hand gesetzt']] as [string, string][] : veraendert ? [['Herkunft', c.id.startsWith('kopie-') ? 'Kopie' : 'von Hand verändert']] as [string, string][] : []),
   ]
   return (
-    <aside className='flex flex-wrap items-start gap-x-5 gap-y-2 border-b bg-white px-4 py-2' style={{ borderColor: 'var(--os-linie)' }} aria-label='Eigenschaften' data-testid='eigenschaften-leiste'>
+    <aside className='flex flex-col gap-y-2 border-b bg-white px-4 py-2' style={{ borderColor: 'var(--os-linie)' }} aria-label='Eigenschaften' data-testid='eigenschaften-leiste'>
       <div className='flex w-full items-center justify-between'>
         <b className='text-[14px]'>Eigenschaften</b>
         <button type='button' onClick={onZu} aria-label='Schließen' className='rounded px-1.5 hover:bg-black/5'>✕</button>
       </div>
-      <dl className='w-[300px] shrink-0 text-[13px]'>
+      <dl className='w-full text-[13px]'>
         {zeilen.map(([k, v]) => (
           <div key={k} className='flex gap-2 border-b py-1 last:border-0' style={{ borderColor: '#eef0f3' }}>
             <dt className='w-[110px] shrink-0' style={{ color: 'var(--os-text-leise)' }}>{k}</dt><dd className='min-w-0 flex-1 break-words'>{v}</dd>
@@ -66,7 +76,7 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
         ))}
       </dl>
       {zustand && (
-        <div className='w-[300px] shrink-0 space-y-1.5' role='group' aria-label='Sperren, Ausblenden, Isolieren' data-testid='bauteil-zustand-aktionen'>
+        <div className='w-full space-y-1.5' role='group' aria-label='Sperren, Ausblenden, Isolieren' data-testid='bauteil-zustand-aktionen'>
           <div className='grid grid-cols-3 gap-1'>
             <button type='button' aria-pressed={zustand.gesperrt} onClick={() => zustand.onSperren(!zustand.gesperrt)} className='rounded border px-1 py-1.5 text-[12.5px] hover:bg-gray-50' style={{ borderColor: zustand.gesperrt ? 'var(--os-akzent)' : 'var(--os-linie)', fontWeight: zustand.gesperrt ? 600 : 400 }}>{zustand.gesperrt ? 'Entsperren' : 'Sperren'}</button>
             <button type='button' onClick={zustand.onAusblenden} className='rounded border px-1 py-1.5 text-[12.5px] hover:bg-gray-50' style={{ borderColor: 'var(--os-linie)' }}>Ausblenden</button>
@@ -75,7 +85,8 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
         </div>
       )}
       {onLage && (
-        <div className='w-[300px] shrink-0 space-y-1.5'>
+        <div className='w-full space-y-1.5'>
+          {gruppe('griff', <>
           <div className='grid grid-cols-2 gap-1' role='group' aria-label='Werkzeug am Bauteil'>
             {([['verschieben', 'Verschieben'], ['drehen', 'Drehen']] as const).map(([k, name]) => (
               <button key={k} type='button' aria-pressed={griffModus === k} onClick={() => onGriffModus?.(k)} className='rounded border px-2 py-1.5 text-[12.5px]'
@@ -88,9 +99,12 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
             <span style={{ color: 'var(--os-text-leise)' }}>Drehen:</span>
             {[-90, -15, 15, 90].map((g) => <button key={g} type='button' onClick={() => onLage(c.position, g)} className='rounded border px-2 py-1 hover:bg-gray-50' style={{ borderColor: 'var(--os-linie)' }}>{g > 0 ? '+' : ''}{g}°</button>)}
           </div>
+          </>)}
+          {gruppe('position', <>
           <PositionFelder key={c.position.join(',')} start={c.position} onUebernehmen={(p) => onLage(p, 0)} />
           <VersatzFelder position={c.position} rotation={c.rotation} onUebernehmen={(p) => onLage(p, 0)} />
-          {onMasseDrehung && <MasseDrehungFelder key={`${c.scale.join(',')}|${c.rotation.join(',')}`} bauteil={c} onUebernehmen={onMasseDrehung} />}
+          </>)}
+          {onMasseDrehung && gruppe('masse', <MasseDrehungFelder key={`${c.scale.join(',')}|${c.rotation.join(',')}`} bauteil={c} onUebernehmen={onMasseDrehung} />)}
           {onBaugruppe && (baugruppeAnzahl ?? 0) > 1 && <button type='button' onClick={onBaugruppe} className='w-full rounded border px-2 py-1.5 text-[12.5px] hover:bg-gray-50' style={{ borderColor: 'var(--os-linie)' }}>Ganze Baugruppe wählen ({baugruppeAnzahl} Teile)</button>}
           <div className='grid grid-cols-2 gap-1'>
             <button type='button' disabled={zustand?.gesperrt} onClick={onDuplizieren} className='rounded border px-2 py-1.5 text-[12.5px] hover:bg-gray-50 disabled:opacity-40' style={{ borderColor: 'var(--os-linie)' }}>Duplizieren</button>
@@ -99,9 +113,9 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
         </div>
       )}
       {!onLage && manuell && onPositionAendern && platzierungPosition && <PositionFelder key={platzierungPosition.join(',')} start={platzierungPosition} onUebernehmen={onPositionAendern} />}
-      {onLageOp && feld && lage && <LagenFelder key={`${lage.index}|${lage.bottomY}|${lagenVersatzM}`} lage={{ ...lage, bottomY: Math.round((lage.bottomY + lagenVersatzM) * 100) / 100 }} onOp={onLageOp} />}
-      {spalteInfo && (
-        <div className='w-[300px] shrink-0 space-y-1.5'>
+      {onLageOp && feld && lage && gruppe('lage', <LagenFelder key={`${lage.index}|${lage.bottomY}|${lagenVersatzM}`} lage={{ ...lage, bottomY: Math.round((lage.bottomY + lagenVersatzM) * 100) / 100 }} onOp={onLageOp} />, `Ganze Lage ${lage.index + 1}`)}
+      {spalteInfo && gruppe('feld', (
+        <div className='w-full space-y-1.5'>
           {onFeldLaenge && laengen.length > 0 && (
             <div>
               <div className='mb-1 text-[11px] uppercase tracking-wider' style={{ color: 'var(--os-text-leise)' }}>Länge dieses Feldes</div>
@@ -128,12 +142,10 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
             </div>
           )}
         </div>
-      )}
-      <div className='w-[300px] shrink-0 space-y-1.5'>
+      ))}
+      <div className='w-full space-y-1.5'>
         <button type='button' disabled={zustand?.gesperrt} onClick={onEntfernen} className='w-full rounded border px-3 py-1.5 text-[13px] hover:bg-red-50 disabled:opacity-40' style={{ borderColor: '#e7b4b0', color: '#b42318' }}>Bauteil entfernen (Entf)</button>
-        {feld && onFeldEntfernen && (
-          <div>
-            <div className='mb-1 text-[11px] uppercase tracking-wider' style={{ color: 'var(--os-text-leise)' }}>Ganzes Feld entfernen</div>
+        {feld && onFeldEntfernen && gruppe('feldEntfernen', (
             <div className='grid grid-cols-3 gap-1'>
               {([['feld', 'Dieses Feld'], ['spalte', 'Alle Lagen'], ['lage', 'Ganze Lage']] as [FeldUmfang, string][]).map(([u, name]) => {
                 const w = waehleFeld(model, id, u)
@@ -146,8 +158,7 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
                 )
               })}
             </div>
-          </div>
-        )}
+        ))}
       </div>
     </aside>
   )
@@ -250,8 +261,7 @@ function LagenFelder({ lage, onOp }: { lage: { index: number; heightM: number; b
   const dy = neu === null ? null : Math.round((neu - lage.bottomY) * 100) / 100
   const raster = imHoehenraster(dy ?? 0, lage.heightM)
   return (
-    <div className='w-[300px] shrink-0 space-y-1.5'>
-      <div className='text-[11px] uppercase tracking-wider' style={{ color: 'var(--os-text-leise)' }}>Ganze Lage {lage.index + 1}</div>
+    <div className='w-full space-y-1.5'>
       <label className='flex items-center gap-2 text-[12.5px]'><input type='checkbox' checked={alle} onChange={(e) => setAlle(e.target.checked)} />Alle Seiten (sonst nur diese Seite)</label>
       <div className='grid grid-cols-2 gap-1'>
         <button type='button' onClick={() => onOp({ art: 'verschieben', levelIndex: lage.index, alleSeiten: alle, dyM: lage.heightM })} className='rounded border px-2 py-1.5 text-[12.5px] hover:bg-gray-50' style={{ borderColor: 'var(--os-linie)' }}>▲ Lage hoch ({m(lage.heightM)})</button>

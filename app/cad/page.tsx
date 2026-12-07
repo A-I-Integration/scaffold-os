@@ -42,6 +42,7 @@ import * as Zeb from '@/lib/cad/zeichenebenen'
 import CadDock from '@/components/cad/CadDock'
 import AnsichtsReiter, { type Ansicht2D } from '@/components/cad/AnsichtsReiter'
 import CadStatusleiste, { statusEintraege } from '@/components/cad/CadStatusleiste'
+import { entferntHinweis, gueltigeAuswahl } from '@/lib/cad/entfernt-hinweis'
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme'
 import { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 
@@ -550,6 +551,13 @@ export default function CADPage() {
   // Eigener Verlauf: „Rückgängig“ holt auch ein gelöschtes Bauteil zurück (vorher nahm es stattdessen die letzte Gebäudeänderung zurück).
   const [entferntVerlauf, setEntferntVerlauf] = useState(() => verlaufNeu<string[][]>([]))
   const removedGroups = entferntVerlauf.aktuell
+  // Rückmeldung in der Statuszeile nach dem Entfernen (verschwindet nach einigen Sekunden oder mit dem nächsten Schritt)
+  const [aktionsHinweis, setAktionsHinweis] = useState<string | null>(null)
+  useEffect(() => {
+    if (!aktionsHinweis) return
+    const t = setTimeout(() => setAktionsHinweis(null), 8000)
+    return () => clearTimeout(t)
+  }, [aktionsHinweis])
   const setRemovedGroups = useCallback((x: string[][] | ((prev: string[][]) => string[][])) => {
     if (typeof x !== 'function') { setEntferntVerlauf(verlaufNeu(x)); return }
     const jetzt = Date.now()
@@ -856,6 +864,7 @@ export default function CADPage() {
       else erzeugt.add(id)
     }
     if (erzeugt.size) setRemovedGroups((prev) => [...prev, [...erzeugt]]) // ein Schritt: „Entferntes zurück“ holt die ganze Gruppe wieder
+    setAktionsHinweis(entferntHinweis({ kopien: kopien.length, gesetzt: pids.length, berechnet: erzeugt.size }))
     setMehrfach([])
   }, [sperre, teileDerAuswahl, mehrfach, setzeUeber, model])
   const handleRahmen = useCallback((ids: string[], ergaenzen: boolean) => { setMehrfach((prev) => rahmenErgebnis(prev, ids, ergaenzen)); setSelectedComponent(null) }, [])
@@ -883,12 +892,13 @@ export default function CADPage() {
   // Treppenturms (Holme, Stufen, Pfosten) gehen immer gemeinsam.
   const handleRemoveComponent = useCallback((id: string) => {
     if (sperre.fuerId(id)) return
-    if (istKopieId(id)) { setzeUeber((u) => setzeBauteilZurueck(u, id)); setSelectedComponent(null); return }
+    if (istKopieId(id)) { setzeUeber((u) => setzeBauteilZurueck(u, id)); setSelectedComponent(null); setAktionsHinweis(entferntHinweis({ kopien: 1 })); return }
     const plId = platzierungIdVon(id, manualPlacements)
     const pl = plId ? manualPlacements.find((p) => p.id === plId) : undefined
     if (pl) {
       handleRemoveManualPlacement(pl.id)
       setSelectedComponent(null)
+      setAktionsHinweis(entferntHinweis({ gesetzt: 1 }))
       return
     }
     if (!model) return
@@ -898,6 +908,7 @@ export default function CADPage() {
       : [id]
     setRemovedGroups((prev) => [...prev, ids])
     setSelectedComponent(null)
+    setAktionsHinweis(entferntHinweis({ berechnet: ids.length }))
   }, [sperre, manualPlacements, model, setzeUeber, handleRemoveManualPlacement])
 
   // Entf/Backspace entfernt das ausgewählte Bauteil (nicht beim Tippen in Feldern)
@@ -965,6 +976,7 @@ export default function CADPage() {
   const kannVor = KANAL_REIHENFOLGE.some((k) => laengenVor[k] > 0)
   const schrittZurueck = useCallback(() => {
     const k = naechsterKanal(folgeRef.current.zurueck, laengenZurueck)
+    setAktionsHinweis(null) // der Hinweis „… entfernt“ gilt nach dem Zurücknehmen nicht mehr
     if (k === 'manuell') setManuellVerlauf(verlaufZurueck)
     else if (k === 'ueber') setUeberVerlauf((v) => ({ jetzt: v.vergangen[v.vergangen.length - 1], vergangen: v.vergangen.slice(0, -1), zukunft: [v.jetzt, ...v.zukunft] }))
     else if (k === 'entfernt') setEntferntVerlauf(verlaufZurueck)
@@ -1197,6 +1209,8 @@ export default function CADPage() {
   }, [modelWithManual, geruestWahl])
   const modelWithManualRef = useRef<CADModel | null>(null)
   modelWithManualRef.current = modelWithManual
+  // Auswahl zeigt auf ein Bauteil, das es nicht mehr gibt (z. B. Kopie nach „Rückgängig“): Auswahl aufheben statt die technische Kennung anzuzeigen
+  if (selectedComponent && modelWithManual && gueltigeAuswahl(selectedComponent, modelWithManual.components3D.map((c) => c.id)) === null) setSelectedComponent(null)
   // Zustand ohne Ids, die es nicht mehr gibt (nach Neuberechnen/Entfernen); sonst könnte eine veraltete Isolierung das ganze Modell verbergen
   const zustand = useMemo(() => (modelWithManual ? bereinige(bauteilZustand, new Set(modelWithManual.components3D.map((c) => c.id))) : bauteilZustand), [modelWithManual, bauteilZustand])
   /** Modell nur für die 3D-Anzeige: ohne ausgeblendete/isolierte Bauteile. Stückliste, Kosten und Bearbeitung nutzen weiter das volle Modell. */
@@ -2250,7 +2264,7 @@ export default function CADPage() {
           <CadStatusleiste eintraege={statusEintraege({
             systemName: systemAnzeigename(systemId), ansicht: viewMode, einrasten, anschlussEinrasten, auswahlAnzahl: Math.max(mehrfach.length, selectedComponent ? 1 : 0),
             bauteilAnzahl: modelWithManual ? modelWithManual.components3D.length : null,
-            flaecheM2: modelWithManual ? modelWithManual.totalAreaM2 : null, gewichtKg: totalWeight })} />
+            flaecheM2: modelWithManual ? modelWithManual.totalAreaM2 : null, gewichtKg: totalWeight })} hinweis={aktionsHinweis} />
         </div>
         </div>
         <div className='w-full md:w-64 lg:w-72 2xl:w-96 md:shrink-0 min-w-0 min-h-0 md:overflow-y-auto'>
@@ -2258,7 +2272,7 @@ export default function CADPage() {
             objekt={modelWithManual ? (<>
           {selectedComponent && modelWithManual && viewMode === '3d' && !abbauAktiv && !placementType && !measureMode && (
               <EigenschaftenLeiste zustand={{ gesperrt: istGesperrt(zustand, selectedComponent), isoliert: zustand.isoliert.length > 0, onSperren: (an) => handleSperren([selectedComponent], an), onAusblenden: () => handleAusblenden([selectedComponent]), onIsolieren: () => handleIsolieren([selectedComponent]), onIsolierungAufheben: () => setBauteilZustand((z) => hebeIsolierungAuf(z)) }} model={modelWithManual} id={selectedComponent} baugruppeAnzahl={teileDerBaugruppe(modelWithManual.components3D, selectedComponent).length} onBaugruppe={() => handleBaugruppeWaehlen(selectedComponent)} onMasseDrehung={(a) => handleMasseDrehung(selectedComponent, a)} lagenVersatzM={ueber.aenderungen.find((a) => a.id === selectedComponent)?.dy ?? ueber.kopien.find((k) => k.id === selectedComponent)?.dy ?? 0} onLageOp={(op) => handleLageOp(selectedComponent, op)} griffModus={griffModus} onGriffModus={setGriffModus} einrasten={einrasten} onEinrasten={setEinrasten} anschlussEinrasten={anschlussEinrasten} onAnschlussEinrasten={setAnschlussEinrasten} veraendert={istVonHandVeraendert(ueber, selectedComponent)} onLage={(p, d) => handleBauteilLage(selectedComponent, p, d)} onDuplizieren={() => handleBauteilDuplizieren(selectedComponent)} onZuruecksetzen={() => handleBauteilZuruecksetzen(selectedComponent)} artikelWahl={artikelWahl} manuell={!!platzierungIdVonBauteil(selectedComponent)}
-                onEntfernen={() => handleRemoveComponent(selectedComponent)} onFeldEntfernen={(ids) => { if (sperre.fuerBauteile(ids)) return; setRemovedGroups((prev) => [...prev, ids]); setSelectedComponent(null) }}
+                onEntfernen={() => handleRemoveComponent(selectedComponent)} onFeldEntfernen={(ids) => { if (sperre.fuerBauteile(ids)) return; setRemovedGroups((prev) => [...prev, ids]); setSelectedComponent(null); setAktionsHinweis(entferntHinweis({ berechnet: ids.length })) }}
                 onFeldLaenge={(seite, spalte, laengeM) => feldAendern(selectedComponent, () => setBereichsListe((l) => [...l, { art: 'laenge', seite, spalte, feldlaengeM: laengeM }]))}
                 onFeldAnhaengen={(seite, ende, laengeM) => setBereichsListe((l) => [...l, { art: 'erweitern', seite, ende, anzahl: 1, feldlaengeM: laengeM }])}
                 onFeldTeilen={(seite, spalte, laengenM) => feldAendern(selectedComponent, () => setBereichsListe((l) => [...l, { art: 'teilen', seite, spalte, laengenM }]))}
