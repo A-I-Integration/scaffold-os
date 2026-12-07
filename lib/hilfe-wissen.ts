@@ -55,7 +55,7 @@ export function alleEintraege(): WissensEintrag[] {
     })
     void g
   }
-  menue('start', NAV_UEBERSICHT, 'Start (oben im Menü)')
+  menue('start', NAV_UEBERSICHT, 'Arbeitsplatz (oben im Menü)')
   for (const g of NAV_GRUPPEN) for (const e of g.eintraege) menue(g.key, e, g.label)
   HANDBUCH.forEach((h, i) => liste.push({ id: `h-${i}`, titel: h.titel, text: h.text, pfad: h.pfad }))
   liste.push(...FUNKTIONEN)

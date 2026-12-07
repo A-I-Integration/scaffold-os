@@ -9,7 +9,7 @@ import { ChevronDown, ChevronRight, LogOut, Menu, Search, X } from 'lucide-react
 import { starteNeuesAufmass } from '@/lib/aufmass-projekt-session'
 import { useOhneBuntSymbole } from '../win/useOhneBuntSymbole'
 import {
-  NAV_UEBERSICHT, ROLLEN_NAME, erlaubt, findeAktuell, istAktiverPfad, sichtbareGruppen,
+  NAV_UEBERSICHT, ROLLEN_NAME, erlaubt, findeAktuell, istAktiverPfad, seitenPfad, sichtbareGruppen,
   type NavEintrag, type Rolle,
 } from './nav-config'
 
@@ -17,6 +17,12 @@ import {
 // SCAFFOLD OS – Oberfläche "Industrial": dunkle Navigation, helle Arbeitsfläche, Orange nur als Akzent.
 // Eine Shell für alle Rollen. Ab 900 px feste Seitenleiste, darunter Schublade mit Kopfzeile.
 // ============================================================
+
+// Welche Bereiche auf- oder zugeklappt sind, merkt sich der Browser (bleibt über Seitenwechsel und Neuladen erhalten)
+const OFFEN_SCHLUESSEL = 'os-nav-offen'
+function leseOffen(): Record<string, boolean> {
+  try { const w = JSON.parse(localStorage.getItem(OFFEN_SCHLUESSEL) || '{}'); return w && typeof w === 'object' ? w : {} } catch { return {} }
+}
 
 function useSchmal() {
   return useSyncExternalStore(
@@ -33,7 +39,12 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
   // CAD ist ein Vollbild-Arbeitsplatz: Menü nur als Schublade, damit die 3D-Fläche die Breite bekommt
   const nurSchublade = schmal || !!pathname?.startsWith('/cad')
   const [schublade, setSchublade] = useState(false)
-  const [offen, setOffen] = useState<Record<string, boolean>>({})
+  const [offen, setOffen] = useState<Record<string, boolean>>(leseOffen)
+  const klappe = (key: string, auf: boolean) => setOffen((o) => {
+    const n = { ...o, [key]: auf }
+    try { localStorage.setItem(OFFEN_SCHLUESSEL, JSON.stringify(n)) } catch { /* privater Modus: dann gilt es nur bis zum Neuladen */ }
+    return n
+  })
   const [suche, setSuche] = useState(false)
   const inhaltRef = useRef<HTMLElement>(null)
   useOhneBuntSymbole(true, inhaltRef)
@@ -68,7 +79,24 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
     return () => { weg = true; clearInterval(t) }
   }, [rolle, pathname])
 
-  const klick = (e: NavEintrag) => () => { setSchublade(false); if (e.neuAufmass) starteNeuesAufmass() }
+  // Abkürzung auf einen Reiter, während die Seite schon offen ist: Die Seite liest den Reiter nur beim Öffnen – deshalb neu laden
+  const istReiterDerOffenenSeite = (e: NavEintrag) => e.href.includes('?') && seitenPfad(e.href) === pathname
+  const klick = (e: NavEintrag) => (ev: { preventDefault: () => void }) => {
+    setSchublade(false)
+    if (e.neuAufmass) starteNeuesAufmass()
+    if (istReiterDerOffenenSeite(e)) { ev.preventDefault(); window.location.assign(e.href) }
+  }
+  const arbeitsplatz = gruppen.find((g) => g.key === 'arbeitsplatz')
+  const bereiche = gruppen.filter((g) => g.key !== 'arbeitsplatz')
+  const punkt = (e: NavEintrag, klasse: string) => {
+    const aktiv = aktuell?.eintrag.href === e.href
+    return (
+      <Link key={e.href} href={e.href} onClick={klick(e)} aria-current={aktiv ? 'page' : undefined} className={`${klasse} ${aktiv ? 'os-nav-aktiv' : ''}`}>
+        <e.icon className="h-[18px] w-[18px] shrink-0 opacity-70" /><span className="min-w-0 flex-1 truncate">{e.label}</span>
+        {e.href === '/externe-anfragen' && neueAnfragen > 0 && <span className="ml-auto rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900" aria-label={`${neueAnfragen} neue Anfragen`}>{neueAnfragen}</span>}
+      </Link>
+    )
+  }
   const uebersichtAktiv = istAktiverPfad(NAV_UEBERSICHT.href, pathname)
 
   const navigation = (
@@ -81,47 +109,38 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
       </Link>
 
       <div className="flex-1 overflow-y-auto pr-0.5">
+        {(zeigeUebersicht || arbeitsplatz) && <div className="os-nav-kopf" style={{ paddingTop: 4 }}>Arbeitsplatz</div>}
         {zeigeUebersicht && (
-          <Link href={NAV_UEBERSICHT.href} onClick={() => setSchublade(false)} className={`os-nav-punkt ${uebersichtAktiv ? 'os-nav-aktiv' : ''}`}>
-            <NAV_UEBERSICHT.icon className="h-5 w-5 shrink-0" />Übersicht
+          <Link href={NAV_UEBERSICHT.href} onClick={() => setSchublade(false)} aria-current={uebersichtAktiv ? 'page' : undefined} className={`os-nav-unterpunkt ${uebersichtAktiv ? 'os-nav-aktiv' : ''}`}>
+            <NAV_UEBERSICHT.icon className="h-[18px] w-[18px] shrink-0 opacity-70" />Übersicht
           </Link>
         )}
+        {arbeitsplatz?.eintraege.map((e) => punkt(e, 'os-nav-unterpunkt'))}
 
-        {gruppen.map((g) => {
-          const istAuftragsweg = !!g.nummer
-          const festeGruppe = g.key === 'betrieb' || g.key === 'personal' || g.key === 'lager' // eigene Bereiche neben dem Auftragsweg: immer offen, mit eigener Überschrift
-          const hatAktiv = aktuell?.gruppe.key === g.key
-          const aufgeklappt = offen[g.key] ?? hatAktiv // Gruppe der aktuellen Seite ist standardmäßig offen
-          return (
-            <div key={g.key} className="mt-0.5">
-              {g.key === 'anfrage' && <div className="os-nav-kopf">Auftragsweg</div>}
-              {festeGruppe && <div className="os-nav-kopf mt-3 border-t border-[var(--os-nav-linie)] pt-3">{g.label}</div>}
-              {!festeGruppe && (
-                <button type="button" onClick={() => setOffen((o) => ({ ...o, [g.key]: !aufgeklappt }))}
+        <div className="mt-3 border-t border-[var(--os-nav-linie)] pt-2">
+          {bereiche.map((g) => {
+            const hatAktiv = aktuell?.gruppe.key === g.key
+            const aufgeklappt = offen[g.key] ?? hatAktiv // ohne eigene Wahl: der Bereich der aktuellen Seite ist offen
+            return (
+              <div key={g.key} className="mt-0.5">
+                <button type="button" onClick={() => klappe(g.key, !aufgeklappt)}
                   aria-expanded={aufgeklappt}
                   className={`os-nav-punkt w-full text-left ${hatAktiv ? 'text-white' : ''}`}
                   style={hatAktiv ? { boxShadow: 'inset 2px 0 0 var(--os-akzent)', borderRadius: '0 4px 4px 0' } : undefined}>
-                  <span className="w-5 shrink-0 text-center font-mono text-[13px] opacity-60">{istAuftragsweg ? g.nummer : ''}</span>
-                  <span className="flex-1">{g.label}</span>
+                  <span className="w-5 shrink-0 text-center font-mono text-[13px] opacity-60">{g.nummer ?? ''}</span>
+                  <span className="flex-1 font-medium">{g.label}</span>
+                  {g.key === 'kunden' && !aufgeklappt && neueAnfragen > 0 && <span className="rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900" aria-label={`${neueAnfragen} neue Anfragen`}>{neueAnfragen}</span>}
                   {aufgeklappt ? <ChevronDown className="h-4 w-4 opacity-60" /> : <ChevronRight className="h-4 w-4 opacity-60" />}
                 </button>
-              )}
-              {(aufgeklappt || festeGruppe) && (
-                <div className={festeGruppe ? '' : 'ml-[26px] border-l border-[var(--os-nav-linie)] pl-1.5'}>
-                  {g.eintraege.map((e) => {
-                    const aktiv = aktuell?.eintrag.href === e.href
-                    return (
-                      <Link key={e.href} href={e.href} onClick={klick(e)} className={`os-nav-unterpunkt ${aktiv ? 'os-nav-aktiv' : ''}`}>
-                        <e.icon className="h-[18px] w-[18px] shrink-0 opacity-70" />{e.label}
-                        {e.href === '/externe-anfragen' && neueAnfragen > 0 && <span className="ml-auto rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900" aria-label={`${neueAnfragen} neue Anfragen`}>{neueAnfragen}</span>}
-                      </Link>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          )
-        })}
+                {aufgeklappt && (
+                  <div className="ml-[26px] border-l border-[var(--os-nav-linie)] pl-1.5">
+                    {g.eintraege.map((e) => punkt(e, 'os-nav-unterpunkt'))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
       </div>
 
       <div className="mt-2 flex items-center gap-2.5 border-t border-[var(--os-nav-linie)] px-1.5 pt-3">
@@ -172,7 +191,7 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
 
       {suche && (
         <Suche rolle={rolle} onZu={() => setSuche(false)}
-          onWahl={(e) => { setSuche(false); if (e.neuAufmass) starteNeuesAufmass(); router.push(e.href) }} />
+          onWahl={(e) => { setSuche(false); if (e.neuAufmass) starteNeuesAufmass(); if (istReiterDerOffenenSeite(e)) window.location.assign(e.href); else router.push(e.href) }} />
       )}
     </div>
   )
@@ -183,7 +202,7 @@ function Suche({ rolle, onZu, onWahl }: { rolle: Rolle; onZu: () => void; onWahl
   const [i, setI] = useState(0)
   const alle = useMemo(() => {
     const liste: { e: NavEintrag; gruppe: string }[] = []
-    if (erlaubt(NAV_UEBERSICHT, rolle)) liste.push({ e: NAV_UEBERSICHT, gruppe: 'Start' })
+    if (erlaubt(NAV_UEBERSICHT, rolle)) liste.push({ e: NAV_UEBERSICHT, gruppe: 'Arbeitsplatz' })
     for (const g of sichtbareGruppen(rolle)) for (const e of g.eintraege) liste.push({ e, gruppe: g.label })
     return liste
   }, [rolle])
