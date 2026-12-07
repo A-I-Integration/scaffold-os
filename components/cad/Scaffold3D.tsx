@@ -18,6 +18,7 @@ import { isTube, instanzMatrix } from '@/lib/cad/instanz-matrix'
 import { useMemo, useState, useRef, useEffect, useCallback, memo, createContext, useContext } from 'react'
 import { Canvas, useThree, useFrame, events as erzeugeZeigerEvents, type ThreeEvent } from '@react-three/fiber'
 import { FUSSPLATTE_AUFSTANDSVERSATZ_M, hangDaten, baueHangFlaeche } from '@/lib/cad/hang-geometrie'
+import { ZOOM_NAH_M, ZOOM_FERN_M, lodStufe } from '@/lib/cad/kamera-zoom'
 import { OrbitControls, TransformControls, Grid, Text, AdaptiveDpr, AdaptiveEvents, ContactShadows, Edges, Html, Line } from '@react-three/drei'
 import { lazy, Suspense } from 'react'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -2720,8 +2721,7 @@ function LODController({ target, onLevelChange }: { target: [number, number, num
     // bei GROSSEN Gebäuden (die von Haus aus einen größeren Startabstand
     // brauchen) nicht sofort eine LOD-Reduktion aus. Reduktion greift erst,
     // wenn wirklich nah am Zoom-Limit "rausgezoomt" wird.
-    const zoomAnteil = (distanz - 5) / (150 - 5)
-    const stufe: 0 | 1 | 2 = zoomAnteil > 0.8 ? 2 : zoomAnteil > 0.55 ? 1 : 0
+    const stufe = lodStufe(distanz)
     if (stufe !== letzteStufe.current) {
       letzteStufe.current = stufe
       onLevelChange(stufe)
@@ -3096,8 +3096,10 @@ function Scaffold3D({
           enabled={!ziehId}
           enableDamping
           dampingFactor={0.08}
-          minDistance={5}
-          maxDistance={150}
+          zoomToCursor
+          zoomSpeed={1.2}
+          minDistance={ZOOM_NAH_M}
+          maxDistance={ZOOM_FERN_M}
           maxPolarAngle={Math.PI / 2 - 0.02}
           target={[0, model.building.heightM / 2, 0]}
         />
@@ -3109,8 +3111,8 @@ function Scaffold3D({
             : ziehId
               ? '✋ Ziehen: an die gewünschte Stelle am Gerüst bewegen, dann loslassen'
               : platzierungIdVon
-                ? '🖱️ Links: Drehen | Rechts: Verschieben | Scroll: Zoomen | Gesetzte Bauteile: anklicken und ziehen'
-                : '🖱️ Links: Drehen | Rechts: Verschieben | Scroll: Zoomen'}
+                ? '🖱️ Links: Drehen | Rechts: Verschieben | Mausrad: Zoomen auf den Zeiger | Gesetzte Bauteile: anklicken und ziehen'
+                : '🖱️ Links: Drehen | Rechts: Verschieben | Mausrad: Zoomen auf den Zeiger'}
         </p>
       </div>
       {selectedComponent && (() => {
