@@ -140,6 +140,7 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
       nurZuwachs && letzter
         ? `Zuwachs laut Aufmaß${bis} seit dem Stand vom ${datumKurz(letzter.stichtag)}${letzter.rechnungNr ? ` (Rechnung ${letzter.rechnungNr})` : ''}.`
         : `Leistungsstand laut Aufmaß${bis} (aufgelaufene Mengen). Bereits gestellte Abschlagsrechnungen bitte abziehen.`,
+      'Anlage: Zusammenstellung zum Aufmaß.',
       r.minderungen.length ? `Minderung gegenüber dem letzten Stand: ${r.minderungen.join('; ')}` : '',
       r.uebersprungen.length ? `Nicht übernommen: ${r.uebersprungen.join('; ')}` : '',
     ].filter(Boolean).join('\n')
