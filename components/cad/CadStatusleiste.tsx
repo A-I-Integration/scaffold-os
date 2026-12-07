@@ -18,9 +18,10 @@ export function statusEintraege(p: {
   return e
 }
 
-export default function CadStatusleiste({ eintraege }: { eintraege: StatusEintrag[] }) {
+export default function CadStatusleiste({ eintraege, hinweis }: { eintraege: StatusEintrag[]; hinweis?: string | null }) {
   return (
     <div role='status' aria-label='Statusleiste' className='shrink-0 px-4 py-1 bg-white border-t border-black/5 flex gap-4 cad-scroll overflow-x-auto whitespace-nowrap text-[11px] text-[#6e6e73]'>
+      {hinweis && <span data-testid='status-hinweis' className='shrink-0 rounded bg-[#fff4e0] px-2 font-medium text-[#7a4a00]'>{hinweis}</span>}
       {eintraege.map((x) => <span key={x.label} className='shrink-0'><span className='text-[#86868b]'>{x.label}:</span> <span className='text-[#1d1d1f]'>{x.wert}</span></span>)}
     </div>
   )
