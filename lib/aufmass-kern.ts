@@ -44,6 +44,8 @@ export interface AmPosition {
   mietPositionId?: string
   /** nur Leistung: freie Vorhaltezeit in Wochen ab Aufbau (0 oder leer = Miete ab Aufbau) */
   grundvorhaltungWochen?: number
+  /** Leistung und Vorhaltung: Einheitspreis netto je Einheit (bei Vorhaltung je Einheit und Woche) */
+  einheitspreis?: number
 }
 
 export interface AmZeile {
@@ -337,7 +339,9 @@ export function normalisiereStand(roh: unknown): AufmassStand {
   const positionenRoh = einmal(liste(a.positionen).map((p): AmPosition => {
     const art: AmPositionArt = p.art === 'titel' || p.art === 'miete' ? p.art : 'leistung'
     const gvh = Math.max(0, Math.min(520, Math.floor(Number(p.grundvorhaltungWochen)) || 0))
-    return { id: idVon(p.id), oz: txt(p.oz, 30).trim(), art, kurztext: txt(p.kurztext, 200), langtext: txt(p.langtext, 6000), ...(art === 'leistung' ? { einheit: txt(p.einheit, 12).trim(), mietPositionId: idVon(p.mietPositionId) || undefined, grundvorhaltungWochen: gvh } : {}) }
+    const ep = typeof p.einheitspreis === 'string' ? Number(p.einheitspreis.replace(',', '.')) : Number(p.einheitspreis)
+    const preis = art !== 'titel' && p.einheitspreis !== null && p.einheitspreis !== undefined && p.einheitspreis !== '' && Number.isFinite(ep) && ep >= 0 ? { einheitspreis: runde(ep, 4) } : {}
+    return { id: idVon(p.id), oz: txt(p.oz, 30).trim(), art, kurztext: txt(p.kurztext, 200), langtext: txt(p.langtext, 6000), ...(art === 'leistung' ? { einheit: txt(p.einheit, 12).trim(), mietPositionId: idVon(p.mietPositionId) || undefined, grundvorhaltungWochen: gvh } : {}), ...preis }
   }))
   const mietIds = new Set(positionenRoh.filter((p) => p.art === 'miete').map((p) => p.id))
   const positionen = positionenRoh.map((p) => (p.mietPositionId && !mietIds.has(p.mietPositionId) ? { ...p, mietPositionId: undefined } : p))
@@ -378,3 +382,39 @@ export function entfernbar(a: Aufmass, art: 'bereich' | 'position', id: string):
 }
 export const ohneBereich = (a: Aufmass, id: string): Aufmass => (entfernbar(a, 'bereich', id) ? a : { ...a, bereiche: a.bereiche.filter((b) => b.id !== id), ereignisse: a.ereignisse.filter((e) => e.bereichId !== id) })
 export const ohnePosition = (a: Aufmass, id: string): Aufmass => (entfernbar(a, 'position', id) ? a : { ...a, positionen: a.positionen.filter((p) => p.id !== id) })
+
+// ─── Leistungsstand in Euro und Übergabe an die Rechnung ─────────────────
+export interface AmBetragZeile { positionId: string; oz: string; kurztext: string; art: AmPositionArt; menge: number; einheit: string; einheitspreis: number | null; betrag: number | null }
+export interface AmLeistungsstand { zeilen: AmBetragZeile[]; netto: number; ohnePreis: string[] }
+
+/** Leistungsstand zum Abrechnungsende: je Position Menge × Einheitspreis (kaufmännisch auf Cent). Positionen ohne Preis werden genannt, nie mit 0 gerechnet. */
+export function leistungsstand(e: AufmassErgebnis): AmLeistungsstand {
+  const zeilen: AmBetragZeile[] = []
+  const ohnePreis: string[] = []
+  for (const p of e.positionen) {
+    if (p.position.art === 'titel') continue
+    const n = p.position.art === 'miete' ? p.mietZeilen.length : p.zeilen.length
+    if (n === 0) continue
+    const ep = typeof p.position.einheitspreis === 'number' && Number.isFinite(p.position.einheitspreis) ? p.position.einheitspreis : null
+    if (ep === null) ohnePreis.push(p.position.oz || p.position.kurztext)
+    zeilen.push({ positionId: p.position.id, oz: p.position.oz, kurztext: p.position.kurztext, art: p.position.art, menge: p.summeMenge, einheit: p.einheit, einheitspreis: ep, betrag: ep === null ? null : runde(p.summeMenge * ep, 2) })
+  }
+  return { zeilen, netto: runde(zeilen.reduce((s, z) => s + (z.betrag ?? 0), 0), 2), ohnePreis }
+}
+
+export interface AmRechnungsPosition { bezeichnung: string; menge: number; einheit: string; einzelpreis: number; art: 'geruest' | 'miete' | 'sonstiges' }
+/**
+ * Rechnungspositionen aus dem Leistungsstand: eine Zeile je LV-Position mit der bis zum Abrechnungsende aufgelaufenen Menge.
+ * Übernommen wird nur, was Menge und Preis hat; alles andere steht in „uebersprungen“ (mit Grund), damit nichts stillschweigend fehlt.
+ */
+export function rechnungsPositionen(e: AufmassErgebnis): { positionen: AmRechnungsPosition[]; uebersprungen: string[]; netto: number } {
+  const positionen: AmRechnungsPosition[] = []
+  const uebersprungen: string[] = []
+  for (const z of leistungsstand(e).zeilen) {
+    const name = `${z.oz} ${z.kurztext}`.trim()
+    if (z.einheitspreis === null) { uebersprungen.push(`${name}: kein Einheitspreis`); continue }
+    if (z.menge === 0) { uebersprungen.push(`${name}: Menge 0`); continue }
+    positionen.push({ bezeichnung: name, menge: z.menge, einheit: z.einheit, einzelpreis: z.einheitspreis, art: z.art === 'miete' ? 'miete' : /^m[²2]$/i.test(z.einheit) ? 'geruest' : 'sonstiges' })
+  }
+  return { positionen, uebersprungen, netto: runde(positionen.reduce((s, p) => s + runde(p.menge * p.einzelpreis, 2), 0), 2) }
+}
