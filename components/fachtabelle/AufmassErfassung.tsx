@@ -1,0 +1,277 @@
+'use client'
+
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import {
+  berechneAufmass, datumKurz, entfernbar, ereignisTexte, naechsteKennung, normalisiereStand, ohneBereich, ohneEreignis, ohnePosition, ohneZeile, vergleicheOz,
+  LEERER_STAND, type AmBereich, type AmEreignis, type AmPosition, type AmPositionArt, type AmZeile, type Aufmass, type AufmassStand,
+} from '@/lib/aufmass-kern'
+import { erzeugeZusammenstellungPdf } from '@/lib/aufmass-zusammenstellung-pdf'
+import { DICHT, FELD, KNOPF, KNOPF_HAUPT, KNOPF_WARN, LABEL, TD, TD_TEXT, TH_L, TH_R, ZAHL, ZELLE_IN, Fehlerzeile, Feldgruppe, Seitenkopf, Tabellenrahmen } from '@/components/fachtabelle/dicht'
+
+// ============================================================
+// SCAFFOLD OS – Aufmaß eines Auftrags erfassen (Bereiche, Aufbau/Abbau, LV-Positionen, Maßzeilen, Teilabbau)
+// und als Zusammenstellung drucken. Gerechnet wird ausschließlich in lib/aufmass-kern.ts.
+// Gespeichert wird auf Knopfdruck im Auftrag (projects.data.aufmassStand) über die bestehende Auftragsroute.
+// ============================================================
+
+interface Projekt { id: string; name: string | null; adresse: string | null; customer_id: string | null; data?: Record<string, unknown> | null }
+interface Adresse { name?: string | null; company_name?: string | null; street?: string | null; zip?: string | null; city?: string | null; kundennummer?: string | number | null }
+
+const zahl = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
+const heute = () => new Date().toLocaleDateString('sv-SE')
+const neueId = () => crypto.randomUUID()
+const zeileText = (teile: (string | null | undefined)[]) => teile.map((t) => (t ?? '').trim()).filter(Boolean).join(' · ')
+const ART_NAME: Record<AmPositionArt, string> = { titel: 'Titel', leistung: 'Leistung', miete: 'Vorhaltung' }
+
+export default function AufmassErfassung({ projectId }: { projectId: string }) {
+  const [projekt, setProjekt] = useState<Projekt | null>(null)
+  const [firma, setFirma] = useState<Adresse | null>(null)
+  const [kunde, setKunde] = useState<Adresse | null>(null)
+  const [projektnummer, setProjektnummer] = useState('')
+  const [stand, setStand] = useState<AufmassStand>(LEERER_STAND)
+  const [geaendert, setGeaendert] = useState(false)
+  const [laeuft, setLaeuft] = useState(false)
+  const [fehler, setFehler] = useState('')
+  const [meldung, setMeldung] = useState('')
+  const [langtextOffen, setLangtextOffen] = useState<string | null>(null)
+
+  const laden = useCallback(() => fetch(`/api/projects?id=${encodeURIComponent(projectId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+    if (!j.success) throw new Error(j.error || 'Der Auftrag konnte nicht geladen werden.')
+    const p = j.project as Projekt
+    setProjekt(p); setStand(normalisiereStand(p.data?.aufmassStand)); setGeaendert(false); setFehler('')
+    // Kopfdaten für den Druck: fehlen sie, bleibt die Zeile im PDF leer – das Aufmaß funktioniert trotzdem
+    fetch('/api/company').then((r) => r.json()).then((c) => setFirma(c?.success ? c.company ?? null : null)).catch(() => {})
+    if (p.customer_id) fetch(`/api/kunden?id=${encodeURIComponent(p.customer_id)}`).then((r) => r.json()).then((k) => setKunde(k?.success && Array.isArray(k.kunden) ? k.kunden[0] ?? null : null)).catch(() => {})
+    fetch(`/api/cad/projektnummer?project_id=${encodeURIComponent(projectId)}`).then((r) => r.json()).then((n) => { if (n?.success && typeof n.projektnummer === 'string') setProjektnummer(n.projektnummer) }).catch(() => {})
+  }).catch((e) => { setFehler(e instanceof Error ? e.message : 'Der Auftrag konnte nicht geladen werden.') }), [projectId])
+  useEffect(() => { void laden() }, [laden])
+
+  // Ungespeicherte Änderungen: beim Schließen des Fensters nachfragen
+  useEffect(() => {
+    if (!geaendert) return
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [geaendert])
+
+  const a = stand.aufmass
+  const setze = (neu: Aufmass) => { setStand((s) => ({ ...s, aufmass: neu })); setGeaendert(true); setMeldung('') }
+  const setzeKopf = (p: Partial<AufmassStand>) => { setStand((s) => ({ ...s, ...p })); setGeaendert(true); setMeldung('') }
+
+  const ergebnis = useMemo(() => berechneAufmass(a, { abrechnungsende: stand.abrechnungsende || null }), [a, stand.abrechnungsende])
+  const texte = useMemo(() => ereignisTexte(a), [a])
+  const mengeVon = useMemo(() => { const m = new Map<string, { menge: number; abgebaut: number }>(); for (const p of ergebnis.positionen) for (const z of p.zeilen) m.set(z.zeile.id, { menge: z.menge, abgebaut: z.abgebaut }); return m }, [ergebnis])
+  const hinweisZeilen = useMemo(() => new Set(ergebnis.hinweise.map((h) => h.zeileId).filter(Boolean)), [ergebnis])
+  const positionen = useMemo(() => [...a.positionen].sort((x, y) => vergleicheOz(x.oz, y.oz)), [a.positionen])
+  const leistungen = positionen.filter((p) => p.art === 'leistung')
+  const mieten = positionen.filter((p) => p.art === 'miete')
+  const bereiche = useMemo(() => [...a.bereiche].sort((x, y) => x.nr - y.nr), [a.bereiche])
+
+  async function speichern() {
+    setLaeuft(true); setFehler(''); setMeldung('')
+    try {
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projectId, data: { aufmassStand: normalisiereStand(stand) } }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || j.success === false) throw new Error(j.error || 'Speichern fehlgeschlagen.')
+      setGeaendert(false); setMeldung('Gespeichert.')
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') } finally { setLaeuft(false) }
+  }
+
+  function drucken() {
+    if (!a.zeilen.length) { setFehler('Es gibt noch keine Maßzeile.'); return }
+    const doc = erzeugeZusammenstellungPdf(ergebnis, {
+      absender: zeileText([firma?.company_name ?? firma?.name, firma?.street, zeileText([firma?.zip, firma?.city]).replace(' · ', ' ')]),
+      empfaenger: zeileText([kunde?.name, kunde?.street, zeileText([kunde?.zip, kunde?.city]).replace(' · ', ' ')]),
+      bauvorhaben: projekt?.name || '', baustellenAnschrift: projekt?.adresse || undefined,
+      rechnungNr: stand.rechnungNr || undefined, datum: heute(), projektnummer: projektnummer || undefined,
+      kundennummer: kunde?.kundennummer != null && kunde.kundennummer !== '' ? String(kunde.kundennummer) : undefined,
+    })
+    doc.save(`Zusammenstellung_${(projekt?.name || 'Auftrag').replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim().slice(0, 60) || 'Auftrag'}_${heute()}.pdf`)
+  }
+
+  // ── Bereiche und Ereignisse ──
+  const neuerBereich = () => setze({ ...a, bereiche: [...a.bereiche, { id: neueId(), nr: Math.max(0, ...a.bereiche.map((b) => b.nr)) + 1, bezeichnung: '' }] })
+  const aendereBereich = (id: string, p: Partial<AmBereich>) => setze({ ...a, bereiche: a.bereiche.map((b) => (b.id === id ? { ...b, ...p } : b)) })
+  const neuesEreignis = (bereichId: string, art: AmEreignis['art']) => setze({ ...a, ereignisse: [...a.ereignisse, { id: neueId(), bereichId, art, datum: heute() }] })
+  const aendereEreignis = (id: string, p: Partial<AmEreignis>) => setze({ ...a, ereignisse: a.ereignisse.map((e) => (e.id === id ? { ...e, ...p } : e)) })
+
+  // ── Positionen ──
+  const neuePosition = (art: AmPositionArt) => setze({ ...a, positionen: [...a.positionen, { id: neueId(), oz: '', art, kurztext: '', langtext: '', ...(art === 'leistung' ? { einheit: 'm²', grundvorhaltungWochen: 0 } : {}) }] })
+  const aenderePosition = (id: string, p: Partial<AmPosition>) => setze({ ...a, positionen: a.positionen.map((x) => (x.id === id ? { ...x, ...p } : x)) })
+
+  // ── Maßzeilen ──
+  const letzte = a.zeilen.filter((z) => !z.teilabbauVon).at(-1)
+  function neueZeile() {
+    const positionId = letzte?.positionId ?? leistungen[0]?.id
+    const bereichId = letzte?.bereichId ?? bereiche[0]?.id
+    if (!positionId || !bereichId) { setFehler('Bitte zuerst einen Bereich und eine Leistungsposition anlegen.'); return }
+    const ersterAufbau = a.ereignisse.filter((e) => e.bereichId === bereichId && e.art === 'aufbau').sort((x, y) => x.datum.localeCompare(y.datum))[0]
+    setFehler('')
+    setze({ ...a, zeilen: [...a.zeilen, { id: neueId(), kennung: naechsteKennung(a, bereichId), positionId, bereichId, bezeichnung: '', aufbauEreignisId: letzte?.bereichId === bereichId ? letzte.aufbauEreignisId : ersterAufbau?.id ?? null }] })
+  }
+  function neuerTeilabbau(mutter: AmZeile) {
+    const z: AmZeile = { id: neueId(), kennung: naechsteKennung(a, mutter.bereichId), positionId: mutter.positionId, bereichId: mutter.bereichId, bezeichnung: 'Teilabbau', anzahl: mutter.anzahl ?? null, hoehe: mutter.hoehe ?? null, teilabbauVon: mutter.id }
+    const i = a.zeilen.findLastIndex((x) => x.id === mutter.id || x.teilabbauVon === mutter.id)
+    setze({ ...a, zeilen: [...a.zeilen.slice(0, i + 1), z, ...a.zeilen.slice(i + 1)] })
+  }
+  const aendereZeile = (id: string, p: Partial<AmZeile>) => setze({
+    ...a, zeilen: a.zeilen.map((z) => {
+      if (z.id === id) return { ...z, ...p, ...(p.bereichId && p.bereichId !== z.bereichId ? { aufbauEreignisId: null, abbauEreignisId: null } : {}) }
+      // Teilabbau folgt Bereich und Position seiner Maßzeile
+      if (z.teilabbauVon === id && (p.bereichId || p.positionId)) return { ...z, ...(p.bereichId ? { bereichId: p.bereichId, abbauEreignisId: null } : {}), ...(p.positionId ? { positionId: p.positionId } : {}) }
+      return z
+    }),
+  })
+  const ereignisWahl = (bereichId: string, art: AmEreignis['art']) => a.ereignisse.filter((e) => e.bereichId === bereichId && e.art === art).map((e) => texte.get(e.id)).filter((e): e is NonNullable<typeof e> => !!e).sort((x, y) => x.datum.localeCompare(y.datum))
+
+  const zelle = (wert: string | number | null | undefined, onChange: (v: string) => void, extra = '', platz = '') =>
+    <input className={`${ZELLE_IN} ${extra}`} value={wert ?? ''} placeholder={platz} onChange={(e) => onChange(e.target.value)} />
+  const wahl = (wert: string, onChange: (v: string) => void, optionen: { id: string; text: string }[], leer = '–') => (
+    <select className={`${ZELLE_IN} pr-0`} value={wert} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{leer}</option>
+      {optionen.map((o) => <option key={o.id} value={o.id}>{o.text}</option>)}
+    </select>
+  )
+  const loeschen = (titel: string, onClick: () => void, aus = false) => <button type="button" title={titel} aria-label={titel} disabled={aus} onClick={onClick} className="h-[22px] w-full text-[13px] hover:bg-[#f3d6d6] disabled:opacity-30">✕</button>
+
+  if (fehler && !projekt) return <div className="p-3"><Fehlerzeile>{fehler}</Fehlerzeile></div>
+  if (!projekt) return <div className="p-3 text-[12.5px]">Lade…</div>
+
+  return (
+    <div className="p-3 flex flex-col gap-2 text-[12.5px]" data-testid="aufmass-erfassung">
+      <Seitenkopf titel={`Aufmaß · ${projekt.name || 'Auftrag'}`} hinweis={geaendert ? 'Ungespeicherte Änderungen' : 'Bereiche und Ereignisse anlegen, Positionen anlegen, dann Maßzeilen erfassen'} />
+      <Feldgruppe className="flex flex-wrap items-end gap-3">
+        <label className={LABEL}>Abrechnungsende<input type="date" className={`${FELD} w-[130px]`} value={stand.abrechnungsende} onChange={(e) => setzeKopf({ abrechnungsende: e.target.value })} data-testid="aufmass-abrechnungsende" /></label>
+        <label className={LABEL}>Rechnungs-Nr. (leer = Probedruck)<input className={`${FELD} w-[170px]`} value={stand.rechnungNr} onChange={(e) => setzeKopf({ rechnungNr: e.target.value })} /></label>
+        <span className="text-[12px] self-center">{projekt.adresse || ''}</span>
+        <span className="ml-auto flex items-center gap-2">
+          {meldung && <span role="status" className="text-[12px]" style={{ color: '#17663a' }}>{meldung}</span>}
+          <Link href="/aufmass/massenermittlung" className={`${KNOPF} inline-flex items-center`}>Zur Übersicht</Link>
+          <button type="button" className={KNOPF} onClick={drucken} data-testid="aufmass-drucken">Zusammenstellung (PDF)</button>
+          <button type="button" className={KNOPF_HAUPT} style={{ background: DICHT.hauptknopf }} disabled={laeuft || !geaendert} onClick={speichern} data-testid="aufmass-speichern">{laeuft ? 'Speichert …' : 'Speichern'}</button>
+        </span>
+      </Feldgruppe>
+      {fehler && <Fehlerzeile>{fehler}</Fehlerzeile>}
+
+      {/* ── 1. Bereiche ── */}
+      <Tabellenrahmen leiste={<><b>1. Aufmaßbereiche</b><button type="button" className={KNOPF} onClick={neuerBereich} data-testid="aufmass-bereich-neu">+ Bereich</button><span>Aufbau und Abbau je Bereich mit Datum eintragen; die Nummern (Erstaufbau, 2. Teilaufbau, 1. Teilabbau …) ergeben sich aus der Datumsfolge.</span></>}>
+        <table className="w-full border-collapse">
+          <thead><tr><th className={`${TH_R} w-[50px]`}>Nr.</th><th className={`${TH_L} w-[260px]`}>Bezeichnung</th><th className={TH_L}>Montagen und Demontagen</th><th className={`${TH_L} w-[30px]`} /></tr></thead>
+          <tbody>
+            {bereiche.length === 0 && <tr><td colSpan={4} className={TD_TEXT}>Noch kein Bereich. Ein Bereich ist z. B. ein Gebäudeteil oder eine Fassadenseite.</td></tr>}
+            {bereiche.map((b) => (
+              <tr key={b.id} data-testid="aufmass-bereich">
+                <td className={TD}>{zelle(b.nr, (v) => aendereBereich(b.id, { nr: Math.max(1, Math.floor(Number(v)) || 1) }), ZAHL)}</td>
+                <td className={TD}>{zelle(b.bezeichnung, (v) => aendereBereich(b.id, { bezeichnung: v }), '', 'z. B. Haus West')}</td>
+                <td className="border-b border-r border-[#c9ced3] px-1.5 py-0.5">
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {(['aufbau', 'abbau'] as const).map((art) => (
+                      <span key={art} className="flex flex-wrap items-center gap-1">
+                        {ereignisWahl(b.id, art).map((e) => (
+                          <span key={e.id} className="inline-flex items-center gap-1 border px-1" style={{ borderColor: DICHT.randHell, background: art === 'aufbau' ? '#eef6ee' : '#fbeeee' }} title={e.titel}>
+                            <b>{e.kuerzel}.{art === 'aufbau' ? '▲' : '▼'}</b>
+                            <input type="date" className="h-[20px] bg-transparent text-[12px] outline-none" value={e.datum} onChange={(ev) => aendereEreignis(e.id, { datum: ev.target.value })} aria-label={`Datum ${e.titel}`} />
+                            {art === 'abbau' && <label className="inline-flex items-center gap-0.5 text-[11px]" title="Schlussabbau: der Bereich ist damit vollständig abgebaut"><input type="checkbox" checked={!!e.schluss} onChange={(ev) => aendereEreignis(e.id, { schluss: ev.target.checked })} />Schluss</label>}
+                            <button type="button" title={`${e.titel} entfernen`} aria-label={`${e.titel} entfernen`} className="px-0.5 hover:bg-[#f3d6d6]" onClick={() => setze(ohneEreignis(a, e.id))}>✕</button>
+                          </span>
+                        ))}
+                        <button type="button" className={KNOPF} onClick={() => neuesEreignis(b.id, art)} data-testid={`aufmass-${art}-neu`}>+ {art === 'aufbau' ? 'Aufbau' : 'Abbau'}</button>
+                      </span>
+                    ))}
+                  </span>
+                </td>
+                <td className={TD}>{loeschen(entfernbar(a, 'bereich', b.id) ?? 'Bereich entfernen', () => setze(ohneBereich(a, b.id)), !!entfernbar(a, 'bereich', b.id))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Tabellenrahmen>
+
+      {/* ── 2. Positionen ── */}
+      <Tabellenrahmen leiste={<><b>2. LV-Positionen</b><button type="button" className={KNOPF} onClick={() => neuePosition('titel')}>+ Titel</button><button type="button" className={KNOPF} onClick={() => neuePosition('leistung')} data-testid="aufmass-leistung-neu">+ Leistung</button><button type="button" className={KNOPF} onClick={() => neuePosition('miete')} data-testid="aufmass-miete-neu">+ Vorhaltung</button><span>Zur Leistung gehört ihre Vorhalteposition; dort entstehen die Mietzeilen von selbst.</span></>}>
+        <table className="w-full border-collapse">
+          <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={`${TH_L} w-[100px]`}>Art</th><th className={TH_L}>Kurztext</th><th className={`${TH_L} w-[70px]`}>Einheit</th><th className={`${TH_R} w-[110px]`} title="Freie Vorhaltezeit in Wochen ab Aufbau; 0 = Miete ab dem Aufbautag">Grundvorh. (Wo)</th><th className={`${TH_L} w-[220px]`}>Vorhalteposition</th><th className={`${TH_L} w-[80px]`}>Langtext</th><th className={`${TH_L} w-[30px]`} /></tr></thead>
+          <tbody>
+            {positionen.length === 0 && <tr><td colSpan={8} className={TD_TEXT}>Noch keine Position.</td></tr>}
+            {positionen.map((p) => (
+              <Fragment key={p.id}>
+                <tr data-testid="aufmass-position" style={p.art === 'titel' ? { background: DICHT.gruppeFlaeche, fontWeight: 600 } : undefined}>
+                  <td className={TD}>{zelle(p.oz, (v) => aenderePosition(p.id, { oz: v }), '', '1.1.1')}</td>
+                  <td className={TD_TEXT}>{ART_NAME[p.art]}</td>
+                  <td className={TD}>{zelle(p.kurztext, (v) => aenderePosition(p.id, { kurztext: v }))}</td>
+                  <td className={TD}>{p.art === 'leistung' ? zelle(p.einheit, (v) => aenderePosition(p.id, { einheit: v })) : <span className="px-1.5">{p.art === 'miete' ? (ergebnis.positionen.find((x) => x.position.id === p.id)?.einheit ?? '') : ''}</span>}</td>
+                  <td className={TD}>{p.art === 'leistung' ? zelle(p.grundvorhaltungWochen ?? 0, (v) => aenderePosition(p.id, { grundvorhaltungWochen: Math.max(0, Math.floor(Number(v)) || 0) }), ZAHL) : null}</td>
+                  <td className={TD}>{p.art === 'leistung' ? wahl(p.mietPositionId ?? '', (v) => aenderePosition(p.id, { mietPositionId: v || undefined }), mieten.map((m) => ({ id: m.id, text: `${m.oz} ${m.kurztext}`.trim() })), 'keine Miete') : null}</td>
+                  <td className={TD}>{p.art !== 'titel' && <button type="button" className="h-[22px] w-full hover:bg-[#f3f5f7]" onClick={() => setLangtextOffen(langtextOffen === p.id ? null : p.id)}>{p.langtext ? 'ändern' : 'erfassen'}</button>}</td>
+                  <td className={TD}>{loeschen(entfernbar(a, 'position', p.id) ?? 'Position entfernen', () => setze(ohnePosition(a, p.id)), !!entfernbar(a, 'position', p.id))}</td>
+                </tr>
+                {langtextOffen === p.id && <tr><td colSpan={8} className="border-b border-[#c9ced3] p-1"><textarea className="w-full border p-1.5 text-[12.5px]" rows={6} value={p.langtext ?? ''} placeholder="Langtext der Position (erscheint in der Zusammenstellung unter dem Kurztext)" onChange={(e) => aenderePosition(p.id, { langtext: e.target.value })} /></td></tr>}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </Tabellenrahmen>
+
+      {/* ── 3. Maßzeilen ── */}
+      <Tabellenrahmen leiste={<><b>3. Maßzeilen</b><button type="button" className={KNOPF} onClick={neueZeile} data-testid="aufmass-zeile-neu">+ Maßzeile</button><span>Ein Maß darf eine Rechnung sein, z. B. 2,65+2,5+2,65 oder 2*9,0. Abzug: Anzahl −1.</span></>}>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse min-w-[1180px]">
+            <thead><tr>
+              <th className={`${TH_L} w-[86px]`}>Kennung</th><th className={`${TH_L} w-[150px]`}>Position</th><th className={`${TH_L} w-[130px]`}>Bereich</th><th className={TH_L}>Bezeichnung</th>
+              <th className={`${TH_R} w-[60px]`}>Anzahl</th><th className={`${TH_R} w-[90px]`}>Länge</th><th className={`${TH_R} w-[90px]`}>Höhe</th>
+              <th className={`${TH_L} w-[112px]`}>Beginn</th><th className={`${TH_L} w-[112px]`}>Ende</th><th className={`${TH_R} w-[96px]`}>abgebaut</th><th className={`${TH_R} w-[96px]`}>Menge</th><th className={`${TH_L} w-[78px]`} /><th className={`${TH_L} w-[30px]`} />
+            </tr></thead>
+            <tbody>
+              {a.zeilen.length === 0 && <tr><td colSpan={13} className={TD_TEXT}>Noch keine Maßzeile.</td></tr>}
+              {a.zeilen.map((z) => {
+                const teil = !!z.teilabbauVon
+                const w = mengeVon.get(z.id)
+                const einheit = a.positionen.find((p) => p.id === z.positionId)?.einheit ?? ''
+                return (
+                  <tr key={z.id} data-testid={teil ? 'aufmass-teilabbau' : 'aufmass-zeile'} style={hinweisZeilen.has(z.id) ? { background: DICHT.fehlerFlaeche } : teil ? { background: '#fbf7f2' } : undefined}>
+                    <td className={TD}>{zelle(z.kennung, (v) => aendereZeile(z.id, { kennung: v }), teil ? 'pl-4 italic' : '')}</td>
+                    <td className={TD}>{teil ? null : wahl(z.positionId, (v) => v && aendereZeile(z.id, { positionId: v }), leistungen.map((p) => ({ id: p.id, text: `${p.oz} ${p.kurztext}`.trim() })))}</td>
+                    <td className={TD}>{teil ? null : wahl(z.bereichId, (v) => v && aendereZeile(z.id, { bereichId: v }), bereiche.map((b) => ({ id: b.id, text: `${b.nr} ${b.bezeichnung}`.trim() })))}</td>
+                    <td className={TD}>{zelle(z.bezeichnung, (v) => aendereZeile(z.id, { bezeichnung: v }), teil ? 'italic' : '', 'z. B. Achse A / 1-14')}</td>
+                    <td className={TD}>{zelle(z.anzahl, (v) => aendereZeile(z.id, { anzahl: v }), ZAHL)}</td>
+                    <td className={TD}>{zelle(z.laenge, (v) => aendereZeile(z.id, { laenge: v }), ZAHL)}</td>
+                    <td className={TD}>{zelle(z.hoehe, (v) => aendereZeile(z.id, { hoehe: v }), ZAHL)}</td>
+                    <td className={TD}>{teil ? <span className="px-1.5 italic">Teilabbau</span> : wahl(z.aufbauEreignisId ?? '', (v) => aendereZeile(z.id, { aufbauEreignisId: v || null }), ereignisWahl(z.bereichId, 'aufbau').map((e) => ({ id: e.id, text: `${e.kuerzel}.▲ ${datumKurz(e.datum)}` })))}</td>
+                    <td className={TD}>{wahl(z.abbauEreignisId ?? '', (v) => aendereZeile(z.id, { abbauEreignisId: v || null }), ereignisWahl(z.bereichId, 'abbau').map((e) => ({ id: e.id, text: `${e.kuerzel}.▼ ${datumKurz(e.datum)}` })), teil ? 'wählen' : 'steht')}</td>
+                    <td className={`${TD_TEXT} ${ZAHL}`}>{w && w.abgebaut !== 0 ? `${zahl(w.abgebaut)} ${einheit}` : ''}</td>
+                    <td className={`${TD_TEXT} ${ZAHL}`}>{w && !teil ? `${zahl(w.menge)} ${einheit}` : ''}</td>
+                    <td className={TD}>{!teil && <button type="button" className="h-[22px] w-full hover:bg-[#f3f5f7]" title="Einen Teil dieser Zeile zu einem früheren Abbau herausnehmen" onClick={() => neuerTeilabbau(z)} data-testid="aufmass-teilabbau-neu">Teilabbau</button>}</td>
+                    <td className={TD}>{loeschen(teil ? 'Teilabbau entfernen' : 'Maßzeile entfernen (mit ihren Teilabbauten)', () => setze(ohneZeile(a, z.id)))}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Tabellenrahmen>
+
+      {/* ── 4. Ergebnis ── */}
+      {ergebnis.hinweise.length > 0 && <Fehlerzeile><b>Bitte prüfen:</b><ul className="list-disc pl-5">{ergebnis.hinweise.map((h, i) => <li key={i}>{h.text}</li>)}</ul></Fehlerzeile>}
+      <Tabellenrahmen leiste={<><b>4. Ergebnis</b><span>{stand.abrechnungsende ? `gerechnet bis ${datumKurz(stand.abrechnungsende)}; stehendes Gerüst zählt mit vollen Wochen (vorläufig)` : 'Ohne Abrechnungsende wird nur für abgebautes Gerüst Miete gerechnet.'}</span></>}>
+        <table className="w-full border-collapse" data-testid="aufmass-ergebnis">
+          <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={TH_L}>Position</th><th className={`${TH_R} w-[80px]`}>Zeilen</th><th className={`${TH_R} w-[150px]`}>abgebaut</th><th className={`${TH_R} w-[170px]`}>Menge</th></tr></thead>
+          <tbody>
+            {ergebnis.positionen.filter((p) => p.position.art !== 'titel').map((p) => {
+              const n = p.position.art === 'miete' ? p.mietZeilen.length : p.zeilen.filter((z) => !z.teilabbau).length
+              return (
+                <tr key={p.position.id}>
+                  <td className={TD_TEXT}>{p.position.oz}</td><td className={TD_TEXT}>{p.position.kurztext}{p.position.art === 'miete' && p.mietZeilen.some((m) => m.vorlaeufig) ? ' (teils vorläufig)' : ''}</td>
+                  <td className={`${TD_TEXT} ${ZAHL}`}>{n}</td>
+                  <td className={`${TD_TEXT} ${ZAHL}`}>{p.position.art === 'leistung' && n > 0 ? `${zahl(p.summeAbgebaut)} ${p.einheit}` : ''}</td>
+                  <td className={`${TD_TEXT} ${ZAHL} font-semibold`}>{n > 0 ? `${zahl(p.summeMenge)} ${p.einheit}` : ''}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </Tabellenrahmen>
+      <div className="flex justify-end"><button type="button" className={KNOPF_WARN} onClick={() => { if (window.confirm('Alle ungespeicherten Änderungen verwerfen und den gespeicherten Stand neu laden?')) void laden() }} disabled={!geaendert}>Änderungen verwerfen</button></div>
+    </div>
+  )
+}

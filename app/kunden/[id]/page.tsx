@@ -1548,6 +1548,9 @@ export default function KundenDetailPage() {
                 <ZwischenaufmassBlock project={project} />
                 <PositionsstatusBlock project={project} />
                 <VorhaltungBlock project={project} kunde={{ name: kunde.name, adresse: (kunde as any).adresse }} />
+                <Link href={`/aufmass/massenermittlung/${project.id}`} className="flex items-center gap-1.5 text-xs text-[#e8590c] font-semibold hover:underline" data-testid="aufmass-oeffnen">
+                  <FileText className="h-3.5 w-3.5" /> Aufmaß und Zusammenstellung (Bereiche, Teilaufbau und Teilabbau, Maßzeilen, Vorhaltung)
+                </Link>
                 <button onClick={() => { setSchlussStart({}); setSchlussProjectId(project.id) }} className="flex items-center gap-1.5 text-xs text-[#e8590c] font-semibold hover:underline">
                   <FileText className="h-3.5 w-3.5" /> Schlussrechnung erstellen (nach Angebot oder Aufmaß, mit Nachträgen)
                 </button>
