@@ -68,3 +68,13 @@ describe('Aufmaß → CAD mit vier Seiten', () => {
     expect(Math.abs(r.building!.tueren![0].offsetAlongM - 1.455)).toBeLessThanOrEqual(0.006)
   })
 })
+
+describe('Hinweise in deutscher Schreibweise und mit dem wirklich gesetzten System', () => {
+  it('Komma statt Punkt; ohne System im Aufmaß nennt der Hinweis MJ Uni-Connect, nicht ein anderes System', () => {
+    const r = aufmassZuCad({ step2: { ...S2, laenge: '12,5', abschnitte: [{ bezeichnung: 'Linke Seite', laenge: '8,25', hoehe: '6' }] } })
+    expect(r.systemId).toBe('mj-uniconnect')
+    expect(r.hinweise.join(' ')).toContain('Gebäude 12,5 × 8,25 m aus den Gebäudeseiten')
+    expect(r.hinweise.join(' ')).toMatch(/im CAD wurde MJ.*Uni-Connect gesetzt/)
+    expect(r.hinweise.join(' ')).not.toContain('Layher')
+  })
+})

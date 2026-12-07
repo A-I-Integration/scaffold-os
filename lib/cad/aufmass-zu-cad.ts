@@ -48,6 +48,11 @@ const DACH: Record<string, BuildingParams['roofForm']> = {
   mansarddach: 'mansardendach', mansardendach: 'mansardendach', zeltdach: 'walmdach', kein: 'kein',
 }
 
+/** Standardsystem, wenn das Aufmaß keines nennt (MJ Uni-Connect); der Hinweis nennt genau das gesetzte System */
+const STANDARD_SYSTEM = 'mj-uniconnect'
+const STANDARD_SYSTEM_NAME = (() => { const x = GERUEST_SYSTEME.find((g) => g.id === STANDARD_SYSTEM); return x ? `${x.hersteller} ${x.systemName}` : 'das Standardsystem' })()
+const de = (v: number) => String(v).replace('.', ',')
+
 const zahl = (v: unknown): number => {
   const n = parseFloat(String(v ?? '').replace(',', '.'))
   return Number.isFinite(n) && n > 0 ? n : 0
@@ -135,7 +140,7 @@ export function aufmassZuCad(a: AufmassFuerCad): CadUebernahme {
   if (!hoehe) fehlend.push('Höhe')
 
   const systemId = sysId(a.step3?.system) || 'mj-uniconnect'
-  if (!sysId(a.step3?.system)) hinweise.push(a.step3?.system ? 'Das Gerüstsystem aus dem Aufmaß ist im CAD nicht hinterlegt – es wurde Layher Allround gesetzt, bitte prüfen.' : 'Im Aufmaß ist kein Gerüstsystem gewählt (herstellerneutral) – im CAD wurde Layher Allround gesetzt, bitte prüfen.')
+  if (!sysId(a.step3?.system)) hinweise.push(a.step3?.system ? `Das Gerüstsystem aus dem Aufmaß ist im CAD nicht hinterlegt – es wurde ${STANDARD_SYSTEM_NAME} gesetzt, bitte prüfen.` : `Im Aufmaß ist kein Gerüstsystem gewählt (herstellerneutral) – im CAD wurde ${STANDARD_SYSTEM_NAME} gesetzt, bitte prüfen.`)
   if (fehlend.length) return { ok: false, systemId, fehlend, hinweise }
 
   const traufe = zahl(s2.traufhoehe)
@@ -174,7 +179,7 @@ export function aufmassZuCad(a: AufmassFuerCad): CadUebernahme {
   klassenUebernehmen(s2, systemId, building, hinweise)
   const SEITE = { front: 'Vorderseite', back: 'Rückseite', left: 'links', right: 'rechts' } as const
   hinweise.push(vier.gebaeude
-    ? `Gebäude ${laenge} × ${breite} m aus den Gebäudeseiten des Aufmaßes. Eingerüstet: ${vier.gebaeude.sides.map((x) => SEITE[x]).join(', ')}.${vier.gebaeude.fensterFest.length + vier.gebaeude.tueren.length > 0 ? ` ${vier.gebaeude.fensterFest.length} Fenster und ${vier.gebaeude.tueren.length} ${vier.gebaeude.tueren.length === 1 ? 'Tür' : 'Türen'} an der erfassten Stelle.` : ' Fenster sind im Aufmaß nicht erfasst – bei Bedarf im CAD ergänzen.'}`
+    ? `Gebäude ${de(laenge)} × ${de(breite)} m aus den Gebäudeseiten des Aufmaßes. Eingerüstet: ${vier.gebaeude.sides.map((x) => SEITE[x]).join(', ')}.${vier.gebaeude.fensterFest.length + vier.gebaeude.tueren.length > 0 ? ` ${vier.gebaeude.fensterFest.length} Fenster und ${vier.gebaeude.tueren.length} ${vier.gebaeude.tueren.length === 1 ? 'Tür' : 'Türen'} an der erfassten Stelle.` : ' Fenster sind im Aufmaß nicht erfasst – bei Bedarf im CAD ergänzen.'}`
     : 'Das Gerüst steht wie im Aufmaß auf einer Seite (Länge × Höhe). Weitere Seiten im CAD zuschalten. Fenster sind im Aufmaß nicht erfasst – bei Bedarf im CAD ergänzen.')
   return { ok: true, building, systemId, fehlend: [], hinweise }
 }
