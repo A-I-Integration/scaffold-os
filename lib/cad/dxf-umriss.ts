@@ -72,6 +72,8 @@ export interface DxfUmrissErgebnis {
   /** Anzahl der Figuren, die als Teile übernommen wurden (1 = nur das Hauptgebäude) */
   figuren: number
   textAngaben: DxfTextAngaben
+  /** Aus den Ansichten des Blatts gemessen (nur wenn ihre Breite zum Grundriss passt): Wandhöhe und, falls höher, der höchste Punkt (First) */
+  ansicht?: { wandhoeheM: number; firstM: number | null }
   ebenen: { verwendet: string[]; ignoriert: string[]; modus: 'wand-ebenen' | 'ohne-rauschen' | 'alle' }
   hinweise: string[]
 }
@@ -834,6 +836,7 @@ function umrissAusGelesen(gelesen: Gelesen, text: string, opt: DxfOptionen): Dxf
       if (blatt) {
         e.hinweise.push(`Auf dem Blatt stehen Grundriss und ${blatt.ansichten.length === 1 ? 'eine weitere Darstellung' : 'weitere Darstellungen'} (Ansicht/Schnitt); für den Umriss wurde nur der Grundriss verwendet.`)
         const ha = hoeheAusAnsichten(blatt.ansichten, faktor, e.laengeM, e.breiteM)
+        if (ha) e.ansicht = { wandhoeheM: ha.hoeheM, firstM: ha.firstM }
         const offen = e.teile?.filter((t) => !(t.hoeheM > 0)) ?? []
         if (ha && e.teile && e.figuren === 1 && offen.length > 0) {
           const m = (v: number) => v.toFixed(2).replace('.', ',')
