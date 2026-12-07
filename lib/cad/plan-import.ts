@@ -7,6 +7,7 @@ import type { GefundenerGrundriss, PlanText } from './grundriss-finden'
 import type { VektorFlaeche } from './pdf-vektoren'
 import { oeffnungenFinden } from './oeffnungen-aus-plan'
 import { terrassenFinden, type PlanTerrasse } from './terrassen-aus-plan'
+import { schnittMarken, versatzAusSchnittMarken } from './geschoss-ausrichtung'
 import { lesMassketten, type MasskettenErgebnis } from './masse-lesen'
 import { grundgrenzeAusPlan, type GrundgrenzeAusPlan } from './grundgrenze-aus-plan'
 import type { GelaendeLinieAnsicht } from './gelaende-aus-ansichten'
@@ -128,9 +129,18 @@ export function planImportAus(dateiname: string, massstab: number, gefunden: Gef
   const mitteVon = (u?: { x: number; z: number }[]) => u && u.length ? { x: (Math.min(...u.map((p) => p.x)) + Math.max(...u.map((p) => p.x))) / 2, z: (Math.min(...u.map((p) => p.z)) + Math.max(...u.map((p) => p.z))) / 2 } : null
   const mHaupt = mitteVon(haupt.umriss)
   const versatzJeEbene = new Map<number, { dx: number; dz: number }>()
+  // Ausrichtung der Geschosse übereinander: zuerst über die Schnittmarken (in jedem Grundriss an derselben Stelle des Gebäudes),
+  // ersatzweise mittig in x wie bisher. Mittig ist falsch, sobald ein Geschoss nur an einer Seite zurückspringt.
+  const markenHaupt = haupt.bboxPt ? { rahmen: haupt.bboxPt, marken: schnittMarken(texte, haupt.bboxPt) } : null
   if (mHaupt) for (const g of geschosse) {
     const m = mitteVon(g.umriss)
-    if (m) versatzJeEbene.set(g.ebene, { dx: runde(mHaupt.x - m.x), dz: 0 })
+    if (!m) continue
+    const ausMarken = markenHaupt && g.bboxPt && g.ebene !== haupt.ebene ? versatzAusSchnittMarken(markenHaupt, { rahmen: g.bboxPt, marken: schnittMarken(texte, g.bboxPt) }) : {}
+    // die Umrisse liegen bereits in gemeinsamen Blatt-Metern: der Marken-Versatz (Punkte) wird nur in Meter umgerechnet
+    versatzJeEbene.set(g.ebene, {
+      dx: ausMarken.dxPt !== undefined ? runde(ausMarken.dxPt * mpp) : runde(mHaupt.x - m.x),
+      dz: ausMarken.dyPt !== undefined ? runde(ausMarken.dyPt * mpp) : 0,
+    })
   }
   for (const g of geschosse) {
     const v = versatzJeEbene.get(g.ebene)
