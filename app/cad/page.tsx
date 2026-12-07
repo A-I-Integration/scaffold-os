@@ -1853,7 +1853,7 @@ export default function CADPage() {
   })
   const werkzeugProps: WerkzeugleisteProps = {
     onAlleWaehlen: model && viewMode === '3d' ? alleWaehlen : undefined,
-    hatModell: !!modelWithManual, rahmenAktiv: rahmenModus, onRahmen: () => setRahmenModus((v) => !v), huellenZuerst, onHuellenZuerst: () => setHuellenZuerst((v) => !v), auswahlAnzahl: Math.max(mehrfach.length, selectedComponent ? 1 : 0),
+    hatModell: !!modelWithManual, rahmenAktiv: rahmenModus, onRahmen: () => setRahmenModus((v) => !v), huellenZuerst, onHuellenZuerst: () => setHuellenZuerst((v) => !v), auswahlAnzahl: mehrfach.length,
     bereicheOffen, bereichWerkzeug: bereichEin.werkzeug, onBereichWerkzeug: waehleBereichWerkzeug,
     abbauAktiv, onAbbau: () => { setAbbauAktiv((a) => !a); setBereicheOffen(false); setViewMode('3d') },
     measureMode, messart, onMessart: waehleMessart,
@@ -2139,7 +2139,7 @@ export default function CADPage() {
             </div>
             {building.umriss && building.umriss.length >= 3 && !huelleBestaetigt && viewMode === '3d' && (
               huelleKlein ? (
-                <button type='button' data-testid='huelle-ausklappen' onClick={() => setHuelleKlein(false)} className='cad-papier absolute right-3 top-12 z-30 rounded-full border border-black/10 bg-white px-3 py-1.5 text-xs font-semibold text-[#1d1d1f] shadow-lg' title='Die Prüfung des Außenumrisses wieder anzeigen'>Hülle prüfen ▸</button>
+                <button type='button' data-testid='huelle-ausklappen' onClick={() => setHuelleKlein(false)} className='absolute right-3 top-12 z-30 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg' style={{ background: '#f59e0b', color: '#1d1d1f', border: '1px solid rgba(0,0,0,.25)' }} title='Die Prüfung des Außenumrisses wieder anzeigen'>Hülle prüfen ▸</button>
               ) : (
                 <div className='absolute right-3 top-3 z-30 max-h-[calc(100%-1.5rem)] w-[min(460px,calc(100%-1.5rem))] overflow-auto rounded-2xl shadow-2xl'>
                   <button type='button' data-testid='huelle-einklappen' onClick={() => setHuelleKlein(true)} className='cad-papier absolute right-3 top-3 z-10 rounded-md border border-black/10 bg-white px-2 py-0.5 text-[11px] text-[#424245]' title='Karte verkleinern, um am Modell zu arbeiten – die Hülle bleibt unbestätigt'>Einklappen</button>
@@ -2248,7 +2248,7 @@ export default function CADPage() {
             onOpenLv={rolle === 'admin' || istStatikerLogin ? (model ? () => setLvOffen(true) : exportOhneModellHinweis) : undefined}
             statik={<StatikDatenPanel daten={statikDaten} onChange={setStatikDaten} model={modelWithManual} huelle={gebaeudeHuelle} />} />
           <CadStatusleiste eintraege={statusEintraege({
-            systemName: systemAnzeigename(systemId), ansicht: viewMode, einrasten, anschlussEinrasten, auswahlAnzahl: mehrfach.length,
+            systemName: systemAnzeigename(systemId), ansicht: viewMode, einrasten, anschlussEinrasten, auswahlAnzahl: Math.max(mehrfach.length, selectedComponent ? 1 : 0),
             bauteilAnzahl: modelWithManual ? modelWithManual.components3D.length : null,
             flaecheM2: modelWithManual ? modelWithManual.totalAreaM2 : null, gewichtKg: totalWeight })} />
         </div>
