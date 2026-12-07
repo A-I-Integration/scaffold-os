@@ -52,6 +52,7 @@ import { passeWandabstandAn, passeWandabstandJeSeiteAn } from '@/lib/cad/fassade
 import { erkenneOeffnungen, oeffnungenAlsTueren, type OeffnungsErgebnis } from '@/lib/cad/oeffnungen'
 import { platziereAnzeigePunkte } from '@/lib/cad/huelle'
 import { verlaufNeu, verlaufSetze, verlaufZurueck, verlaufVor } from '@/lib/cad/verlauf'
+import { folgeNachfuehren, naechsterKanal, KANAL_REIHENFOLGE, LAENGEN_NULL, type VerlaufKanal, type KanalLaengen } from '@/lib/cad/verlauf-folge'
 import { type Aussehen } from '@/lib/cad/modell-aussehen'
 import { aussehenAusDateien } from '@/lib/cad/obj-mtl-zu-glb'
 import ScanZusammenfuehren from '@/components/cad/ScanZusammenfuehren'
@@ -544,7 +545,14 @@ export default function CADPage() {
   // Manuell entfernte Bauteile (z. B. eine Treppe, die weg soll). Jeder Eintrag
   // ist eine Gruppe von Bauteil-IDs (Treppen werden als Ganzes entfernt).
   // Wird bei „Gerüst neu berechnen“ zurückgesetzt, weil sich die IDs dann ändern.
-  const [removedGroups, setRemovedGroups] = useState<string[][]>([])
+  // Eigener Verlauf: „Rückgängig“ holt auch ein gelöschtes Bauteil zurück (vorher nahm es stattdessen die letzte Gebäudeänderung zurück).
+  const [entferntVerlauf, setEntferntVerlauf] = useState(() => verlaufNeu<string[][]>([]))
+  const removedGroups = entferntVerlauf.aktuell
+  const setRemovedGroups = useCallback((x: string[][] | ((prev: string[][]) => string[][])) => {
+    if (typeof x !== 'function') { setEntferntVerlauf(verlaufNeu(x)); return }
+    const jetzt = Date.now()
+    setEntferntVerlauf((v) => verlaufSetze(v, x(v.aktuell), jetzt))
+  }, [])
   // Von Hand verschobene/gedrehte/duplizierte erzeugte Bauteile (Überlagerung über dem berechneten Modell) mit eigenem Rückgängig-Verlauf
   const [ueberVerlauf, setUeberVerlauf] = useState<{ jetzt: BauteilUeberlagerung; vergangen: BauteilUeberlagerung[]; zukunft: BauteilUeberlagerung[] }>({ jetzt: KEINE_UEBERLAGERUNG, vergangen: [], zukunft: [] })
   const ueber = ueberVerlauf.jetzt
@@ -941,20 +949,32 @@ export default function CADPage() {
     }
   }, [sperre, teileDerAuswahl, setzeUeber, setzeTreppeAufFeld, setBuilding])
 
-  // Rückgängig: zuerst die letzten manuellen Bauteil-Änderungen am 3D-Modell, danach die Gebäudedaten
-  const kannZurueck = manuellVerlauf.vergangen.length > 0 || ueberVerlauf.vergangen.length > 0 || verlauf.vergangen.length > 0
-  const kannVor = manuellVerlauf.zukunft.length > 0 || ueberVerlauf.zukunft.length > 0 || verlauf.zukunft.length > 0
-  // Reihenfolge zurück: gesetzte Bauteile, dann Änderungen an berechneten Bauteilen, dann Gebäudedaten. Wiederholen läuft genau umgekehrt.
+  // Rückgängig nimmt immer den zuletzt gemachten Schritt zurück – egal ob gesetztes Bauteil, Änderung an einem berechneten Bauteil,
+  // gelöschtes Bauteil oder Gebäudedaten. Die Reihenfolge wird aus den Längen der vier Verläufe mitgeführt (lib/cad/verlauf-folge.ts).
+  const laengenZurueck: KanalLaengen = useMemo(() => ({ manuell: manuellVerlauf.vergangen.length, ueber: ueberVerlauf.vergangen.length, entfernt: entferntVerlauf.vergangen.length, gebaeude: verlauf.vergangen.length }), [manuellVerlauf.vergangen.length, ueberVerlauf.vergangen.length, entferntVerlauf.vergangen.length, verlauf.vergangen.length])
+  const laengenVor: KanalLaengen = useMemo(() => ({ manuell: manuellVerlauf.zukunft.length, ueber: ueberVerlauf.zukunft.length, entfernt: entferntVerlauf.zukunft.length, gebaeude: verlauf.zukunft.length }), [manuellVerlauf.zukunft.length, ueberVerlauf.zukunft.length, entferntVerlauf.zukunft.length, verlauf.zukunft.length])
+  const folgeRef = useRef<{ zurueck: VerlaufKanal[]; vor: VerlaufKanal[]; altZurueck: KanalLaengen; altVor: KanalLaengen }>({ zurueck: [], vor: [], altZurueck: LAENGEN_NULL, altVor: LAENGEN_NULL })
+  useEffect(() => {
+    const f = folgeRef.current
+    folgeRef.current = { zurueck: folgeNachfuehren(f.zurueck, f.altZurueck, laengenZurueck), vor: folgeNachfuehren(f.vor, f.altVor, laengenVor), altZurueck: laengenZurueck, altVor: laengenVor }
+  }, [laengenZurueck, laengenVor])
+  const kannZurueck = KANAL_REIHENFOLGE.some((k) => laengenZurueck[k] > 0)
+  const kannVor = KANAL_REIHENFOLGE.some((k) => laengenVor[k] > 0)
   const schrittZurueck = useCallback(() => {
-    if (manuellVerlauf.vergangen.length > 0) { setManuellVerlauf(verlaufZurueck); return }
-    if (ueberVerlauf.vergangen.length > 0) { setUeberVerlauf((v) => ({ jetzt: v.vergangen[v.vergangen.length - 1], vergangen: v.vergangen.slice(0, -1), zukunft: [v.jetzt, ...v.zukunft] })); return }
-    setAutoGenerate(true); setVerlauf(verlaufZurueck)
-  }, [manuellVerlauf.vergangen.length, ueberVerlauf.vergangen.length])
+    const k = naechsterKanal(folgeRef.current.zurueck, laengenZurueck)
+    if (k === 'manuell') setManuellVerlauf(verlaufZurueck)
+    else if (k === 'ueber') setUeberVerlauf((v) => ({ jetzt: v.vergangen[v.vergangen.length - 1], vergangen: v.vergangen.slice(0, -1), zukunft: [v.jetzt, ...v.zukunft] }))
+    else if (k === 'entfernt') setEntferntVerlauf(verlaufZurueck)
+    else if (k === 'gebaeude') { setAutoGenerate(true); setVerlauf(verlaufZurueck) }
+  }, [laengenZurueck])
   const schrittVor = useCallback(() => {
-    if (verlauf.zukunft.length > 0) { setAutoGenerate(true); setVerlauf(verlaufVor); return }
-    if (ueberVerlauf.zukunft.length > 0) { setUeberVerlauf((v) => ({ jetzt: v.zukunft[0], vergangen: [...v.vergangen, v.jetzt], zukunft: v.zukunft.slice(1) })); return }
-    setManuellVerlauf(verlaufVor)
-  }, [verlauf.zukunft.length, ueberVerlauf.zukunft.length])
+    // Wiederholen: der zuletzt zurückgenommene Schritt zuerst; ohne passende Folge Gebäudedaten vor Bauteilen (wie bisher)
+    const k = naechsterKanal(folgeRef.current.vor, laengenVor, ['gebaeude', 'ueber', 'entfernt', 'manuell'])
+    if (k === 'manuell') setManuellVerlauf(verlaufVor)
+    else if (k === 'ueber') setUeberVerlauf((v) => ({ jetzt: v.zukunft[0], vergangen: [...v.vergangen, v.jetzt], zukunft: v.zukunft.slice(1) }))
+    else if (k === 'entfernt') setEntferntVerlauf(verlaufVor)
+    else if (k === 'gebaeude') { setAutoGenerate(true); setVerlauf(verlaufVor) }
+  }, [laengenVor])
 
   // Phase 68-F: 'Neu starten' — setzt ALLES auf den Anfangszustand
   // zurück (Maße, System, erzeugtes Modell, Auswahl, Stunden).
