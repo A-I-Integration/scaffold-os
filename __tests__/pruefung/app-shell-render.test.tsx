@@ -1,17 +1,19 @@
 import { describe, it, expect, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
+import type React from 'react'
 
 let pfad = '/dashboard'
 vi.mock('next/navigation', () => ({ usePathname: () => pfad, useRouter: () => ({ push: () => {} }) }))
-vi.mock('next/link', () => ({ default: ({ href, children, ...r }: any) => <a href={href} {...r}>{children}</a> }))
+vi.mock('next/link', () => ({ default: ({ href, children, ...r }: { href: string; children?: React.ReactNode }) => <a href={href} {...r}>{children}</a> }))
 vi.mock('@/components/HilfeAssistent', () => ({ default: () => null }))
 vi.mock('@/lib/dokument-layout-client', () => ({ ladeDokumentLayout: async () => {} }))
 vi.mock('@/lib/aufmass-projekt-session', () => ({ starteNeuesAufmass: () => {} }))
 vi.mock('@/components/win/useOhneBuntSymbole', () => ({ useOhneBuntSymbole: () => {} }))
 
 import AppShell from '@/components/shell/AppShell'
+import type { Rolle } from '@/components/shell/nav-config'
 
-const html = (rolle: any, p: string) => { pfad = p; return renderToStaticMarkup(<AppShell rolle={rolle} name="Test Person" onLogout={() => {}}><div>Inhalt</div></AppShell>) }
+const html = (rolle: Rolle, p: string) => { pfad = p; return renderToStaticMarkup(<AppShell rolle={rolle} name="Test Person" onLogout={() => {}}><div>Inhalt</div></AppShell>) }
 const nav = (h: string) => h.slice(h.indexOf('<nav'), h.indexOf('</nav>'))
 
 describe('Linke Leiste', () => {
