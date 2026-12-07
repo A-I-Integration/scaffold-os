@@ -82,6 +82,15 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
   const gruppen = useMemo(() => sichtbareGruppen(rolle, freigaben), [rolle, freigaben])
   const aktuell = findeAktuell(rolle, pathname, freigaben)
 
+  // Wechsel in einen Bereich, den man selbst zugeklappt hatte: wieder aufklappen, damit die aktuelle Seite in der Leiste zu sehen ist
+  // (zuklappen geht danach weiterhin; es gilt bis zum nächsten Wechsel in den Bereich)
+  const aktiverBereich = aktuell?.gruppe.key
+  const [letzterBereich, setLetzterBereich] = useState<string | undefined>(undefined)
+  if (aktiverBereich !== letzterBereich) { // beim Rendern abgeleitet (kein Effekt): nur im Moment des Wechsels
+    setLetzterBereich(aktiverBereich)
+    if (aktiverBereich && offen[aktiverBereich] === false) klappe(aktiverBereich, true)
+  }
+
   // Abkürzung auf einen Abschnitt (…#kalkulation): Die Seite lädt ihre Daten erst nach – warten, bis der Abschnitt da ist, dann hinrollen
   useEffect(() => {
     const ziel = window.location.hash.slice(1)
