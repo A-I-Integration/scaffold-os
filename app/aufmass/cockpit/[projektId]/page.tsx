@@ -1,26 +1,76 @@
 'use client'
 
-// Aufmaß-Cockpit: Übersicht eines Aufmaßes (nur lesend). Fortschritt, Fassaden, Fläche und der nächste offene Schritt.
-// Alle Zahlen kommen aus den gespeicherten Schritten (lib/aufmass-cockpit.ts); bearbeitet wird weiter in den Schritten.
-import { use, useEffect, useState } from 'react'
+// Aufmaß-Cockpit: Übersicht eines Aufmaßes. Fortschritt, Fassaden, Fläche und der nächste offene Schritt.
+// Alle Zahlen kommen aus den gespeicherten Schritten (lib/aufmass-cockpit.ts). Fassaden (Länge, Höhe, Bezeichnung) lassen sich
+// hier direkt erfassen; gespeichert wird im Format von Schritt 2 (lib/aufmass-fassaden.ts), alles andere bleibt in den Schritten.
+import { use, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, Check, CircleDashed } from 'lucide-react'
-import { cockpitAus, type Cockpit } from '@/lib/aufmass-cockpit'
+import { cockpitAus } from '@/lib/aufmass-cockpit'
+import { setzeFassade, neueFassade, entferneFassade, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
+import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
 
 const zahl = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const AKZENT = '#e8590c'
 
 export default function AufmassCockpitSeite({ params }: { params: Promise<{ projektId: string }> }) {
   const { projektId } = use(params)
-  const [cockpit, setCockpit] = useState<Cockpit | null>(null)
+  const [projekt, setProjekt] = useState<{ name?: unknown; adresse?: unknown; data?: Record<string, unknown> | null } | null>(null)
+  const cockpit = useMemo(() => (projekt ? cockpitAus(projekt) : null), [projekt])
   const [fehler, setFehler] = useState('')
+  // Fassade bearbeiten: Index (0 = Hauptfassade) und die Eingabe in großen Feldern
+  const [offen, setOffen] = useState<number | null>(null)
+  const [eingabe, setEingabe] = useState<FassadeEingabe>({ bezeichnung: '', laenge: '', hoehe: '' })
+  const [meldung, setMeldung] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  const [entfernenFrage, setEntfernenFrage] = useState(false)
 
   useEffect(() => {
     fetch(`/api/projects?id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
       if (!j?.success) throw new Error(j?.error || 'Das Aufmaß konnte nicht geladen werden.')
-      setCockpit(cockpitAus(j.project)); setFehler('')
+      setProjekt(j.project); setFehler('')
     }).catch((e: unknown) => setFehler(e instanceof Error ? e.message : 'Das Aufmaß konnte nicht geladen werden.'))
   }, [projektId])
+
+  const step2 = projekt?.data?.step2
+  async function speichere(neu: Record<string, unknown>, danachOffen: number | null) {
+    setLaeuft(true); setMeldung('')
+    try {
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, autosave: true, data: { step2: neu } }) })
+      const j = await r.json().catch(() => null)
+      if (!r.ok || j?.success === false) throw new Error(j?.error || 'Speichern fehlgeschlagen.')
+      setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), step2: neu } } : p))
+      aktualisiereSchrittCache(2, projektId, neu)
+      setOffen(danachOffen); setEntfernenFrage(false)
+      return true
+    } catch (e: unknown) { setMeldung(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.'); return false }
+    finally { setLaeuft(false) }
+  }
+  function oeffne(i: number) {
+    const f = cockpit?.fassaden[i]
+    if (!f || cockpit?.art === 'bruecke') return
+    const roh = i === 0 ? (step2 as Record<string, unknown> | undefined) : ((step2 as { abschnitte?: Record<string, unknown>[] } | undefined)?.abschnitte ?? [])[i - 1]
+    const t = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v).replace('.', ',') : '')
+    setEingabe({ bezeichnung: i === 0 ? '' : t(roh?.bezeichnung), laenge: t(roh?.laenge), hoehe: t(roh?.hoehe) })
+    setOffen(i); setMeldung(''); setEntfernenFrage(false)
+  }
+  function uebernehmen() {
+    if (offen === null) return
+    const r = setzeFassade(step2, offen, eingabe)
+    if ('fehler' in r) { setMeldung(r.fehler); return }
+    void speichere(r.step2, null)
+  }
+  async function anlegen(name: string) {
+    const r = neueFassade(step2, name)
+    if ('fehler' in r) { setMeldung(r.fehler); return }
+    if (await speichere(r.step2, r.index)) { setEingabe({ bezeichnung: name, laenge: '', hoehe: '' }) }
+  }
+  function entfernen() {
+    if (offen === null) return
+    const r = entferneFassade(step2, offen)
+    if ('fehler' in r) { setMeldung(r.fehler); return }
+    void speichere(r.step2, null)
+  }
 
   if (fehler) return <main className='mx-auto max-w-5xl p-6'><p role='alert' className='rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800'>{fehler}</p></main>
   if (!cockpit) return <main className='mx-auto max-w-5xl p-6 text-sm text-[#86868b]'>Aufmaß wird geladen …</main>
@@ -30,6 +80,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const kachel = 'rounded-2xl border border-black/10 bg-white p-5'
   const klein = 'text-[11px] font-semibold uppercase tracking-wider text-[#86868b]'
   const teile = c.art === 'bruecke' ? 'Felder' : 'Fassaden'
+  const feld = 'mt-1 h-12 w-full rounded-xl border border-black/15 bg-white px-3 text-[16px]'
+  const fehlendeSeiten = SEITEN_NAMEN.filter((n) => !c.fassaden.some((f) => f.name.trim().toLowerCase() === n.toLowerCase()))
 
   return (
     <main className='mx-auto max-w-5xl space-y-5 p-4 sm:p-6' data-testid='aufmass-cockpit'>
@@ -75,15 +127,15 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       <section aria-label={teile}>
         <div className='mb-2 flex items-center justify-between'>
           <h2 className='text-base font-semibold text-[#1d1d1f]'>{teile}</h2>
-          <Link href={schrittLink(2)} className='text-sm font-semibold hover:underline' style={{ color: AKZENT }}>Maße bearbeiten</Link>
+          <Link href={schrittLink(2)} className='text-sm font-semibold hover:underline' style={{ color: AKZENT }}>{c.art === 'bruecke' ? 'Maße bearbeiten' : 'Alle Angaben in Schritt 2'}</Link>
         </div>
         <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
           {c.fassaden.map((f, i) => (
-            <Link key={i} href={schrittLink(2)} className={`${kachel} block hover:border-black/25`} data-testid='cockpit-fassade'>
+            <button key={i} type='button' onClick={() => (c.art === 'bruecke' ? undefined : oeffne(i))} aria-pressed={offen === i} className={`${kachel} block text-left hover:border-black/25`} style={offen === i ? { borderColor: AKZENT, boxShadow: `0 0 0 1px ${AKZENT}` } : undefined} data-testid='cockpit-fassade'>
               <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${f.erfasst ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>
                 {f.erfasst ? <Check className='h-3 w-3' aria-hidden='true' /> : <CircleDashed className='h-3 w-3' aria-hidden='true' />}{f.erfasst ? 'Erfasst' : 'Offen'}
               </span>
-              <p className='mt-2 truncate font-semibold text-[#1d1d1f]'>{f.name}</p>
+              <p className='mt-2 truncate font-semibold text-[#1d1d1f]'>{f.name}{i === 0 && c.art !== 'bruecke' ? <span className='font-normal text-[#86868b]'> · Vorderseite</span> : null}</p>
               {f.erfasst ? (
                 <>
                   <p className='text-2xl font-semibold text-[#1d1d1f]'>{zahl(f.laengeM as number)} m</p>
@@ -95,9 +147,38 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                   <p className='text-xs text-amber-800'>{f.fehlt}</p>
                 </>
               )}
-            </Link>
+            </button>
           ))}
         </div>
+        {c.art !== 'bruecke' && (
+          <div className='mt-3 flex flex-wrap items-center gap-2' data-testid='cockpit-fassade-neu'>
+            {fehlendeSeiten.map((n) => <button key={n} type='button' disabled={laeuft} onClick={() => void anlegen(n)} className='h-11 rounded-xl border border-black/15 bg-white px-4 text-sm font-medium hover:bg-black/[0.03] disabled:opacity-50'>+ {n}</button>)}
+            <button type='button' disabled={laeuft} onClick={() => void anlegen('')} className='h-11 rounded-xl border border-black/15 bg-white px-4 text-sm font-medium hover:bg-black/[0.03] disabled:opacity-50'>+ Weitere Fassade</button>
+          </div>
+        )}
+        {meldung && offen === null && <p role='alert' className='mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
+        {offen !== null && c.fassaden[offen] && (
+          <form className='mt-3 rounded-2xl border bg-white p-5' style={{ borderColor: AKZENT }} onSubmit={(e) => { e.preventDefault(); uebernehmen() }} data-testid='cockpit-fassade-bearbeiten'>
+            <h3 className='text-base font-semibold text-[#1d1d1f]'>{offen === 0 ? 'Hauptfassade (Vorderseite)' : c.fassaden[offen].name || 'Fassade'} erfassen</h3>
+            <div className='mt-3 grid gap-3 sm:grid-cols-3'>
+              {offen > 0 && <label className='text-sm font-medium text-[#424245] sm:col-span-3'>Bezeichnung<input className={feld} value={eingabe.bezeichnung} onChange={(e) => setEingabe({ ...eingabe, bezeichnung: e.target.value })} placeholder='z. B. Rückseite, Anbau, Giebel Ost' data-testid='cockpit-eingabe-bezeichnung' /></label>}
+              <label className='text-sm font-medium text-[#424245]'>Länge (m)<input className={feld} inputMode='decimal' value={eingabe.laenge} onChange={(e) => setEingabe({ ...eingabe, laenge: e.target.value })} placeholder='z. B. 18,40' data-testid='cockpit-eingabe-laenge' /></label>
+              <label className='text-sm font-medium text-[#424245]'>Höhe (m)<input className={feld} inputMode='decimal' value={eingabe.hoehe} onChange={(e) => setEingabe({ ...eingabe, hoehe: e.target.value })} placeholder='z. B. 6,50' data-testid='cockpit-eingabe-hoehe' /></label>
+              <div className='flex items-end gap-2'>
+                <button type='submit' disabled={laeuft} className='h-12 flex-1 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-eingabe-speichern'>{laeuft ? 'Speichert …' : 'Speichern'}</button>
+                <button type='button' disabled={laeuft} onClick={() => { setOffen(null); setMeldung(''); setEntfernenFrage(false) }} className='h-12 rounded-xl border border-black/15 px-4 text-sm font-medium'>Abbrechen</button>
+              </div>
+            </div>
+            {meldung && <p role='alert' className='mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
+            {offen > 0 && (
+              <div className='mt-4 border-t border-black/5 pt-3 text-sm'>
+                {entfernenFrage
+                  ? <span className='flex flex-wrap items-center gap-2 text-red-800'>Diese Fassade mit ihren Maßen und Balkonen entfernen?<button type='button' disabled={laeuft} onClick={entfernen} className='h-10 rounded-xl bg-red-600 px-4 font-semibold text-white disabled:opacity-50' data-testid='cockpit-eingabe-entfernen-ja'>Ja, entfernen</button><button type='button' onClick={() => setEntfernenFrage(false)} className='h-10 rounded-xl border border-black/15 px-4'>Nein</button></span>
+                  : <button type='button' onClick={() => setEntfernenFrage(true)} className='text-red-700 hover:underline' data-testid='cockpit-eingabe-entfernen'>Fassade entfernen</button>}
+              </div>
+            )}
+          </form>
+        )}
       </section>
 
       <section aria-label='Schritte'>
