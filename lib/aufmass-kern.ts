@@ -65,6 +65,8 @@ export interface AmZeile {
   abbauEreignisId?: string | null
   /** gesetzt = Teilabbau-Zeile: nimmt ihre Menge aus dieser Maßzeile heraus */
   teilabbauVon?: string | null
+  /** Woher die Zeile stammt, wenn sie übernommen wurde (z. B. „vorort-2“ = dritter Abschnitt des Aufmaßes vor Ort); von Hand erfasst: leer */
+  herkunft?: string
 }
 
 export interface Aufmass { bereiche: AmBereich[]; ereignisse: AmEreignis[]; positionen: AmPosition[]; zeilen: AmZeile[] }
@@ -358,6 +360,7 @@ export function normalisiereStand(roh: unknown): AufmassStand {
     aufbauEreignisId: eIds.has(idVon(z.aufbauEreignisId)) ? idVon(z.aufbauEreignisId) : null,
     abbauEreignisId: eIds.has(idVon(z.abbauEreignisId)) ? idVon(z.abbauEreignisId) : null,
     teilabbauVon: idVon(z.teilabbauVon) || null,
+    ...(idVon(z.herkunft) ? { herkunft: idVon(z.herkunft) } : {}),
   }))).filter((z) => leistungIds.has(z.positionId) && bIds.has(z.bereichId))
   const mutterIds = new Set(zeilenRoh.filter((z) => !z.teilabbauVon).map((z) => z.id))
   const zeilen = zeilenRoh.filter((z) => !z.teilabbauVon || mutterIds.has(z.teilabbauVon))
