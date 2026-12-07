@@ -131,7 +131,7 @@ export const BAUTEIL_ARTEN: [string, string][] = [
 function Gruppe({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className='flex max-w-full shrink-0 flex-col border-r px-2' style={{ borderColor: 'var(--os-linie)' }}>
-      <div className='flex flex-1 flex-wrap items-start gap-0.5 pt-2'>{children}</div>
+      <div className='flex flex-1 flex-wrap items-start gap-1 pt-2'>{children}</div>
       <div className='pb-1 pt-1 text-center text-[11px] uppercase tracking-wider' style={{ color: 'var(--os-text-leise)' }}>{name}</div>
     </div>
   )
@@ -140,9 +140,10 @@ function Gruppe({ name, children }: { name: string; children: ReactNode }) {
 function Knopf({ icon: Icon, label, onClick, aktiv, aus, titel, glyph }: { icon?: LucideIcon; glyph?: string; label: string; onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; aktiv?: boolean; aus?: boolean; titel?: string }) {
   return (
     <button type='button' onClick={onClick} disabled={aus} title={titel ?? label}
-      className={`flex w-[72px] flex-col items-center gap-1 rounded px-0.5 py-1.5 text-center text-[12px] leading-tight transition-colors disabled:pointer-events-none disabled:opacity-40 ${aktiv ? 'font-semibold' : 'hover:bg-black/[0.05]'}`}
+      className={`flex min-w-[72px] max-w-[124px] shrink-0 flex-col items-center gap-1 break-words rounded px-1.5 py-1.5 text-center text-[12px] leading-tight [&>span]:max-w-full transition-colors disabled:pointer-events-none disabled:opacity-40 ${aktiv ? 'font-semibold' : 'hover:bg-black/[0.05]'}`}
       style={aktiv ? { background: 'var(--cad-akz)', outline: '1px solid var(--os-akzent)' } : undefined}>
       <span className='flex h-7 items-center justify-center text-[22px] leading-none'>{Icon ? <Icon className='h-[22px] w-[22px]' strokeWidth={1.7} /> : glyph}</span>
+      {/* Beschriftung bricht an Leerzeichen um; ein langes Wort macht den Knopf breiter, statt in den Nachbarn zu ragen */}
       <span>{label}</span>
     </button>
   )

@@ -359,6 +359,8 @@ body {
 .cad-dunkel button:not([class*="text-"]) { color: var(--cd-text); }
 .cad-dunkel [style*="background:#fff;"], .cad-dunkel [style$="background:#fff"], .cad-dunkel [style*="background: #fff;"] { background-color: var(--cd-panel) !important; }
 .cad-dunkel .bg-white\/50 { background-color: transparent !important; }
+/* halbweiße Karten (Tür, Balkon) wären im dunklen CAD hellgrau mit heller Schrift: als dunkle Karte zeigen */
+.cad-dunkel .bg-white\/70 { background-color: var(--cd-panel2) !important; }
 .cad-dunkel [style*="#f6f7f9"] { background-color: var(--cd-panel2) !important; }
 .cad-dunkel [style*="#fff3ea"] { background-color: #3a2a1c !important; }
 .cad-dunkel button:not([class*="bg-"]):not([style*="background"]) { background-color: transparent; }
