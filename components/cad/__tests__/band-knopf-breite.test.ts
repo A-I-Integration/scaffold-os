@@ -25,3 +25,17 @@ describe('Dunkles CAD: Tür- und Balkon-Karten sind lesbar', () => {
     }
   })
 })
+
+describe('Menüband: Höhe und Pfeile', () => {
+  const band = lies('components/cad/CadBand.tsx')
+  it('die Bauteilarten stehen in zwei Zeilen nebeneinander statt in vier Zeilen (das machte das Band im Reiter Ansicht hoch)', () => {
+    const gruppe = band.slice(band.indexOf("data-testid='band-bauteilarten'") - 120, band.indexOf("data-testid='band-bauteilarten'"))
+    expect(gruppe).toContain('grid-rows-2')
+    expect(gruppe).toContain('grid-flow-col')
+    expect(gruppe).not.toContain('grid-cols-4')
+  })
+  it('die Roll-Pfeile bekommen eigenen Platz und verdecken keinen Knopf', () => {
+    expect(band).toContain('paddingLeft: roll.links ? PFEIL_BREITE : 0')
+    expect(band).toContain('paddingRight: roll.rechts ? PFEIL_BREITE : 0')
+  })
+})
