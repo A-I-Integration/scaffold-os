@@ -42,6 +42,7 @@ import { gelaendeOptionenAusPlan } from '@/lib/cad/gelaende-optionen-aus-plan'
 import { umrissBox } from '@/lib/calculations/cad-umriss'
 import { leseDxfUmriss, mitHoehen, DXF_FORM_NAME, type DxfUmrissErgebnis } from '@/lib/cad/dxf-umriss'
 import { dachAusPlan, DACH_NAME, type DachForm } from '@/lib/cad/dach-aus-plan'
+import { SEITE_NAME } from '@/lib/cad/dxf-oeffnungen'
 import type { IfcZusatz } from '@/lib/cad/ifc-einleser'
 
 interface Props {
@@ -641,6 +642,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     let text: string
     let dachText = ''
     let zahlText = ''
+    let oeffText = ''
     if (e.teile && e.teile.length >= 2) {
       // Mehrere Teile: derselbe Weg wie bei OBJ/STL/PLY. Teile ohne Höhe bekommen vorläufig den bisherigen Formularwert (Hinweis bleibt).
       const teile = mitHoehen(e.teile, eingaben, building.heightM)
@@ -668,7 +670,22 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
         if (ta.geschosse !== undefined) patch.floors = ta.geschosse
         if (ta.fenster !== undefined) patch.windowCount = ta.fenster
         if (ta.tueren !== undefined) patch.doorCount = ta.tueren
-        zahlText = [ta.geschosse !== undefined ? `${ta.geschosse} Geschosse` : '', ta.fenster !== undefined ? `${ta.fenster} Fenster` : '', ta.tueren !== undefined ? `${ta.tueren} ${ta.tueren === 1 ? 'Tür' : 'Türen'}` : ''].filter(Boolean).join(', ')
+        // Fenster und Türen mit ihrer Lage aus den Ansichten: ersetzen die gleichmäßige Verteilung
+        const oe = e.oeffnungen
+        patch.fensterFest = undefined   // Fenster eines früher eingelesenen Gebäudes gelten nicht für das neue
+        if (oe && oe.liste.length > 0) {
+          const fenster = oe.liste.filter((o) => o.art === 'fenster'), tueren = oe.liste.filter((o) => o.art === 'tuer')
+          const reihen = Math.max(1, ...fenster.map((o) => o.geschoss + 1))
+          if (patch.floors === undefined && reihen > (building.floors || 0)) patch.floors = reihen
+          const geschosse = Math.max(1, patch.floors ?? building.floors ?? 1)
+          patch.fensterFest = fenster.map((o, i) => ({ id: `dxf-${i}`, side: o.seite, offsetAlongM: o.mitteM, bottomY: o.untenM, widthM: o.breiteM, heightM: o.hoeheM, floorIndex: Math.min(o.geschoss, geschosse - 1) }))
+          patch.windowCount = fenster.length
+          patch.tueren = tueren.length > 0 ? tueren.map((o, i) => ({ id: `dxf-${i}`, side: o.seite, offsetAlongM: o.mitteM, widthM: o.breiteM, heightM: o.hoeheM })) : undefined
+          patch.doorCount = tueren.length
+          const jeSeite = oe.seiten.map((sd) => { const f = fenster.filter((o) => o.seite === sd).length, t = tueren.filter((o) => o.seite === sd).length; return `${SEITE_NAME[sd]} ${f} Fenster${t ? `, ${t} ${t === 1 ? 'Tür' : 'Türen'}` : ''}` })
+          oeffText = ` Fenster und Türen mit ihrer Lage aus den Ansichten: ${jeSeite.join('; ')} – bitte prüfen. ${oe.hinweise.join(' ')}`
+        }
+        zahlText = [ta.geschosse !== undefined ? `${ta.geschosse} Geschosse` : '', !oeffText && ta.fenster !== undefined ? `${ta.fenster} Fenster` : '', !oeffText && ta.tueren !== undefined ? `${ta.tueren} ${ta.tueren === 1 ? 'Tür' : 'Türen'}` : ''].filter(Boolean).join(', ')
         dachText = patch.roofForm && patch.roofForm !== 'flachdach' ? ` Dach: ${DACH_NAME[patch.roofForm] ?? patch.roofForm}, First ${String(patch.heightM).replace('.', ',')} m – bitte prüfen.` : patch.roofForm === 'flachdach' ? ' Dach: Flachdach.' : ''
       }
       if (!(t.hoeheM > 0)) offen.push(t.hinweis ?? 'Höhe ergänzen')
@@ -684,7 +701,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     }
     onChange(neu)
     setDxfImport(null)
-    setAnalyseHinweis(`${text}${offen.length ? ' Höhe ergänzen: ' + offen.join('; ') + '.' : ''} ${zahlText ? `Aus dem Plantext übernommen: ${zahlText} – bitte prüfen.` : `${dachText ? 'Geschosse und Fenster' : 'Dachform, Geschosse und Fenster'} bitte selbst eintragen.`} ${e.hinweise.join(' ')}`.trim())
+    setAnalyseHinweis(`${text}${offen.length ? ' Höhe ergänzen: ' + offen.join('; ') + '.' : ''} ${zahlText ? `Aus dem Plantext übernommen: ${zahlText} – bitte prüfen.` : oeffText ? '' : `${dachText ? 'Geschosse und Fenster' : 'Dachform, Geschosse und Fenster'} bitte selbst eintragen.`}${oeffText} ${e.hinweise.join(' ')}`.trim())
   }
 
   const update = (key: keyof BuildingParams, value: any) => {
