@@ -80,7 +80,7 @@ import { SPEICHER_TEXT } from '@/lib/cad/speicherstatus'
 import CadKopfzeile from '@/components/cad/CadKopfzeile'
 import { speicherStatus } from '@/lib/cad/speicherstatus'
 import BereichePanel, { BEREICHS_START, eingabeZuAenderung, type BereichsEingabe } from '@/components/cad/BereichePanel'
-import { ansichtDateiname } from '@/lib/cad/ansicht-bild'
+import { ansichtDateiname, blobAlsDatenUrl, type BildAufnahme } from '@/lib/cad/ansicht-bild'
 import { vergissModell } from '@/lib/cad/modell-speicher'
 import { erzeugeProjektdatei, liesProjektdatei, type Projektdatei } from '@/lib/cad/projektdatei'
 import { ladeVersionen, speichereVersionen, fuegeVersionHinzu, loescheVersion, benenneVersion, type Version } from '@/lib/cad/versionen'
@@ -1318,17 +1318,24 @@ export default function CADPage() {
     return waehleBereich(modelWithManual, { seite: bereichEin.seite, kante: kanteWirksam, vonM: n(bereichEin.vonM), bisM: n(bereichEin.bisM), vonLage: n(bereichEin.vonLage), bisLage: n(bereichEin.bisLage) })
   }, [bereicheOffen, modelWithManual, bereichEin, kanteWirksam])
   const abbauMarkiert = useMemo(() => (abbauAktiv && abbauErgebnis ? new Set(abbauErgebnis.bauteilIds) : bereichVorschau && bereichEin.werkzeug === 'entfernen' ? new Set(bereichVorschau.bauteilIds) : undefined), [abbauAktiv, abbauErgebnis, bereichVorschau, bereichEin.werkzeug])
+  // Aufnahme der 3D-Ansicht in hoher Auflösung (von der 3D-Ansicht bereitgestellt); ohne sie bleibt das Bild in Anzeige-Auflösung
+  const bildAufnahmeRef = useRef<BildAufnahme | null>(null)
+  const setzeBildAufnahme = useCallback((a: BildAufnahme | null) => { bildAufnahmeRef.current = a }, [])
   const speichereBild = useCallback(() => {
     const c = canvasRef.current
     if (!c) { window.alert('Die 3D-Ansicht ist noch nicht bereit. Bitte zuerst auf „3D“ stellen.'); return }
-    c.toBlob((blob) => {
+    const speichere = (blob: Blob | null) => {
       if (!blob) { window.alert('Das Bild konnte nicht erzeugt werden.'); return }
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
       a.download = ansichtDateiname(farbModus, new Date())
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.href), 10000)
-    }, 'image/png')
+    }
+    // hohe Auflösung ohne Arbeitsraster; fällt auf die Anzeige-Auflösung zurück, wenn die Aufnahme nicht gelingt
+    const aufnahme = bildAufnahmeRef.current
+    if (aufnahme) void aufnahme('image/png').then((blob) => { if (blob) speichere(blob); else c.toBlob(speichere, 'image/png') })
+    else c.toBlob(speichere, 'image/png')
   }, [farbModus])
   const bereichEntfernen = useCallback(() => {
     if (!bereichVorschau || bereichVorschau.bauteilIds.length === 0) return
@@ -1578,7 +1585,11 @@ export default function CADPage() {
     try {
       const { erzeugePraesentationsbogen } = await import('@/lib/export/praesentationsbogen-pdf')
       let bild: string | undefined
-      try { bild = canvasRef.current ? canvasRef.current.toDataURL('image/jpeg', 0.92) : undefined } catch { bild = undefined }
+      try {
+        const hoch = bildAufnahmeRef.current ? await bildAufnahmeRef.current('image/jpeg', 0.92) : null
+        bild = hoch ? await blobAlsDatenUrl(hoch) : undefined
+        if (!bild) bild = canvasRef.current ? canvasRef.current.toDataURL('image/jpeg', 0.92) : undefined
+      } catch { bild = undefined }
       const daten = erzeugePraesentationsbogen(modelWithManual ?? model, { projektName: aufmassProjektName || 'Gerüstprojekt', firma: firmenName, datum: new Date().toLocaleDateString('de-DE') }, bild)
       const a = document.createElement('a')
       a.href = URL.createObjectURL(new Blob([daten as BlobPart], { type: 'application/pdf' }))
@@ -1748,7 +1759,7 @@ export default function CADPage() {
       // Bilder-Reiter der Kunden-Seite, nutzbar fürs Angebot.
       if (canvasRef.current) {
         try {
-          const blob: Blob | null = await new Promise((resolve) => canvasRef.current!.toBlob(resolve, 'image/png'))
+          const blob: Blob | null = (bildAufnahmeRef.current ? await bildAufnahmeRef.current('image/png') : null) ?? await new Promise((resolve) => canvasRef.current!.toBlob(resolve, 'image/png'))
           if (blob) {
             const datei = new File([blob], `CAD-Ansicht-${new Date().toISOString().split('T')[0]}.png`, { type: 'image/png' })
             const hochgeladen = await uploadVertragsdokument(datei, json.id, 'bilder')
@@ -2138,7 +2149,7 @@ export default function CADPage() {
               <AbbauEinplanenDialog tage={abbauErgebnis.tage} personen={abbauErgebnis.personen} titel={`Teilabbau: ${abbauErgebnis.anzahlTeile} Bauteile, ${abbauErgebnis.stunden} h`} onClose={() => setAbbauEinplanen(false)} />
             )}
             {viewMode === '3d' && modelWithManual && (<>
-              <Scaffold3D farbModus={farbModus} model={anzeigeModell ?? modelWithManual} features={features} showBuilding={showBuilding && zebSichtbar('std-gebaeude')} showScaffold={showScaffold && zebSichtbar('std-geruest')} showDimensions={showDimensions} selectedComponent={selectedComponent} onSelectComponent={klickImModell} onKontextmenue={(id, x, y) => { if (abbauAktiv || placementType || measureMode) return; setSelectedComponent(id); setKontext({ id, x, y }) }} mehrfachAuswahl={mehrfachMenge} gesperrteIds={gesperrteMenge} huellenZuerst={huellenZuerst} rahmenModus={rahmenModus} onRahmen={handleRahmen} abbauMarkiert={abbauMarkiert} echtesGebaeude={echtesGebaeude} visibleTypes={visibleTypes3D} viewMode={viewAngle} onCanvasReady={(c) => { canvasRef.current = c }} notes={sichtbareNotizen} onAddNote={handleAddNote} hiddenSides={hiddenSides} hiddenLevels={hiddenLevelsAufbau} measureMode={measureMode} onMeasurePoint={handleMeasurePoint} customDimensions={sichtbareMasse} messErgebnisse={sichtbareMessungen} dunklerHintergrund={dunkel3d} pendingMeasurePoint={pendingMeasurePoint?.point ?? null} placementType={placementType} onPlacementClick={handlePlacementClick} showEnvironment={showEnvironment} hoheQualitaet={hoheQualitaet} onRemoveComponent={handleRemoveComponent} onTreppeVerschieben={versetzeAutoTreppe} onReplaceComponent={handleReplaceComponent} systemId={systemId} artikelWahl={artikelWahl} onArtikelWahl={waehleArtikel} onArtikelWahlGleiche={waehleArtikelGleiche} removedCount={removedCount} platzierungIdVon={platzierungIdVonBauteil} onBauteilZiehen={handleBauteilZiehen} griff={!abbauAktiv ? { modus: griffModus, einrasten, anschlussMarker: anschlussEinrasten, onAendern: handleBauteilLage } : undefined} onSeiteUmschalten={(side) => { setAutoGenerate(true); setBuilding((() => { const cur = building.sides ?? ['front']; const has = cur.includes(side); const ns = has ? cur.filter((x) => x !== side) : [...cur, side]; if (ns.length === 0) ns.push('front'); return { ...building, sides: ns } })()) }} />
+              <Scaffold3D onBildAufnahmeBereit={setzeBildAufnahme} farbModus={farbModus} model={anzeigeModell ?? modelWithManual} features={features} showBuilding={showBuilding && zebSichtbar('std-gebaeude')} showScaffold={showScaffold && zebSichtbar('std-geruest')} showDimensions={showDimensions} selectedComponent={selectedComponent} onSelectComponent={klickImModell} onKontextmenue={(id, x, y) => { if (abbauAktiv || placementType || measureMode) return; setSelectedComponent(id); setKontext({ id, x, y }) }} mehrfachAuswahl={mehrfachMenge} gesperrteIds={gesperrteMenge} huellenZuerst={huellenZuerst} rahmenModus={rahmenModus} onRahmen={handleRahmen} abbauMarkiert={abbauMarkiert} echtesGebaeude={echtesGebaeude} visibleTypes={visibleTypes3D} viewMode={viewAngle} onCanvasReady={(c) => { canvasRef.current = c }} notes={sichtbareNotizen} onAddNote={handleAddNote} hiddenSides={hiddenSides} hiddenLevels={hiddenLevelsAufbau} measureMode={measureMode} onMeasurePoint={handleMeasurePoint} customDimensions={sichtbareMasse} messErgebnisse={sichtbareMessungen} dunklerHintergrund={dunkel3d} pendingMeasurePoint={pendingMeasurePoint?.point ?? null} placementType={placementType} onPlacementClick={handlePlacementClick} showEnvironment={showEnvironment} hoheQualitaet={hoheQualitaet} onRemoveComponent={handleRemoveComponent} onTreppeVerschieben={versetzeAutoTreppe} onReplaceComponent={handleReplaceComponent} systemId={systemId} artikelWahl={artikelWahl} onArtikelWahl={waehleArtikel} onArtikelWahlGleiche={waehleArtikelGleiche} removedCount={removedCount} platzierungIdVon={platzierungIdVonBauteil} onBauteilZiehen={handleBauteilZiehen} griff={!abbauAktiv ? { modus: griffModus, einrasten, anschlussMarker: anschlussEinrasten, onAendern: handleBauteilLage } : undefined} onSeiteUmschalten={(side) => { setAutoGenerate(true); setBuilding((() => { const cur = building.sides ?? ['front']; const has = cur.includes(side); const ns = has ? cur.filter((x) => x !== side) : [...cur, side]; if (ns.length === 0) ns.push('front'); return { ...building, sides: ns } })()) }} />
               <AufbauLeiste schritte={aufbauSchritte} aktiv={aufbauNr} pdfLaeuft={aufbauPdfLaeuft} onStart={() => setAufbauNr(0)} onWeiter={() => setAufbauNr((n) => Math.min((n ?? 0) + 1, aufbauSchritte.length - 1))} onZurueck={() => setAufbauNr((n) => Math.max((n ?? 0) - 1, 0))} onEnde={() => setAufbauNr(null)} onPdf={() => { void handleAufbauPdf() }} />
             </>
             )}
