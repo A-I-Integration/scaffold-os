@@ -1,6 +1,7 @@
 'use client'
 // Kopfzeile des CAD-Arbeitsplatzes (ca. 48 px): Produkt, Projekt, System, Speicherstatus, Version – rechts die Hauptaktionen.
 // Keine eigene Datenhaltung: alles kommt aus der CAD-Seite.
+import { festPunkt, shellZoom } from '@/lib/cad/fest-position'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Undo2, Redo2, History, Save, Share2, Download, UserCircle, Boxes } from 'lucide-react'
 import { STATUS_TEXT, type ProjektStatus } from '@/lib/cad/projekt-stammdaten'
@@ -47,7 +48,7 @@ function MenuKnopf({ icon: Icon, label, titel, eintraege, kurz }: { icon: typeof
   }, [pos])
   return (
     <div ref={wurzel} className='relative'>
-      <Aktion icon={Icon} label={label} titel={titel} kurz={kurz} onClick={() => setPos((p) => p ? null : (() => { const r = wurzel.current!.getBoundingClientRect(); return { x: Math.max(8, Math.min(r.left, window.innerWidth - 208)), y: r.bottom + 2 } })())} />
+      <Aktion icon={Icon} label={label} titel={titel} kurz={kurz} onClick={() => setPos((p) => p ? null : (() => { const r = wurzel.current!.getBoundingClientRect(); const f = festPunkt(r.left, r.bottom + 2, shellZoom(), { breite: window.innerWidth, hoehe: window.innerHeight }, { breite: 200, hoehe: 0 }); return { x: f.left, y: f.top } })())} />
       {pos && (
         <div role='menu' aria-label={label} className='cad-kopf-menue fixed z-50 min-w-[200px] max-h-[70vh] overflow-y-auto rounded-md border py-1 text-[13px] shadow-lg' style={{ left: pos.x, top: pos.y }}>
           {eintraege.map((x) => (

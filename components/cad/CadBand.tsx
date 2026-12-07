@@ -11,6 +11,7 @@ import {
   FilePlus, FolderOpen, LayoutGrid as LayoutGridIcon, PenTool, BrickWall, Layers3, House, Wand2, Footprints, MoveVertical, ClipboardCheck, BarChart3, ClipboardList, HelpCircle, Scan, Table2, ShieldCheck, Moon, CornerRightDown, Grid3x3, Shield, DoorOpen, PanelTop, Mountain, CheckSquare, XCircle, type LucideIcon,
 } from 'lucide-react'
 import type { Messart } from '@/lib/cad/messen'
+import { festPunkt, shellZoom } from '@/lib/cad/fest-position'
 import { ANSICHTS_EINTRAEGE, type AnsichtsId } from './AnsichtsReiter'
 import type { DockReiter } from './CadDock'
 import { CATALOG_ITEMS } from './ComponentCatalog'
@@ -165,7 +166,7 @@ function ListenKnopf({ icon, label, aus, aktiv, titel, eintraege }: { icon: Luci
   return (
     <div ref={wurzel} className='relative'>
       <Knopf icon={icon} label={`${label} ▾`} aus={aus} aktiv={aktiv} titel={titel}
-        onClick={(e) => { if (pos) { setPos(null); return } const r = e.currentTarget.getBoundingClientRect(); setPos({ x: r.left, y: r.bottom }) }} />
+        onClick={(e) => { if (pos) { setPos(null); return } const r = e.currentTarget.getBoundingClientRect(); const f = festPunkt(r.left, r.bottom, shellZoom(), { breite: window.innerWidth, hoehe: window.innerHeight }, { breite: 190, hoehe: 0 }, 0); setPos({ x: f.left, y: f.top }) }} />
       {pos && (
         <div role='menu' className='fixed z-50 min-w-[190px] max-h-[60vh] overflow-y-auto rounded-md border bg-white py-1 text-[13px] text-[#1d1d1f] shadow-lg' style={{ left: pos.x, top: pos.y, borderColor: 'var(--os-linie)' }}>
           {eintraege.map((x) => (
