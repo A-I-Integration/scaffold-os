@@ -5,6 +5,7 @@
 // hier direkt erfassen; gespeichert wird im Format von Schritt 2 (lib/aufmass-fassaden.ts), alles andere bleibt in den Schritten.
 import { use, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { ArrowRight, Check, CircleDashed } from 'lucide-react'
 import { cockpitAus } from '@/lib/aufmass-cockpit'
 import { setzeFassade, neueFassade, entferneFassade, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
@@ -13,6 +14,7 @@ import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oef
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
 import { leseDxfUmriss, type DxfLeseErgebnis } from '@/lib/cad/dxf-umriss'
 import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } from '@/lib/aufmass-planerkennung'
+import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 
 const zahl = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const AKZENT = '#e8590c'
@@ -38,6 +40,12 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [plan, setPlan] = useState<{ name: string; ergebnis: DxfLeseErgebnis } | null>(null)
   const [planFrage, setPlanFrage] = useState(false)
   const [planMeldung, setPlanMeldung] = useState('')
+  // 3D-Ansicht im CAD: nur für Rollen, die das CAD öffnen dürfen
+  const router = useRouter()
+  const [rolle, setRolle] = useState('')
+  const [cadMeldung, setCadMeldung] = useState('')
+  useEffect(() => { fetch('/api/me', { cache: 'no-store' }).then((r) => r.json()).then((j) => setRolle(typeof j?.role === 'string' ? j.role : '')).catch(() => {}) }, [])
+  const darfCad = rolle === 'admin' || rolle === 'disponent' || rolle === 'bauleiter'
 
   useEffect(() => {
     fetch(`/api/projects?id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
@@ -137,6 +145,16 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     }
   }
 
+  function imCadOeffnen() {
+    const d = projekt?.data ?? {}
+    const r = aufmassZuCad({ step2: d.step2 as Record<string, unknown> | undefined, step3: d.step3 as Record<string, unknown> | undefined, kiResult: (d.kiResult as object | undefined) ?? null })
+    if (!r.ok || !r.building) { setCadMeldung(`Für die 3D-Ansicht fehlen noch: ${r.fehlend.join(', ')}. Tipp: linke oder rechte Seite mit Maß erfassen, dann ist die Gebäudebreite bekannt.`); return }
+    try {
+      sessionStorage.setItem(CAD_UEBERNAHME_KEY, JSON.stringify({ building: r.building, systemId: r.systemId, hinweise: r.hinweise, projektName: cockpit?.projekt, baustelle: cockpit?.adresse }))
+    } catch { setCadMeldung('Die Daten konnten nicht für das CAD zwischengespeichert werden (Browser-Speicher gesperrt).'); return }
+    router.push('/cad?aus=aufmass')
+  }
+
   if (fehler) return <main className='mx-auto max-w-5xl p-6'><p role='alert' className='rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800'>{fehler}</p></main>
   if (!cockpit) return <main className='mx-auto max-w-5xl p-6 text-sm text-[#86868b]'>Aufmaß wird geladen …</main>
 
@@ -192,8 +210,12 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       <section aria-label={teile}>
         <div className='mb-2 flex items-center justify-between'>
           <h2 className='text-base font-semibold text-[#1d1d1f]'>{teile}</h2>
-          <Link href={schrittLink(2)} className='text-sm font-semibold hover:underline' style={{ color: AKZENT }}>{c.art === 'bruecke' ? 'Maße bearbeiten' : 'Alle Angaben in Schritt 2'}</Link>
+          <span className='flex items-center gap-4'>
+            {darfCad && c.art !== 'bruecke' && <button type='button' onClick={imCadOeffnen} className='text-sm font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-cad'>In 3D ansehen (CAD)</button>}
+            <Link href={schrittLink(2)} className='text-sm font-semibold hover:underline' style={{ color: AKZENT }}>{c.art === 'bruecke' ? 'Maße bearbeiten' : 'Alle Angaben in Schritt 2'}</Link>
+          </span>
         </div>
+        {cadMeldung && <p role='alert' className='mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-cad-meldung'>{cadMeldung}</p>}
         <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
           {c.fassaden.map((f, i) => (
             <button key={i} type='button' onClick={() => (c.art === 'bruecke' ? undefined : oeffne(i))} aria-pressed={offen === i} className={`${kachel} block text-left hover:border-black/25`} style={offen === i ? { borderColor: AKZENT, boxShadow: `0 0 0 1px ${AKZENT}` } : undefined} data-testid='cockpit-fassade'>
