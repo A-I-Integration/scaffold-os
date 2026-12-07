@@ -152,6 +152,9 @@ function Knopf({ icon: Icon, label, onClick, aktiv, aus, titel, glyph }: { icon?
   )
 }
 
+/** Breite der Roll-Pfeile am Bandrand (w-8) */
+const PFEIL_BREITE = 32
+
 /** Ohne gespeicherte Wahl startet das Band auf niedrigen Bildschirmen eingeklappt, damit die 3D-Ansicht Platz behält. */
 export const bandStartZu = (fensterHoehe: number): boolean => fensterHoehe < 1000
 
@@ -236,7 +239,9 @@ export default function CadBand(p: CadBandProps) {
         <button type='button' onClick={() => rolle(1)} aria-label='Band nach rechts rollen' title='Weitere Werkzeuge rechts' data-testid='band-rollen-rechts'
           className='absolute bottom-0 right-0 top-0 z-10 flex w-8 flex-col items-center justify-center gap-1 border-l text-[20px] font-bold' style={{ background: 'var(--cad-f1)', borderColor: 'var(--os-akzent)', color: 'var(--os-akzent)' }}>›<span className='text-[10px] font-semibold leading-none'>mehr</span></button>
       )}
-      <div ref={rollRef} className={`${zu ? 'hidden' : 'flex'} min-h-[104px] flex-nowrap cad-scroll overflow-x-auto overflow-y-hidden`}>
+      <div ref={rollRef} className={`${zu ? 'hidden' : 'flex'} min-h-[104px] flex-nowrap cad-scroll overflow-x-auto overflow-y-hidden`}
+        // Platz für die Pfeile, damit sie keinen Knopf verdecken
+        style={{ paddingLeft: roll.links ? PFEIL_BREITE : 0, paddingRight: roll.rechts ? PFEIL_BREITE : 0 }}>
         {reiter === 'datei' && (
           <>
             <Gruppe name='Projekt'>
@@ -444,7 +449,7 @@ export default function CadBand(p: CadBandProps) {
               <Knopf icon={Eye} label='Alles ausblenden' aus={aus} onClick={p.onAlleAus} />
             </Gruppe>
             <Gruppe name='Bauteilarten'>
-              <div className='grid max-w-[640px] grid-cols-4 gap-1 pt-0.5'>
+              <div className='grid grid-flow-col grid-rows-2 auto-cols-max gap-1 pt-0.5' data-testid='band-bauteilarten'>
                 {BAUTEIL_ARTEN.map(([t, name]) => (
                   <button key={t} type='button' disabled={aus} onClick={() => p.onToggleType(t)} aria-pressed={p.visibleTypes[t] !== false}
                     className={`rounded border px-2 py-1 text-[12.5px] disabled:opacity-40 ${p.visibleTypes[t] !== false ? 'font-medium' : 'line-through opacity-60'}`}
