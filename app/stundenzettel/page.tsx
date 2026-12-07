@@ -159,7 +159,7 @@ export default function StundenzettelPage() {
               <p className="text-sm text-[#e8590c]" data-testid="lohnkosten-spesen-ohne-zuordnung">⚠️ Spesen ohne Baustelle (an dem Tag gibt es keine Buchung mit Stunden): {kosten.spesenOhneZuordnung!.map((o) => `${o.name} ${de(o.work_date)} ${nm(o.betrag)} €`).join(', ')}.</p>
             )}
             {kosten.ohneLohn.stunden > 0 && (
-              <p className="text-sm text-[#e8590c]" data-testid="lohnkosten-ohne-lohn">⚠️ {nm(kosten.ohneLohn.stunden)} Stunden sind nicht bewertet, weil kein Stundenlohn hinterlegt ist: {kosten.ohneLohn.mitarbeiter.map((m) => `${m.name} (${nm(m.stunden)} h)`).join(', ')}. Bitte unter Personal → Mitarbeiter & Zugänge den Stundenlohn eintragen.</p>
+              <p className="text-sm text-[#e8590c]" data-testid="lohnkosten-ohne-lohn">⚠️ {nm(kosten.ohneLohn.stunden)} Stunden sind nicht bewertet, weil kein Stundenlohn hinterlegt ist: {kosten.ohneLohn.mitarbeiter.map((m) => `${m.name} (${nm(m.stunden)} h)`).join(', ')}. Bitte unter Personal & Fuhrpark → Mitarbeiter den Stundenlohn eintragen.</p>
             )}
           </section>
         )}
