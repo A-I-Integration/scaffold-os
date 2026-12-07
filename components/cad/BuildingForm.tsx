@@ -41,6 +41,7 @@ import { grenzHinweis } from '@/lib/cad/grundgrenze-aus-plan'
 import { gelaendeOptionenAusPlan } from '@/lib/cad/gelaende-optionen-aus-plan'
 import { umrissBox } from '@/lib/calculations/cad-umriss'
 import { leseDxfUmriss, mitHoehen, DXF_FORM_NAME, type DxfUmrissErgebnis } from '@/lib/cad/dxf-umriss'
+import { dachAusPlan, DACH_NAME, type DachForm } from '@/lib/cad/dach-aus-plan'
 import type { IfcZusatz } from '@/lib/cad/ifc-einleser'
 
 interface Props {
@@ -638,6 +639,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     const offen: string[] = []
     let neu: BuildingParams
     let text: string
+    let dachText = ''
     if (e.teile && e.teile.length >= 2) {
       // Mehrere Teile: derselbe Weg wie bei OBJ/STL/PLY. Teile ohne Höhe bekommen vorläufig den bisherigen Formularwert (Hinweis bleibt).
       const teile = mitHoehen(e.teile, eingaben, building.heightM)
@@ -654,16 +656,17 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
       const t = mitHoehen(e.teile, eingaben)[0]
       const vonPerson = eingaben[0] !== undefined && eingaben[0] !== e.teile[0].hoeheM   // gleich dem Wert aus dem Plan = nicht von Hand geändert
       const patch: Partial<BuildingParams> = { umriss: undefined, sections: undefined, lengthM: t.laengeM, widthM: t.tiefeM }
-      const dachMap: Record<string, BuildingParams['roofForm']> = { Satteldach: 'satteldach', Flachdach: 'flachdach', Pultdach: 'pultdach', Walmdach: 'walmdach', Mansarddach: 'mansardendach', Zeltdach: 'walmdach' }
+      const dachMap: Record<string, DachForm> = { Satteldach: 'satteldach', Flachdach: 'flachdach', Pultdach: 'pultdach', Walmdach: 'walmdach', Mansarddach: 'mansardendach', Zeltdach: 'walmdach' }
       if (vonPerson) { patch.heightM = eingaben[0]; patch.eavesHeightM = eingaben[0]; patch.roofForm = 'flachdach'; patch.roofHeightM = 0 }
-      else if (t.hoeheM > 0) { // Höhe aus der Beschriftung im Plan (wörtlich belegt)
-        patch.eavesHeightM = t.hoeheM
-        patch.heightM = e.textAngaben.hoeheM ?? t.hoeheM
-        if (e.textAngaben.dachform && dachMap[e.textAngaben.dachform]) patch.roofForm = dachMap[e.textAngaben.dachform]
+      else if (t.hoeheM > 0) { // Höhe aus der Beschriftung im Plan (wörtlich belegt) oder aus der Ansicht gemessen
+        Object.assign(patch, dachAusPlan(t.hoeheM, e.textAngaben.hoeheM ?? e.ansicht?.firstM ?? null, e.textAngaben.dachform ? dachMap[e.textAngaben.dachform] : undefined))
+        // Neu eingelesenes Gebäude: rundum einrüsten (wie bei mehreren Gebäudeteilen); einzelne Seiten lassen sich danach abwählen
+        patch.sides = ['front', 'back', 'left', 'right']
+        dachText = patch.roofForm && patch.roofForm !== 'flachdach' ? ` Dach: ${DACH_NAME[patch.roofForm] ?? patch.roofForm}, First ${String(patch.heightM).replace('.', ',')} m – bitte prüfen.` : patch.roofForm === 'flachdach' ? ' Dach: Flachdach.' : ''
       }
       if (!(t.hoeheM > 0)) offen.push(t.hinweis ?? 'Höhe ergänzen')
       neu = { ...building, ...patch }
-      text = `Rechteck aus der ${dxfImport.ifc ? 'IFC' : 'DXF'} übernommen: ${t.laengeM} × ${t.tiefeM} m.${t.hoeheM > 0 && !vonPerson ? (dxfImport.ifc ? ' Höhe stammt aus den Geschossen des IFC – bitte prüfen.' : ' Höhe stammt aus der Beschriftung im Plan – bitte prüfen.') : ''}`
+      text = `Rechteck aus der ${dxfImport.ifc ? 'IFC' : 'DXF'} übernommen: ${t.laengeM} × ${t.tiefeM} m.${t.hoeheM > 0 && !vonPerson ? (dxfImport.ifc ? ' Höhe stammt aus den Geschossen des IFC – bitte prüfen.' : ` ${t.hinweis ?? 'Höhe stammt aus dem Plan – bitte prüfen'}.`) : ''}${dachText}`
     } else {
       // Form nicht in einfache Teile gliederbar (z. B. schräge Wände): Umriss-Modus wie beim 3D-Modell
       const box = umrissBox(e.umriss)
@@ -674,7 +677,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     }
     onChange(neu)
     setDxfImport(null)
-    setAnalyseHinweis(`${text}${offen.length ? ' Höhe ergänzen: ' + offen.join('; ') + '.' : ''} Dachform, Geschosse und Fenster bitte selbst eintragen. ${e.hinweise.join(' ')}`.trim())
+    setAnalyseHinweis(`${text}${offen.length ? ' Höhe ergänzen: ' + offen.join('; ') + '.' : ''} ${dachText ? 'Geschosse und Fenster' : 'Dachform, Geschosse und Fenster'} bitte selbst eintragen. ${e.hinweise.join(' ')}`.trim())
   }
 
   const update = (key: keyof BuildingParams, value: any) => {

@@ -73,3 +73,14 @@ describe('Musterhaus 12,50 × 9,00 m mit Satteldach (Vorführdatei)', () => {
     expect(e.hinweise).toEqual(['Auf dem Blatt stehen Grundriss und weitere Darstellungen (Ansicht/Schnitt); für den Umriss wurde nur der Grundriss verwendet.'])
   })
 })
+
+describe('Ansichten liefern auch den First', () => {
+  it('Musterhaus: Wandhöhe 6,00 und First 9,40 aus Trauf- und Giebelansicht', () => {
+    const e = leseDxfUmriss(readFileSync(join(process.cwd(), 'lib/cad/__tests__/daten/musterhaus-12-50x9-00.dxf'), 'utf8'))
+    expect(e.ok && e.ansicht).toEqual({ wandhoeheM: 6, firstM: 9.4 })
+  })
+  it('Testblatt mit Flachdach: kein First', () => {
+    const e = leseDxfUmriss(BLATT)
+    expect(e.ok && e.ansicht).toEqual({ wandhoeheM: 6, firstM: null })
+  })
+})
