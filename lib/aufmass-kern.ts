@@ -321,8 +321,10 @@ export function berechneAufmass(a: Aufmass, opts: { abrechnungsende?: string | n
 
 // ─── Speichern und Bearbeiten (reine Logik für die Erfassung) ────────────
 /** Stand je Auftrag (liegt in projects.data.aufmassStand): das Aufmaß und bis wann abgerechnet wird. */
-export interface AufmassStand { aufmass: Aufmass; abrechnungsende: string; rechnungNr: string; angebotNr: string }
-export const LEERER_STAND: AufmassStand = { aufmass: LEERES_AUFMASS, abrechnungsende: '', rechnungNr: '', angebotNr: '' }
+/** Festgehaltener Abrechnungsstand: die bis zum Stichtag aufgelaufene Menge je Position, wie sie abgerechnet wurde. */
+export interface AmAbrechnungsStand { id: string; stichtag: string; rechnungNr: string; festgehaltenAm: string; mengen: Record<string, number>; netto: number }
+export interface AufmassStand { aufmass: Aufmass; abrechnungsende: string; rechnungNr: string; angebotNr: string; abrechnungen: AmAbrechnungsStand[] }
+export const LEERER_STAND: AufmassStand = { aufmass: LEERES_AUFMASS, abrechnungsende: '', rechnungNr: '', angebotNr: '', abrechnungen: [] }
 
 const txt = (v: unknown, max: number) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').slice(0, max)
 const idVon = (v: unknown) => txt(v, 60).trim()
@@ -359,7 +361,14 @@ export function normalisiereStand(roh: unknown): AufmassStand {
   }))).filter((z) => leistungIds.has(z.positionId) && bIds.has(z.bereichId))
   const mutterIds = new Set(zeilenRoh.filter((z) => !z.teilabbauVon).map((z) => z.id))
   const zeilen = zeilenRoh.filter((z) => !z.teilabbauVon || mutterIds.has(z.teilabbauVon))
-  return { aufmass: { bereiche, ereignisse, positionen, zeilen }, abrechnungsende: istIso(r.abrechnungsende) ? r.abrechnungsende : '', rechnungNr: txt(r.rechnungNr, 40).trim(), angebotNr: txt(r.angebotNr, 40).trim() }
+  const pIds = new Set(positionen.map((p) => p.id))
+  const abrechnungen = einmal(liste(r.abrechnungen).map((x): AmAbrechnungsStand => {
+    const roh = x.mengen && typeof x.mengen === 'object' ? (x.mengen as Record<string, unknown>) : {}
+    const mengen: Record<string, number> = {}
+    for (const [k, v] of Object.entries(roh)) if (pIds.has(k) && typeof v === 'number' && Number.isFinite(v)) mengen[k] = runde(v)
+    return { id: idVon(x.id), stichtag: istIso(x.stichtag) ? x.stichtag : '', rechnungNr: txt(x.rechnungNr, 40).trim(), festgehaltenAm: istIso(x.festgehaltenAm) ? x.festgehaltenAm : '', mengen, netto: typeof x.netto === 'number' && Number.isFinite(x.netto) ? runde(x.netto, 2) : 0 }
+  })).filter((x) => x.stichtag).sort((x, y) => x.stichtag.localeCompare(y.stichtag) || x.festgehaltenAm.localeCompare(y.festgehaltenAm))
+  return { aufmass: { bereiche, ereignisse, positionen, zeilen }, abrechnungsende: istIso(r.abrechnungsende) ? r.abrechnungsende : '', rechnungNr: txt(r.rechnungNr, 40).trim(), angebotNr: txt(r.angebotNr, 40).trim(), abrechnungen }
 }
 
 /** Nächste freie Kennung im Bereich: „<Bereichsnummer>-G0010“, in Zehnerschritten weiter (Platz für spätere Einschübe). */
@@ -446,4 +455,45 @@ export function angebot(a: Aufmass): AmAngebot {
     zeilen.push({ art: p.art, oz: p.oz, kurztext: p.kurztext, langtext: p.langtext ?? '', menge, einheit: positionsEinheit(a, p), einheitspreis: ep, gesamt: ep !== null && menge !== null ? runde(menge * ep, 2) : null })
   }
   return { zeilen, netto: runde(zeilen.reduce((s, z) => s + (z.gesamt ?? 0), 0), 2), nurEinheitspreis, ohnePreis }
+}
+
+// ─── Abrechnungsstände: was bereits abgerechnet ist und was seither dazukam ─
+/** Letzter festgehaltener Stand (nach Stichtag, dann nach Erfassung). */
+export const letzterStand = (abrechnungen: AmAbrechnungsStand[]): AmAbrechnungsStand | null => abrechnungen.length ? [...abrechnungen].sort((x, y) => x.stichtag.localeCompare(y.stichtag) || x.festgehaltenAm.localeCompare(y.festgehaltenAm))[abrechnungen.length - 1] : null
+
+/** Hält den Leistungsstand zum Abrechnungsende fest. Liefert den Grund, wenn das nicht geht (kein Stichtag, Stichtag vor dem letzten Stand). */
+export function haltStandFest(e: AufmassErgebnis, bisher: AmAbrechnungsStand[], a: { id: string; rechnungNr: string; heute: string }): { ok: true; stand: AmAbrechnungsStand } | { ok: false; grund: string } {
+  if (!e.abrechnungsende) return { ok: false, grund: 'Bitte zuerst das Abrechnungsende eintragen.' }
+  const letzter = letzterStand(bisher)
+  if (letzter && e.abrechnungsende < letzter.stichtag) return { ok: false, grund: `Das Abrechnungsende liegt vor dem letzten festgehaltenen Stand (${datumKurz(letzter.stichtag)}).` }
+  const l = leistungsstand(e)
+  if (l.zeilen.length === 0) return { ok: false, grund: 'Es gibt noch keine Menge zum Festhalten.' }
+  const mengen: Record<string, number> = {}
+  for (const z of l.zeilen) mengen[z.positionId] = z.menge
+  return { ok: true, stand: { id: a.id, stichtag: e.abrechnungsende, rechnungNr: a.rechnungNr.trim().slice(0, 40), festgehaltenAm: a.heute, mengen, netto: l.netto } }
+}
+
+export interface AmZuwachsZeile extends AmBetragZeile { bisher: number; zuwachs: number; /** Zuwachs × Einheitspreis; ohne Preis null */ zuwachsBetrag: number | null }
+/** Je Position: bisher abgerechnete Menge (letzter Stand), aufgelaufene Menge und die Differenz. Ohne Stand ist alles Zuwachs. */
+export function zuwachs(e: AufmassErgebnis, letzter: AmAbrechnungsStand | null): { zeilen: AmZuwachsZeile[]; netto: number } {
+  const zeilen = leistungsstand(e).zeilen.map((z): AmZuwachsZeile => {
+    const bisher = letzter?.mengen[z.positionId] ?? 0
+    const d = runde(z.menge - bisher)
+    return { ...z, bisher, zuwachs: d, zuwachsBetrag: z.einheitspreis === null ? null : runde(d * z.einheitspreis, 2) }
+  })
+  return { zeilen, netto: runde(zeilen.reduce((s, z) => s + (z.zuwachsBetrag ?? 0), 0), 2) }
+}
+
+/** Rechnungspositionen nur für den Zuwachs seit dem letzten Stand (Minderung erscheint als negative Menge und wird genannt). */
+export function rechnungsPositionenZuwachs(e: AufmassErgebnis, letzter: AmAbrechnungsStand | null): { positionen: AmRechnungsPosition[]; uebersprungen: string[]; netto: number; minderungen: string[] } {
+  const positionen: AmRechnungsPosition[] = []
+  const uebersprungen: string[] = [], minderungen: string[] = []
+  for (const z of zuwachs(e, letzter).zeilen) {
+    const name = `${z.oz} ${z.kurztext}`.trim()
+    if (z.zuwachs === 0) continue
+    if (z.einheitspreis === null) { uebersprungen.push(`${name}: kein Einheitspreis`); continue }
+    if (z.zuwachs < 0) minderungen.push(name)
+    positionen.push({ bezeichnung: name, menge: z.zuwachs, einheit: z.einheit, einzelpreis: z.einheitspreis, art: z.art === 'miete' ? 'miete' : /^m[²2]$/i.test(z.einheit) ? 'geruest' : 'sonstiges' })
+  }
+  return { positionen, uebersprungen, minderungen, netto: runde(positionen.reduce((s, p) => s + runde(p.menge * p.einzelpreis, 2), 0), 2) }
 }

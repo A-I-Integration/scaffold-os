@@ -215,7 +215,7 @@ describe('Stand je Auftrag: lesen und bearbeiten', () => {
   })
   it('Unbrauchbares wird nie zum Fehler: leer, falscher Typ, doppelte Ids, tote Verweise', () => {
     for (const roh of [null, undefined, 'x', 42, [], { aufmass: 'x' }, { aufmass: { bereiche: 'x', zeilen: [null, 3] } }]) {
-      expect(normalisiereStand(roh)).toEqual({ aufmass: { bereiche: [], ereignisse: [], positionen: [], zeilen: [] }, abrechnungsende: '', rechnungNr: '', angebotNr: '' })
+      expect(normalisiereStand(roh)).toEqual({ aufmass: { bereiche: [], ereignisse: [], positionen: [], zeilen: [] }, abrechnungsende: '', rechnungNr: '', angebotNr: '', abrechnungen: [] })
     }
     const n = normalisiereStand({
       abrechnungsende: '31.01.2027',
@@ -318,5 +318,77 @@ describe('Leistungsstand in Euro und Übergabe an die Rechnung', () => {
     expect(ep('x3')).toBeUndefined()
     expect(ep('x4')).toBeUndefined()
     expect(ep('p211')).toBeUndefined()
+  })
+})
+
+import { haltStandFest, letzterStand, rechnungsPositionenZuwachs, zuwachs } from '../aufmass-kern'
+
+describe('Abrechnungsstände: bisher abgerechnet und Zuwachs', () => {
+  const preise: Record<string, number> = { p111: 6.5, p112: 0.12 }
+  const A: Aufmass = { ...AUFMASS, positionen: AUFMASS.positionen.map((p) => (p.id in preise ? { ...p, einheitspreis: preise[p.id] } : p)) }
+  const zum = (tag: string) => berechneAufmass(A, { abrechnungsende: tag })
+  const erster = haltStandFest(zum('2025-12-31'), [], { id: 's1', rechnungNr: ' RE-1 ', heute: '2026-01-05' })
+  it('hält die aufgelaufenen Mengen je Position zum Stichtag fest', () => {
+    expect(erster.ok).toBe(true)
+    if (!erster.ok) return
+    expect(erster.stand).toMatchObject({ id: 's1', stichtag: '2025-12-31', rechnungNr: 'RE-1', festgehaltenAm: '2026-01-05' })
+    expect(erster.stand.mengen.p111).toBe(zum('2025-12-31').positionen.find((p) => p.position.id === 'p111')!.summeMenge)
+    expect(erster.stand.netto).toBe(leistungsstand(zum('2025-12-31')).netto)
+  })
+  it('ohne Abrechnungsende, ohne Menge oder mit Stichtag vor dem letzten Stand geht es nicht – mit Grund', () => {
+    expect(haltStandFest(berechneAufmass(A), [], { id: 'x', rechnungNr: '', heute: '2026-01-05' })).toEqual({ ok: false, grund: 'Bitte zuerst das Abrechnungsende eintragen.' })
+    expect(haltStandFest(berechneAufmass({ ...A, zeilen: [] }, { abrechnungsende: '2026-01-31' }), [], { id: 'x', rechnungNr: '', heute: '2026-02-01' })).toMatchObject({ ok: false, grund: 'Es gibt noch keine Menge zum Festhalten.' })
+    if (erster.ok) expect(haltStandFest(zum('2025-11-30'), [erster.stand], { id: 'x', rechnungNr: '', heute: '2026-01-06' })).toMatchObject({ ok: false, grund: 'Das Abrechnungsende liegt vor dem letzten festgehaltenen Stand (31.12.25).' })
+  })
+  it('ohne Stand ist alles Zuwachs; mit Stand nur die Differenz', () => {
+    const spaeter = zum('2027-01-31')
+    const ohne = zuwachs(spaeter, null)
+    expect(ohne.netto).toBe(leistungsstand(spaeter).netto)
+    expect(ohne.zeilen.every((z) => z.bisher === 0 && z.zuwachs === z.menge)).toBe(true)
+    if (!erster.ok) return
+    const mit = zuwachs(spaeter, erster.stand)
+    const z = (oz: string) => mit.zeilen.find((x) => x.oz === oz)!
+    expect(z('1.1.1').bisher).toBe(erster.stand.mengen.p111)
+    expect(z('1.1.1').zuwachs).toBe(runde(z('1.1.1').menge - erster.stand.mengen.p111))
+    expect(z('1.1.1').zuwachsBetrag).toBe(runde(z('1.1.1').zuwachs * 6.5, 2))
+    // was am ersten Stichtag noch nicht da war, ist voll Zuwachs
+    expect(z('1.5.19').bisher).toBe(253.5) // Tunnel stand schon 2025
+    expect(z('12.2.10')).toMatchObject({ bisher: 0, zuwachs: 29 })
+    // bisher + Zuwachs = aufgelaufen, für jede Position
+    for (const x of mit.zeilen) expect(runde(x.bisher + x.zuwachs)).toBe(x.menge)
+    expect(runde(leistungsstand(zum('2025-12-31')).netto + mit.netto, 2)).toBe(leistungsstand(spaeter).netto)
+  })
+  it('zum selben Stichtag gibt es keinen Zuwachs und nichts abzurechnen', () => {
+    if (!erster.ok) return
+    const gleich = zum('2025-12-31')
+    expect(zuwachs(gleich, erster.stand).netto).toBe(0)
+    expect(rechnungsPositionenZuwachs(gleich, erster.stand).positionen).toEqual([])
+  })
+  it('Rechnungspositionen nur für den Zuwachs; Minderung wird negativ übergeben und genannt', () => {
+    if (!erster.ok) return
+    const r = rechnungsPositionenZuwachs(zum('2027-01-31'), erster.stand)
+    expect(r.positionen.map((p) => p.bezeichnung)).toEqual(['1.1.1 Fassadengerüst', '1.1.2 Fassadengerüst vorhalten'])
+    expect(r.positionen.every((p) => p.menge > 0)).toBe(true)
+    expect(r.minderungen).toEqual([])
+    expect(r.uebersprungen.some((u) => /12\.2\.10 Innengeländer: kein Einheitspreis/.test(u))).toBe(true)
+    expect(r.netto).toBe(runde(r.positionen.reduce((s, p) => s + runde(p.menge * p.einzelpreis, 2), 0), 2))
+    // Korrektur nach unten: Maßzeile gelöscht → negative Menge, namentlich genannt
+    const weniger = berechneAufmass({ ...A, zeilen: A.zeilen.filter((x) => x.id !== 'G0030') }, { abrechnungsende: '2025-12-31' })
+    const m = rechnungsPositionenZuwachs(weniger, erster.stand)
+    expect(m.positionen.find((p) => p.bezeichnung === '1.1.1 Fassadengerüst')?.menge).toBe(-199.26)
+    expect(m.minderungen).toContain('1.1.1 Fassadengerüst')
+  })
+  it('letzter Stand = spätester Stichtag; Stände überstehen das Speichern, Mengen fremder Positionen fallen weg', () => {
+    if (!erster.ok) return
+    const zweiter = haltStandFest(zum('2026-06-30'), [erster.stand], { id: 's2', rechnungNr: 'RE-2', heute: '2026-07-02' })
+    expect(zweiter.ok).toBe(true)
+    if (!zweiter.ok) return
+    expect(letzterStand([zweiter.stand, erster.stand])?.id).toBe('s2')
+    expect(letzterStand([])).toBeNull()
+    const n = normalisiereStand({ aufmass: A, abrechnungen: [zweiter.stand, { ...erster.stand, mengen: { ...erster.stand.mengen, fremd: 5, p111: 'viel' } }, { id: 'kaputt', stichtag: 'nie' }] })
+    expect(n.abrechnungen.map((x) => x.id)).toEqual(['s1', 's2'])
+    expect(n.abrechnungen[0].mengen.fremd).toBeUndefined()
+    expect(n.abrechnungen[0].mengen.p111).toBeUndefined()
+    expect(n.abrechnungen[1].mengen).toEqual(zweiter.stand.mengen)
   })
 })
