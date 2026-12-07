@@ -51,7 +51,7 @@ function ExterneAnfragenInhalt() {
 
   return (
     <div className="mx-auto max-w-6xl p-4">
-      <h1 className="text-xl font-semibold">Externe Anfragen</h1>
+      <h1 className="text-xl font-semibold">Anfragen</h1>
       <div className="mt-3 flex gap-2">
         {(['anfragen', 'links'] as const).map((r) => <button key={r} onClick={() => setReiter(r)} className={`${knopf} ${reiter === r ? 'border-amber-500 font-semibold' : ''}`}>{r === 'anfragen' ? 'Anfragen' : 'Zugangslinks'}</button>)}
       </div>

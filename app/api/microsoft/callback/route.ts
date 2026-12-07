@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
   const state = u.searchParams.get('state') || ''
   const s = secret ? stateLesen(state, secret) : null
   if (!s || !hostErlaubt(s.h)) {
-    return new NextResponse('Ungültige oder abgelaufene Anmeldung. Bitte in SCAFFOLD OS unter „Meine E-Mail" erneut starten.', { status: 400 })
+    return new NextResponse('Ungültige oder abgelaufene Anmeldung. Bitte in SCAFFOLD OS unter „E-Mail" erneut starten.', { status: 400 })
   }
   const ziel = new URL(`https://${s.h}/api/microsoft/abschluss`)
   for (const k of ['code', 'state', 'error', 'error_description']) {

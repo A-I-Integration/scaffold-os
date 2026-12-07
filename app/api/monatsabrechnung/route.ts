@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { ladeAlleRechnungen, ListeZuGross } from '@/lib/forderung-server';
@@ -9,6 +9,7 @@ import { baueMietVorschlaege, baueOhneRechnung, baueCockpit, monatsGrenzen } fro
 // ============================================================
 // SCAFFOLD OS – Monatsabrechnung
 // GET → { miete: [...], ohneRechnung: [...], monat, cockpit? }
+// GET ?anzahl=1 → { ohneRechnung: Anzahl } für die Hinweiszahl im Menü
 // Büro (Admin + Disposition) sieht Miete und „Gerüst gestellt, noch keine Rechnung".
 // Das Umsatz-Cockpit (Beträge) wird NUR für Benutzer mit Freigabe (Tabelle cockpit_zugriff) berechnet und ausgeliefert.
 // Rechnungen werden nicht hier angelegt, sondern über POST /api/invoices (alle Rechnungsregeln gelten dort).
@@ -20,7 +21,7 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` };
 const heuteIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -57,6 +58,8 @@ export async function GET() {
 
     const miete = baueMietVorschlaege(projekte, heute);
     const ohneRechnung = baueOhneRechnung(projekte, rechnungen, offeneRegie, heute, kran, offeneGenehmigungen);
+    // Zähler für das Menü: nur die Anzahl „Gerüst gestellt, noch keine Rechnung“ – dieselbe Rechnung wie auf der Seite, ohne Beträge
+    if (req.nextUrl.searchParams.get('anzahl') === '1') return NextResponse.json({ success: true, ohneRechnung: ohneRechnung.length });
     const antwort: Record<string, unknown> = { success: true, ...monatsGrenzen(heute), heute, miete, ohneRechnung, regieHinweis, istAdmin: rolle === 'admin' };
     const freigaben = await ladeCockpitFreigaben({ url, headers });
     if (freigaben?.has(user.id)) antwort.cockpit = baueCockpit(rechnungen, miete, ohneRechnung, heute);

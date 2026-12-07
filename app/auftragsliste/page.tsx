@@ -78,7 +78,7 @@ export default function AuftragslisteSeite() {
 
   return (
     <div className="p-3 flex flex-col gap-2">
-      <Seitenkopf titel="Auftragsliste" hinweis="Klick auf Spaltenkopf sortiert · Pfeile wählen · Enter oder Doppelklick öffnet · „/“ sucht" />
+      <Seitenkopf titel="Aufträge" hinweis="Klick auf Spaltenkopf sortiert · Pfeile wählen · Enter oder Doppelklick öffnet · „/“ sucht" />
       <div className="flex flex-wrap items-end gap-3 border bg-white px-3 py-2" style={{ borderColor: '#b8b8b8' }}>
         <label className="text-[12px] flex flex-col gap-0.5">Suche (Bezeichnung, Kunde, Einsatzort)
           <input ref={suche} className={`${FELD} w-[260px]`} value={filter.suche} onChange={(e) => setFilter({ ...filter, suche: e.target.value })} />
