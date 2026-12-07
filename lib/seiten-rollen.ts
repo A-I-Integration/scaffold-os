@@ -53,6 +53,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/externe-anfragen': ['admin', 'disponent'],  // Kundenportal: Eingang der Anfragen (Zugangslink ohne Konto, öffentlich unter /portal)
   '/regiebericht':     ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],  // Regieberichte auf der Baustelle (Mitarbeiter ohne Preise)
   '/aufgaben':         ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],  // interne Aufgabenlisten (eigene Aufgaben; Zuweisen nur Admin/Dispo/Bauleitung)
+  '/genehmigungen':    ['admin', 'disponent', 'bauleiter'],  // Übersicht ablaufender Genehmigungen; gleiche Rollen wie /api/genehmigungen
   '/einstellungen':    ['admin'],
   '/admin':            ['admin'],
   // Statiker (extern): nur die eigene Startseite. Alles andere sperrt der Statiker-Block unten.

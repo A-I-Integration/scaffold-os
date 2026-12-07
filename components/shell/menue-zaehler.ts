@@ -20,7 +20,7 @@ export const ZAEHLER_QUELLEN: ZaehlerQuelle[] = [
   { href: '/externe-anfragen', url: '/api/anfragen?anzahl=1', rollen: BUERO, zahl: (j) => ganz(j.neu), text: (n) => `${n} neue ${n === 1 ? 'Anfrage' : 'Anfragen'}`, minuten: 1, beiSeitenwechsel: true },
   { href: '/aufgaben', url: '/api/aufgaben?faellig=1', rollen: ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], zahl: (j) => laenge(j.aufgaben), text: (n) => `${n} ${n === 1 ? 'Aufgabe' : 'Aufgaben'} fällig oder überfällig`, minuten: 5, beiSeitenwechsel: true },
   { href: '/regiebericht', url: '/api/regieberichte?anzahl=1', rollen: BUERO, zahl: (j) => ganz(j.offen), text: (n) => `${n} ${n === 1 ? 'Regiebericht' : 'Regieberichte'} noch nicht in einer Rechnung`, minuten: 5, beiSeitenwechsel: true },
-  { href: '/kunden', url: '/api/genehmigungen?faellig=1', rollen: BUERO, zahl: (j) => laenge(j.genehmigungen), text: (n) => `${n} ${n === 1 ? 'Genehmigung läuft' : 'Genehmigungen laufen'} bald ab oder ${n === 1 ? 'ist' : 'sind'} abgelaufen`, minuten: 15, beiSeitenwechsel: false },
+  { href: '/genehmigungen', url: '/api/genehmigungen?faellig=1', rollen: ['admin', 'disponent', 'bauleiter'], zahl: (j) => laenge(j.genehmigungen), text: (n) => `${n} ${n === 1 ? 'Genehmigung läuft' : 'Genehmigungen laufen'} bald ab oder ${n === 1 ? 'ist' : 'sind'} abgelaufen`, minuten: 15, beiSeitenwechsel: false },
   // Rechnet über alle laufenden Baustellen und Rechnungen: bewusst selten und nicht bei jedem Seitenwechsel
   { href: '/monatsabrechnung', url: '/api/monatsabrechnung?anzahl=1', rollen: BUERO, zahl: (j) => ganz(j.ohneRechnung), text: (n) => `${n} ${n === 1 ? 'Baustelle' : 'Baustellen'} mit gestelltem Gerüst und noch ohne Rechnung`, minuten: 30, beiSeitenwechsel: false },
 ]
@@ -33,10 +33,22 @@ export function zahlAusAntwort(q: ZaehlerQuelle, j: unknown): number {
   try { return q.zahl(j as Record<string, unknown>) } catch { return 0 }
 }
 
-export function useMenueZaehler(rolle: Rolle, pathname: string | null): Record<string, MenueZaehler> {
+/** Persönliche Freigaben, die eine Zähler-Antwort mitliefert (steuern nur, ob ein Menüpunkt erscheint). */
+export function freigabenAusAntwort(q: ZaehlerQuelle, j: unknown): string[] {
+  if (q.href !== '/monatsabrechnung' || !j || typeof j !== 'object') return []
+  const a = j as { success?: unknown; cockpit?: unknown }
+  return a.success === true && a.cockpit === true ? ['cockpit'] : []
+}
+
+export function useMenueZaehler(rolle: Rolle, pathname: string | null): { zahlen: Record<string, MenueZaehler>; freigaben: string[] } {
   const [zahlen, setZahlen] = useState<Record<string, number>>({})
+  const [freigaben, setFreigaben] = useState<string[]>([])
   const lade = (q: ZaehlerQuelle, lebt: () => boolean) =>
-    fetch(q.url, { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (lebt()) setZahlen((z) => ({ ...z, [q.href]: zahlAusAntwort(q, j) })) }).catch(() => {})
+    fetch(q.url, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+      if (!lebt()) return
+      setZahlen((z) => ({ ...z, [q.href]: zahlAusAntwort(q, j) }))
+      if (q.href === '/monatsabrechnung') setFreigaben(freigabenAusAntwort(q, j))
+    }).catch(() => {})
 
   // feste Abstände je Quelle
   useEffect(() => {
@@ -54,5 +66,5 @@ export function useMenueZaehler(rolle: Rolle, pathname: string | null): Record<s
 
   const aus: Record<string, MenueZaehler> = {}
   for (const q of quellenFuer(rolle)) { const n = zahlen[q.href] || 0; if (n > 0) aus[q.href] = { n, text: q.text(n) } }
-  return aus
+  return { zahlen: aus, freigaben }
 }

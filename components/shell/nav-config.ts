@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Users, Ruler, Sparkles, Box, FileText, Handshake, Euro, Mail, CalendarClock, CalendarDays, CalendarCheck,
   Truck, Timer, Navigation, ClipboardList, ClipboardCheck, Warehouse, TrendingUp, BookOpen, KeyRound, Settings, Database,
   Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2, BookOpenCheck, ListChecks, HardHat,
-  PackageCheck, ShoppingCart,
+  PackageCheck, ShoppingCart, Calculator, FileCheck, BarChart3,
 } from 'lucide-react'
 
 // ============================================================
@@ -21,6 +21,7 @@ export interface NavEintrag {
   icon: typeof LayoutDashboard
   roles?: Rolle[] // ohne Angabe: alle Rollen
   neuAufmass?: boolean // Link startet bewusst ein leeres Aufmaß
+  nurMit?: 'cockpit' // Punkt erscheint nur, wenn die Person diese Freigabe hat (z. B. Umsatz-Cockpit)
   stichwoerter?: string // zusätzliche Suchbegriffe für die Suche (Strg K)
 }
 export interface NavGruppe {
@@ -64,6 +65,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/gaeb', label: 'Leistungsverzeichnis', icon: FileText, roles: ['admin', 'disponent', 'mitarbeiter'], stichwoerter: 'gaeb lv ausschreibung angebot' },
       { href: '/aufmass/massenermittlung', label: 'Massenermittlung', icon: Ruler, roles: BUERO, stichwoerter: 'massenermittlung aufmass tabelle masse miete wochen vorhaltung kalkulation' },
       { href: '/aufmass/ki-angebot', label: 'KI-Angebot', icon: Sparkles, roles: BUERO, stichwoerter: 'ki angebot anfrage sprache chat kalkulation' },
+      { href: '/einstellungen?bereich=kalkulation#kalkulation', label: 'Kalkulation', icon: Calculator, roles: ['admin'], stichwoerter: 'kalkulation grundlagen lohn transport fahrtkosten zuschlag festpreis stundensatz' },
     ],
   },
   {
@@ -74,6 +76,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/kolonnen', label: 'Kolonnenplanung', icon: Users, roles: BAU, stichwoerter: 'kolonnen team einsatz' },
       { href: '/disposition?bereich=ressourcen', label: 'Fahrzeugplanung', icon: Truck, roles: BAU, stichwoerter: 'fahrzeug lkw fuhrpark ressourcen fahrten' },
       { href: '/regiebericht', label: 'Regieberichte', icon: ClipboardList, roles: ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], stichwoerter: 'regie rapport stunden material unterschrift bauherr' },
+      { href: '/genehmigungen', label: 'Genehmigungen', icon: FileCheck, roles: BAU, stichwoerter: 'genehmigung straßenbehörde sondernutzung verkehrsrechtliche anordnung läuft ab verlängern' },
       { href: '/dokumentation', label: 'Baustellendokumentation', icon: ClipboardCheck },
       { href: '/nachunternehmer', label: 'Nachunternehmer', icon: Handshake, roles: BUERO },
     ],
@@ -105,6 +108,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/rechnungen', label: 'Rechnungen', icon: Euro, roles: BUERO, stichwoerter: 'rechnung liste faktura offen bezahlt' },
       { href: '/rechnung-erfassen', label: 'Rechnung erfassen', icon: FilePlus2, roles: BUERO, stichwoerter: 'rechnung erfassen neu faktura positionen basispreis' },
       { href: '/monatsabrechnung', label: 'Monatsabrechnung', icon: Receipt, roles: BUERO, stichwoerter: 'monatsende monatsrechnung miete abschlag controlling umsatz cockpit' },
+      { href: '/monatsabrechnung?bereich=cockpit#cockpit', label: 'Umsatz-Cockpit', icon: BarChart3, roles: BUERO, nurMit: 'cockpit', stichwoerter: 'umsatz cockpit monatsumsatz fakturiert controlling' },
       { href: '/buchhaltung', label: 'Buchhaltung', icon: BookOpenCheck, roles: BUERO, stichwoerter: 'buchungen konten journal saldenliste kontenplan soll haben storno' },
     ],
   },
@@ -123,8 +127,9 @@ export const NAV_GRUPPEN: NavGruppe[] = [
 
 export const erlaubt = (e: NavEintrag, rolle: Rolle) => !e.roles || e.roles.includes(rolle)
 
-export function sichtbareGruppen(rolle: Rolle): NavGruppe[] {
-  return NAV_GRUPPEN.map((g) => ({ ...g, eintraege: g.eintraege.filter((e) => erlaubt(e, rolle)) })).filter((g) => g.eintraege.length)
+/** freigaben: persönliche Freigaben der Person (z. B. 'cockpit'); ohne Angabe bleiben Punkte mit nurMit verborgen. */
+export function sichtbareGruppen(rolle: Rolle, freigaben: readonly string[] = []): NavGruppe[] {
+  return NAV_GRUPPEN.map((g) => ({ ...g, eintraege: g.eintraege.filter((e) => erlaubt(e, rolle) && (!e.nurMit || freigaben.includes(e.nurMit))) })).filter((g) => g.eintraege.length)
 }
 
 export function istAktiverPfad(href: string, pathname: string): boolean {
@@ -137,8 +142,8 @@ export function istAktiverPfad(href: string, pathname: string): boolean {
   return pathname === p || pathname.startsWith(p + '/')
 }
 
-export function findeAktuell(rolle: Rolle, pathname: string): { gruppe: NavGruppe; eintrag: NavEintrag } | null {
-  for (const g of sichtbareGruppen(rolle)) {
+export function findeAktuell(rolle: Rolle, pathname: string, freigaben: readonly string[] = []): { gruppe: NavGruppe; eintrag: NavEintrag } | null {
+  for (const g of sichtbareGruppen(rolle, freigaben)) {
     // genauere Treffer zuerst (längster Pfad gewinnt)
     const treffer = g.eintraege.filter((e) => istAktiverPfad(e.href, pathname)).sort((a, b) => b.href.length - a.href.length)[0]
     if (treffer) return { gruppe: g, eintrag: treffer }
@@ -151,4 +156,4 @@ export const ROLLEN_NAME: Record<Rolle, string> = {
 }
 
 // Abkürzung auf einen Reiter (href mit "?"): Pfad der Seite, zu der sie gehört
-export const seitenPfad = (href: string) => href.split('?')[0]
+export const seitenPfad = (href: string) => href.split(/[?#]/)[0]
