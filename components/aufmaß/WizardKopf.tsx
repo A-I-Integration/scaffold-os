@@ -38,7 +38,10 @@ export default function WizardKopf({ schritt, titel, icon: Icon, vorWechsel }: P
       <h1 className="flex items-center gap-2 text-2xl font-semibold mb-1">
         <Icon className="w-6 h-6 text-[#e8590c]" aria-hidden="true" /> {titel}
       </h1>
-      <p className="text-[#86868b] text-sm mb-4">Baustelle · Schritt {schritt} von {SCHRITTE.length} · Schritt anklicken zum Springen</p>
+      <p className="text-[#86868b] text-sm mb-4">
+        Baustelle · Schritt {schritt} von {SCHRITTE.length} · Schritt anklicken zum Springen
+        {projectId && <> · <button type="button" onClick={() => { try { vorWechsel?.(); } catch { /* Sichern ist best-effort */ } router.push(`/aufmass/cockpit/${projectId}`); }} className="font-semibold text-[#e8590c] hover:underline" data-testid="wizard-zur-uebersicht">Übersicht</button></>}
+      </p>
       <ol className="mb-6 grid grid-cols-6 gap-1.5" aria-label="Schritte im Aufmaß">
         {SCHRITTE.map((name, i) => {
           const nr = i + 1;
