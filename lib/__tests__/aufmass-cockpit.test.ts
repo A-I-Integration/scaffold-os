@@ -58,3 +58,19 @@ describe('Aufmaß-Cockpit', () => {
     expect(b.flaecheM2).toBe(192)
   })
 })
+
+import { mitAbgeleitetenSchritten } from '../aufmass-cockpit'
+describe('Aufträge aus dem CAD', () => {
+  const ki = { building: { lengthM: 13.8, widthM: 8.85, heightM: 6.94, eavesHeightM: 5.9, roofForm: 'satteldach' }, systemId: 'mj-uniconnect' }
+  it('ohne gespeichertes Schritt 2 gelten die Maße des CAD-Gebäudes – wie im Assistenten', () => {
+    const c = cockpitAus({ data: { step1: { name: 'A', adresse: 'B' }, kiResult: ki } })
+    expect(c.fassaden[0]).toMatchObject({ erfasst: true, laengeM: 13.8, hoeheM: 6.94 })
+    expect(c.schritte[2]).toMatchObject({ fertig: true, stand: 'Gerüsttyp: fassade' })
+  })
+  it('vorhandene Schritte werden nie überschrieben', () => {
+    const d = mitAbgeleitetenSchritten({ step2: { laenge: '5', hoehe: '3' }, step3: { geruesttyp: 'raum' }, kiResult: ki })
+    expect(d.step2).toEqual({ laenge: '5', hoehe: '3' })
+    expect(d.step3).toEqual({ geruesttyp: 'raum' })
+    expect(mitAbgeleitetenSchritten({ step2: { laenge: '5', hoehe: '3' }, kiResult: ki }).step2).toEqual({ laenge: '5', hoehe: '3' })
+  })
+})

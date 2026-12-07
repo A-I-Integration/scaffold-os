@@ -9,6 +9,8 @@
 // Jede davon ist eine Karte; „erfasst“ heißt: Länge und Höhe sind eingetragen.
 // ============================================================
 
+import { leiteStepsAusKiResultAb } from '@/lib/aufmass-projekt-session'
+
 export const COCKPIT_SCHRITTE = ['Projekt', 'Gebäude', 'Gerüst', 'Sicherheit', 'Material', 'Planung'] as const
 
 export interface CockpitSchritt { nr: number; name: string; fertig: boolean; /** was fehlt bzw. was eingetragen ist, in einem kurzen Satz */ stand: string }
@@ -28,6 +30,19 @@ export interface Cockpit {
 }
 
 type Obj = Record<string, unknown>
+
+/**
+ * Aufträge, die im CAD entstanden sind, haben kein gespeichertes Schritt 2/3, nur das CAD-Gebäude. Der Assistent leitet
+ * die Schritte dann daraus ab (leiteStepsAusKiResultAb) – das Cockpit tut dasselbe, damit es nicht „offen“ zeigt, wo
+ * der Assistent Maße zeigt. Vorhandene Schritte werden nie überschrieben.
+ */
+export function mitAbgeleitetenSchritten(data: unknown): Obj {
+  const d = obj(data)
+  const ki = obj(d.kiResult)
+  if ((d.step2 && d.step3) || Object.keys(ki).length === 0) return d
+  const e = leiteStepsAusKiResultAb({ step2: d.step2, step3: d.step3 }, ki as { building?: unknown; systemId?: string })
+  return { ...d, ...(e.step2 ? { step2: e.step2 } : {}), ...(e.step3 ? { step3: e.step3 } : {}) }
+}
 const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {})
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : '')
 /** Zahl aus einem Formularfeld („12,5“, „12.5“, 12.5); leer, 0 oder unlesbar → null */
@@ -47,7 +62,7 @@ function fassade(name: string, laenge: unknown, hoehe: unknown, ausPlan = false)
 
 /** Übersicht aus den Projektdaten (`projects.data`); beschädigte oder fehlende Daten führen nie zu einem Fehler. */
 export function cockpitAus(projekt: { name?: unknown; adresse?: unknown; data?: unknown }): Cockpit {
-  const d = obj(projekt.data)
+  const d = mitAbgeleitetenSchritten(projekt.data)
   const s1 = obj(d.step1), s2 = obj(d.step2), s3 = obj(d.step3), s5 = obj(d.step5)
   const art: Cockpit['art'] = s1.projektart === 'bruecke' ? 'bruecke' : 'gebaeude'
   const name = text(s1.name) || text(projekt.name)

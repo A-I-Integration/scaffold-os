@@ -7,7 +7,7 @@ import { use, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, Check, CircleDashed } from 'lucide-react'
-import { cockpitAus } from '@/lib/aufmass-cockpit'
+import { cockpitAus, mitAbgeleitetenSchritten } from '@/lib/aufmass-cockpit'
 import { setzeFassade, neueFassade, entferneFassade, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
 import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
 import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oeffnung, type OeffnungArt } from '@/lib/aufmass-oeffnungen'
@@ -54,7 +54,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     }).catch((e: unknown) => setFehler(e instanceof Error ? e.message : 'Das Aufmaß konnte nicht geladen werden.'))
   }, [projektId])
 
-  const step2 = projekt?.data?.step2
+  // wie im Assistenten: fehlt Schritt 2, gilt das aus dem CAD-Gebäude abgeleitete (siehe mitAbgeleitetenSchritten)
+  const step2 = mitAbgeleitetenSchritten(projekt?.data).step2
   async function speichere(neu: Record<string, unknown>, danachOffen: number | null) {
     setLaeuft(true); setMeldung('')
     try {
@@ -146,7 +147,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   }
 
   function imCadOeffnen() {
-    const d = projekt?.data ?? {}
+    const d = mitAbgeleitetenSchritten(projekt?.data)
     const r = aufmassZuCad({ step2: d.step2 as Record<string, unknown> | undefined, step3: d.step3 as Record<string, unknown> | undefined, kiResult: (d.kiResult as object | undefined) ?? null })
     if (!r.ok || !r.building) { setCadMeldung(`Für die 3D-Ansicht fehlen noch: ${r.fehlend.join(', ')}. Tipp: linke oder rechte Seite mit Maß erfassen, dann ist die Gebäudebreite bekannt.`); return }
     try {
