@@ -1,0 +1,316 @@
+// ============================================================
+// SCAFFOLD OS – Aufmaß-Kern (reine Logik, kein UI, keine Datenbank)
+//
+// EIN Modell für Aufmaß, Zusammenstellung zur Rechnung und Vorhaltung (Miete):
+//
+//   Aufmaßbereich   Teil der Baustelle (z. B. ein Gebäudeteil) mit eigenen, datierten Ereignissen:
+//                   Aufbau (der erste ist der Erstaufbau, danach 2., 3. … Teilaufbau) und
+//                   Abbau (1., 2. … Teilabbau; der letzte kann als Schlussabbau gekennzeichnet sein).
+//   LV-Position     Leistung mit Ordnungszahl, Kurz- und Langtext und Einheit. Eine Leistungsposition kann auf ihre
+//                   Vorhalteposition zeigen (Miete) und eine Grundvorhaltezeit in Wochen haben.
+//   Maßzeile        gehört zu einer Leistungsposition und einem Bereich: Kennung, Bezeichnung, Anzahl × Länge × Höhe,
+//                   Aufbau-Ereignis und (wenn abgebaut) Abbau-Ereignis.
+//   Teilabbau-Zeile gehört zu einer Maßzeile und nimmt einen Teil ihrer Menge zu einem eigenen Abbau-Ereignis heraus.
+//
+// Regeln (allgemein, an durchgerechneten Abrechnungen geprüft – nicht an eine einzelne Datei angepasst):
+//   • Menge       = Produkt der angegebenen Faktoren (leer = nicht beteiligt), auf 3 Nachkommastellen. Abzüge haben Anzahl −1.
+//                   Ein Faktor darf eine einfache Rechnung sein: „2,65+2,5+2,65“ oder „2*9,0“.
+//   • stehend     = Menge − Summe der Teilabbauten dieser Zeile. Abgebaut = stehende Menge, sobald die Zeile ein Abbau-Ereignis hat.
+//   • Mietbeginn  = Aufbaudatum + Grundvorhaltezeit (Wochen × 7 Tage). Ohne Grundvorhaltezeit ab dem Aufbautag.
+//   • Mietende    = Abbaudatum der Zeile bzw. des Teilabbaus; steht das Gerüst noch, das Abrechnungsende.
+//   • Mietwochen  = abgebaut: jede angefangene Woche zählt voll (aufrunden);
+//                   steht noch („vorläufig“): nur volle Wochen bis zum Abrechnungsende (abrunden).
+//   • Mietmenge   = Basismenge (stehende Menge bzw. Menge des Teilabbaus) × Mietwochen. Einheit: m²Wo, mWo, StWo …
+//   • Mietzeilen ohne Mietwoche (Abbau vor Mietbeginn) entfallen.
+//   • Stichtag: Ereignisse nach dem Abrechnungsende gelten für diese Zusammenstellung als noch nicht eingetreten.
+// ============================================================
+import { istIso, plusTage, tageZwischen } from '@/lib/vorhaltung'
+
+export type AmEreignisArt = 'aufbau' | 'abbau'
+export interface AmEreignis { id: string; bereichId: string; art: AmEreignisArt; datum: string; /** nur Abbau: letzter Abbau des Bereichs */ schluss?: boolean }
+export interface AmBereich { id: string; nr: number; bezeichnung: string }
+
+export type AmPositionArt = 'titel' | 'leistung' | 'miete'
+export interface AmPosition {
+  id: string
+  /** Ordnungszahl, z. B. „1.1.2“ */
+  oz: string
+  art: AmPositionArt
+  kurztext: string
+  langtext?: string
+  /** Einheit der Leistung (m², m, St, Std, km, psch …); bei Mietpositionen leer – sie ergibt sich aus der Leistung */
+  einheit?: string
+  /** nur Leistung: zugehörige Vorhalteposition */
+  mietPositionId?: string
+  /** nur Leistung: freie Vorhaltezeit in Wochen ab Aufbau (0 oder leer = Miete ab Aufbau) */
+  grundvorhaltungWochen?: number
+}
+
+export interface AmZeile {
+  id: string
+  /** Kennung auf dem Aufmaß, z. B. „1-G0010“ */
+  kennung: string
+  positionId: string
+  bereichId: string
+  bezeichnung: string
+  /** Faktoren als Zahl oder einfache Rechnung („2,65+2,5+2,65“); leer = nicht beteiligt */
+  anzahl?: string | number | null
+  laenge?: string | number | null
+  hoehe?: string | number | null
+  aufbauEreignisId?: string | null
+  abbauEreignisId?: string | null
+  /** gesetzt = Teilabbau-Zeile: nimmt ihre Menge aus dieser Maßzeile heraus */
+  teilabbauVon?: string | null
+}
+
+export interface Aufmass { bereiche: AmBereich[]; ereignisse: AmEreignis[]; positionen: AmPosition[]; zeilen: AmZeile[] }
+export const LEERES_AUFMASS: Aufmass = { bereiche: [], ereignisse: [], positionen: [], zeilen: [] }
+
+// ─── Zahlen ───────────────────────────────────────────────────────────────
+/** Rundung mit Toleranz gegen Gleitkomma-Fehler (300,3945 → 300,395 statt 300,394). */
+export function runde(n: number, stellen = 3): number {
+  const f = 10 ** stellen
+  return Math.round((n + Math.sign(n) * 1e-9) * f) / f
+}
+
+/**
+ * Faktor aus Eingabe: Zahl oder einfache Rechnung mit +, − und * (Punkt vor Strich), deutsches Komma erlaubt.
+ * Leer → null (nicht beteiligt). Unlesbar → NaN (wird als Hinweis gemeldet, nie stillschweigend als 0 oder 1 gerechnet).
+ */
+export function faktor(v: string | number | null | undefined): number | null {
+  if (v === null || v === undefined) return null
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN
+  const s = v.replace(/\s+/g, '').replace(/[x×]/gi, '*').replace(/−/g, '-')
+  if (s === '') return null
+  if (!/^[-+]?\d+(?:[.,]\d+)?(?:[-+*]\d+(?:[.,]\d+)?)*$/.test(s)) return NaN
+  let summe = 0
+  // Summanden an + / − trennen (Vorzeichen bleibt am Summanden), darin Produkte
+  for (const summand of s.match(/[-+]?[^-+]+/g) ?? []) {
+    const vorz = summand.startsWith('-') ? -1 : 1
+    const produkt = summand.replace(/^[-+]/, '').split('*').reduce((p, t) => p * Number(t.replace(',', '.')), 1)
+    summe += vorz * produkt
+  }
+  return summe
+}
+
+/** Menge der Zeile: Produkt der beteiligten Faktoren. Kein Faktor angegeben → 0. Unlesbarer Faktor → NaN. */
+export function zeilenMenge(z: Pick<AmZeile, 'anzahl' | 'laenge' | 'hoehe'>): number {
+  const f = [faktor(z.anzahl), faktor(z.laenge), faktor(z.hoehe)].filter((x): x is number => x !== null)
+  if (f.length === 0) return 0
+  if (f.some((x) => Number.isNaN(x))) return NaN
+  return runde(f.reduce((p, x) => p * x, 1))
+}
+
+// ─── Datum / Kalenderwoche ────────────────────────────────────────────────
+const TAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
+/** ISO-Kalenderwoche mit Wochentag und Jahr der Woche: 26.09.2025 → „39.KW-Fr-25“. */
+export function kwText(iso: string): string {
+  if (!istIso(iso)) return ''
+  const d = new Date(iso + 'T12:00:00Z')
+  const wt = d.getUTCDay()
+  const do_ = new Date(d); do_.setUTCDate(d.getUTCDate() + 4 - (wt || 7)) // Donnerstag derselben ISO-Woche
+  const jahr = do_.getUTCFullYear()
+  const tagImJahr = Math.round((do_.getTime() - Date.UTC(jahr, 0, 1, 12)) / 86400000) + 1
+  const kw = Math.ceil(tagImJahr / 7)
+  return `${String(kw).padStart(2, '0')}.KW-${TAGE[wt]}-${String(jahr).slice(2)}`
+}
+export const datumKurz = (iso: string) => (istIso(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(2, 4)}` : '')
+
+// ─── Ereignisse eines Bereichs: Reihenfolge und Bezeichnung ───────────────
+export interface AmEreignisText extends AmEreignis { nr: number; kuerzel: string; titel: string; kw: string }
+
+/** Ereignisse je Bereich nach Datum nummeriert: Erstaufbau „E“, danach 2., 3. … Teilaufbau; 1., 2. … Teilabbau; Schlussabbau „S“. */
+export function ereignisTexte(a: Aufmass): Map<string, AmEreignisText> {
+  const aus = new Map<string, AmEreignisText>()
+  const reihen = new Map<string, AmEreignis[]>()
+  a.ereignisse.forEach((e) => { if (istIso(e.datum)) reihen.set(`${e.bereichId}|${e.art}`, [...(reihen.get(`${e.bereichId}|${e.art}`) ?? []), e]) })
+  for (const liste of reihen.values()) {
+    // stabil nach Datum; bei gleichem Datum bleibt die Erfassungsreihenfolge
+    const sortiert = liste.map((e, i) => ({ e, i })).sort((x, y) => x.e.datum.localeCompare(y.e.datum) || x.i - y.i).map((x) => x.e)
+    let nr = 0
+    for (const e of sortiert) {
+      const schluss = e.art === 'abbau' && !!e.schluss
+      if (!schluss) nr++
+      const erst = e.art === 'aufbau' && nr === 1
+      const kuerzel = erst ? 'E' : schluss ? 'S' : String(nr)
+      const titel = erst ? 'Erstaufbau' : schluss ? 'Schlussabbau' : `${nr}. ${e.art === 'aufbau' ? 'Teilaufbau' : 'Teilabbau'}`
+      aus.set(e.id, { ...e, nr, kuerzel, titel, kw: kwText(e.datum) })
+    }
+  }
+  return aus
+}
+
+// ─── Ergebnis ─────────────────────────────────────────────────────────────
+export interface AmZeileErgebnis {
+  zeile: AmZeile
+  teilabbau: boolean
+  /** Menge der Zeile (Teilabbau: herausgenommene Menge) */
+  menge: number
+  /** bereits abgebaute Menge dieser Zeile zum Stichtag */
+  abgebaut: number
+  /** noch stehende Menge dieser Zeile zum Stichtag (Teilabbau-Zeilen: 0) */
+  stehend: number
+  beginn: AmEreignisText | null
+  ende: AmEreignisText | null
+}
+export interface AmMietZeile {
+  kennung: string
+  bezeichnung: string
+  bereichId: string
+  quelleZeileId: string
+  beginn: string
+  beginnKuerzel: string
+  ende: string
+  /** Kürzel des Abbaus („4“, „S“) oder „A“ für das Abrechnungsende */
+  endeKuerzel: string
+  vorlaeufig: boolean
+  wochen: number
+  basismenge: number
+  menge: number
+}
+export interface AmPositionErgebnis {
+  position: AmPosition
+  einheit: string
+  zeilen: AmZeileErgebnis[]
+  mietZeilen: AmMietZeile[]
+  summeMenge: number
+  summeAbgebaut: number
+}
+export interface AmHinweis { zeileId?: string; positionId?: string; text: string }
+export interface AufmassErgebnis {
+  abrechnungsende: string | null
+  bereiche: { bereich: AmBereich; aufbauten: AmEreignisText[]; abbauten: AmEreignisText[] }[]
+  positionen: AmPositionErgebnis[]
+  hinweise: AmHinweis[]
+}
+
+/** Mietwochen: abgebaut = angefangene Woche zählt (aufrunden); steht noch = nur volle Wochen (abrunden). Ende vor Beginn → 0. */
+export function mietWochen(beginn: string, ende: string, vorlaeufig: boolean): number {
+  const tage = tageZwischen(beginn, ende) + 1
+  if (tage <= 0) return 0
+  return vorlaeufig ? Math.floor(tage / 7) : Math.ceil(tage / 7)
+}
+
+/** Ordnungszahlen natürlich sortieren: 1.2.10 nach 1.2.9. */
+export function vergleicheOz(a: string, b: string): number {
+  const x = a.split('.'), y = b.split('.')
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if (x[i] === undefined) return -1
+    if (y[i] === undefined) return 1
+    const d = Number(x[i]) - Number(y[i])
+    if (Number.isFinite(d) && d !== 0) return d
+    if (!Number.isFinite(d)) { const s = x[i].localeCompare(y[i], 'de'); if (s !== 0) return s }
+  }
+  return 0
+}
+
+/**
+ * Rechnet das ganze Aufmaß zum Abrechnungsende (Stichtag).
+ * Ohne Abrechnungsende zählen alle Ereignisse; noch stehende Zeilen bekommen dann keine Miete (und einen Hinweis).
+ */
+export function berechneAufmass(a: Aufmass, opts: { abrechnungsende?: string | null } = {}): AufmassErgebnis {
+  const stichtag = istIso(opts.abrechnungsende) ? opts.abrechnungsende : null
+  const hinweise: AmHinweis[] = []
+  const texte = ereignisTexte(a)
+  const eingetreten = (id?: string | null): AmEreignisText | null => {
+    const e = id ? texte.get(id) : undefined
+    return e && (!stichtag || e.datum <= stichtag) ? e : null
+  }
+  const posVon = new Map(a.positionen.map((p) => [p.id, p]))
+  const zeileVon = new Map(a.zeilen.map((z) => [z.id, z]))
+
+  // 1. Mengen je Zeile; Teilabbauten je Mutterzeile sammeln
+  const menge = new Map<string, number>()
+  for (const z of a.zeilen) {
+    const m = zeilenMenge(z)
+    if (Number.isNaN(m)) { hinweise.push({ zeileId: z.id, text: `${z.kennung}: Ein Maß ist nicht lesbar. Die Zeile wird nicht gerechnet.` }); menge.set(z.id, 0) } else menge.set(z.id, m)
+  }
+  const teilabbauten = new Map<string, AmZeile[]>()
+  for (const z of a.zeilen) {
+    if (!z.teilabbauVon) continue
+    const mutter = zeileVon.get(z.teilabbauVon)
+    if (!mutter || mutter.teilabbauVon) { hinweise.push({ zeileId: z.id, text: `${z.kennung}: Der Teilabbau gehört zu keiner Maßzeile.` }); continue }
+    if (!z.abbauEreignisId || !texte.get(z.abbauEreignisId)) hinweise.push({ zeileId: z.id, text: `${z.kennung}: Dem Teilabbau fehlt das Abbau-Ereignis.` })
+    teilabbauten.set(mutter.id, [...(teilabbauten.get(mutter.id) ?? []), z])
+  }
+
+  // 2. Zeilen je Position
+  const zeilenErgebnis = new Map<string, AmZeileErgebnis>()
+  for (const z of a.zeilen) {
+    if (z.teilabbauVon) continue
+    const beginn = eingetreten(z.aufbauEreignisId)
+    if (z.aufbauEreignisId && !texte.get(z.aufbauEreignisId)) hinweise.push({ zeileId: z.id, text: `${z.kennung}: Das Aufbau-Ereignis fehlt.` })
+    if (z.aufbauEreignisId && texte.get(z.aufbauEreignisId) && !beginn) continue // erst nach dem Abrechnungsende aufgebaut: noch nicht Teil dieser Zusammenstellung
+    const ende = eingetreten(z.abbauEreignisId)
+    if (beginn && ende && ende.datum < beginn.datum) hinweise.push({ zeileId: z.id, text: `${z.kennung}: Der Abbau liegt vor dem Aufbau.` })
+    const m = menge.get(z.id) ?? 0
+    const teile = (teilabbauten.get(z.id) ?? []).filter((t) => eingetreten(t.abbauEreignisId))
+    const herausgenommen = runde(teile.reduce((s, t) => s + (menge.get(t.id) ?? 0), 0))
+    if (Math.abs(herausgenommen) > Math.abs(m) + 1e-6) hinweise.push({ zeileId: z.id, text: `${z.kennung}: Die Teilabbauten sind zusammen größer als die Menge der Zeile.` })
+    const rest = runde(m - herausgenommen)
+    zeilenErgebnis.set(z.id, { zeile: z, teilabbau: false, menge: m, abgebaut: ende ? rest : 0, stehend: ende ? 0 : rest, beginn, ende })
+    for (const t of teile) {
+      const tm = menge.get(t.id) ?? 0
+      zeilenErgebnis.set(t.id, { zeile: t, teilabbau: true, menge: tm, abgebaut: tm, stehend: 0, beginn, ende: eingetreten(t.abbauEreignisId) })
+    }
+  }
+
+  // 3. Mietzeilen je Vorhalteposition
+  const miete = new Map<string, AmMietZeile[]>()
+  let ohneEnde = 0
+  for (const z of a.zeilen) {
+    const e = zeilenErgebnis.get(z.id)
+    if (!e) continue
+    const mutter = z.teilabbauVon ? zeileVon.get(z.teilabbauVon)! : z
+    const leistung = posVon.get(mutter.positionId)
+    if (!leistung?.mietPositionId || !posVon.get(leistung.mietPositionId)) continue
+    if (!e.beginn) continue
+    const basis = e.teilabbau ? e.menge : runde(e.menge - (teilabbauten.get(z.id) ?? []).filter((t) => eingetreten(t.abbauEreignisId)).reduce((s, t) => s + (menge.get(t.id) ?? 0), 0))
+    if (basis === 0) continue
+    const gvh = Math.max(0, Math.floor(Number(leistung.grundvorhaltungWochen) || 0))
+    const beginn = plusTage(e.beginn.datum, gvh * 7)
+    const vorlaeufig = !e.ende
+    if (vorlaeufig && !stichtag) { ohneEnde++; continue }
+    const ende = e.ende ? e.ende.datum : stichtag!
+    const wochen = mietWochen(beginn, ende, vorlaeufig)
+    if (wochen <= 0) continue
+    miete.set(leistung.mietPositionId, [...(miete.get(leistung.mietPositionId) ?? []), {
+      kennung: `${z.kennung}M`, bezeichnung: z.bezeichnung, bereichId: mutter.bereichId, quelleZeileId: z.id,
+      beginn, beginnKuerzel: e.beginn.kuerzel, ende, endeKuerzel: e.ende ? e.ende.kuerzel : 'A', vorlaeufig, wochen, basismenge: basis, menge: runde(basis * wochen),
+    }])
+  }
+  if (ohneEnde > 0) hinweise.push({ text: `${ohneEnde} ${ohneEnde === 1 ? 'Zeile steht' : 'Zeilen stehen'} noch und ${ohneEnde === 1 ? 'hat' : 'haben'} ohne Abrechnungsende keine Miete.` })
+
+  // 4. Positionen in LV-Reihenfolge mit Summen
+  const leistungZuMiete = new Map<string, AmPosition>()
+  for (const p of a.positionen) if (p.art === 'leistung' && p.mietPositionId) leistungZuMiete.set(p.mietPositionId, p)
+  const bereichNr = new Map(a.bereiche.map((b) => [b.id, b.nr]))
+  const positionen: AmPositionErgebnis[] = [...a.positionen].sort((x, y) => vergleicheOz(x.oz, y.oz)).map((p) => {
+    if (p.art === 'miete') {
+      const zeilen = miete.get(p.id) ?? []
+      const leistung = leistungZuMiete.get(p.id)
+      if (!leistung) hinweise.push({ positionId: p.id, text: `Position ${p.oz}: Zur Vorhalteposition gehört keine Leistungsposition.` })
+      return { position: p, einheit: `${leistung?.einheit ?? ''}Wo`, zeilen: [], mietZeilen: zeilen, summeMenge: runde(zeilen.reduce((s, z) => s + z.menge, 0)), summeAbgebaut: 0 }
+    }
+    // Maßzeilen in Erfassungsreihenfolge je Bereich; Teilabbau direkt hinter seiner Maßzeile
+    const eigene = a.zeilen.filter((z) => !z.teilabbauVon && z.positionId === p.id && zeilenErgebnis.has(z.id))
+      .map((z, i) => ({ z, i })).sort((x, y) => (bereichNr.get(x.z.bereichId) ?? 0) - (bereichNr.get(y.z.bereichId) ?? 0) || x.i - y.i).map((x) => x.z)
+    const zeilen: AmZeileErgebnis[] = []
+    for (const z of eigene) {
+      zeilen.push(zeilenErgebnis.get(z.id)!)
+      for (const t of teilabbauten.get(z.id) ?? []) { const te = zeilenErgebnis.get(t.id); if (te) zeilen.push(te) }
+    }
+    return {
+      position: p, einheit: p.einheit ?? '', zeilen, mietZeilen: [],
+      summeMenge: runde(zeilen.filter((z) => !z.teilabbau).reduce((s, z) => s + z.menge, 0)),
+      summeAbgebaut: runde(zeilen.reduce((s, z) => s + z.abgebaut, 0)),
+    }
+  })
+
+  const bereiche = [...a.bereiche].sort((x, y) => x.nr - y.nr).map((bereich) => {
+    const eigene = [...texte.values()].filter((e) => e.bereichId === bereich.id && (!stichtag || e.datum <= stichtag))
+    const ordnung = (x: AmEreignisText, y: AmEreignisText) => x.datum.localeCompare(y.datum) || x.nr - y.nr
+    return { bereich, aufbauten: eigene.filter((e) => e.art === 'aufbau').sort(ordnung), abbauten: eigene.filter((e) => e.art === 'abbau').sort(ordnung) }
+  })
+  return { abrechnungsende: stichtag, bereiche, positionen, hinweise }
+}
