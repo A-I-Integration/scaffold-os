@@ -105,3 +105,17 @@ export function rasteBauteilAnAnschluesse(bauteile: PortBauteil[], id: string, z
   if (!v) return { position: zielPosition, vorschlag: null }
   return { position: [zielPosition[0] + v.versatz[0], zielPosition[1] + v.versatz[1], zielPosition[2] + v.versatz[2]], vorschlag: v }
 }
+
+/**
+ * Verschiebe-Griff mit Achsen-Pfeil: Es wird nur entlang der Achsen eingerastet, in denen das Bauteil wirklich bewegt wurde.
+ * Wer ein Bauteil am x-Pfeil zieht, behält Höhe und Tiefe genau – ein Anschluss in der Nähe darf es dort nicht mitziehen.
+ * Wurde in keiner Achse bewegt, bleibt die Zielposition, wie sie ist.
+ */
+export function rasteEntlangBewegung(bauteile: PortBauteil[], id: string, startPosition: V3, zielPosition: V3, radiusM = EINRAST_RADIUS_M): BauteilEinrastung {
+  const bewegt = [0, 1, 2].map((i) => Math.abs(zielPosition[i] - startPosition[i]) > 1e-4)
+  if (!bewegt.some(Boolean)) return { position: zielPosition, vorschlag: null }
+  const r = rasteBauteilAnAnschluesse(bauteile, id, zielPosition, radiusM)
+  if (!r.vorschlag) return r
+  const position = zielPosition.map((v, i) => (bewegt[i] ? r.position[i] : v)) as V3
+  return { position, vorschlag: r.vorschlag }
+}
