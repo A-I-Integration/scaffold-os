@@ -10,6 +10,7 @@ import {
 import { erzeugeZusammenstellungPdf } from '@/lib/aufmass-zusammenstellung-pdf'
 import { erzeugeAufmassAngebotPdf } from '@/lib/aufmass-angebot-pdf'
 import { positionenAusLv } from '@/lib/aufmass-lv'
+import { abschnitteVorOrt, uebernimmVorOrt } from '@/lib/aufmass-vorort'
 import { LV_ART_LABEL, type ProjektLv } from '@/lib/projekt-lv'
 import { DICHT, FELD, KNOPF, KNOPF_HAUPT, KNOPF_WARN, LABEL, TD, TD_TEXT, TH_L, TH_R, ZAHL, ZELLE_IN, Fehlerzeile, Feldgruppe, Seitenkopf, eur } from '@/components/fachtabelle/dicht'
 
@@ -203,6 +204,22 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
     setFehler('')
     setze({ ...a, zeilen: [...a.zeilen, { id: neueId(), kennung: naechsteKennung(a, bereichId), positionId, bereichId, bezeichnung: '', aufbauEreignisId: letzte?.bereichId === bereichId ? letzte.aufbauEreignisId : ersterAufbau?.id ?? null }] })
   }
+  // Maße aus dem Aufmaß vor Ort (Hauptfassade und Abschnitte) als Maßzeilen übernehmen
+  const vorOrt = abschnitteVorOrt(projekt?.data?.step2)
+  function vorOrtUebernehmen() {
+    const positionId = letzte?.positionId ?? leistungen[0]?.id
+    const bereichId = letzte?.bereichId ?? bereiche[0]?.id
+    if (!positionId || !bereichId) { setFehler('Bitte zuerst einen Bereich und eine Leistungsposition anlegen.'); return }
+    const ersterAufbau = a.ereignisse.filter((e) => e.bereichId === bereichId && e.art === 'aufbau').sort((x, y) => x.datum.localeCompare(y.datum))[0]
+    const r = uebernimmVorOrt(a, projekt?.data?.step2, { positionId, bereichId, aufbauEreignisId: ersterAufbau?.id ?? null }, neueId)
+    setFehler('')
+    if (r.neu > 0) setze(r.aufmass)
+    setMeldung([
+      r.neu > 0 ? `${r.neu} Maßzeile${r.neu === 1 ? '' : 'n'} aus dem Aufmaß vor Ort übernommen – Position und Bereich bitte prüfen.` : 'Keine neuen Maße vor Ort.',
+      r.unveraendert > 0 ? `${r.unveraendert} schon übernommen.` : '',
+      r.abweichend.length > 0 ? `Vor Ort geändert, hier nicht überschrieben: ${r.abweichend.join('; ')}` : '',
+    ].filter(Boolean).join(' '))
+  }
   function neuerTeilabbau(mutter: AmZeile) {
     const z: AmZeile = { id: neueId(), kennung: naechsteKennung(a, mutter.bereichId), positionId: mutter.positionId, bereichId: mutter.bereichId, bezeichnung: 'Teilabbau', anzahl: mutter.anzahl ?? null, hoehe: mutter.hoehe ?? null, teilabbauVon: mutter.id }
     const i = a.zeilen.findLastIndex((x) => x.id === mutter.id || x.teilabbauVon === mutter.id)
@@ -313,7 +330,7 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
       </Abschnitt>
 
       {/* ── 3. Maßzeilen ── */}
-      <Abschnitt titel="3. Maßzeilen" knoepfe={<><button type="button" className={KNOPF} onClick={neueZeile} data-testid="aufmass-zeile-neu">+ Maßzeile</button></>} hinweis="Ein Maß darf eine Rechnung sein, z. B. 2,65+2,5+2,65 oder 2*9,0. Abzug: Anzahl −1.">
+      <Abschnitt titel="3. Maßzeilen" knoepfe={<><button type="button" className={KNOPF} onClick={neueZeile} data-testid="aufmass-zeile-neu">+ Maßzeile</button>{vorOrt.length > 0 && <button type="button" className={KNOPF} onClick={vorOrtUebernehmen} data-testid="aufmass-vorort" title="Hauptfassade und Abschnitte aus dem Aufmaß vor Ort als Maßzeilen anlegen; schon übernommene werden nicht doppelt angelegt">{`Maße vor Ort übernehmen (${vorOrt.length})`}</button>}</>} hinweis="Ein Maß darf eine Rechnung sein, z. B. 2,65+2,5+2,65 oder 2*9,0. Abzug: Anzahl −1.">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse min-w-[1180px]">
             <thead><tr>
