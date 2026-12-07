@@ -22,6 +22,7 @@ import type { MaterialItem } from '@/types/scaffold'
 import type { PlanImport } from '@/lib/cad/plan-import'
 import { GERUEST_SYSTEME } from '@/lib/calculations/geruest-systeme'
 import { breiteVonBreitenklasse } from '@/lib/geruestklassen'
+import { seitenGebaeude } from '@/lib/cad/aufmass-seiten'
 
 export interface AufmassFuerCad {
   step2?: Record<string, unknown>
@@ -124,7 +125,9 @@ export function aufmassZuCad(a: AufmassFuerCad): CadUebernahme {
   // 2) Aus Schritt 2 aufbauen
   const s2 = (a.step2 || {}) as Record<string, unknown>
   const laenge = zahl(s2.laenge)
-  const breite = zahl(s2.breite)
+  // Vier benannte Gebäudeseiten aus dem Aufmaß-Cockpit: ein Rechteck-Gebäude statt Abschnitten in einer Reihe (lib/cad/aufmass-seiten.ts)
+  const vier = seitenGebaeude(s2)
+  const breite = vier.gebaeude ? vier.gebaeude.widthM : zahl(s2.breite)
   const hoehe = zahl(s2.hoehe)
   const fehlend: string[] = []
   if (!laenge) fehlend.push('Länge')
@@ -142,13 +145,13 @@ export function aufmassZuCad(a: AufmassFuerCad): CadUebernahme {
   const roofHeightM = dachform !== 'flachdach' && dachform !== 'kein' && traufe > 0 && traufe < hoehe ? Math.round((hoehe - traufe) * 100) / 100 : 0
   if (dachform !== 'flachdach' && dachform !== 'kein' && roofHeightM === 0) hinweise.push('Traufhöhe fehlt oder ist nicht kleiner als die Höhe – Dachhöhe im CAD auf 0 gesetzt, bitte ergänzen.')
 
-  const zusatz: BuildingSection[] = (Array.isArray(s2.abschnitte) ? (s2.abschnitte as Record<string, unknown>[]) : [])
+  const zusatz: BuildingSection[] = vier.gebaeude ? [] : (Array.isArray(s2.abschnitte) ? (s2.abschnitte as Record<string, unknown>[]) : [])
     .filter((x) => zahl(x?.laenge) > 0 && zahl(x?.hoehe) > 0)
     .map((x, i: number) => ({ bezeichnung: (x.bezeichnung as string) || `Abschnitt ${i + 2}`, laengeM: zahl(x.laenge), hoeheM: zahl(x.hoehe) }))
   const sections: BuildingSection[] | undefined = zusatz.length > 0
     ? [{ bezeichnung: 'Abschnitt 1', laengeM: laenge, hoeheM: hoehe }, ...zusatz]
     : undefined
-  if (sections) hinweise.push('Die Abschnitte liegen im CAD in einer Reihe (gerade). Ecken/Winkel im CAD unter „Abschnitte“ einstellen.')
+  if (sections) hinweise.push(`Die Abschnitte liegen im CAD in einer Reihe (gerade)${!vier.gebaeude && vier.grund ? `, weil ${vier.grund}` : ''}. Ecken/Winkel im CAD unter „Abschnitte“ einstellen.`)
 
   const balkone = (Array.isArray(s2.balkone) ? (s2.balkone as Record<string, unknown>[]) : []).reduce((s: number, b) => s + Math.max(1, Math.round(zahl(b?.anzahl) || 1)), 0)
 
@@ -161,9 +164,18 @@ export function aufmassZuCad(a: AufmassFuerCad): CadUebernahme {
     sides: ['front'],
     ...(sections ? { sections } : {}),
   }
+  if (vier.gebaeude) {
+    const g = vier.gebaeude
+    building.sides = g.sides
+    if (g.fensterFest.length > 0) { building.fensterFest = g.fensterFest; building.windowCount = g.fensterFest.length; building.floors = g.reihen }
+    if (g.tueren.length > 0) { building.tueren = g.tueren; building.doorCount = g.tueren.length }
+  }
   planDatenUebernehmen(building)
   klassenUebernehmen(s2, systemId, building, hinweise)
-  hinweise.push('Das Gerüst steht wie im Aufmaß auf einer Seite (Länge × Höhe). Weitere Seiten im CAD zuschalten. Fenster sind im Aufmaß nicht erfasst – bei Bedarf im CAD ergänzen.')
+  const SEITE = { front: 'Vorderseite', back: 'Rückseite', left: 'links', right: 'rechts' } as const
+  hinweise.push(vier.gebaeude
+    ? `Gebäude ${laenge} × ${breite} m aus den Gebäudeseiten des Aufmaßes. Eingerüstet: ${vier.gebaeude.sides.map((x) => SEITE[x]).join(', ')}.${vier.gebaeude.fensterFest.length + vier.gebaeude.tueren.length > 0 ? ` ${vier.gebaeude.fensterFest.length} Fenster und ${vier.gebaeude.tueren.length} ${vier.gebaeude.tueren.length === 1 ? 'Tür' : 'Türen'} an der erfassten Stelle.` : ' Fenster sind im Aufmaß nicht erfasst – bei Bedarf im CAD ergänzen.'}`
+    : 'Das Gerüst steht wie im Aufmaß auf einer Seite (Länge × Höhe). Weitere Seiten im CAD zuschalten. Fenster sind im Aufmaß nicht erfasst – bei Bedarf im CAD ergänzen.')
   return { ok: true, building, systemId, fehlend: [], hinweise }
 }
 
