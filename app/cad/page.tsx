@@ -110,10 +110,10 @@ import {
 import { checkRules, groupRulesBySeverity } from '@/lib/calculations/cad-rules'
 import type { CADNote } from '@/types/cad-notes'
 import type { CADLayerState, SideVisibility } from '@/types/cad-layers'
-import { createInitialLayerState } from '@/types/cad-layers'
+import { createInitialLayerState, kantenSchluessel } from '@/types/cad-layers'
 import type { CustomDimension } from '@/types/cad-dimensions'
 import type { ManualPlacement, ScaffoldField } from '@/lib/calculations/cad-engine'
-import { schalteAuswahl, rahmenErgebnis } from '@/lib/cad/mehrfachauswahl'
+import { schalteAuswahl, rahmenErgebnis, imBildSichtbar } from '@/lib/cad/mehrfachauswahl'
 import MehrfachLeiste from '@/components/cad/MehrfachLeiste'
 import BefehlsLeiste from '@/components/cad/BefehlsLeiste'
 import { planeBefehl, type CadBefehl, type Plan } from '@/lib/cad/befehle'
@@ -1846,9 +1846,16 @@ export default function CADPage() {
   const speicherZustand = speicherStatus({ online, kontoLaeuft, fehler: speicherFehler, gesichertUm, kontoGespeichertUm })
   // Alle sichtbaren Bauteile auswählen (Werkzeugleiste und Strg/Cmd+A)
   const alleWaehlen = useCallback(() => {
-    if (!modelWithManual) return
-    setMehrfach(modelWithManual.components3D.filter((c) => visibleTypes[c.type] !== false).map((c) => c.id)); setSelectedComponent(null)
-  }, [modelWithManual, visibleTypes])
+    const sichtbar = anzeigeModell ?? modelWithManual
+    if (!sichtbar) return
+    // Nur was im Bild steht: ohne ausgeblendete/nicht isolierte Bauteile und ohne ausgeblendete Bauteilarten, Seiten und Lagen
+    const filter = {
+      visibleTypes: Zeb.findeEbene(zeichenebenen, 'std-treppen')?.sichtbar !== false ? visibleTypes : { ...visibleTypes, stair: false },
+      hiddenSides, hiddenLevels: hiddenLevelsAufbau,
+      seiteVonFeld: new Map(sichtbar.fields.filter((f) => f.kante !== undefined).map((f) => [f.id, kantenSchluessel(f.kante as number)])),
+    }
+    setMehrfach(sichtbar.components3D.filter((c) => imBildSichtbar(c, filter)).map((c) => c.id)); setSelectedComponent(null)
+  }, [anzeigeModell, modelWithManual, visibleTypes, zeichenebenen, hiddenSides, hiddenLevelsAufbau])
   // Alle Tastenkürzel laufen über die zentrale Registry (lib/cad/tastenkuerzel.ts); Esc und Entf behandeln die Handler weiter oben
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

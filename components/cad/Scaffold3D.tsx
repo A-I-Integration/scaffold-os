@@ -12,7 +12,7 @@
 // 7. memo() für Scaffold3D und AllScaffoldComponents (verhindert Re-Render bei Parent-Changes)
 // ============================================================
 
-import { idsImRahmen, istEchterRahmen } from '@/lib/cad/mehrfachauswahl'
+import { idsImRahmen, istEchterRahmen, imBildSichtbar, type SichtFilter } from '@/lib/cad/mehrfachauswahl'
 import { baueInstanzIds, loeseInstanz, waehleTreffer, findeDoppelteIds, nurSichtbare, fangVersaetze, fangRadiusPx, ersterSichtbarerBauteilAbstand, type Treffer } from '@/lib/cad/auswahl'
 import { isTube, instanzMatrix } from '@/lib/cad/instanz-matrix'
 import { useMemo, useState, useRef, useEffect, useCallback, memo, createContext, useContext } from 'react'
@@ -2499,10 +2499,11 @@ function inhaltBox(target: THREE.Object3D): THREE.Box3 {
 
 /** Auswahlrahmen: Im Rahmen-Modus zieht man mit der Maus ein Rechteck auf, alle sichtbaren Bauteile darin werden ausgewählt
  *  (Shift gedrückt = zur bisherigen Auswahl hinzufügen). Die Ansichtssteuerung ruht währenddessen. */
-function RahmenAuswahl({ model, visibleTypes, onRahmen }: { model: CADModel; visibleTypes: Record<string, boolean>; onRahmen: (ids: string[], ergaenzen: boolean) => void }) {
+function RahmenAuswahl({ model, visibleTypes, hiddenSides, hiddenLevels, onRahmen }: { model: CADModel; visibleTypes: Record<string, boolean>; hiddenSides?: Set<string>; hiddenLevels?: Set<number>; onRahmen: (ids: string[], ergaenzen: boolean) => void }) {
   const { gl, camera, controls, invalidate } = useThree()
   const refModel = useRef(model); refModel.current = model
-  const refTypen = useRef(visibleTypes); refTypen.current = visibleTypes
+  // Sichtfilter wie beim Zeichnen: ausgeblendete Bauteilarten, Seiten und Lagen werden vom Rahmen nicht erfasst
+  const refSicht = useRef<SichtFilter>({ visibleTypes }); refSicht.current = { visibleTypes, hiddenSides, hiddenLevels, seiteVonFeld: new Map(model.fields.filter((f) => f.kante !== undefined).map((f) => [f.id, kantenSchluessel(f.kante as number)])) }
   const refCb = useRef(onRahmen); refCb.current = onRahmen
   useEffect(() => {
     const el = gl.domElement
@@ -2539,7 +2540,7 @@ function RahmenAuswahl({ model, visibleTypes, onRahmen }: { model: CADModel; vis
       const v = new THREE.Vector3()
       const punkte: { id: string; x: number; y: number }[] = []
       for (const comp of refModel.current.components3D) {
-        if (refTypen.current[comp.type] === false) continue
+        if (!imBildSichtbar(comp, refSicht.current)) continue
         v.set(comp.position[0], comp.position[1], comp.position[2]).project(camera)
         if (v.z > 1 || v.z < -1) continue // hinter der Kamera
         punkte.push({ id: comp.id, x: ((v.x + 1) / 2) * breite, y: ((1 - v.y) / 2) * hoehe })
@@ -3016,7 +3017,7 @@ function Scaffold3D({
         onCreated={({ gl }) => { onCanvasReady?.(gl.domElement) }}
       >
         <AdaptiveDpr pixelated />
-        {rahmenModus && onRahmen && <RahmenAuswahl model={model} visibleTypes={visibleTypes} onRahmen={onRahmen} />}
+        {rahmenModus && onRahmen && <RahmenAuswahl model={model} visibleTypes={visibleTypes} hiddenSides={hiddenSides} hiddenLevels={hiddenLevels} onRahmen={onRahmen} />}
         <AdaptiveEvents />
         <FarbModusKontext.Provider value={farbModus}>
         <BuehneKontext.Provider value={buehne}>

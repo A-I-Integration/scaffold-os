@@ -32,3 +32,34 @@ describe('Auswahlrahmen', () => {
     expect(istEchterRahmen({ x: 0, y: 0 }, { x: 30, y: 20 })).toBe(true)
   })
 })
+
+import { imBildSichtbar } from '@/lib/cad/mehrfachauswahl'
+describe('nur wählen, was im Bild zu sehen ist', () => {
+  const alle = { visibleTypes: {} }
+  const belag = { id: 'a', type: 'deck', fieldId: 'field-front-2-5' }
+  it('ohne Filter ist alles sichtbar', () => {
+    expect(imBildSichtbar(belag, alle)).toBe(true)
+    expect(imBildSichtbar({ id: 'x', type: 'anchor' }, alle)).toBe(true)
+  })
+  it('ausgeblendete Bauteilart; Treppenstufen zählen zur Treppe, nicht zu den Belägen', () => {
+    expect(imBildSichtbar(belag, { visibleTypes: { deck: false } })).toBe(false)
+    const stufe = { id: 's', type: 'deck', articleNumber: 'ST-001' }
+    expect(imBildSichtbar(stufe, { visibleTypes: { deck: false } })).toBe(true)
+    expect(imBildSichtbar(stufe, { visibleTypes: { stair: false } })).toBe(false)
+  })
+  it('ausgeblendete Seite oder Lage', () => {
+    expect(imBildSichtbar(belag, { visibleTypes: {}, hiddenSides: new Set(['front']) })).toBe(false)
+    expect(imBildSichtbar(belag, { visibleTypes: {}, hiddenSides: new Set(['back']) })).toBe(true)
+    expect(imBildSichtbar(belag, { visibleTypes: {}, hiddenLevels: new Set([2]) })).toBe(false)
+    expect(imBildSichtbar(belag, { visibleTypes: {}, hiddenLevels: new Set([1]) })).toBe(true)
+  })
+  it('Umriss-Gebäude: die Seite kommt von der Kante des Feldes', () => {
+    const f = { visibleTypes: {}, hiddenSides: new Set(['k3']), seiteVonFeld: new Map([['field-front-2-5', 'k3']]) }
+    expect(imBildSichtbar(belag, f)).toBe(false)
+    expect(imBildSichtbar({ ...belag, fieldId: 'field-front-2-6' }, f)).toBe(true)
+  })
+  it('Teile ohne Feld (Anker, von Hand gesetzt) bleiben sichtbar, auch wenn Seiten oder Lagen aus sind', () => {
+    expect(imBildSichtbar({ id: 'x', type: 'anchor' }, { visibleTypes: {}, hiddenSides: new Set(['front']), hiddenLevels: new Set([0]) })).toBe(true)
+    expect(imBildSichtbar({ id: 'y', type: 'frame', fieldId: 'frei' }, { visibleTypes: {}, hiddenSides: new Set(['front']) })).toBe(true)
+  })
+})
