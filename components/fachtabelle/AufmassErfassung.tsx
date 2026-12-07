@@ -10,7 +10,7 @@ import {
 import { erzeugeZusammenstellungPdf } from '@/lib/aufmass-zusammenstellung-pdf'
 import { erzeugeAufmassAngebotPdf } from '@/lib/aufmass-angebot-pdf'
 import { positionenAusLv } from '@/lib/aufmass-lv'
-import { abschnitteVorOrt, uebernimmVorOrt } from '@/lib/aufmass-vorort'
+import { abschnitteVorOrt, uebernimmVorOrt, zeileAusEingabe, type SchnellEingabe } from '@/lib/aufmass-vorort'
 import { LV_ART_LABEL, type ProjektLv } from '@/lib/projekt-lv'
 import { DICHT, FELD, KNOPF, KNOPF_HAUPT, KNOPF_WARN, LABEL, TD, TD_TEXT, TH_L, TH_R, ZAHL, ZELLE_IN, Fehlerzeile, Feldgruppe, Seitenkopf, eur } from '@/components/fachtabelle/dicht'
 
@@ -26,6 +26,7 @@ interface Adresse { name?: string | null; company_name?: string | null; street?:
 const zahl = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
 const heute = () => new Date().toLocaleDateString('sv-SE')
 const neueId = () => crypto.randomUUID()
+const SCHNELL = 'h-[44px] border px-2 bg-white text-[16px] w-full'
 const zeileText = (teile: (string | null | undefined)[]) => teile.map((t) => (t ?? '').trim()).filter(Boolean).join(' · ')
 const ART_NAME: Record<AmPositionArt, string> = { titel: 'Titel', leistung: 'Leistung', miete: 'Vorhaltung' }
 
@@ -56,6 +57,13 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
   // Gespeicherte Leistungsverzeichnisse des Auftrags (erst auf Wunsch geladen)
   const [lvListe, setLvListe] = useState<ProjektLv[] | null>(null)
   const [lvWahl, setLvWahl] = useState('')
+  // Abrechnen (Übergabe an die Rechnung) ist Sache des Büros; die Bauleitung erfasst nur
+  const [rolle, setRolle] = useState('')
+  useEffect(() => { fetch('/api/me', { cache: 'no-store' }).then((r) => r.json()).then((j) => setRolle(typeof j?.role === 'string' ? j.role : '')).catch(() => {}) }, [])
+  const darfAbrechnen = rolle === 'admin' || rolle === 'disponent'
+  // Schnellerfassung: eine Maßzeile aus wenigen großen Feldern (Tablet); auf schmalem Bildschirm immer sichtbar
+  const [schnellOffen, setSchnellOffen] = useState(false)
+  const [schnell, setSchnell] = useState<SchnellEingabe>({ positionId: '', bereichId: '', bezeichnung: '', anzahl: '', laenge: '', hoehe: '' })
 
   const laden = useCallback(() => fetch(`/api/projects?id=${encodeURIComponent(projectId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
     if (!j.success) throw new Error(j.error || 'Der Auftrag konnte nicht geladen werden.')
@@ -220,6 +228,13 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
       r.abweichend.length > 0 ? `Vor Ort geändert, hier nicht überschrieben: ${r.abweichend.join('; ')}` : '',
     ].filter(Boolean).join(' '))
   }
+  const schnellZiel = { positionId: schnell.positionId || letzte?.positionId || leistungen[0]?.id || '', bereichId: schnell.bereichId || letzte?.bereichId || bereiche[0]?.id || '' }
+  function schnellHinzu() {
+    const r = zeileAusEingabe(a, { ...schnell, ...schnellZiel }, neueId)
+    if ('fehler' in r) { setFehler(r.fehler); return }
+    setFehler(''); setze(r.aufmass)
+    setSchnell({ ...schnell, ...schnellZiel, bezeichnung: '', anzahl: '', laenge: '', hoehe: '' })
+  }
   function neuerTeilabbau(mutter: AmZeile) {
     const z: AmZeile = { id: neueId(), kennung: naechsteKennung(a, mutter.bereichId), positionId: mutter.positionId, bereichId: mutter.bereichId, bezeichnung: 'Teilabbau', anzahl: mutter.anzahl ?? null, hoehe: mutter.hoehe ?? null, teilabbauVon: mutter.id }
     const i = a.zeilen.findLastIndex((x) => x.id === mutter.id || x.teilabbauVon === mutter.id)
@@ -330,7 +345,16 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
       </Abschnitt>
 
       {/* ── 3. Maßzeilen ── */}
-      <Abschnitt titel="3. Maßzeilen" knoepfe={<><button type="button" className={KNOPF} onClick={neueZeile} data-testid="aufmass-zeile-neu">+ Maßzeile</button>{vorOrt.length > 0 && <button type="button" className={KNOPF} onClick={vorOrtUebernehmen} data-testid="aufmass-vorort" title="Hauptfassade und Abschnitte aus dem Aufmaß vor Ort als Maßzeilen anlegen; schon übernommene werden nicht doppelt angelegt">{`Maße vor Ort übernehmen (${vorOrt.length})`}</button>}</>} hinweis="Ein Maß darf eine Rechnung sein, z. B. 2,65+2,5+2,65 oder 2*9,0. Abzug: Anzahl −1.">
+      <Abschnitt titel="3. Maßzeilen" knoepfe={<><button type="button" className={KNOPF} onClick={neueZeile} data-testid="aufmass-zeile-neu">+ Maßzeile</button><button type="button" className={`${KNOPF} max-lg:hidden`} onClick={() => setSchnellOffen(!schnellOffen)} aria-pressed={schnellOffen} data-testid="aufmass-schnell-umschalten">Schnellerfassung</button>{vorOrt.length > 0 && <button type="button" className={KNOPF} onClick={vorOrtUebernehmen} data-testid="aufmass-vorort" title="Hauptfassade und Abschnitte aus dem Aufmaß vor Ort als Maßzeilen anlegen; schon übernommene werden nicht doppelt angelegt">{`Maße vor Ort übernehmen (${vorOrt.length})`}</button>}</>} hinweis="Ein Maß darf eine Rechnung sein, z. B. 2,65+2,5+2,65 oder 2*9,0. Abzug: Anzahl −1.">
+        <form className={`${schnellOffen ? 'grid' : 'hidden max-lg:grid'} grid-cols-2 sm:grid-cols-6 gap-2 p-3 border-b text-[15px]`} style={{ borderColor: DICHT.rand }} onSubmit={(e) => { e.preventDefault(); schnellHinzu() }} data-testid="aufmass-schnell">
+          <label className="col-span-2 sm:col-span-3 flex flex-col gap-1">Position<select className={SCHNELL} value={schnellZiel.positionId} onChange={(e) => setSchnell({ ...schnell, positionId: e.target.value })} data-testid="aufmass-schnell-position">{leistungen.map((p) => <option key={p.id} value={p.id}>{`${p.oz} ${p.kurztext}`.trim()}</option>)}</select></label>
+          <label className="col-span-2 sm:col-span-3 flex flex-col gap-1">Bereich<select className={SCHNELL} value={schnellZiel.bereichId} onChange={(e) => setSchnell({ ...schnell, bereichId: e.target.value })} data-testid="aufmass-schnell-bereich">{bereiche.map((b) => <option key={b.id} value={b.id}>{`${b.nr} ${b.bezeichnung}`.trim()}</option>)}</select></label>
+          <label className="col-span-2 sm:col-span-6 flex flex-col gap-1">Bezeichnung<input className={SCHNELL} value={schnell.bezeichnung} onChange={(e) => setSchnell({ ...schnell, bezeichnung: e.target.value })} placeholder="z. B. Achse A / 1-14" data-testid="aufmass-schnell-bezeichnung" /></label>
+          <label className="flex flex-col gap-1 sm:col-span-1">Anzahl<input className={`${SCHNELL} text-right`} inputMode="decimal" value={schnell.anzahl} onChange={(e) => setSchnell({ ...schnell, anzahl: e.target.value })} placeholder="1" data-testid="aufmass-schnell-anzahl" /></label>
+          <label className="flex flex-col gap-1 sm:col-span-2">Länge (m)<input className={`${SCHNELL} text-right`} inputMode="decimal" value={schnell.laenge} onChange={(e) => setSchnell({ ...schnell, laenge: e.target.value })} data-testid="aufmass-schnell-laenge" /></label>
+          <label className="flex flex-col gap-1 sm:col-span-2">Höhe (m)<input className={`${SCHNELL} text-right`} inputMode="decimal" value={schnell.hoehe} onChange={(e) => setSchnell({ ...schnell, hoehe: e.target.value })} data-testid="aufmass-schnell-hoehe" /></label>
+          <button type="submit" className="h-[44px] self-end px-3 font-semibold text-white sm:col-span-1" style={{ background: DICHT.hauptknopf }} data-testid="aufmass-schnell-hinzu">Hinzufügen</button>
+        </form>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse min-w-[1180px]">
             <thead><tr>
@@ -369,7 +393,7 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
 
       {/* ── 4. Ergebnis ── */}
       {ergebnis.hinweise.length > 0 && <Fehlerzeile><b>Bitte prüfen:</b><ul className="list-disc pl-5">{ergebnis.hinweise.map((h, i) => <li key={i}>{h.text}</li>)}</ul></Fehlerzeile>}
-      <Abschnitt titel="4. Ergebnis" knoepfe={<><button type="button" className={KNOPF} onClick={() => rechnungVorbereiten(false)} data-testid="aufmass-rechnung">Rechnung vorbereiten</button>{letzter && <button type="button" className={KNOPF} onClick={() => rechnungVorbereiten(true)} data-testid="aufmass-rechnung-zuwachs" title="Nur die Mengen übergeben, die seit dem letzten festgehaltenen Stand dazugekommen sind">Nur Zuwachs abrechnen</button>}<button type="button" className={KNOPF} onClick={standFesthalten} data-testid="aufmass-stand-festhalten" title="Die bis zum Abrechnungsende aufgelaufenen Mengen als abgerechnet merken">Stand als abgerechnet festhalten</button></>} hinweis={stand.abrechnungsende ? `Leistungsstand bis ${datumKurz(stand.abrechnungsende)}; stehendes Gerüst zählt mit vollen Wochen (vorläufig)` : 'Ohne Abrechnungsende wird nur für abgebautes Gerüst Miete gerechnet.'}>
+      <Abschnitt titel="4. Ergebnis" knoepfe={darfAbrechnen && <><button type="button" className={KNOPF} onClick={() => rechnungVorbereiten(false)} data-testid="aufmass-rechnung">Rechnung vorbereiten</button>{letzter && <button type="button" className={KNOPF} onClick={() => rechnungVorbereiten(true)} data-testid="aufmass-rechnung-zuwachs" title="Nur die Mengen übergeben, die seit dem letzten festgehaltenen Stand dazugekommen sind">Nur Zuwachs abrechnen</button>}<button type="button" className={KNOPF} onClick={standFesthalten} data-testid="aufmass-stand-festhalten" title="Die bis zum Abrechnungsende aufgelaufenen Mengen als abgerechnet merken">Stand als abgerechnet festhalten</button></>} hinweis={stand.abrechnungsende ? `Leistungsstand bis ${datumKurz(stand.abrechnungsende)}; stehendes Gerüst zählt mit vollen Wochen (vorläufig)` : 'Ohne Abrechnungsende wird nur für abgebautes Gerüst Miete gerechnet.'}>
         <table className="w-full border-collapse" data-testid="aufmass-ergebnis">
           <thead><tr><th className={`${TH_L} w-[80px]`}>OZ</th><th className={TH_L}>Position</th><th className={`${TH_R} w-[70px]`}>Zeilen</th><th className={`${TH_R} w-[140px]`}>abgebaut</th><th className={`${TH_R} w-[170px]`}>Menge</th><th className={`${TH_R} w-[120px]`}>LV-Menge</th><th className={`${TH_R} w-[120px]`} title="Aufmaß minus LV-Menge: plus = Mehrmenge, minus = Mindermenge">Abweichung</th><th className={`${TH_R} w-[90px]`}>EP netto</th><th className={`${TH_R} w-[120px]`}>Betrag netto</th><th className={`${TH_R} w-[130px]`} title="Menge des letzten festgehaltenen Abrechnungsstands">bisher abger.</th><th className={`${TH_R} w-[130px]`} title="Aufgelaufene Menge minus bisher abgerechnet">Zuwachs</th><th className={`${TH_R} w-[120px]`}>Zuwachs netto</th></tr></thead>
           <tbody>

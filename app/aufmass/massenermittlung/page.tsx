@@ -19,7 +19,11 @@ export default function MassenermittlungSeite() {
   const [auftrag, setAuftrag] = useState('')
   useEffect(() => {
     fetch('/api/auftragsliste', { cache: 'no-store' }).then((r) => r.json()).then((j) => {
-      if (j?.success && Array.isArray(j.zeilen)) setAuftraege(j.zeilen.filter((z: { status?: string }) => z.status !== 'completed').map((z: { id: string; name: string; kunde: string }) => ({ id: z.id, name: z.name, kunde: z.kunde })))
+      if (j?.success && Array.isArray(j.zeilen)) { setAuftraege(j.zeilen.filter((z: { status?: string }) => z.status !== 'completed').map((z: { id: string; name: string; kunde: string }) => ({ id: z.id, name: z.name, kunde: z.kunde }))); return }
+      // Bauleitung hat keine Auftragsliste: Aufträge ohne Kundennamen aus den Projekten
+      return fetch('/api/projects', { cache: 'no-store' }).then((r) => r.json()).then((p) => {
+        if (p?.success && Array.isArray(p.projects)) setAuftraege(p.projects.filter((z: { status?: string }) => z.status !== 'completed').map((z: { id: string; name: string | null }) => ({ id: z.id, name: z.name || 'Auftrag', kunde: '' })))
+      })
     }).catch(() => {})
   }, [])
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { abschnitteVorOrt, uebernimmVorOrt } from '../aufmass-vorort'
+import { abschnitteVorOrt, uebernimmVorOrt, zeileAusEingabe } from '../aufmass-vorort'
 import { berechneAufmass, normalisiereStand, type Aufmass } from '../aufmass-kern'
 
 const STEP2 = { laenge: '18,40', hoehe: '6.5', abschnitte: [{ bezeichnung: 'Südseite', laenge: '12', hoehe: '6,50' }, { bezeichnung: '', laenge: '8,25', hoehe: 7 }, { bezeichnung: 'ohne Maß', laenge: '', hoehe: '3' }, null, { bezeichnung: 'Unsinn', laenge: 'abc', hoehe: '2' }] }
@@ -61,5 +61,28 @@ describe('Maße vor Ort als Maßzeilen übernehmen', () => {
     const stand = normalisiereStand({ aufmass: { ...r.aufmass, zeilen: [...r.aufmass.zeilen, { id: 'hand', kennung: '1-G0100', positionId: 'p1', bereichId: 'b1', bezeichnung: 'von Hand', laenge: '2', hoehe: '2' }] } })
     expect(stand.aufmass.zeilen.map((z) => z.herkunft)).toEqual(['vorort-0', 'vorort-1', 'vorort-2', undefined])
     expect(uebernimmVorOrt(stand.aufmass, STEP2, ZIEL, id).neu).toBe(0)
+  })
+})
+
+describe('Schnellerfassung', () => {
+  const E = { positionId: 'p1', bereichId: 'b1', bezeichnung: ' Giebel ', anzahl: '', laenge: '2,65+2,5', hoehe: '8' }
+  it('hängt eine Maßzeile mit Kennung und erstem Aufbau an', () => {
+    const r = zeileAusEingabe(LEER, E, id)
+    if ('fehler' in r) throw new Error(r.fehler)
+    expect(r.aufmass.zeilen).toHaveLength(1)
+    expect(r.aufmass.zeilen[0]).toMatchObject({ kennung: '1-G0010', bezeichnung: 'Giebel', laenge: '2,65+2,5', hoehe: '8', aufbauEreignisId: 'e1' })
+    expect(r.aufmass.zeilen[0].anzahl).toBeUndefined()
+    expect(berechneAufmass(r.aufmass).positionen[0].summeMenge).toBe(41.2)
+  })
+  it('Höhe darf fehlen (laufende Meter), Abzug mit Anzahl −1', () => {
+    const r = zeileAusEingabe(LEER, { ...E, hoehe: '', anzahl: '-1' }, id)
+    expect('aufmass' in r && r.aufmass.zeilen[0]).toMatchObject({ anzahl: '-1', laenge: '2,65+2,5' })
+  })
+  it('nennt, was fehlt, und ändert dann nichts', () => {
+    expect(zeileAusEingabe(LEER, { ...E, laenge: '' }, id)).toEqual({ fehler: 'Bitte eine Länge eintragen, z. B. 12,50.' })
+    expect(zeileAusEingabe(LEER, { ...E, hoehe: 'hoch' }, id)).toEqual({ fehler: 'Die Höhe ist nicht lesbar.' })
+    expect(zeileAusEingabe(LEER, { ...E, anzahl: 'x' }, id)).toEqual({ fehler: 'Die Anzahl ist nicht lesbar.' })
+    expect(zeileAusEingabe(LEER, { ...E, positionId: 'fehlt' }, id)).toEqual({ fehler: 'Bitte eine Leistungsposition wählen.' })
+    expect(zeileAusEingabe(LEER, { ...E, bereichId: 'fehlt' }, id)).toEqual({ fehler: 'Bitte einen Bereich wählen.' })
   })
 })

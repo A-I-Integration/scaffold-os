@@ -8,7 +8,8 @@ const ROLE_ACCESS: Record<string, string[]> = {
   // Schritt 6 (Angebot, Stückliste mit Preisen): Mitarbeiter sehen keine Preise. MUSS vor '/aufmass' stehen.
   // KI-Angebot (Anfrage erfassen, Kunde zuordnen): Büro. MUSS vor '/aufmass' stehen.
   '/aufmass/ki-angebot': ['admin', 'disponent'],
-  '/aufmass/massenermittlung': ['admin', 'disponent'],
+  // Aufmaß je Auftrag: auch die Bauleitung erfasst Maße (sie sieht Preise, wie in Schritt 6). Abrechnen bleibt Büro (/rechnungen).
+  '/aufmass/massenermittlung': ['admin', 'disponent', 'bauleiter'],
   '/aufmass/schritt6': ['admin', 'bauleiter'],
   '/aufmass':      ['admin', 'bauleiter', 'mitarbeiter'],  // Mitarbeiter messen auf: wie im Menü und in /api/projects (AUFMASS_ROLES)
   '/stueckliste':  ['admin', 'bauleiter'],
