@@ -215,7 +215,7 @@ describe('Stand je Auftrag: lesen und bearbeiten', () => {
   })
   it('Unbrauchbares wird nie zum Fehler: leer, falscher Typ, doppelte Ids, tote Verweise', () => {
     for (const roh of [null, undefined, 'x', 42, [], { aufmass: 'x' }, { aufmass: { bereiche: 'x', zeilen: [null, 3] } }]) {
-      expect(normalisiereStand(roh)).toEqual({ aufmass: { bereiche: [], ereignisse: [], positionen: [], zeilen: [] }, abrechnungsende: '', rechnungNr: '' })
+      expect(normalisiereStand(roh)).toEqual({ aufmass: { bereiche: [], ereignisse: [], positionen: [], zeilen: [] }, abrechnungsende: '', rechnungNr: '', angebotNr: '' })
     }
     const n = normalisiereStand({
       abrechnungsende: '31.01.2027',
