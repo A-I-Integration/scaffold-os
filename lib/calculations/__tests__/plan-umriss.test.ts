@@ -140,7 +140,18 @@ describe('Pläne für Gebäude mit Umriss', () => {
       const yBei = (x: number) => { for (let i = 1; i < pkt.length; i++) if (x <= pkt[i][0] + 1e-9) { const [x0, y0] = pkt[i - 1], [x1, y1] = pkt[i]; return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0) } return pkt[pkt.length - 1][1] }
       const platten = a.elements.filter((e) => e.id.startsWith('fussplatte-'))
       expect(platten.length).toBeGreaterThan(2)
-      platten.forEach((e) => expect(e.y).toBeLessThanOrEqual(yBei((e.x + (e.x2 as number)) / 2) + 0.011)) // y nach unten positiv: Platte nie unter der Linie
+      // y nach unten positiv: Keine Fußplatte liegt unter jeder Geländelinie – sie steht auf oder über der vorderen Linie
+      // oder auf bzw. über der dünnen Linie ihrer eigenen Reihe dahinter (Rücksprung)
+      const linien = [pkt, ...a.elements.filter((e) => e.id.startsWith('building-gelaende-hinten-')).map((e) => (e.d as string).replace('M ', '').split(' L ').map((q) => q.split(',').map(parseFloat) as [number, number]))]
+      const yAuf = (l: Array<[number, number]>, x: number): number | null => {
+        if (x < l[0][0] - 0.06 || x > l[l.length - 1][0] + 0.06) return null
+        for (let i = 1; i < l.length; i++) if (x <= l[i][0] + 1e-9) { const [x0, y0] = l[i - 1], [x1, y1] = l[i]; return x1 - x0 < 1e-9 ? Math.max(y0, y1) : y0 + (y1 - y0) * (Math.max(x, x0) - x0) / (x1 - x0) }
+        return l[l.length - 1][1]
+      }
+      platten.forEach((e) => {
+        const mx = (e.x + (e.x2 as number)) / 2
+        expect(linien.some((l) => { const yl = yAuf(l, mx); return yl !== null && e.y <= yl + 0.011 })).toBe(true)
+      })
       expect(a.elements.some((e) => e.id === 'building-null')).toBe(true)
       const s = generateSchnitt(hang)
       const gl = s.elements.find((e) => e.id === 'building-gelaende-links')!, gr = s.elements.find((e) => e.id === 'building-gelaende-rechts')!
@@ -153,6 +164,28 @@ describe('Pläne für Gebäude mit Umriss', () => {
       const l = gelaendeLinieAusPunkten([{ s: 2, h: -1, vorn: 0 }, { s: 2, h: -0.2, vorn: 3 }, { s: 5, h: -0.5, vorn: 3 }], 0, 8)
       expect(l).toEqual([[0, -0.2], [2, -0.2], [5, -0.5], [8, -0.5]])
       expect(gelaendeLinieAusPunkten([], 0, 8)).toEqual([[0, 0], [8, 0]])
+    })
+
+    it('Geländelinie: Reihe dahinter auf anderer Höhe erzeugt keinen Zacken', () => {
+      // vordere Reihe (Haus) über die ganze Breite auf -1,0; dahinter eine kurze Reihe (Anbau) auf ±0,00 mit Ständern dazwischen
+      const vorne = [0, 3, 6].map((s) => ({ s, h: -1, vorn: 5 }))
+      const hinten = [1.5, 4.5].map((s) => ({ s, h: 0, vorn: 0 }))
+      const l = gelaendeLinieAusPunkten([...vorne, ...hinten], -1, 7)
+      l.forEach(([, h]) => expect(h).toBeCloseTo(-1, 6))
+      expect(l[0][0]).toBe(-1)
+      expect(l[l.length - 1][0]).toBe(7)
+    })
+
+    it('Geländelinie: wo die vordere Reihe endet, gilt die Reihe dahinter; geneigte Reihe wird zwischen den Ständern verbunden', () => {
+      const vorne = [{ s: 0, h: -2, vorn: 5 }, { s: 4, h: -1, vorn: 5 }]
+      const hinten = [{ s: 2, h: 0, vorn: 0 }, { s: 6, h: 0, vorn: 0 }, { s: 9, h: 0.5, vorn: 0 }]
+      const l = gelaendeLinieAusPunkten([...vorne, ...hinten], 0, 9)
+      const bei = (x: number) => l.find(([s]) => Math.abs(s - x) < 1e-6)![1]
+      expect(bei(0)).toBeCloseTo(-2, 6)
+      expect(bei(2)).toBeCloseTo(-1.5, 6) // Ständer der hinteren Reihe: hier gilt die geneigte vordere Reihe
+      expect(bei(4)).toBeCloseTo(-1, 6)
+      expect(bei(6)).toBeCloseTo(0, 6) // vordere Reihe zu Ende
+      expect(bei(9)).toBeCloseTo(0.5, 6)
     })
 
     it('Koten: dicht beieinander liegende Höhen stehen in zwei Spalten', () => {
