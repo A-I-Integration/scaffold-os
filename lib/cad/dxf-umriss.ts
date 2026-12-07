@@ -21,6 +21,7 @@ import { hauptrichtung, type Punkt2 } from '@/lib/cad/grundriss-erkennung'
 import { EINHEIT_FAKTOR, type Einheit } from '@/lib/cad/modell-import'
 import type { GebaeudeTeil } from '@/lib/cad/modell-analyse'
 import { deterministicFromText, parsePlanNumber, valueInText } from '@/lib/grundriss-parsing'
+import { oeffnungenAusAnsichten, type DxfOeffnungen } from '@/lib/cad/dxf-oeffnungen'
 import {
   normalisiereUmriss, pruefeUmriss, umrissEcken, umrissKanten, umrissFlaecheSigned, type UmrissPunkt,
 } from '@/lib/calculations/cad-umriss'
@@ -78,6 +79,8 @@ export interface DxfUmrissErgebnis {
   textAngaben: DxfTextAngaben
   /** Aus den Ansichten des Blatts gemessen (nur wenn ihre Breite zum Grundriss passt): Wandhöhe und, falls höher, der höchste Punkt (First) */
   ansicht?: { wandhoeheM: number; firstM: number | null }
+  /** Fenster und Türen mit ihrer Lage, gelesen aus den Ansichten des Blatts */
+  oeffnungen?: DxfOeffnungen
   ebenen: { verwendet: string[]; ignoriert: string[]; modus: 'wand-ebenen' | 'ohne-rauschen' | 'alle' }
   hinweise: string[]
 }
@@ -363,16 +366,17 @@ function titelAbstand(t: TextOrt, r: Rahmen): number {
 }
 
 /** Teilt die Figuren eines Blatts in Grundriss und Ansichten. null = kein Blatt mit beiden Arten von Titeln (oder kein Grundriss gefunden). */
-export function teileBlatt(figuren: Punkt2[][], texte: TextOrt[]): { grundriss: Punkt2[][]; ansichten: Punkt2[][] } | null {
+export function teileBlatt(figuren: Punkt2[][], texte: TextOrt[]): { grundriss: Punkt2[][]; ansichten: Punkt2[][]; ansichtTitel: string[] } | null {
   const titel = texte.map((t) => ({ ort: t, art: blattTitelArt(t.text) })).filter((t): t is { ort: TextOrt; art: BlattArt } => t.art !== null)
   if (!titel.some((t) => t.art === 'grundriss') || !titel.some((t) => t.art === 'ansicht')) return null
-  const grundriss: Punkt2[][] = [], ansichten: Punkt2[][] = []
+  const grundriss: Punkt2[][] = [], ansichten: Punkt2[][] = [], ansichtTitel: string[] = []
   for (const f of figuren) {
     const r = rahmenVon(f)
     const naechster = titel.reduce((b, t) => (titelAbstand(t.ort, r) < titelAbstand(b.ort, r) ? t : b), titel[0])
-    ;(naechster.art === 'grundriss' ? grundriss : ansichten).push(f)
+    if (naechster.art === 'grundriss') grundriss.push(f)
+    else { ansichten.push(f); ansichtTitel.push(naechster.ort.text) }
   }
-  return grundriss.length > 0 ? { grundriss, ansichten } : null
+  return grundriss.length > 0 ? { grundriss, ansichten, ansichtTitel } : null
 }
 
 export interface AnsichtMass { breiteM: number; wandhoeheM: number; gesamtM: number }
@@ -867,6 +871,16 @@ function umrissAusGelesen(gelesen: Gelesen, text: string, opt: DxfOptionen): Dxf
         e.hinweise.push(`Auf dem Blatt stehen Grundriss und ${blatt.ansichten.length === 1 ? 'eine weitere Darstellung' : 'weitere Darstellungen'} (Ansicht/Schnitt); für den Umriss wurde nur der Grundriss verwendet.`)
         const ha = hoeheAusAnsichten(blatt.ansichten, faktor, e.laengeM, e.breiteM)
         if (ha) e.ansicht = { wandhoeheM: ha.hoeheM, firstM: ha.firstM }
+        // Fenster und Türen: Rechtecke in den Ansichten, aus den übrigen Ebenen (ohne Maße, Texte, Dach) und aus den kleinen Figuren der Wand-Ebenen
+        if (e.teile && e.figuren === 1 && k.intern) {
+          const NICHT = /(bema|ma(ss|ß)|dim|text|txt|achs|axis|raster|grid|schraff|hatch|dach|roof|rahmen|titel|legend)/i
+          const uebrig = (eb: string) => !v.ebenen.includes(eb) && !NICHT.test(eb)
+          const weitere = findeFiguren(gelesen.segmente.filter((g) => uebrig(g.ebene)), gelesen.ketten.filter((g) => uebrig(g.ebene)), tol)
+          const haupt = blatt.ansichten.map((figur, i) => ({ figur, titel: blatt.ansichtTitel[i] })).filter((a) => ansichtMass(a.figur, faktor) !== null)
+          const ungedreht = !e.abbildung?.quer && Math.abs(k.intern.theta) < 1
+          const o = oeffnungenAusAnsichten(haupt, [...weitere, ...blatt.ansichten], faktor, e.laengeM, e.breiteM, ungedreht)
+          if (o) e.oeffnungen = o
+        }
         const offen = e.teile?.filter((t) => !(t.hoeheM > 0)) ?? []
         if (ha && e.teile && e.figuren === 1 && offen.length > 0) {
           const m = (v: number) => v.toFixed(2).replace('.', ',')

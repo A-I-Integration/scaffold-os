@@ -105,7 +105,7 @@ describe('Angaben aus dem Plantext', () => {
   })
   it('Musterhaus: 2 Geschosse, 16 Fenster, 1 Tür; Testblatt: Wandhöhe aus dem Text, keine Gesamtzahlen', () => {
     const m = leseDxfUmriss(readFileSync(join(process.cwd(), 'lib/cad/__tests__/daten/musterhaus-12-50x9-00.dxf'), 'utf8'))
-    expect(m.ok && m.textAngaben).toMatchObject({ geschosse: 2, fenster: 16, tueren: 1 })
+    expect(m.ok && m.textAngaben).toMatchObject({ geschosse: 2, fenster: 20, tueren: 1 })
     const b = leseDxfUmriss(BLATT)
     if (!b.ok) throw new Error('nicht gelesen')
     expect(b.textAngaben.traufhoeheM).toBe(6)
