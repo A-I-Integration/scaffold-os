@@ -57,6 +57,7 @@ import BauphasenBlock from '@/components/BauphasenBlock'
 import ProjektLvBlock from '@/components/ProjektLv'
 import NachtraegeBlock from '@/components/NachtraegeBlock'
 import ZwischenaufmassBlock from '@/components/ZwischenaufmassBlock'
+import AufmassBaum from '@/components/kunden/AufmassBaum'
 import PositionsstatusBlock from '@/components/PositionsstatusBlock'
 import VorhaltungBlock from '@/components/VorhaltungBlock'
 import SchlussrechnungDialog from '@/components/SchlussrechnungDialog'
@@ -1353,8 +1354,11 @@ export default function KundenDetailPage() {
         {/* ═══════════ TAB: AUFMASS ═══════════ */}
         {tabAktiv === 'aufmass' && (
           <div className="space-y-4">
-            {projektSicht.length === 0 && <p className="text-sm text-[#86868b]">Noch keine Aufträge für diesen Kunden.</p>}
-            {projektSicht.map((project) => {
+            <AufmassBaum kundeName={kunde.name} projekte={projektSicht} rechnungen={kundenInvoices as never[]} rechnungenBereit={rechnungsLadung === 'ok'}
+              onRechnungen={(pid) => waehleBaustelle(pid, 'rechnungen')}
+              details={(pid) => {
+              const project = projektSicht.find((x) => x.id === pid)
+              if (!project) return null
               const s1 = project.data?.step1 || {}
               const s2 = project.data?.step2 || {}
               const s3 = project.data?.step3 || {}
@@ -1372,7 +1376,6 @@ export default function KundenDetailPage() {
                       {project.adresse && <p className="text-xs text-[#86868b]">{project.adresse}</p>}
                       {ki?.estimatedLaborHours != null && <SollIstStunden projectId={project.id} geplantStunden={ki.estimatedLaborHours} />}
                     </div>
-                    <a href={`/aufmass/cockpit/${project.id}`} className={btnPrimary} data-testid="kunde-aufmass-oeffnen">Aufmaß öffnen</a>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                     <div><p className="text-[10px] text-[#86868b] uppercase">Gewerk</p><p className="text-[#1d1d1f]">{gewerkeVonStep1(s1).join(', ') || '–'}</p></div>
@@ -1385,14 +1388,11 @@ export default function KundenDetailPage() {
                     <div><p className="text-[10px] text-[#86868b] uppercase">Risiko</p><p className={ki?.riskLevel === 'red' ? 'text-red-600' : ki?.riskLevel === 'yellow' ? 'text-amber-600' : 'text-emerald-600'}>{ki?.riskLevel === 'red' ? 'Hoch' : ki?.riskLevel === 'yellow' ? 'Mittel' : ki ? 'Niedrig' : '–'}</p></div>
                   </div>
                   {!project.data?.step1 && <p className="text-xs text-[#86868b] mt-3">Für diesen Auftrag liegen noch keine Aufmaß-Detaildaten vor.</p>}
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
-                    <a href={`/aufmass/schritt6?id=${project.id}`} className="rounded border border-black/15 px-2 py-1 hover:bg-[#f3f5f7]">Angebot (Schritt 6)</a>
-                  </div>
                   <AuftragsTeam projectId={project.id} />
                   <VersionsHistorie projectId={project.id} onRestored={ladeDaten} />
                 </div>
               )
-            })}
+            }} />
           </div>
         )}
 
