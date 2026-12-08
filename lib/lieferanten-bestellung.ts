@@ -93,3 +93,9 @@ export function preisText(b: Pick<Bestellung, 'preis_netto' | 'preis_einheit'>):
   const eur = Number(b.preis_netto).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return `${eur} € netto ${b.preis_einheit ? EINHEIT_TEXT[b.preis_einheit] : ''}`.trim()
 }
+
+/** Vorbelegung der externen Rechnung aus einer bestätigten Bestellung: Lieferant und eine Notiz mit Gerät, Gerätenummer und zugesagtem Preis. Beträge trägt das Büro von der Rechnung ein. */
+export function rechnungVorbelegung(b: Pick<Bestellung, 'lieferant' | 'geraet' | 'menge' | 'geraete_nr' | 'preis_netto' | 'preis_einheit'>): { lieferant: string; notiz: string } {
+  const teile = [`${b.menge} × ${b.geraet}`, b.geraete_nr ? `Gerät ${b.geraete_nr}` : '', b.preis_netto !== null && b.preis_netto !== undefined ? `zugesagt ${preisText(b)}` : '']
+  return { lieferant: b.lieferant, notiz: teile.filter(Boolean).join(', ') }
+}

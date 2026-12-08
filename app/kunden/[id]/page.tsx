@@ -193,6 +193,8 @@ export default function KundenDetailPage() {
 
   const searchParams = useSearchParams()
   const baustelleParam = searchParams.get('baustelle')
+  // Reiter „Belege“: aus einer bestätigten Lieferantenbestellung die externe Rechnung vorbelegen
+  const [belegVor, setBelegVor] = useState<{ nr: number; projekt: string; lieferant: string; notiz: string } | null>(null)
   const [tab, setTab] = useState<Tab>(() => {
     const t = searchParams.get('tab') as Tab | null
     return t && TABS.includes(t) ? t : baustelleParam ? 'aufmass' : 'baustellen'
@@ -1735,8 +1737,8 @@ export default function KundenDetailPage() {
         {/* ═══════════ TAB: BELEGE (nur Baustelle): erstellte Rechnungen + externe Rechnungen ═══════════ */}
         {tabAktiv === 'belege' && baustelle && (
           <>
-            <BaustellenBelege projectId={baustelle.id} projektName={baustelle.name} rechnungen={sichtBelege as unknown as Invoice[]} rechnungenBereit={rechnungsLadung === 'ok'} />
-            <LieferantenBestellungen key={baustelle.id} projectId={baustelle.id} />
+            <BaustellenBelege projectId={baustelle.id} projektName={baustelle.name} rechnungen={sichtBelege as unknown as Invoice[]} rechnungenBereit={rechnungsLadung === 'ok'} vorbelegung={belegVor?.projekt === baustelle.id ? belegVor : null} />
+            <LieferantenBestellungen key={baustelle.id} projectId={baustelle.id} onRechnungErfassen={(v) => setBelegVor((alt) => ({ nr: (alt?.nr ?? 0) + 1, projekt: baustelle.id, ...v }))} />
           </>
         )}
 

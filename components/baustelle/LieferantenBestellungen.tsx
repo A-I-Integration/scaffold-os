@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { STATUS_TEXT, preisText, type Bestellung, type LinkZustand } from '@/lib/lieferanten-bestellung'
+import { STATUS_TEXT, preisText, rechnungVorbelegung, type Bestellung, type LinkZustand } from '@/lib/lieferanten-bestellung'
 
 // ============================================================
 // SCAFFOLD OS – Fremdgeräte beim Lieferanten bestellen (Reiter „Belege“ der Baustelle)
@@ -16,7 +16,7 @@ const LEER = { lieferant: '', geraet: '', menge: '1', wunsch_von: heute(), wunsc
 const feld = 'mt-1 block h-10 w-full rounded-lg border border-black/15 px-3 text-sm'
 const FARBE: Record<string, string> = { angefragt: 'bg-amber-100 text-amber-800', bestaetigt: 'bg-green-100 text-green-800', abgelehnt: 'bg-red-100 text-red-800', storniert: 'bg-slate-100 text-slate-600' }
 
-export default function LieferantenBestellungen({ projectId }: { projectId: string }) {
+export default function LieferantenBestellungen({ projectId, onRechnungErfassen }: { projectId: string; /** Bestätigte Bestellung: Formular „externe Rechnung“ mit Lieferant und Notiz vorbelegen */ onRechnungErfassen?: (v: { lieferant: string; notiz: string }) => void }) {
   const [liste, setListe] = useState<Zeile[]>([])
   const [laedt, setLaedt] = useState(true)
   const [hinweis, setHinweis] = useState<string | null>(null)
@@ -103,6 +103,7 @@ export default function LieferantenBestellungen({ projectId }: { projectId: stri
               <span className={`rounded px-2 py-0.5 text-xs ${FARBE[b.status]}`} data-testid="bestellung-status">{STATUS_TEXT[b.status]}</span>
             </div>
             {b.status === 'bestaetigt' && <p className="mt-1 text-[13px] text-[#2c6e45]">Liefertermin {datum(b.liefertermin)}{b.geraete_nr ? ` · Gerät ${b.geraete_nr}` : ''} · {preisText(b)} · bestätigt von {b.antwort_von || '–'} am {datum(b.antwort_am)}{b.antwort_hinweis ? ` · ${b.antwort_hinweis}` : ''}</p>}
+            {b.status === 'bestaetigt' && onRechnungErfassen && <button type="button" className="mt-1 text-xs font-semibold text-[#e8590c] hover:underline" onClick={() => onRechnungErfassen(rechnungVorbelegung(b))} data-testid="bestellung-rechnung">Rechnung des Lieferanten erfassen</button>}
             {b.status === 'abgelehnt' && <p className="mt-1 text-[13px] text-[#a02626]">Abgelehnt von {b.antwort_von || '–'} am {datum(b.antwort_am)}{b.antwort_hinweis ? `: ${b.antwort_hinweis}` : ''}</p>}
             {b.status !== 'storniert' && (
               <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
