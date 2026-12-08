@@ -56,7 +56,6 @@ export const NAV_GRUPPEN: NavGruppe[] = [
   {
     key: 'planung', nummer: 2, label: 'Aufmaß & Planung',
     eintraege: [
-      { href: '/aufmass', label: 'Aufmaß', icon: Ruler, roles: ['admin', 'bauleiter', 'mitarbeiter'], stichwoerter: 'aufmass messen gebäude' },
       { href: '/cad', label: 'CAD & 3D-Konstruktion', icon: Box, roles: BAU, stichwoerter: 'cad gerüstplanung 3d plan gerüst dxf' },
       { href: '/cad/maker', label: 'Gerüst-Maker', icon: Box, roles: BAU, stichwoerter: 'maker einfach schnell gerüst 3d anleitung aufbau' },
       { href: '/cad/bruecke', label: 'Brücke', icon: Box, roles: BAU },
@@ -136,7 +135,6 @@ export function sichtbareGruppen(rolle: Rolle, freigaben: readonly string[] = []
 export function istAktiverPfad(href: string, pathname: string): boolean {
   if (href.includes('?')) return false // Abkürzung auf einen Reiter: markiert wird die Seite selbst
   const p = href
-  if (p === '/aufmass') return pathname.startsWith('/aufmass') && !pathname.startsWith('/aufmass/ki-angebot') && !pathname.startsWith('/aufmass/massenermittlung')
   // /cad hat Unterseiten mit eigenem Menüpunkt – dort zählt nur der genaue Treffer
   if (p === '/cad') return pathname === '/cad'
   // Einstellungen: der Dokumenten-Maker darunter hat einen eigenen Menüpunkt (findeAktuell nimmt ohnehin den längsten Treffer)
