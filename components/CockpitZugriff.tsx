@@ -32,7 +32,8 @@ export default function CockpitZugriff({ onGeaendert }: { onGeaendert?: () => vo
   if (!darf) return null
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4" data-testid="cockpit-zugriff">
-      <h2 className="mb-1 font-semibold">Wer sieht das Umsatz-Cockpit?</h2>
+      <h2 className="mb-1 font-semibold">Wer sieht das Umsatz-Cockpit und die Geschäftszahlen?</h2>
+      <p className="mb-1 text-xs text-slate-500">Gilt auch für Umsatz, Kosten, Gewinn, Marge und Lagerwert auf der Übersicht. Wer nicht angehakt ist, kann alles andere wie gewohnt nutzen.</p>
       <p className="mb-3 text-xs text-slate-500">{erst ? 'Noch niemand freigeschaltet: Hake die Personen an, die das Cockpit sehen sollen. Danach können nur noch diese Personen die Liste ändern.' : 'Nur die angehakten Personen sehen die Umsatzzahlen und ändern diese Liste.'}</p>
       {fehler && <div role="alert" className="mb-2 rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-800">{fehler}</div>}
       <ul className="space-y-1">

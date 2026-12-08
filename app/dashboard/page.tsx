@@ -126,6 +126,8 @@ export default function DashboardPage() {
   // Monat, Auswahl per Dropdown unter der Tabelle.
   const [letzteProjekteMonat, setLetzteProjekteMonat] = useState<string>(aktuellerMonatKey());
 
+  // Geschäftszahlen (Umsatz, Kosten, Gewinn, Marge, Lagerwert) nur für Freigeschaltete – der Server liefert sie sonst gar nicht
+  const [zahlenGesperrt, setZahlenGesperrt] = useState(false);
   async function loadDashboard() {
     setRefreshing(true);
     setError("");
@@ -138,6 +140,7 @@ export default function DashboardPage() {
       setProjects(json.recentProjects || []);
       setAlerts(json.alerts || []);
       setCharts(json.charts || null);
+      setZahlenGesperrt(json.zahlenGesperrt === true);
       setProjectsByMonth(json.projectsByMonth || {});
     } catch (err: any) {
       setError(err.message);
@@ -356,12 +359,15 @@ export default function DashboardPage() {
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
               <KpiCard label="Aktive Projekte" value={stats.activeProjectsCount} color="text-[#e8590c]" href="#projekte" />
               <KpiCard label="Abgeschlossen" value={stats.completedProjectsCount} color="text-[#86868b]" href="#projekte" />
+              {!zahlenGesperrt && <>
               <KpiCard label="Gesamtumsatz" value={formatCurrency(stats.totalRevenue)} color="text-emerald-600" href="#projekte" />
               <KpiCard label="Gesch. Kosten" value={formatCurrency(stats.totalEstimatedCosts)} color="text-red-600" href="#projekte" />
               <KpiCard label="Gesch. Gewinn" value={formatCurrency(stats.totalEstimatedProfit)} color="text-emerald-600" href="#projekte" />
               <KpiCard label="Ø Marge" value={`${stats.avgMargin}%`} color={stats.avgMargin < 15 ? "text-red-600" : "text-emerald-600"} href="#projekte" />
+              </>}
             </div>
-            {stats.withValueCount === 0 && stats.totalProjects > 0 && (
+            {zahlenGesperrt && <p className="text-xs text-[#86868b] mt-3" data-testid="dashboard-zahlen-gesperrt">Umsatz, Kosten, Gewinn und Marge sind für diesen Zugang nicht freigeschaltet.</p>}
+            {!zahlenGesperrt && stats.withValueCount === 0 && stats.totalProjects > 0 && (
               <p className="text-xs text-[#86868b] mt-3">
                 Umsatz/Kosten/Gewinn/Marge stehen auf 0, weil noch kein Projekt einen
                 KI-Preis aus Aufmaß Schritt 6 hat. Sobald ein Aufmaß komplett
@@ -377,7 +383,7 @@ export default function DashboardPage() {
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
               <KpiCard label="Mitarbeiter aktiv" value={stats.activeEmployees} color="text-emerald-600" href="/planung" />
               <KpiCard label="Langzeit abwesend" value={stats.absentEmployees} color={stats.absentEmployees > 0 ? "text-[#e8590c]" : "text-[#86868b]"} href="/planung" />
-              <KpiCard label="Lagerwert" value={formatCurrency(stats.inventoryValue)} color="text-blue-600" href="/lager" />
+              {!zahlenGesperrt && <KpiCard label="Lagerwert" value={formatCurrency(stats.inventoryValue)} color="text-blue-600" href="/lager" />}
               <KpiCard label="Artikel kritisch" value={stats.criticalStockCount} color={stats.criticalStockCount > 0 ? "text-red-600" : "text-emerald-600"} href="/prognose" />
               <KpiCard label="Transporte offen" value={stats.pendingTransports} color={stats.pendingTransports > 0 ? "text-[#e8590c]" : "text-[#86868b]"} href="/lager" />
               <KpiCard label="Unterwegs (Transport)" value={stats.inTransitTransports} color="text-blue-600" href="/lager" />
@@ -386,7 +392,7 @@ export default function DashboardPage() {
         )}
 
         {/* ═══ 5) CHARTS ═══ */}
-        {charts && (
+        {charts && !zahlenGesperrt && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
             {/* Umsatz pro Monat */}
             <div className="bg-white border border-[var(--os-linie)] rounded-md p-6">
@@ -463,7 +469,7 @@ export default function DashboardPage() {
         )}
 
         {/* Top-Gewinn-Projekte */}
-        {charts && charts.topProfitProjects.length > 0 && (
+        {charts && !zahlenGesperrt && charts.topProfitProjects.length > 0 && (
           <div className="bg-white border border-[var(--os-linie)] rounded-md p-6 mb-8">
             <h3 className="text-lg font-semibold text-[#1d1d1f] mb-4">🏆 Top-Gewinn-Projekte</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">

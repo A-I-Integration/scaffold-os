@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAuth, unauthorizedResponse, pruefeRolle } from '@/lib/auth';
+import { darfZahlenSehen, ohneZahlen } from '@/lib/dashboard-zahlen';
+import { ladeCockpitFreigaben } from '@/lib/cockpit-zugriff-server';
 import { ROLLEN } from '@/lib/rollen';
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand';
 
@@ -200,7 +202,9 @@ export async function GET() {
       });
     }
 
-    return NextResponse.json({
+    // Geschäftszahlen nur für Freigeschaltete (lib/dashboard-zahlen.ts); sonst werden sie hier auf dem Server entfernt
+    const zahlenFrei = darfZahlenSehen(rollenPruefung.role, rollenPruefung.userId, await ladeCockpitFreigaben({ url: process.env.NEXT_PUBLIC_SUPABASE_URL!, headers: { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY!, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY!}` } }));
+    const antwort = {
       success: true,
       debug: {
         totalProjects: enrichedProjects.length,
@@ -258,7 +262,8 @@ export async function GET() {
         status: p.status,
         daysSinceUpdate: Math.floor((now.getTime() - new Date(p.updated_at).getTime()) / (1000 * 60 * 60 * 24)),
       })),
-    });
+    };
+    return NextResponse.json(zahlenFrei ? antwort : ohneZahlen(antwort));
   } catch (error: any) {
     console.error('[Dashboard API] CRASH:', error);
     return NextResponse.json({ error: error.message, success: false }, { status: 500 });
