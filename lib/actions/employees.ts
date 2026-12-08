@@ -81,13 +81,15 @@ function getTodayDate(): string {
 // EMPLOYEES
 // ═══════════════════════════════════════════════════════════
 
-export async function getEmployees(): Promise<EmployeeWithSkills[]> {
+// ohneBuero: Büro/kaufm. Angestellte werden nicht auf Baustellen oder Touren eingeteilt (Disposition, Teamauswahl)
+export async function getEmployees(opts?: { ohneBuero?: boolean }): Promise<EmployeeWithSkills[]> {
   const supabase = await createClient();
 
-  const { data: employees, error } = await supabase
+  let abfrage = supabase
     .from('employees')
-    .select('*')
-    .order('last_name');
+    .select('*');
+  if (opts?.ohneBuero) abfrage = abfrage.neq('role', 'buero');
+  const { data: employees, error } = await abfrage.order('last_name');
 
   if (error) throw new Error(`Fehler beim Laden: ${error.message}`);
 

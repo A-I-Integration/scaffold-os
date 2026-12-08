@@ -34,7 +34,7 @@ export default function AuftragsTeam({ projectId }: { projectId: string }) {
     if (mitarbeiter.length > 0) return;
     try {
       const { getEmployees } = await import('@/lib/actions/employees');
-      const liste = await getEmployees();
+      const liste = await getEmployees({ ohneBuero: true });
       setMitarbeiter(liste.map((m: any) => ({ id: m.id, first_name: m.first_name, last_name: m.last_name })));
     } catch { /* Liste optional */ }
   }

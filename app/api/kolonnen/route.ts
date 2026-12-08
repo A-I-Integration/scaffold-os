@@ -70,7 +70,7 @@ export async function GET() {
     // braucht.
     let alleMitarbeiter: any[] = [];
     if (VERWALTUNGS_ROLLEN.includes(caller.role)) {
-      const alleRes = await fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,kolonne_id&status=eq.active&order=last_name.asc`, { headers });
+      const alleRes = await fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,kolonne_id&status=eq.active&role=neq.buero&order=last_name.asc`, { headers });
       alleMitarbeiter = alleRes.ok ? await alleRes.json() : [];
     }
     return NextResponse.json({ success: true, kolonnen, alleMitarbeiter });

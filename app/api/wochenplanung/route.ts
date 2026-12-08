@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
     }
 
     const [empRes, einsatzRes, absenceRes, projRes] = await Promise.all([
-      fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,status,kolonne_id&status=eq.active&order=last_name.asc,first_name.asc${mitarbeiterFilter}`, { headers }),
+      fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,status,kolonne_id&status=eq.active&role=neq.buero&order=last_name.asc,first_name.asc${mitarbeiterFilter}`, { headers }),
       fetch(`${url}/rest/v1/taeglicher_einsatz?einsatz_datum=gte.${start}&einsatz_datum=lte.${end}&select=*,project:project_id(id,name)`, { headers }),
       fetch(`${url}/rest/v1/absences?or=(status.eq.approved,type.eq.sick)&start_date=lte.${end}&end_date=gte.${start}&select=*`, { headers }),
       fetch(`${url}/rest/v1/projects?status=eq.active&select=id,name,data`, { headers }),

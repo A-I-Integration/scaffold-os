@@ -114,7 +114,7 @@ export default function TourenInhalt() {
       if (vehJson.success) setVehicles(vehJson.vehicles || []);
       if (drvJson.success) setDrivers(drvJson.drivers || []);
       // Phase 68-C: aktive Projekte für Baustellen-Anfahrten
-      const empPromise = getEmployees().catch(() => null);
+      const empPromise = getEmployees({ ohneBuero: true }).catch(() => null);
       try {
         const prjRes = await fetch('/api/projects', { cache: 'no-store' });
         const prjJson = await prjRes.json();
