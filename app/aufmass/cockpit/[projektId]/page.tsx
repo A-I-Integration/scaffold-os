@@ -23,6 +23,7 @@ import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { standzeitWochen, setzeTermine, mietVorschau } from '@/lib/aufmass-standzeit'
 import type { MieteFelder } from '@/lib/mietregel'
 import { kalkulationAus } from '@/lib/aufmass-kalkulation'
+import { blattAus } from '@/lib/aufmass-blatt'
 import { STAENDE, standVon, leseAbschnitt, setzeAbschnitt, gruppiereAbschnitte, vorhandeneBauabschnitte, type StandId } from '@/lib/aufmass-bauabschnitte'
 import { BESONDERHEITEN, leseExtra, setzeExtra, zaehleBesonderheiten } from '@/lib/aufmass-besonderheiten'
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme'
@@ -302,6 +303,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const baNamen = vorhandeneBauabschnitte(step2, c.fassaden.length)
   const mitAmpel = c.art !== 'bruecke'
   const punkt = (id: StandId, gross?: boolean) => <span title={standVon(id).name} className={`inline-block shrink-0 rounded-full ring-2 ring-white ${gross ? 'h-3 w-3' : 'h-2.5 w-2.5'}`} style={{ background: standVon(id).farbe }} data-testid='cockpit-ampel' data-stand={id}><span className='sr-only'>{standVon(id).name}</span></span>
+  const blatt = blattAus(step2, c.fassaden.map((f) => f.name))
   const fassadeStatus = (f: (typeof c.fassaden)[number]) => (f.ausPlan ? 'Aus Plan – prüfen' : f.erfasst ? 'Erfasst' : 'Offen')
   const kennzahl = (name: string, wert: React.ReactNode, zusatz?: string, testid?: string) => (
     <div className='min-w-[120px] border-l border-slate-200 pl-4 first:border-l-0 first:pl-0'>
@@ -485,6 +487,59 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
         </section>
         )}
 
+        {c.art !== 'bruecke' && (
+          <section className={tafel} data-testid='cockpit-blatt'>
+            <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
+              <h2 className='text-[15px] font-semibold text-slate-900'>Aufmaßblatt</h2>
+              <Link href={schrittLink(6)} className='text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-blatt-pdf'>Als PDF mit Unterschrift (Schritt 6)</Link>
+            </div>
+            <div className='p-4'>
+              {blatt.zeilen.length > 0 ? (
+                <>
+                  <div className='overflow-x-auto'>
+                    <table className='w-full min-w-[520px] text-sm'>
+                      <thead>
+                        <tr className='border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500'>
+                          <th className='w-10 py-1.5 font-medium'>Pos.</th><th className='py-1.5 font-medium'>Fassade</th><th className='py-1.5 font-medium'>Rechnung</th><th className='py-1.5 text-right font-medium'>Fläche</th>
+                        </tr>
+                      </thead>
+                      <tbody className='divide-y divide-slate-100'>
+                        {blatt.zeilen.map((z) => (
+                          <tr key={z.pos} className='align-top' data-testid='cockpit-blatt-zeile'>
+                            <td className='py-2 tabular-nums text-slate-500'>{z.pos}</td>
+                            <td className='py-2 pr-3'>
+                              <button type='button' onClick={() => oeffne(z.fassade)} className='text-left font-medium text-slate-900 hover:underline'>{z.bezeichnung}</button>
+                              {z.bauabschnitt && <span className='block text-[11px] text-slate-500'>{z.bauabschnitt}</span>}
+                            </td>
+                            <td className='py-2 pr-3 tabular-nums text-slate-700'>
+                              <span className='block whitespace-nowrap' data-testid='cockpit-blatt-formel'>{z.formel}</span>
+                              {z.abzug && <span className='block text-slate-600'>{z.abzug}</span>}
+                              {z.hinweis && <span className='block text-[11px] text-amber-800'>{z.hinweis}</span>}
+                            </td>
+                            <td className='whitespace-nowrap py-2 text-right font-semibold tabular-nums text-slate-900'>{zahl(z.flaecheM2)} m²</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        {blatt.jeBauabschnitt.map((g) => (
+                          <tr key={g.name} className='border-t border-slate-200 text-slate-600' data-testid='cockpit-blatt-ba'>
+                            <td colSpan={3} className='py-1.5'>Summe {g.name}</td>
+                            <td className='whitespace-nowrap py-1.5 text-right tabular-nums'>{zahl(g.flaecheM2)} m²</td>
+                          </tr>
+                        ))}
+                        <tr className='border-t border-slate-300'>
+                          <td colSpan={3} className='py-2 font-semibold text-slate-900'>Gesamtfläche</td>
+                          <td className='whitespace-nowrap py-2 text-right text-base font-semibold tabular-nums text-slate-900' data-testid='cockpit-blatt-gesamt'>{zahl(blatt.gesamtM2)} m²</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                  <p className='mt-2 text-[11px] text-slate-500'>Fläche = Länge × Höhe der eingetragenen Maße. Welche Maße abgerechnet werden, regelt der Vertrag.</p>
+                </>
+              ) : <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-blatt-leer'>Noch keine Fassade mit Länge und Höhe.</p>}
+            </div>
+          </section>
+        )}
         {darfPreise && (
           <section className={tafel} data-testid='cockpit-kalkulation'>
             <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
