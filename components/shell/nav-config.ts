@@ -56,6 +56,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
   {
     key: 'planung', nummer: 2, label: 'Aufmaß & Planung',
     eintraege: [
+      { href: '/aufmass/schritt1', label: 'Aufmaß', icon: Ruler, roles: ['admin', 'bauleiter', 'mitarbeiter'], neuAufmass: true, stichwoerter: 'aufmass messen gebäude' },
       { href: '/cad', label: 'CAD & 3D-Konstruktion', icon: Box, roles: BAU, stichwoerter: 'cad gerüstplanung 3d plan gerüst dxf' },
       { href: '/cad/maker', label: 'Gerüst-Maker', icon: Box, roles: BAU, stichwoerter: 'maker einfach schnell gerüst 3d anleitung aufbau' },
       { href: '/cad/bruecke', label: 'Brücke', icon: Box, roles: BAU },
@@ -115,7 +116,6 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     key: 'verwaltung', nummer: 7, label: 'Verwaltung',
     eintraege: [
       { href: '/fahrzeuge', label: 'Prüfungen & Fristen', icon: CalendarCheck, roles: BUERO, stichwoerter: 'fahrzeuge tüv uvv frist prüfung' },
-      { href: '/unternehmensdokumente', label: 'Unternehmensdokumente', icon: FileText, roles: BUERO, stichwoerter: 'unternehmensdokumente firmendokumente handelsregister freistellung freistellungsbescheinigung versicherung gewerbeschein handwerkskarte unbedenklichkeit soka bg krankenkasse ausschreibung lohnbüro mindestlohn luxemburg' },
       { href: '/datenimport', label: 'Datenimport', icon: Upload, roles: BUERO },
       { href: '/einstellungen/dokumente', label: 'Dokumente', icon: FileText, roles: ['admin'], stichwoerter: 'dokumenten-maker briefpapier logo fußzeile agb rechnung angebot layout vorlage briefkopf rückseite' },
       { href: '/datenpflege', label: 'Datenpflege', icon: Database, roles: ['admin'] },
@@ -135,6 +135,7 @@ export function sichtbareGruppen(rolle: Rolle, freigaben: readonly string[] = []
 export function istAktiverPfad(href: string, pathname: string): boolean {
   if (href.includes('?')) return false // Abkürzung auf einen Reiter: markiert wird die Seite selbst
   const p = href
+  if (p === '/aufmass/schritt1') return pathname.startsWith('/aufmass')
   // /cad hat Unterseiten mit eigenem Menüpunkt – dort zählt nur der genaue Treffer
   if (p === '/cad') return pathname === '/cad'
   // Einstellungen: der Dokumenten-Maker darunter hat einen eigenen Menüpunkt (findeAktuell nimmt ohnehin den längsten Treffer)

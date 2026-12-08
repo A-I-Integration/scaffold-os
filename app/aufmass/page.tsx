@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 
-// Aufmaße werden über Kunde → Baustelle geöffnet, nicht über eine eigene Liste.
+// Alte Adresse: das Menü führt direkt ins Aufmaß, es gibt keine eigene Listenseite.
 export default function AufmassEinstieg() {
-  redirect('/kunden')
+  redirect('/aufmass/schritt1')
 }
