@@ -50,3 +50,28 @@ describe('Genehmigungen: Eingabe', () => {
     expect(r.ok && r.werte.behoerde).toBe('Stadt Vreden')
   })
 })
+
+import { abrechStand, abrechText, passtFilter, zaehleFilter, summeZuTun } from '@/lib/genehmigungen'
+describe('Gesamtliste: Stand der Abrechnung', () => {
+  const ohne = { gebuehr: null }
+  const offen = { gebuehr: { netto: 120, rechnung_nr: null, zahlung: 'offen' as const } }
+  const inRe = { gebuehr: { netto: 80, rechnung_nr: 'RE-2026-0012', zahlung: 'in_rechnung' as const } }
+  const bezahlt = { gebuehr: { netto: 50, rechnung_nr: 'RE-2026-0007', zahlung: 'bezahlt' as const } }
+  const storno = { gebuehr: { netto: 30.5, rechnung_nr: 'RE-2026-0003', zahlung: 'storniert' as const } }
+  const verworfen = { gebuehr: { netto: 10, rechnung_nr: null, zahlung: 'verworfen' as const } }
+  const alle = [ohne, offen, inRe, bezahlt, storno, verworfen]
+  it('Stand und Text nennen die Rechnungsnummer', () => {
+    expect(abrechStand(ohne)).toBe('keine')
+    expect(abrechText(ohne)).toBe('keine Gebühr vorgemerkt')
+    expect(abrechText(offen)).toBe('noch nicht abgerechnet')
+    expect(abrechText(inRe)).toBe('in Rechnung RE-2026-0012 – Zahlung offen')
+    expect(abrechText(bezahlt)).toBe('abgerechnet mit Rechnung RE-2026-0007 – bezahlt')
+    expect(abrechText(storno)).toBe('Rechnung RE-2026-0003 storniert – neu abrechnen')
+  })
+  it('„Noch abzurechnen“ enthält offene und stornierte, nicht die verworfenen', () => {
+    expect(alle.filter((g) => passtFilter(g, 'zu_tun'))).toEqual([offen, storno])
+    expect(alle.filter((g) => passtFilter(g, 'keine'))).toEqual([ohne, verworfen])
+    expect(zaehleFilter(alle)).toEqual({ alle: 6, zu_tun: 2, in_rechnung: 1, bezahlt: 1, keine: 2 })
+    expect(summeZuTun(alle)).toBe(150.5)
+  })
+})

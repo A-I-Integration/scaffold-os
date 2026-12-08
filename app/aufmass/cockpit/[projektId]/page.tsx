@@ -8,7 +8,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, Check, CircleDashed } from 'lucide-react'
 import { cockpitAus, mitAbgeleitetenSchritten } from '@/lib/aufmass-cockpit'
-import { setzeFassade, neueFassade, entferneFassade, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
+import { setzeFassade, neueFassade, entferneFassade, setzeDach, DACHFORMEN, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
 import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
 import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oeffnung, type OeffnungArt } from '@/lib/aufmass-oeffnungen'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
@@ -40,6 +40,9 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [plan, setPlan] = useState<{ name: string; ergebnis: DxfLeseErgebnis } | null>(null)
   const [planFrage, setPlanFrage] = useState(false)
   const [planMeldung, setPlanMeldung] = useState('')
+  // Dach: Eingabe folgt dem gespeicherten Stand, bis sie geändert wird (null = unverändert)
+  const [dach, setDach] = useState<{ dachform: string; firsthoehe: string } | null>(null)
+  const [dachMeldung, setDachMeldung] = useState('')
   // 3D-Ansicht im CAD: nur für Rollen, die das CAD öffnen dürfen
   const router = useRouter()
   const [rolle, setRolle] = useState('')
@@ -146,6 +149,16 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     }
   }
 
+  const s2Obj = (step2 ?? {}) as Record<string, unknown>
+  const txt = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v).replace('.', ',') : '')
+  const dachGespeichert = { dachform: (DACHFORMEN as readonly string[]).includes(txt(s2Obj.dachform)) ? txt(s2Obj.dachform) : '', firsthoehe: txt(s2Obj.firsthoehe) }
+  const dachEingabe = dach ?? dachGespeichert
+  async function dachSpeichern() {
+    const r = setzeDach(step2, dachEingabe)
+    if ('fehler' in r) { setDachMeldung(r.fehler); return }
+    setDachMeldung('')
+    if (await speichere(r.step2, offen)) setDach(null)
+  }
   function imCadOeffnen() {
     const d = mitAbgeleitetenSchritten(projekt?.data)
     const r = aufmassZuCad({ step2: d.step2 as Record<string, unknown> | undefined, step3: d.step3 as Record<string, unknown> | undefined, kiResult: (d.kiResult as object | undefined) ?? null })
@@ -245,6 +258,20 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
           </div>
         )}
         {meldung && offen === null && <p role='alert' className='mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
+        {c.art !== 'bruecke' && (
+          <form className='mt-3 grid gap-3 rounded-2xl border border-black/10 bg-white p-5 sm:grid-cols-4' onSubmit={(e) => { e.preventDefault(); void dachSpeichern() }} data-testid='cockpit-dach'>
+            <div className='sm:col-span-4'><h3 className='text-base font-semibold text-[#1d1d1f]'>Dach</h3><p className='text-xs text-[#86868b]'>Für die 3D-Ansicht im CAD. Die Fassadenhöhe bleibt die Wandhöhe, aus ihr rechnet sich die Gerüstfläche.</p></div>
+            <label className='text-sm font-medium text-[#424245] sm:col-span-2'>Dachform
+              <select className={feld} value={dachEingabe.dachform} onChange={(e) => setDach({ ...dachEingabe, dachform: e.target.value })} data-testid='cockpit-dachform'>
+                <option value=''>nicht angegeben</option>
+                {DACHFORMEN.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </label>
+            <label className='text-sm font-medium text-[#424245]'>Firsthöhe (m)<input className={feld} inputMode='decimal' value={dachEingabe.firsthoehe} onChange={(e) => setDach({ ...dachEingabe, firsthoehe: e.target.value })} placeholder='z. B. 9,40' data-testid='cockpit-firsthoehe' /></label>
+            <div className='flex items-end'><button type='submit' disabled={laeuft || dach === null} className='h-12 w-full rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-40' style={{ background: AKZENT }} data-testid='cockpit-dach-speichern'>Dach speichern</button></div>
+            {dachMeldung && <p role='alert' className='rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 sm:col-span-4'>{dachMeldung}</p>}
+          </form>
+        )}
         {offen !== null && c.fassaden[offen] && (
           <form className='mt-3 rounded-2xl border bg-white p-5' style={{ borderColor: AKZENT }} onSubmit={(e) => { e.preventDefault(); uebernehmen() }} data-testid='cockpit-fassade-bearbeiten'>
             <h3 className='text-base font-semibold text-[#1d1d1f]'>{offen === 0 ? 'Hauptfassade (Vorderseite)' : c.fassaden[offen].name || 'Fassade'} erfassen</h3>

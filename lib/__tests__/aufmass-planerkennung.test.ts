@@ -60,7 +60,8 @@ describe('Übernahme in Schritt 2', () => {
   const r = uebernimmPlan(alt, HAUS, id)
   it('vier Fassaden, 21 Öffnungen, Dachform; übrige Angaben bleiben, Balkone nur an der Hauptfassade', () => {
     expect([r.fassaden, r.oeffnungen]).toEqual([4, 21])
-    expect(r.step2).toMatchObject({ laenge: '12,50', hoehe: '6,00', dachform: 'Satteldach', lastklasse: 4, hauptAusPlan: true, balkone: [{ abschnitt: '0', bezeichnung: 'A' }] })
+    expect(r.step2).toMatchObject({ laenge: '12,50', hoehe: '6,00', dachform: 'Satteldach', firsthoehe: '9,40', lastklasse: 4, hauptAusPlan: true, balkone: [{ abschnitt: '0', bezeichnung: 'A' }] })
+    expect(uebernimmPlan({}, BLATT, id).step2.firsthoehe).toBeUndefined()   // Flachdach: kein First
     expect((r.step2.abschnitte as { bezeichnung: string; laenge: string; ausPlan: boolean }[]).map((a) => [a.bezeichnung, a.laenge, a.ausPlan])).toEqual([['Rückseite', '12,50', true], ['Linke Seite', '9,00', true], ['Rechte Seite', '9,00', true]])
     expect(leseOeffnungen(r.step2, 0)).toHaveLength(7)
     expect(leseOeffnungen(r.step2, 3)).toHaveLength(4)

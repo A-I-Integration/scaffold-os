@@ -3,9 +3,9 @@
 
 import { parseBetrag } from '@/lib/eingangsrechnung'
 
-export const KATEGORIEN = ['baulage', 'zusatzleistung', 'material', 'standzeit', 'sonstiges', 'genehmigung'] as const
+export const KATEGORIEN = ['baulage', 'zusatzleistung', 'material', 'standzeit', 'sonstiges', 'genehmigung', 'fremdleistung'] as const
 export type PostenKategorie = typeof KATEGORIEN[number]
-export const KATEGORIE_LABEL: Record<PostenKategorie, string> = { baulage: 'Lage der Baustelle / Erschwernis', zusatzleistung: 'Zusatzleistung', material: 'Material', standzeit: 'Standzeit', sonstiges: 'Sonstiges', genehmigung: 'Genehmigungsgebühr' }
+export const KATEGORIE_LABEL: Record<PostenKategorie, string> = { baulage: 'Lage der Baustelle / Erschwernis', zusatzleistung: 'Zusatzleistung', material: 'Material', standzeit: 'Standzeit', sonstiges: 'Sonstiges', genehmigung: 'Genehmigungsgebühr', fremdleistung: 'Weiterberechnung Fremdleistung' }
 export type PostenStatus = 'offen' | 'abgerechnet' | 'verworfen'
 
 export interface Abrechnungsposten {
@@ -14,6 +14,8 @@ export interface Abrechnungsposten {
   bezug_invoice_id: string | null
   /** Bezug zu einer Genehmigung der Baustelle (Genehmigungsgebühr) */
   genehmigung_id?: string | null
+  /** Bezug zu einer externen Rechnung der Baustelle (Weiterberechnung an den Kunden) */
+  eingangsrechnung_id?: string | null
   kategorie: PostenKategorie
   bezeichnung: string
   menge: number
@@ -36,7 +38,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const postenNetto = (p: Pick<Abrechnungsposten, 'menge' | 'einzelpreis'>) => runde(Number(p.menge) * Number(p.einzelpreis))
 
 export type PostenPruefung =
-  | { ok: true; werte: { bezug_invoice_id: string | null; genehmigung_id: string | null; kategorie: PostenKategorie; bezeichnung: string; menge: number; einheit: string; einzelpreis: number; notiz: string | null } }
+  | { ok: true; werte: { bezug_invoice_id: string | null; genehmigung_id: string | null; eingangsrechnung_id?: string; kategorie: PostenKategorie; bezeichnung: string; menge: number; einheit: string; einzelpreis: number; notiz: string | null } }
   | { ok: false; fehler: string }
 
 export function pruefePosten(roh: Record<string, unknown>): PostenPruefung {
@@ -52,9 +54,11 @@ export function pruefePosten(roh: Record<string, unknown>): PostenPruefung {
   if (bezug !== undefined && bezug !== null && bezug !== '' && !(typeof bezug === 'string' && UUID.test(bezug))) return { ok: false, fehler: 'Ungültiger Rechnungsbezug.' }
   const gid = roh.genehmigung_id
   if (gid !== undefined && gid !== null && gid !== '' && !(typeof gid === 'string' && UUID.test(gid))) return { ok: false, fehler: 'Ungültiger Genehmigungsbezug.' }
+  const eid = roh.eingangsrechnung_id
+  if (eid !== undefined && eid !== null && eid !== '' && !(typeof eid === 'string' && UUID.test(eid))) return { ok: false, fehler: 'Ungültiger Bezug zur externen Rechnung.' }
   const einheit = typeof roh.einheit === 'string' && roh.einheit.trim() ? roh.einheit.trim().slice(0, 12) : 'Stk.'
   const notiz = typeof roh.notiz === 'string' ? roh.notiz.trim().slice(0, 1000) : ''
-  return { ok: true, werte: { bezug_invoice_id: typeof bezug === 'string' && bezug ? bezug : null, genehmigung_id: typeof gid === 'string' && gid ? gid : null, kategorie, bezeichnung, menge: Math.round(menge * 1000) / 1000, einheit, einzelpreis: runde(preis), notiz: notiz || null } }
+  return { ok: true, werte: { bezug_invoice_id: typeof bezug === 'string' && bezug ? bezug : null, genehmigung_id: typeof gid === 'string' && gid ? gid : null, ...(typeof eid === 'string' && eid ? { eingangsrechnung_id: eid } : {}), kategorie, bezeichnung, menge: Math.round(menge * 1000) / 1000, einheit, einzelpreis: runde(preis), notiz: notiz || null } }
 }
 
 export interface PostenSumme { anzahl: number; netto: number }
@@ -110,4 +114,15 @@ export function offeneGenehmigungsgebuehren(posten: Pick<Abrechnungsposten, 'pro
   const m = new Map<string, number>()
   for (const p of posten) if (p.kategorie === 'genehmigung' && p.status === 'offen') m.set(p.project_id, (m.get(p.project_id) || 0) + 1)
   return m
+}
+
+/** Vorschlag für die Weiterberechnung einer externen Rechnung: Nettobetrag der Rechnung, neutrale Bezeichnung ohne Namen des Lieferanten. */
+export function weiterVorschlag(e: { netto: number; art: string }): { betrag: string; bezeichnung: string } {
+  const was = e.art === 'material' ? 'Material' : 'Fremdleistung'
+  return { betrag: Number(e.netto).toFixed(2).replace('.', ','), bezeichnung: `${was} laut Aufwand` }
+}
+/** Aufschlag der Weiterberechnung gegenüber dem Einkauf in Prozent (eine Nachkommastelle); null, wenn der Einkauf 0 ist. */
+export function weiterAufschlag(einkaufNetto: number, weiterNetto: number): number | null {
+  if (!(einkaufNetto > 0)) return null
+  return Math.round(((weiterNetto - einkaufNetto) / einkaufNetto) * 1000) / 10
 }

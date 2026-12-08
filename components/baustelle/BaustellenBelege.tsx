@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { ANHANG_BUCKET, ERLAUBTE_TYPEN, groesseText, pruefeAnhang } from '@/lib/rechnung-anhang'
+import { weiterVorschlag, weiterAufschlag } from '@/lib/abrechnungsposten'
 import { ARTEN, ART_LABEL, berechneBrutto, ibanFormat, parseBetrag, summiereEingang, type Eingangsrechnung, type EingangsArt, type EingangsPosition } from '@/lib/eingangsrechnung'
 import { erzeugeVorschau, leseEingangsDatei } from '@/lib/eingangsrechnung-pdf'
 import { leseRechnung, type LeseErgebnis, type LeseFeld } from '@/lib/eingangsrechnung-lesen'
@@ -29,6 +30,9 @@ export default function BaustellenBelege({ projectId, projektName, rechnungen, r
   onGeaendert?: () => void
 }) {
   const [eingang, setEingang] = useState<Eingangsrechnung[]>([])
+  // Weiterberechnung an den Kunden: Formular an einer externen Rechnung
+  const [weiterForm, setWeiterForm] = useState<{ id: string; betrag: string; bezeichnung: string } | null>(null)
+  const [weiterBusy, setWeiterBusy] = useState(false)
   const [laedt, setLaedt] = useState(true)
   const [hinweis, setHinweis] = useState<string | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
@@ -148,6 +152,17 @@ export default function BaustellenBelege({ projectId, projektName, rechnungen, r
       if (!j.success) throw new Error(j.error || 'Speichern fehlgeschlagen.')
       await laden()
     } catch (err: any) { setFehler(err.message) }
+  }
+
+  async function weiterVormerken(e: Eingangsrechnung) {
+    if (!weiterForm) return
+    setFehler(null); setWeiterBusy(true)
+    try {
+      const r = await fetch('/api/abrechnungsposten', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: projectId, eingangsrechnung_id: e.id, kategorie: 'fremdleistung', bezeichnung: weiterForm.bezeichnung, menge: 1, einheit: 'psch.', einzelpreis: weiterForm.betrag }) })
+      const j = await r.json()
+      if (!j.success) throw new Error(j.error || 'Vormerken fehlgeschlagen.')
+      setWeiterForm(null); await laden(); onGeaendert?.()
+    } catch (err) { setFehler(err instanceof Error ? err.message : 'Vormerken fehlgeschlagen.') } finally { setWeiterBusy(false) }
   }
 
   async function entfernen(e: Eingangsrechnung) {
@@ -302,7 +317,8 @@ export default function BaustellenBelege({ projectId, projektName, rechnungen, r
               <thead><tr className="text-left text-[11px] text-[#86868b] bg-black/[0.03]"><th className="px-4 py-2">Lieferant</th><th className="px-2 py-2">Art</th><th className="px-2 py-2">Nr.</th><th className="px-2 py-2">Datum</th><th className="px-2 py-2 text-right">Netto</th><th className="px-2 py-2 text-right">Brutto</th><th className="px-2 py-2">Status</th><th className="px-4 py-2" /></tr></thead>
               <tbody className="divide-y divide-black/5">
                 {eingang.map((e) => (
-                  <tr key={e.id}>
+                  <Fragment key={e.id}>
+                  <tr>
                     <td className="px-4 py-2 font-medium">{e.lieferant}{e.notiz && <span className="block text-[11px] font-normal text-[#86868b]">{e.notiz}</span>}{(e.iban || e.kundennummer || e.positionen?.length) && <span className="block text-[11px] font-normal text-[#86868b]">{[e.iban && `IBAN ${ibanFormat(e.iban)}`, e.kundennummer && `Kunden-Nr. ${e.kundennummer}`, e.positionen?.length ? `${e.positionen.length} Positionen` : ''].filter(Boolean).join(' · ')}</span>}</td>
                     <td className="px-2 py-2">{ART_LABEL[e.art] || e.art}</td>
                     <td className="px-2 py-2">{e.rechnungsnummer || '–'}</td>
@@ -311,12 +327,37 @@ export default function BaustellenBelege({ projectId, projektName, rechnungen, r
                     <td className="px-2 py-2 text-right tabular-nums">{fmtEur(Number(e.brutto))} €</td>
                     <td className="px-2 py-2">
                       <button type="button" onClick={() => statusSetzen(e, e.status === 'bezahlt' ? 'offen' : 'bezahlt')} className={`text-xs rounded px-2 py-0.5 ${e.status === 'bezahlt' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`} title={e.status === 'bezahlt' ? 'Auf „offen“ zurücksetzen' : 'Als bezahlt markieren'}>{e.status === 'bezahlt' ? 'bezahlt' : 'offen'}</button>
+                      <div className="mt-1 text-[11px]" data-testid="eingang-weiter">
+                        {e.weiter && e.weiter.status !== 'verworfen' ? (
+                          <span>
+                            <span className="text-[#86868b]">Kunde: {fmtEur(e.weiter.netto)} € netto · </span>
+                            {e.weiter.zahlung === 'bezahlt' && <span className="font-semibold text-[#2c6e45]">bezahlt{e.weiter.rechnung_nr ? ` (Rechnung ${e.weiter.rechnung_nr})` : ''}</span>}
+                            {e.weiter.zahlung === 'in_rechnung' && <span className="font-semibold text-[#8a5a12]">in Rechnung{e.weiter.rechnung_nr ? ` ${e.weiter.rechnung_nr}` : ''}</span>}
+                            {e.weiter.zahlung === 'storniert' && <span className="font-semibold text-[#a02626]">Rechnung{e.weiter.rechnung_nr ? ` ${e.weiter.rechnung_nr}` : ''} storniert – neu abrechnen</span>}
+                            {e.weiter.zahlung === 'offen' && <span className="font-semibold text-[#8a5a12]">noch nicht abgerechnet</span>}
+                          </span>
+                        ) : (
+                          <button type="button" className="text-[#e8590c] font-semibold hover:underline" onClick={() => setWeiterForm({ id: e.id, ...weiterVorschlag({ netto: Number(e.netto), art: e.art }) })} data-testid="eingang-weiter-knopf">An Kunden weiterberechnen</button>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-2 text-right whitespace-nowrap">
                       {e.file_name ? <button type="button" className="text-[#e8590c] font-semibold text-xs hover:underline mr-3" onClick={() => dateiOeffnen(e)} title={e.file_name}>Datei</button> : <span className="text-[11px] text-[#86868b] mr-3">keine Datei</span>}
                       <button type="button" className="text-[11px] text-red-600 hover:underline" onClick={() => entfernen(e)}>Löschen</button>
                     </td>
                   </tr>
+                  {weiterForm?.id === e.id && (
+                    <tr data-testid="eingang-weiter-form"><td colSpan={8} className="bg-[#fdfaf6] px-4 py-3">
+                      <div className="flex flex-wrap items-end gap-3">
+                        <label className="text-[12px] text-black/60">Betrag an den Kunden, netto (€) *<input className="mt-1 block h-10 w-36 rounded-lg border border-black/15 px-3 text-sm" inputMode="decimal" value={weiterForm.betrag} onChange={(ev) => setWeiterForm({ ...weiterForm, betrag: ev.target.value })} data-testid="eingang-weiter-betrag" /></label>
+                        <label className="min-w-[14rem] flex-1 text-[12px] text-black/60">Bezeichnung auf der Rechnung *<input className="mt-1 block h-10 w-full rounded-lg border border-black/15 px-3 text-sm" value={weiterForm.bezeichnung} maxLength={300} onChange={(ev) => setWeiterForm({ ...weiterForm, bezeichnung: ev.target.value })} placeholder="z. B. Bauaufzug, Miete" data-testid="eingang-weiter-bezeichnung" /></label>
+                        <button type="button" className="h-10 rounded-lg bg-[#e8590c] px-4 text-sm font-semibold text-white disabled:opacity-40" disabled={weiterBusy || !weiterForm.betrag.trim() || !weiterForm.bezeichnung.trim()} onClick={() => void weiterVormerken(e)} data-testid="eingang-weiter-speichern">Zur Abrechnung vormerken</button>
+                        <button type="button" className="h-10 rounded-lg border border-black/15 px-4 text-sm" onClick={() => setWeiterForm(null)}>Abbrechen</button>
+                      </div>
+                      {(() => { const b = parseBetrag(weiterForm.betrag); const a = b === null ? null : weiterAufschlag(Number(e.netto), b); return <p className="mt-2 text-[12px] text-[#86868b]">Einkauf {fmtEur(Number(e.netto))} € netto{a === null ? '' : a === 0 ? ' · ohne Aufschlag' : ` · ${a > 0 ? 'Aufschlag' : 'Abschlag'} ${String(Math.abs(a)).replace('.', ',')} %`}. Der Posten erscheint unter „Noch abzurechnen“ und wird in die nächste Rechnung der Baustelle übernommen.</p> })()}
+                    </td></tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

@@ -5,11 +5,12 @@ import { UUID_MUSTER } from '@/lib/baustellenmappe'
 import { pruefeAnhang } from '@/lib/rechnung-anhang'
 import { dateiLoeschen, dateiVorhanden, downloadLink, uploadToken } from '@/lib/anhang-storage'
 import { eingangPfad, pruefeEingangsrechnung } from '@/lib/eingangsrechnung'
+import { gebuehrAnzeige } from '@/lib/abrechnungsposten'
 
 // ============================================================
 // SCAFFOLD OS – externe Rechnungen (Eingang) je Baustelle (nur Admin/Disposition)
 //
-// GET    ?project_id=…                → Liste der Baustelle
+// GET    ?project_id=…                → Liste der Baustelle, je Rechnung mit dem Stand der Weiterberechnung an den Kunden (weiter)
 // GET    ?id=…&download=1             → kurzlebiger Download-Link zur Datei
 // POST   { project_id, …Felder, file_name?, size? } → Eintrag anlegen (+ Upload-Token, wenn eine Datei dabei ist)
 // PATCH  { id, bestaetigen: true }    → Upload bestätigen (Datei muss im Speicher liegen)
@@ -52,7 +53,24 @@ export async function GET(req: NextRequest) {
     const zeilen: Record<string, unknown>[] = await res.json()
     // Dateiangabe nur zeigen, wenn der Upload bestätigt wurde
     const eintraege = zeilen.map(({ bestaetigt_am, ...z }) => (bestaetigt_am ? z : { ...z, file_name: null, file_type: null, size_bytes: null }))
-    return NextResponse.json({ success: true, eintraege }, { headers: { 'Cache-Control': 'no-store' } })
+    // Weiterberechnung an den Kunden: Posten in „Noch abzurechnen“ mit Bezug auf die externe Rechnung
+    type Posten = Parameters<typeof gebuehrAnzeige>[0][number] & { eingangsrechnung_id: string; abgerechnet_invoice_id: string | null }
+    const weiter = new Map<string, ReturnType<typeof gebuehrAnzeige>>()
+    let weiterBereit = true
+    try {
+      const pr = await fetch(`${url}/rest/v1/abrechnungsposten?project_id=eq.${projectId}&eingangsrechnung_id=not.is.null&select=id,eingangsrechnung_id,menge,einzelpreis,status,abgerechnet_invoice_id,abgerechnet_invoice_number,created_at&limit=1000`, { headers })
+      if (!pr.ok) weiterBereit = false
+      else {
+        const plist = (await pr.json()) as Posten[]
+        const rids = [...new Set(plist.map((x) => x.abgerechnet_invoice_id).filter((x): x is string => !!x))]
+        const stat = new Map<string, string>()
+        for (let i = 0; i < rids.length; i += 100) { const ir = await fetch(`${url}/rest/v1/invoices?id=in.(${rids.slice(i, i + 100).join(',')})&select=id,status`, { headers }); if (ir.ok) for (const x of (await ir.json()) as { id: string; status: string }[]) stat.set(x.id, x.status) }
+        const je = new Map<string, Posten[]>()
+        for (const x of plist) je.set(x.eingangsrechnung_id, [...(je.get(x.eingangsrechnung_id) || []), { ...x, rechnung_status: x.abgerechnet_invoice_id ? stat.get(x.abgerechnet_invoice_id) ?? null : null }])
+        for (const [eid, l] of je) weiter.set(eid, gebuehrAnzeige(l))
+      }
+    } catch { weiterBereit = false }
+    return NextResponse.json({ success: true, weiterBereit, eintraege: eintraege.map((z) => ({ ...z, weiter: weiter.get(String(z.id)) || null })) }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) { return serverErrorResponse(err, 'eingangsrechnungen GET') }
 }
 

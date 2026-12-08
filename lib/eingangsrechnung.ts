@@ -45,6 +45,8 @@ export interface Eingangsrechnung {
   file_type: string | null
   size_bytes: number | null
   created_at: string
+  /** Weiterberechnung an den Kunden: Posten in „Noch abzurechnen“ mit seinem Stand (nur in der Liste der Baustelle) */
+  weiter?: { id: string; netto: number; status: 'offen' | 'abgerechnet' | 'verworfen'; rechnung_nr: string | null; zahlung: 'offen' | 'in_rechnung' | 'bezahlt' | 'storniert' | 'verworfen' } | null
 }
 
 const runde = (n: number) => Math.round(n * 100) / 100
