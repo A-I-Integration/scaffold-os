@@ -352,6 +352,15 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     else setBereichEdit({ nr, form: mitVorschlaegen(d.step5 ?? null, d.step1 ?? null, d.step2 ?? null, d.step4 ?? null) as FormS5, meldung: '' })
   }
   const geruestOeffnen = () => bereichOeffnen(3)
+  // Sprung aus den Schritt-Seiten: …/cockpit/<id>?bereich=3|4|5 öffnet den Bereich einmal direkt zur Bearbeitung
+  const bereichAusLink = useRef(false)
+  useEffect(() => {
+    if (!projekt || !cockpit || bereichAusLink.current) return
+    bereichAusLink.current = true
+    const nr = Number(new URLSearchParams(window.location.search).get('bereich'))
+    if ((nr === 3 || nr === 4 || nr === 5) && cockpit.art !== 'bruecke') bereichOeffnen(nr)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projekt, cockpit])
   async function bereichSpeichern() {
     const e = bereichEdit
     if (!e) return

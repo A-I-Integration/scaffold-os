@@ -230,3 +230,18 @@ export function aktualisiereSchrittCache(schritt: number, projectId: string, for
     localStorage.setItem(`scaffold_step${schritt}`, JSON.stringify(form));
   } catch { /* Speicher gesperrt: der Assistent lädt dann vom Server */ }
 }
+
+// Wohin führt ein Schritt? Gespeicherte Gebäude-Aufmaße werden im Cockpit bearbeitet (Schritt 2 = Übersicht,
+// Schritt 3–5 = Bearbeitung im Cockpit); Schritt 1 und 6 haben eigene Seiten. Neue, noch nicht gespeicherte
+// Aufmaße und Brücken laufen über die Schritt-Seiten.
+export function aufmassSchrittZiel(nr: number, projectId: string | null | undefined, opts: { bruecke?: boolean } = {}): string {
+  if (!projectId) return `/aufmass/schritt${nr}`;
+  if (opts.bruecke || nr === 1 || nr === 6 || nr < 1 || nr > 6) return `/aufmass/schritt${nr}?id=${projectId}`;
+  return nr === 2 ? `/aufmass/cockpit/${projectId}` : `/aufmass/cockpit/${projectId}?bereich=${nr}`;
+}
+
+/** Ist das gerade bearbeitete Aufmaß (Zwischenstand im Browser) eine Brücke? */
+export function istBrueckeLokal(): boolean {
+  if (typeof window === 'undefined') return false;
+  try { return JSON.parse(localStorage.getItem('scaffold_step1') || '{}')?.projektart === 'bruecke'; } catch { return false; }
+}
