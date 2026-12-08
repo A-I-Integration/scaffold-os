@@ -70,3 +70,34 @@ describe('Schnell zuweisen mit @Name', () => {
     expect(leseErwaehnung('Mail an max@muster.de schreiben', personen)).toEqual({ titel: 'Mail an max@muster.de schreiben', personId: null, name: null })
   })
 })
+
+import { sollBenachrichtigen, aufgabeLink, zuweisungsMail } from '../aufgaben'
+describe('Mail „Neue Aufgabe zugewiesen“', () => {
+  it('nur bei neuer Zuweisung an eine andere Person', () => {
+    expect(sollBenachrichtigen({ neuZu: 'b', akteur: 'a' })).toBe(true)
+    expect(sollBenachrichtigen({ neuZu: 'b', altZu: 'c', akteur: 'a' })).toBe(true)
+    expect(sollBenachrichtigen({ neuZu: 'a', akteur: 'a' })).toBe(false)          // an sich selbst
+    expect(sollBenachrichtigen({ neuZu: 'b', altZu: 'b', akteur: 'a' })).toBe(false) // Zuständigkeit unverändert
+    expect(sollBenachrichtigen({ neuZu: null, akteur: 'a' })).toBe(false)
+    expect(sollBenachrichtigen({ neuZu: 'b', akteur: 'a', erledigt: true })).toBe(false)
+  })
+  it('Link führt auf die Aufgabe', () => {
+    expect(aufgabeLink('https://muster.scaffoldos.de/', 'abc')).toBe('https://muster.scaffoldos.de/aufgaben?aufgabe=abc')
+  })
+  it('Betreff und Inhalt mit Link, Angaben sind für HTML maskiert', () => {
+    const m = zuweisungsMail({ id: 'id-1', titel: 'Angebot schreiben <b>', beschreibung: 'Zeile 1\nZeile 2', faellig: '2027-01-15', bezug_label: 'Musterbau & Co', vonName: 'Erika Beispiel', basis: 'https://muster.scaffoldos.de' })
+    expect(m.subject).toBe('Neue Aufgabe: Angebot schreiben <b>')
+    expect(m.html).toContain('Angebot schreiben &lt;b&gt;')
+    expect(m.html).not.toContain('<b>')
+    expect(m.html).toContain('href="https://muster.scaffoldos.de/aufgaben?aufgabe=id-1"')
+    expect(m.html).toContain('15.01.2027')
+    expect(m.html).toContain('Musterbau &amp; Co')
+    expect(m.html).toContain('Erika Beispiel')
+    expect(m.html).toContain('Zeile 1<br>Zeile 2')
+  })
+  it('ohne Zusatzangaben bleibt die Mail schlank', () => {
+    const m = zuweisungsMail({ id: 'x', titel: 'Rückruf', basis: 'https://a.de' })
+    expect(m.html).not.toContain('<table')
+    expect(m.html).toContain('Aufgabe öffnen')
+  })
+})
