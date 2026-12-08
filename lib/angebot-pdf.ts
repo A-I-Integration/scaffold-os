@@ -1,4 +1,5 @@
 import { hatMietregel, mietAbWoche, mietBedingung } from '@/lib/mietregel'
+import { angebotAnsicht, kundenAufstellung } from '@/lib/aufmass-kundenaufstellung'
 import { lvUebersicht, type LvPosition } from '@/lib/lv-preise';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -44,6 +45,8 @@ export interface AngebotPdfEingabe {
   kundennummer?: string | null;
   companyProfile: any;
   preisModus: 'ki' | 'festpreis' | 'pauschale' | 'lv';
+  /** Eingabefeld „Festpreis je m²“ (nur im Modus 'festpreis' nötig, für die Aufstellung nach Fassaden) */
+  festpreisProM2?: string;
   /** Nur im Modus 'lv': Positionen aus dem eingelesenen Leistungsverzeichnis */
   lvPositionen?: LvPosition[];
   anpassungen: any;
@@ -94,7 +97,11 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   // Punkt links neben dem Text (vorher lag er über dem Text)
   doc.setFillColor(riskColor[0], riskColor[1], riskColor[2]); doc.circle(pageWidth - 14 - doc.getTextWidth(riskText) - 4, y - 0.5, 2, 'F');
   doc.text(riskText, pageWidth - 14, y + 1, { align: 'right' });
-  y = 95; doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text(lvUeb ? 'Leistungsverzeichnis' : 'Materialliste (KI-berechnet)', 14, y);
+  y = 95; doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); 
+  // Für den Kunden: Gerüstleistung nach Fassaden (Vorgabe) statt jedes einzelnen Bauteils; die Materialliste ist wählbar
+  const nachFassaden = !lvUeb && angebotAnsicht(anpassungen) === 'fassaden';
+  const aufstellung = nachFassaden ? kundenAufstellung({ basis: Number(ang?.basis) || 0, flaecheM2: kiResult.totalAreaM2, preisModus, festpreisProM2: e.festpreisProM2 ?? '', abschnitte: kiResult.sectionBreakdown }) : null;
+  doc.text(lvUeb ? 'Leistungsverzeichnis' : aufstellung ? (aufstellung.aufgeteilt ? 'Gerüstleistung nach Fassaden' : 'Gerüstleistung') : 'Materialliste (KI-berechnet)', 14, y);
   // Bei Festpreis oder Pauschale stehen die Kalkulationspreise je Artikel nicht im Angebot (die Summe passt nicht zum Angebotspreis)
   const mitArtikelpreisen = preisModus === 'ki';
   const fmtEuro = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
@@ -102,8 +109,17 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   if (lvUeb) {
     autoTable(doc, { startY: y + 5, head: [['Pos.', 'Leistung', 'Menge', 'Einh.', 'EP', 'GP']], body: lvBody, theme: 'grid', headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8, fontStyle: 'bold' }, bodyStyles: { fontSize: 8, textColor: 15 }, alternateRowStyles: { fillColor: [248, 250, 252] }, columnStyles: { 0: { cellWidth: 24 }, 2: { cellWidth: 18, halign: 'right' }, 3: { cellWidth: 14, halign: 'center' }, 4: { cellWidth: 26, halign: 'right' }, 5: { cellWidth: 28, halign: 'right' } }, margin: { left: 14, right: 14 } });
   }
-  const tableBody = lvUeb ? [] : kiResult.materialList.map((item, i) => [(i + 1).toString(), item.articleNumber, item.name, item.quantity.toString(), item.unit, ...(mitArtikelpreisen ? [item.unitPrice.toFixed(2) + ' €', item.totalPrice.toFixed(2) + ' €'] : [])]);
-  if (!lvUeb) autoTable(doc, { startY: y + 5, head: [['Pos.', 'Art.-Nr.', 'Bezeichnung', 'Menge', 'Einh.', ...(mitArtikelpreisen ? ['Einzel', 'Gesamt'] : [])]], body: tableBody, theme: 'grid', headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8, fontStyle: 'bold' }, bodyStyles: { fontSize: 8, textColor: 15 }, alternateRowStyles: { fillColor: [248, 250, 252] }, columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 25 }, 2: { cellWidth: 'auto' }, 3: { cellWidth: 18, halign: 'right' }, 4: { cellWidth: 18, halign: 'center' }, 5: { cellWidth: 25, halign: 'right' }, 6: { cellWidth: 28, halign: 'right' } }, margin: { left: 14, right: 14 } });
+  if (aufstellung) {
+    const zahlDe = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    autoTable(doc, { startY: y + 5, head: [['Pos.', 'Leistung', 'Menge', 'Einh.', 'Einzelpreis', 'Gesamt']],
+      body: aufstellung.zeilen.map((z) => [String(z.pos), z.leistung, zahlDe(z.menge), z.einheit, fmtEuro(z.einzelpreis), fmtEuro(z.gesamt)]),
+      foot: aufstellung.aufgeteilt ? [['', 'Gerüst gesamt (netto)', '', '', '', fmtEuro(aufstellung.summe)]] : undefined,
+      theme: 'grid', headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8, fontStyle: 'bold' }, footStyles: { fillColor: [241, 245, 249], textColor: 15, fontSize: 8, fontStyle: 'bold' },
+      bodyStyles: { fontSize: 9, textColor: 15 }, alternateRowStyles: { fillColor: [248, 250, 252] },
+      columnStyles: { 0: { cellWidth: 12 }, 2: { halign: 'right', cellWidth: 20 }, 3: { cellWidth: 20 }, 4: { halign: 'right', cellWidth: 28 }, 5: { halign: 'right', cellWidth: 28 } } });
+  }
+  const tableBody = lvUeb || aufstellung ? [] : kiResult.materialList.map((item, i) => [(i + 1).toString(), item.articleNumber, item.name, item.quantity.toString(), item.unit, ...(mitArtikelpreisen ? [item.unitPrice.toFixed(2) + ' €', item.totalPrice.toFixed(2) + ' €'] : [])]);
+  if (!lvUeb && !aufstellung) autoTable(doc, { startY: y + 5, head: [['Pos.', 'Art.-Nr.', 'Bezeichnung', 'Menge', 'Einh.', ...(mitArtikelpreisen ? ['Einzel', 'Gesamt'] : [])]], body: tableBody, theme: 'grid', headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8, fontStyle: 'bold' }, bodyStyles: { fontSize: 8, textColor: 15 }, alternateRowStyles: { fillColor: [248, 250, 252] }, columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 25 }, 2: { cellWidth: 'auto' }, 3: { cellWidth: 18, halign: 'right' }, 4: { cellWidth: 18, halign: 'center' }, 5: { cellWidth: 25, halign: 'right' }, 6: { cellWidth: 28, halign: 'right' } }, margin: { left: 14, right: 14 } });
   const finalY = (doc as any).lastAutoTable.finalY + 15;
   // Die interne Kalkulation (Material-, Lohn-, Transport- und Gesamtkosten, empfohlener Verkaufspreis, Marge) steht nicht im
   // Kunden-PDF – sie bleibt auf dem Bildschirm. Im PDF gilt nur der Angebotspreis laut gewählter Preisbasis.
