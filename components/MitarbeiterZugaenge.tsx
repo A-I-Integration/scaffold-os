@@ -2,6 +2,7 @@
 
 import { zufallsPasswort } from '@/lib/passwort';
 import { useState, useEffect, useCallback } from 'react';
+import PasswortNeuSetzen from '@/components/PasswortNeuSetzen';
 
 // ============================================================
 // SCAFFOLD OS – Mitarbeiter & Zugänge (nur CEO + Dispo)
@@ -246,6 +247,8 @@ export default function MitarbeiterZugaenge() {
             </div>
           )}
         </section>
+
+        <PasswortNeuSetzen />
 
         {/* ─── Lohnabrechnung hochladen (NEU) ─── */}
         <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-4">

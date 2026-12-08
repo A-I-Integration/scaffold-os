@@ -24,3 +24,22 @@ describe('Startpasswort', () => {
     expect(gesehen.size).toBe(54)
   })
 })
+
+import { pruefeNeuesPasswort } from '@/lib/passwort'
+describe('Passwort eines bestehenden Zugangs neu setzen', () => {
+  it('nimmt ein ausreichend langes Passwort unverändert', () => {
+    expect(pruefeNeuesPasswort('Geruest-2027')).toEqual({ ok: true, passwort: 'Geruest-2027' })
+    expect(pruefeNeuesPasswort('12345678').ok).toBe(true)
+  })
+  it('lehnt leer, zu kurz, zu lang und Leerzeichen am Rand ab', () => {
+    expect(pruefeNeuesPasswort('')).toEqual({ ok: false, fehler: 'Bitte ein neues Passwort eingeben.' })
+    expect(pruefeNeuesPasswort(undefined).ok).toBe(false)
+    expect(pruefeNeuesPasswort(12345678).ok).toBe(false)
+    expect(pruefeNeuesPasswort('1234567')).toEqual({ ok: false, fehler: 'Das Passwort braucht mindestens 8 Zeichen.' })
+    expect(pruefeNeuesPasswort(' 12345678').ok).toBe(false)
+    expect(pruefeNeuesPasswort('12345678 ').ok).toBe(false)
+    expect(pruefeNeuesPasswort('a'.repeat(72)).ok).toBe(true)
+    expect(pruefeNeuesPasswort('a'.repeat(73)).ok).toBe(false)
+    expect(pruefeNeuesPasswort('ä'.repeat(37)).ok).toBe(false) // 74 Bytes
+  })
+})
