@@ -11,6 +11,8 @@ import { cockpitAus, mitAbgeleitetenSchritten } from '@/lib/aufmass-cockpit'
 import { setzeFassade, neueFassade, entferneFassade, setzeDach, DACHFORMEN, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
 import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
 import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oeffnung, type OeffnungArt } from '@/lib/aufmass-oeffnungen'
+import GeruestFormular, { LEERES_FORM_S3, type AbschnittS3, type FormS3 } from '@/components/aufmaß/GeruestFormular'
+import { sichtbareGeruesttypen, leseAngeboteneTypen } from '@/lib/geruesttypen'
 import Schrittleiste from '@/components/aufmaß/Schrittleiste'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
 import { leseDxfUmriss, type DxfLeseErgebnis } from '@/lib/cad/dxf-umriss'
@@ -64,6 +66,10 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [termine, setTermine] = useState<{ aufbau: string; abbau: string } | null>(null)
   const [terminMeldung, setTerminMeldung] = useState('')
   const [gesichert, setGesichert] = useState(false)
+  // Gerüst (Schritt 3) wird hier im Cockpit bearbeitet: null = Fassadenansicht, sonst die Eingabe
+  const [geruestEdit, setGeruestEdit] = useState<{ form: FormS3; abschnitte: AbschnittS3[]; meldung: string } | null>(null)
+  const [angeboten, setAngeboten] = useState<string[] | null>(null)
+  useEffect(() => { fetch('/api/company').then((r) => r.json()).then((j) => { if (j?.success) setAngeboten(leseAngeboteneTypen(j.company?.angebotene_geruesttypen)) }).catch(() => {}) }, [])
   // 3D-Ansicht im CAD: nur für Rollen, die das CAD öffnen dürfen
   const router = useRouter()
   const [rolle, setRolle] = useState('')
@@ -216,6 +222,30 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     } catch (e: unknown) { setTerminMeldung(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
     finally { setLaeuft(false) }
   }
+  function geruestOeffnen() {
+    const d = mitAbgeleitetenSchritten(projekt?.data)
+    const roh = ((d.step2 as { abschnitte?: unknown } | undefined)?.abschnitte)
+    setGeruestEdit({ form: { ...LEERES_FORM_S3, ...((d.step3 ?? {}) as Partial<FormS3>) }, abschnitte: Array.isArray(roh) ? (roh as AbschnittS3[]) : [], meldung: '' })
+  }
+  async function geruestSpeichern() {
+    if (!geruestEdit) return
+    if (!geruestEdit.form.geruesttyp) { setGeruestEdit({ ...geruestEdit, meldung: 'Bitte wähle einen Gerüsttyp aus.' }); return }
+    setLaeuft(true)
+    try {
+      const d = mitAbgeleitetenSchritten(projekt?.data)
+      const s2alt = (d.step2 ?? {}) as Record<string, unknown>
+      const typenGeaendert = Array.isArray(s2alt.abschnitte) && geruestEdit.abschnitte.some((a, i) => (a.geruesttyp || '') !== String(((s2alt.abschnitte as AbschnittS3[])[i] || {}).geruesttyp || ''))
+      const step2neu = typenGeaendert ? { ...s2alt, abschnitte: geruestEdit.abschnitte } : null
+      const res = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, autosave: true, data: { step3: geruestEdit.form, ...(step2neu ? { step2: step2neu } : {}) } }) })
+      const j = await res.json().catch(() => null)
+      if (!res.ok || j?.success === false) throw new Error(j?.error || 'Speichern fehlgeschlagen.')
+      setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), step3: geruestEdit.form, ...(step2neu ? { step2: step2neu } : {}) } } : p))
+      aktualisiereSchrittCache(3, projektId, geruestEdit.form)
+      if (step2neu) aktualisiereSchrittCache(2, projektId, step2neu)
+      setGeruestEdit(null); setGesichert(true)
+    } catch (e: unknown) { setGeruestEdit((x) => (x ? { ...x, meldung: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' } : x)) }
+    finally { setLaeuft(false) }
+  }
   function imCadOeffnen() {
     const d = mitAbgeleitetenSchritten(projekt?.data)
     const r = aufmassZuCad({ step2: d.step2 as Record<string, unknown> | undefined, step3: d.step3 as Record<string, unknown> | undefined, kiResult: (d.kiResult as object | undefined) ?? null })
@@ -265,7 +295,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       </header>
 
       {/* Die sechs Schritte */}
-      <Schrittleiste schritte={c.schritte} hervor={c.naechster?.nr ?? null} href={schrittLink} />
+      <Schrittleiste schritte={c.schritte} hervor={geruestEdit ? 3 : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr === 3 && c.art !== 'bruecke'} onWahl={() => geruestOeffnen()} />
       {cadMeldung && <p role='alert' className='rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-cad-meldung'>{cadMeldung}</p>}
 
       <div className='grid items-start gap-3 lg:grid-cols-[270px_minmax(0,1fr)_330px]'>
@@ -331,6 +361,23 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
         </div>
 
         {/* ── Mitte: Ansicht der gewählten Fassade ── */}
+        {geruestEdit ? (
+        <section className={`${tafel} min-w-0`} aria-label='Gerüst bearbeiten' data-testid='cockpit-geruest-editor'>
+          <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
+            <h2 className='text-[15px] font-semibold text-slate-900'>Gerüst – Typ und Aufbau</h2>
+            <div className='flex gap-2'>
+              <button type='button' onClick={() => setGeruestEdit(null)} className={`${knopf} h-9`}>Abbrechen</button>
+              <button type='button' disabled={laeuft} onClick={() => void geruestSpeichern()} className='h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-geruest-speichern'>Speichern</button>
+            </div>
+          </div>
+          <div className='p-4'>
+            <GeruestFormular form={geruestEdit.form} setForm={(f) => setGeruestEdit({ ...geruestEdit, form: f })} abschnitte={geruestEdit.abschnitte}
+              abschnittTypAendern={(i, typ) => setGeruestEdit({ ...geruestEdit, abschnitte: geruestEdit.abschnitte.map((a, k) => (k === i ? { ...a, geruesttyp: typ } : a)) })}
+              geruestTypen={sichtbareGeruesttypen(angeboten, [geruestEdit.form.geruesttyp, ...geruestEdit.abschnitte.map((a) => a.geruesttyp || '')])} />
+            {geruestEdit.meldung && <p role='alert' className='mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800' data-testid='cockpit-geruest-meldung'>{geruestEdit.meldung}</p>}
+          </div>
+        </section>
+        ) : (
         <section className={`${tafel} min-w-0`} aria-label='Fassadenansicht'>
           <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
             <h2 className='text-[15px] font-semibold text-slate-900'>{c.art === 'bruecke' ? 'Brücke' : `${aktivName} – Aufmaß`}</h2>
@@ -388,6 +435,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             )}
           </div>
         </section>
+        )}
 
         {/* ── Rechts: Daten der Fassade, Dach, Standzeit und Miete ── */}
         <div className='space-y-3'>
@@ -457,7 +505,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                 <p className={zeileFeld}><span>Gerüsttyp</span><span className='text-right font-semibold text-slate-900'>{geruest.typ}</span></p>
                 <p className={zeileFeld}><span>Feldlänge</span><span className='font-semibold text-slate-900'>{geruest.feld}</span></p>
                 {(() => { const b = abschnitteBerechnet.find((x) => x.bezeichnung.trim().toLowerCase() === (aktiv?.name ?? '').trim().toLowerCase()); return b ? <p className={zeileFeld}><span>{aktivName}: Felder × Lagen</span><span className='font-semibold text-slate-900' data-testid='cockpit-lagen'>{b.fields} × {b.levels}</span></p> : null })()}
-                <Link href={schrittLink(3)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }}>Gerüst in Schritt 3 ändern</Link>
+                <button type='button' onClick={geruestOeffnen} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-geruest-bearbeiten'>Gerüst bearbeiten</button>
               </div>
             </section>
           )}
@@ -499,7 +547,11 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             {kennzahl('Standzeit', wochen !== null ? `${wochen} Wo.` : 'offen')}
             {miete.betrag !== null && kennzahl('Miete (netto)', euro(miete.betrag))}
           </div>
-          {c.naechster ? (
+          {c.naechster && c.naechster.nr === 3 && c.art !== 'bruecke' ? (
+            <button type='button' onClick={geruestOeffnen} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
+              Weiter: {c.naechster.nr}. {c.naechster.name} <ArrowRight className='h-4 w-4' aria-hidden='true' />
+            </button>
+          ) : c.naechster ? (
             <Link href={schrittLink(c.naechster.nr)} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
               Weiter: {c.naechster.nr}. {c.naechster.name} <ArrowRight className='h-4 w-4' aria-hidden='true' />
             </Link>
