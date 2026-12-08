@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
-import { pruefeFirmenDokument } from '@/lib/firmen-dokumente'
+import { pruefeFirmenDokument, pruefeMitarbeiterAnzahl } from '@/lib/firmen-dokumente'
 
 // ============================================================
 // SCAFFOLD OS – Unternehmensdokumente (Admin + Disposition)
@@ -19,6 +19,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const fehler = (text: string, status = 400) => NextResponse.json({ success: false, error: text }, { status })
 const ERLAUBT: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }
 const FELDER = 'id,kategorie,bezeichnung,aussteller,ausgestellt_am,gueltig_bis,file_name,notiz,created_at'
+const FELDER_MIT_ZAHL = `${FELDER},mitarbeiter_anzahl`
+const MIGRATION_ZAHL = 'Für die Mitarbeiterzahl fehlt noch die Datenbank-Erweiterung (SQL phase-160-firmen-dokumente-mitarbeiterzahl.sql im Supabase SQL Editor ausführen).'
 const MIGRATION = 'Die Datenbank-Erweiterung für Unternehmensdokumente fehlt noch (SQL phase-159-firmen-dokumente.sql im Supabase SQL Editor ausführen).'
 const tabelleFehlt = (t: string) => /firmen_dokumente|relation|does not exist|schema cache/i.test(t)
 
@@ -32,7 +34,10 @@ export async function GET() {
   const rolle = await pruefeRolle(['admin', 'disponent'])
   if (!rolle.ok) return rolle.response
   try {
-    const res = await fetch(`${url}/rest/v1/firmen_dokumente?select=${FELDER}&order=kategorie.asc,created_at.desc`, { headers })
+    const abfrage = (f: string) => fetch(`${url}/rest/v1/firmen_dokumente?select=${f}&order=kategorie.asc,created_at.desc`, { headers })
+    let res = await abfrage(FELDER_MIT_ZAHL)
+    // Spalte noch nicht angelegt (phase-160): ohne Mitarbeiterzahl laden, damit die Seite weiter funktioniert
+    if (!res.ok) { const t = await res.clone().text(); if (/mitarbeiter_anzahl/.test(t)) res = await abfrage(FELDER) }
     if (!res.ok) { const t = await res.text(); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
     return NextResponse.json({ success: true, dokumente: await res.json() })
   } catch (err) {
@@ -50,6 +55,8 @@ export async function POST(req: NextRequest) {
     ausgestellt_am: form.get('ausgestellt_am'), gueltig_bis: form.get('gueltig_bis'), notiz: form.get('notiz'),
   })
   if (!p.ok) return fehler(p.fehler)
+  const z = pruefeMitarbeiterAnzahl(form.get('mitarbeiter_anzahl'))
+  if (!z.ok) return fehler(z.fehler)
   const ersetztId = String(form.get('ersetzt_id') || '')
   if (ersetztId && !UUID.test(ersetztId)) return fehler('ersetzt_id ungültig')
   const datei = form.get('file')
@@ -69,9 +76,9 @@ export async function POST(req: NextRequest) {
     }
     const ins = await fetch(`${url}/rest/v1/firmen_dokumente`, {
       method: 'POST', headers: { ...headers, Prefer: 'return=representation' },
-      body: JSON.stringify({ kategorie: p.kategorie, bezeichnung: p.bezeichnung, aussteller: p.aussteller, ausgestellt_am: p.ausgestellt_am, gueltig_bis: p.gueltig_bis, notiz: p.notiz, file_path: filePath, file_name: file ? file.name.slice(0, 200) : null, created_by: rolle.userId }),
+      body: JSON.stringify({ kategorie: p.kategorie, bezeichnung: p.bezeichnung, aussteller: p.aussteller, ausgestellt_am: p.ausgestellt_am, gueltig_bis: p.gueltig_bis, notiz: p.notiz, file_path: filePath, file_name: file ? file.name.slice(0, 200) : null, created_by: rolle.userId, ...(p.kategorie === 'lohnbuero' && z.wert !== null ? { mitarbeiter_anzahl: z.wert } : {}) }),
     })
-    if (!ins.ok) { const t = await ins.text(); await loescheDatei(filePath); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
+    if (!ins.ok) { const t = await ins.text(); await loescheDatei(filePath); if (/mitarbeiter_anzahl/.test(t)) return fehler(MIGRATION_ZAHL, 503); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
     const neu = (await ins.json())[0]
     // „Erneuern“: das alte Dokument erst löschen, wenn das neue sicher gespeichert ist
     if (ersetztId) {
