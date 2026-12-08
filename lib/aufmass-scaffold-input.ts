@@ -125,3 +125,26 @@ export function baueScaffoldInput(s1: any, s2: any, s3: any, s4: any) {
     windZone: (parseInt(s4.windzone) as 1|2|3|4) || 1, hazards: mapGefahren(s4), additionalNotes: s4.zusaetzliche_hinweise || '',
   };
 }
+
+/**
+ * Fingerabdruck der Rechen-Eingabe: alles, was die Materialberechnung beeinflusst (ohne Kunde, Adresse und freie Hinweise).
+ * Wird mit dem Ergebnis gespeichert (kiResult.eingabeStand), damit später erkennbar ist, ob sich seither Maße oder Angaben geändert haben.
+ */
+export function eingabeFingerabdruck(eingabe: Record<string, any>): string {
+  const { customer: _k, address: _a, additionalNotes: _n, ...rest } = eingabe;
+  void _k; void _a; void _n;
+  return JSON.stringify(rest);
+}
+
+/**
+ * Ist die gespeicherte Berechnung älter als die aktuellen Angaben?
+ *   true  = Angaben wurden seit der Berechnung geändert
+ *   false = Berechnung passt zu den Angaben
+ *   null  = nicht feststellbar (noch keine Berechnung oder eine ältere ohne gespeicherten Stand)
+ */
+export function kalkulationVeraltet(data: unknown): boolean | null {
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, any>;
+  const stand = d.kiResult && typeof d.kiResult === 'object' ? d.kiResult.eingabeStand : undefined;
+  if (typeof stand !== 'string' || !stand) return null;
+  try { return stand !== eingabeFingerabdruck(baueScaffoldInput(d.step1 ?? {}, d.step2 ?? {}, d.step3 ?? {}, d.step4 ?? {})); } catch { return null; }
+}

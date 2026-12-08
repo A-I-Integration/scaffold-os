@@ -23,7 +23,7 @@ import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { standzeitWochen, setzeTermine, mietVorschau } from '@/lib/aufmass-standzeit'
 import type { MieteFelder } from '@/lib/mietregel'
 import { kalkulationAus } from '@/lib/aufmass-kalkulation'
-import { baueScaffoldInput } from '@/lib/aufmass-scaffold-input'
+import { baueScaffoldInput, eingabeFingerabdruck, kalkulationVeraltet } from '@/lib/aufmass-scaffold-input'
 import { blattAus } from '@/lib/aufmass-blatt'
 import { uebergabeStand, uebernimmUebergabe, type UebergabeWahl } from '@/lib/aufmass-uebergabe'
 import Uebergabeprotokoll from '@/components/Uebergabeprotokoll'
@@ -223,6 +223,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const mietregel = (daten.angebotAnpassungen as { miete?: Partial<MieteFelder> } | null | undefined)?.miete
   const miete = mietVorschau(mietregel, wochen, geruestFlaeche)
   const kalk = useMemo(() => kalkulationAus(projekt?.data, kranSatz), [projekt, kranSatz])
+  // Wurden seit der letzten Berechnung Maße oder Angaben geändert? (null = nicht feststellbar)
+  const veraltet = useMemo(() => kalkulationVeraltet(mitAbgeleitetenSchritten(projekt?.data)), [projekt])
   // ── Gerüst (aus Schritt 3) und Besonderheiten ──
   const s3 = (mitAbgeleitetenSchritten(projekt?.data).step3 ?? {}) as Record<string, unknown>
   const geruest = {
@@ -360,10 +362,11 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       const res = await fetch('/api/ki-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(eingabe) })
       const j = await res.json().catch(() => null)
       if (!res.ok || !j?.data) throw new Error(j?.error || 'Berechnung fehlgeschlagen.')
-      const sp = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, aenderungsgrund: 'Neu berechnet im Aufmaß-Cockpit', data: { kiResult: j.data } }) })
+      const ergebnis = { ...j.data, eingabeStand: eingabeFingerabdruck(eingabe) }
+      const sp = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, aenderungsgrund: 'Neu berechnet im Aufmaß-Cockpit', data: { kiResult: ergebnis } }) })
       const sj = await sp.json().catch(() => null)
       if (!sp.ok || sj?.success === false) throw new Error(sj?.error || 'Die Berechnung konnte nicht gespeichert werden.')
-      setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), kiResult: j.data } } : p))
+      setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), kiResult: ergebnis } } : p))
       setGesichert(true)
       setRechenMeldung({ ok: true, text: `Neu berechnet und gespeichert.${typeof j.preisHinweis === 'string' && j.preisHinweis ? ` ${j.preisHinweis}` : ''}` })
     } catch (e: unknown) { setRechenMeldung({ ok: false, text: e instanceof Error ? e.message : 'Berechnung fehlgeschlagen.' }) }
@@ -733,6 +736,12 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                   </div>
                 </div>
               )}
+              {veraltet === true && !rechenFrage && !rechnet && (
+                <div className='mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-kalk-veraltet'>
+                  <p><span className='font-semibold'>Maße oder Angaben geändert.</span> Die Kalkulation zeigt noch den alten Stand.</p>
+                  <button type='button' disabled={laeuft} onClick={() => void neuBerechnen()} className='h-9 rounded-lg bg-amber-700 px-3 text-sm font-semibold text-white disabled:opacity-50' data-testid='cockpit-kalk-veraltet-knopf'>Neu berechnen</button>
+                </div>
+              )}
               {rechenMeldung && <p role={rechenMeldung.ok ? 'status' : 'alert'} className={`mb-3 rounded-lg border p-3 text-sm ${rechenMeldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid='cockpit-rechen-meldung'>{rechenMeldung.text}</p>}
               {kalk.vorhanden ? (
                 <>
@@ -762,7 +771,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                       </tfoot>
                     </table>
                   </div>
-                  <p className='mt-2 text-[11px] text-slate-500'>Stand der letzten Berechnung. Nach geänderten Maßen oben „Neu berechnen“ klicken.</p>
+                  <p className='mt-2 text-[11px] text-slate-500'>{veraltet === false ? 'Die Kalkulation passt zu den aktuellen Maßen und Angaben.' : veraltet === null ? 'Stand der letzten Berechnung. Ob seither Maße geändert wurden, zeigt das Cockpit ab der nächsten Berechnung an.' : 'Stand der letzten Berechnung.'}</p>
                 </>
               ) : <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-kalk-offen'>Noch keine Preise. Sie entstehen mit der Berechnung.</p>}
             </div>
@@ -994,7 +1003,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             {c.art !== 'bruecke' && pinsGesamt > 0 && kennzahl('Foto-Pins', String(pinsGesamt), undefined, 'cockpit-pins-zahl')}
             {kennzahl('Standzeit', wochen !== null ? `${wochen} Wo.` : 'offen')}
             {miete.betrag !== null && kennzahl('Miete (netto)', euro(miete.betrag))}
-            {darfPreise && kalk.vorhanden && kennzahl('Angebot (netto)', euro(kalk.netto), undefined, 'cockpit-kalk-fuss')}
+            {darfPreise && kalk.vorhanden && kennzahl('Angebot (netto)', euro(kalk.netto), veraltet === true ? 'veraltet' : undefined, 'cockpit-kalk-fuss')}
           </div>
           {c.naechster && c.naechster.nr >= 3 && c.naechster.nr <= 5 && c.art !== 'bruecke' ? (
             <button type='button' onClick={() => bereichOeffnen(c.naechster!.nr as 3 | 4 | 5)} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>

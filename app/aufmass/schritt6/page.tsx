@@ -45,7 +45,7 @@ import { dataUriMitAgb, speichereDokument } from '@/lib/dokument-layout-pdf';
 import { generateInvoicePDF, zeichneProjektnummer, fmtDate as fmtRechnungsDatum, type Invoice } from '@/lib/invoice-pdf';
 import { versendeRechnung } from '@/lib/rechnung-versand-dienst';
 import { balkoneFuerAbschnitt } from '@/lib/balkon';
-import { baueScaffoldInput, mapGefahren } from '@/lib/aufmass-scaffold-input';
+import { baueScaffoldInput, mapGefahren, eingabeFingerabdruck } from '@/lib/aufmass-scaffold-input';
 import { abschnitteAusSchritt2, berechneAufmass, erzeugeAufmassblattPdf, type AufmassFoto, type AufmassZulage } from '@/lib/aufmassblatt-pdf';
 import { Save, FileText, Pencil, Check, Ruler, PenLine, ClipboardList, Sparkles, Mail } from 'lucide-react';
 import { ladeAufmassFotos } from '@/lib/aufmassblatt-fotos';
@@ -502,7 +502,8 @@ function Schritt6Content() {
       const response = await fetch('/api/ki-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       if (!response.ok) { const err = await response.json(); throw new Error(err.error || 'Berechnung fehlgeschlagen'); }
       const json = await response.json();
-      setKiResult(json.data);
+      // Stand der Eingabe mitspeichern: daran erkennt das Cockpit später, ob seit der Berechnung Maße geändert wurden
+      setKiResult({ ...json.data, eingabeStand: eingabeFingerabdruck(payload) });
       setPreisHinweis(typeof json.preisHinweis === 'string' ? json.preisHinweis : null);
       // NEU: Disposition (Lager + andere Baustellen prüfen, bevor neu
       // gekauft wird) läuft jetzt automatisch direkt im Anschluss an die
