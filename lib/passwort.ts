@@ -15,3 +15,15 @@ export function zufallsPasswort(laenge = 12): string {
   }
   return pw
 }
+
+// ---------- Passwort eines bestehenden Zugangs neu setzen (nur Admin) ----------
+export const PASSWORT_MIN = 8
+/** bcrypt wertet höchstens 72 Bytes aus; längere Passwörter würden still abgeschnitten. */
+export const PASSWORT_MAX_BYTES = 72
+export function pruefeNeuesPasswort(pw: unknown): { ok: true; passwort: string } | { ok: false; fehler: string } {
+  if (typeof pw !== 'string' || !pw) return { ok: false, fehler: 'Bitte ein neues Passwort eingeben.' }
+  if (pw !== pw.trim()) return { ok: false, fehler: 'Das Passwort darf nicht mit einem Leerzeichen beginnen oder enden.' }
+  if ([...pw].length < PASSWORT_MIN) return { ok: false, fehler: `Das Passwort braucht mindestens ${PASSWORT_MIN} Zeichen.` }
+  if (new TextEncoder().encode(pw).length > PASSWORT_MAX_BYTES) return { ok: false, fehler: 'Das Passwort ist zu lang (höchstens 72 Zeichen).' }
+  return { ok: true, passwort: pw }
+}
