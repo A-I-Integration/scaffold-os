@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     if (!bericht) return NextResponse.json({ success: false, error: 'Regiebericht nicht gefunden.' }, { status: 404 });
     if (bericht.rechnung_id) return NextResponse.json({ success: false, error: 'Der Regiebericht ist bereits abgerechnet.' }, { status: 409 });
     const pdf = await pdfFuer(bericht, rolle.role);
-    const resend = await mailClient(apiKey);
+    const resend = await mailClient(apiKey, 'sonstiges');
     const nachricht = typeof b.nachricht === 'string' ? esc(b.nachricht.trim().slice(0, 1000)).replace(/\n/g, '<br>') : '';
     const { error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',

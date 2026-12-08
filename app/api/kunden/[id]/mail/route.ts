@@ -121,7 +121,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       throw e;
     }
 
-    const resend = await mailClient(apiKey);
+    const resend = await mailClient(apiKey, invoiceNumber ? 'rechnung' : altAngebot ? 'angebot' : 'sonstiges');
     const { data, error } = await resend.emails.send({ from, to: [to], subject, html: htmlBody, attachments });
     if (error) throw new Error(error.message);
     gesendet = true;

@@ -62,7 +62,8 @@ export async function POST(req: Request) {
       throw e;
     }
 
-    const resend = await mailClient(apiKey);
+    // Absender laut Versand-Zuordnung (E-Mail → Versand): Rechnungen/Mahnungen bzw. Angebote
+    const resend = await mailClient(apiKey, mailType === 'angebot' ? 'angebot' : 'rechnung');
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://scaffold-os.vercel.app';
 
     // NEU (Phase 33): Fern-Annahme-Link statt der geschützten internen Seite –

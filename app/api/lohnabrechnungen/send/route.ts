@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
     if (!fileRes.ok) throw new Error('Datei konnte nicht geladen werden: ' + (await fileRes.text()));
     const buffer = Buffer.from(await fileRes.arrayBuffer());
 
-    const resend = await mailClient(apiKey);
+    const resend = await mailClient(apiKey, 'sonstiges');
 
     const { error } = await resend.emails.send({
       from: 'SCAFFOLD OS <onboarding@resend.dev>',
