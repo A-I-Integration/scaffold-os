@@ -68,3 +68,11 @@ export function pruefeVollstaendigkeit(dokumente: FirmenDokZeile[], heute: strin
     return { kategorie: k.value, label: k.label, status: schwach, anzahl: dok.length }
   })
 }
+
+/** Mitarbeiterzahl laut Lohnbüro-Bescheinigung: leer = keine Angabe; sonst ganze Zahl 0 bis 100000. */
+export function pruefeMitarbeiterAnzahl(v: unknown): { ok: true; wert: number | null } | { ok: false; fehler: string } {
+  const s = String(v ?? '').trim()
+  if (!s) return { ok: true, wert: null }
+  if (!/^\d{1,6}$/.test(s) || Number(s) > 100000) return { ok: false, fehler: 'Die Mitarbeiterzahl muss eine ganze Zahl sein (0 bis 100000).' }
+  return { ok: true, wert: Number(s) }
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pruefeFirmenDokument, pruefeVollstaendigkeit, FIRMEN_KATEGORIEN } from '../firmen-dokumente'
+import { pruefeFirmenDokument, pruefeMitarbeiterAnzahl, pruefeVollstaendigkeit, FIRMEN_KATEGORIEN } from '../firmen-dokumente'
 
 describe('pruefeFirmenDokument', () => {
   it('verlangt Kategorie und Bezeichnung', () => {
@@ -41,5 +41,15 @@ describe('pruefeVollstaendigkeit', () => {
   it('Erlaubnis Luxemburg und Sonstiges sind nicht Pflicht', () => {
     const r = pruefeVollstaendigkeit([], heute)
     expect(r.some((x) => x.kategorie === 'erlaubnis_luxemburg' || x.kategorie === 'sonstiges')).toBe(false)
+  })
+})
+
+describe('Mitarbeiterzahl', () => {
+  it('leer = keine Angabe; ganze Zahl 0 bis 100000; sonst Fehler', () => {
+    expect(pruefeMitarbeiterAnzahl('')).toEqual({ ok: true, wert: null })
+    expect(pruefeMitarbeiterAnzahl(null)).toEqual({ ok: true, wert: null })
+    expect(pruefeMitarbeiterAnzahl(' 42 ')).toEqual({ ok: true, wert: 42 })
+    expect(pruefeMitarbeiterAnzahl('0')).toEqual({ ok: true, wert: 0 })
+    for (const v of ['-1', '4,5', '4.5', 'abc', '100001', '1e3']) expect(pruefeMitarbeiterAnzahl(v).ok).toBe(false)
   })
 })
