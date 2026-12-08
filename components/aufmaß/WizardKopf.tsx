@@ -5,6 +5,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Schrittleiste from '@/components/aufmaß/Schrittleiste';
 import { COCKPIT_SCHRITTE, cockpitAus, type Cockpit } from '@/lib/aufmass-cockpit';
+import { aufmassSchrittZiel, istBrueckeLokal } from '@/lib/aufmass-projekt-session';
 
 // Gemeinsamer Kopf der Aufmaß-Schritte im Look des Cockpits: dunkler Projektkopf und klickbare runde Schrittleiste über alle sechs Schritte.
 type Props = {
@@ -44,7 +45,7 @@ export default function WizardKopf({ schritt, titel, icon: Icon, vorWechsel, bre
       } catch { /* ignore */ }
       if (!ok) { alert('Bitte zuerst in Schritt 1 Kunde und Adresse eingeben.'); return; }
     }
-    router.push(projectId ? `/aufmass/schritt${nr}?id=${projectId}` : `/aufmass/schritt${nr}`);
+    router.push(aufmassSchrittZiel(nr, projectId, { bruecke: stand ? stand.art === 'bruecke' : istBrueckeLokal() }));
   }
 
   return (

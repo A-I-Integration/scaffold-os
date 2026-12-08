@@ -5,7 +5,7 @@ import WizardKopf from '@/components/aufmaß/WizardKopf';
 import { Building2, Waypoints } from 'lucide-react';
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { setzeMarkierung, leseSchrittGeladenesProjekt, setzeSchrittGeladenesProjekt, leiteStepsAusKiResultAb } from '@/lib/aufmass-projekt-session';
+import { setzeMarkierung, leseSchrittGeladenesProjekt, setzeSchrittGeladenesProjekt, leiteStepsAusKiResultAb, aufmassSchrittZiel, istBrueckeLokal } from '@/lib/aufmass-projekt-session';
 import { leseLidarFuerProjekt } from '@/lib/aufmass-eigentuemer';
 import { speichereEntwurf } from '@/lib/aufmass-entwurf';
 import { speichereSchrittAuto } from '@/lib/aufmass-autosave';
@@ -542,7 +542,7 @@ function leeresFormS2() {
       if (!brueckeGueltig()) { alert('Bitte mindestens eine Spannweite und die Höhe über Grund/Gewässer eingeben!'); return; }
       localStorage.setItem('scaffold_step2', JSON.stringify(form));
       if (!projectId) void speichereEntwurf(); else void speichereSchrittAuto(projectId, 'step2', form);
-      router.push(projectId ? `/aufmass/schritt3?id=${projectId}` : '/aufmass/schritt3');
+      router.push(aufmassSchrittZiel(3, projectId, { bruecke: istBrueckeLokal() }));
       return;
     }
     if (!form.laenge || !form.hoehe) {
@@ -556,7 +556,7 @@ function leeresFormS2() {
     localStorage.removeItem('scaffold_lidar_fresh');
     localStorage.removeItem('scaffold_grundriss_fresh');
     if (!projectId) void speichereEntwurf(); else void speichereSchrittAuto(projectId, 'step2', form);
-    router.push(projectId ? `/aufmass/schritt3?id=${projectId}` : '/aufmass/schritt3');
+    router.push(aufmassSchrittZiel(3, projectId, { bruecke: istBrueckeLokal() }));
   }
 
   // Schnellweg nach KI-Grundriss-Analyse: direkt zur Zusammenfassung/Angebot.
@@ -567,7 +567,7 @@ function leeresFormS2() {
       if (!brueckeGueltig()) { alert('Bitte mindestens eine Spannweite und die Höhe über Grund/Gewässer eingeben!'); return; }
       localStorage.setItem('scaffold_step2', JSON.stringify(form));
       if (!projectId) void speichereEntwurf(); else void speichereSchrittAuto(projectId, 'step2', form);
-      router.push(projectId ? `/aufmass/schritt6?id=${projectId}` : '/aufmass/schritt6');
+      router.push(aufmassSchrittZiel(6, projectId, { bruecke: istBrueckeLokal() }));
       return;
     }
     if (!form.laenge || !form.hoehe) {
@@ -578,11 +578,11 @@ function leeresFormS2() {
     localStorage.removeItem('scaffold_lidar_fresh');
     localStorage.removeItem('scaffold_grundriss_fresh');
     if (!projectId) void speichereEntwurf(); else void speichereSchrittAuto(projectId, 'step2', form);
-    router.push(projectId ? `/aufmass/schritt6?id=${projectId}` : '/aufmass/schritt6');
+    router.push(aufmassSchrittZiel(6, projectId, { bruecke: istBrueckeLokal() }));
   }
 
   function zurueck() {
-    router.push(projectId ? `/aufmass/schritt1?id=${projectId}` : '/aufmass/schritt1');
+    router.push(aufmassSchrittZiel(1, projectId, { bruecke: istBrueckeLokal() }));
   }
 
   // ═══════════ BRÜCKEN-AUFMASS (eigener, kürzerer Zweig) ═══════════
@@ -684,18 +684,17 @@ function leeresFormS2() {
   }
 
   return (
-    <div className="min-h-screen bg-white text-[#1d1d1f] p-6">
-      <div className="max-w-2xl mx-auto">
-        <button onClick={zurueck} className="text-[#86868b] hover:text-[#1d1d1f] text-sm mb-2">← Zurück</button>
-        <WizardKopf schritt={2} titel="Gebäude & Abmessungen" icon={Building2} vorWechsel={sichereStill} />
+    <div className="min-h-screen p-3 text-[#1d1d1f] sm:p-4">
+      <div className="mx-auto max-w-[1560px]" data-testid="aufmass-gebaeude">
+        <WizardKopf schritt={2} titel="Gebäude & Abmessungen" icon={Building2} vorWechsel={sichereStill} breit />
 
         {step1Data && (
-          <div className="bg-black/5 rounded-xl p-3 mb-6 text-sm text-[#86868b]">
+          <div className="mb-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-[#86868b]">
             <span className="text-[#424245] font-medium">{step1Data.name}</span> · {step1Data.adresse}
           </div>
         )}
 
-        <div className="bg-[#f5f5f7] rounded-xl p-6 space-y-6">
+        <div className="columns-1 gap-3 lg:columns-2 xl:columns-3 [&>*]:mb-3 [&>*]:break-inside-avoid [&>div:not([class])]:rounded-2xl [&>div:not([class])]:border [&>div:not([class])]:border-slate-200 [&>div:not([class])]:bg-white [&>div:not([class])]:p-4">
 
           {lidarUebernommen && (
             <div className="rounded-xl bg-purple-50 border border-purple-200 p-3 text-sm text-purple-700">
@@ -736,33 +735,33 @@ function leeresFormS2() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div>
               <label className="block text-sm font-medium mb-2 text-[#424245]">Länge (m) *</label>
               <input type="number" value={form.laenge}
                 onChange={(e) => setForm({...form, laenge: e.target.value})}
-                className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f]"
+                className="w-full bg-white border border-slate-300 rounded-lg px-4 py-2 text-[#1d1d1f]"
                 placeholder="z.B. 18" />
             </div>
             <div>
               <label className="block text-sm font-medium mb-2 text-[#424245]">Höhe (m) *</label>
               <input type="number" value={form.hoehe}
                 onChange={(e) => setForm({...form, hoehe: e.target.value})}
-                className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f]"
+                className="w-full bg-white border border-slate-300 rounded-lg px-4 py-2 text-[#1d1d1f]"
                 placeholder="z.B. 10" />
             </div>
             <div>
               <label className="block text-sm font-medium mb-2 text-[#424245]">Breite (m)</label>
               <input type="number" value={form.breite}
                 onChange={(e) => setForm({...form, breite: e.target.value})}
-                className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f]"
+                className="w-full bg-white border border-slate-300 rounded-lg px-4 py-2 text-[#1d1d1f]"
                 placeholder="z.B. 8" />
             </div>
             <div>
               <label className="block text-sm font-medium mb-2 text-[#424245]">Traufhöhe (m)</label>
               <input type="number" value={form.traufhoehe}
                 onChange={(e) => setForm({...form, traufhoehe: e.target.value})}
-                className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f]"
+                className="w-full bg-white border border-slate-300 rounded-lg px-4 py-2 text-[#1d1d1f]"
                 placeholder="z.B. 8.5" />
             </div>
           </div>
@@ -853,7 +852,7 @@ function leeresFormS2() {
           )}
 
           {/* NEU: weitere Abschnitte (unterschiedliche Höhen / ums Eck) */}
-          <div className="rounded-xl bg-black/5 border border-black/10 p-4 space-y-3">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <p className="text-sm font-medium text-[#424245]">
               Gebäude mit mehreren Höhen oder das um eine Ecke geht? Weitere Abschnitte hinzufügen – Länge/Höhe oben ist „Abschnitt 1".
             </p>
@@ -862,13 +861,13 @@ function leeresFormS2() {
                 <input value={a.bezeichnung}
                   onChange={(e) => { const neu = [...form.abschnitte]; neu[idx] = { ...neu[idx], bezeichnung: e.target.value }; setForm({ ...form, abschnitte: neu }); }}
                   placeholder={`Bezeichnung Abschnitt ${idx + 2}, z.B. "Anbau links"`}
-                  className="bg-black/10 border border-black/10 rounded-xl px-3 py-2 text-sm text-[#1d1d1f]" />
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-[#1d1d1f]" />
                 <input type="number" value={a.laenge}
                   onChange={(e) => { const neu = [...form.abschnitte]; neu[idx] = { ...neu[idx], laenge: e.target.value }; setForm({ ...form, abschnitte: neu }); }}
-                  placeholder="Länge m" className="w-24 bg-black/10 border border-black/10 rounded-xl px-3 py-2 text-sm text-[#1d1d1f]" />
+                  placeholder="Länge m" className="w-24 bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-[#1d1d1f]" />
                 <input type="number" value={a.hoehe}
                   onChange={(e) => { const neu = [...form.abschnitte]; neu[idx] = { ...neu[idx], hoehe: e.target.value }; setForm({ ...form, abschnitte: neu }); }}
-                  placeholder="Höhe m" className="w-24 bg-black/10 border border-black/10 rounded-xl px-3 py-2 text-sm text-[#1d1d1f]" />
+                  placeholder="Höhe m" className="w-24 bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-[#1d1d1f]" />
                 <button type="button" onClick={() => setForm({
                   ...form,
                   abschnitte: form.abschnitte.filter((_, i) => i !== idx),
@@ -888,7 +887,7 @@ function leeresFormS2() {
           </div>
 
           {/* NEU: Balkone je Abschnitt */}
-          <div className="rounded-xl bg-black/5 border border-black/10 p-4 space-y-3">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <p className="text-sm font-medium text-[#424245]">
               Balkone an der Fassade? Hier erfassen, damit Material und Aufmaß-Fläche stimmen. Ein Eintrag gilt für
               Balkone gleicher Breite, die als Stapel über die ganze Abschnittshöhe angenommen werden.
@@ -899,7 +898,7 @@ function leeresFormS2() {
                 <div key={idx} className="rounded-xl border border-black/10 bg-white/60 p-3 space-y-2">
                   <div className="grid grid-cols-[1fr_auto] gap-2 items-center">
                     <select value={b.abschnitt} onChange={(e) => set({ abschnitt: e.target.value })}
-                      className="bg-black/10 border border-black/10 rounded-xl px-3 py-2 text-sm text-[#1d1d1f]">
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-[#1d1d1f]">
                       <option value="0">Abschnitt 1 (Hauptfassade)</option>
                       {(form.abschnitte || []).map((a, i) => (
                         <option key={i} value={String(i + 1)}>{a.bezeichnung || `Abschnitt ${i + 2}`}</option>
@@ -910,14 +909,14 @@ function leeresFormS2() {
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <input type="number" value={b.anzahl} onChange={(e) => set({ anzahl: e.target.value })} placeholder="Anzahl"
-                      className="bg-black/10 border border-black/10 rounded-xl px-3 py-2 text-sm text-[#1d1d1f]" />
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-[#1d1d1f]" />
                     <input type="number" value={b.breite} onChange={(e) => set({ breite: e.target.value })} placeholder="Breite m"
-                      className="bg-black/10 border border-black/10 rounded-xl px-3 py-2 text-sm text-[#1d1d1f]" />
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-[#1d1d1f]" />
                     <input type="number" value={b.auskragung} onChange={(e) => set({ auskragung: e.target.value })} placeholder="Auskragung m"
-                      className="bg-black/10 border border-black/10 rounded-xl px-3 py-2 text-sm text-[#1d1d1f]" />
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-[#1d1d1f]" />
                   </div>
                   <select value={b.modus} onChange={(e) => set({ modus: e.target.value as 'durchlaufend' | 'ausgespart' })}
-                    className="w-full bg-black/10 border border-black/10 rounded-xl px-3 py-2 text-sm text-[#1d1d1f]">
+                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-[#1d1d1f]">
                     <option value="durchlaufend">Gerüst läuft davor durch (mit Konsolen)</option>
                     <option value="ausgespart">Balkon wird ausgespart (kein Gerüstfeld davor)</option>
                   </select>
@@ -955,7 +954,7 @@ function leeresFormS2() {
             <label className="block text-sm font-medium mb-2 text-[#424245]">Dachüberstand (m)</label>
             <input type="number" value={form.dachueberstand}
               onChange={(e) => setForm({...form, dachueberstand: e.target.value})}
-              className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f]"
+              className="w-full bg-white border border-slate-300 rounded-lg px-4 py-2 text-[#1d1d1f]"
               placeholder="z.B. 0.5" />
           </div>
 
@@ -1020,7 +1019,7 @@ function leeresFormS2() {
             </div>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <button onClick={() => setForm({...form, garagen: !form.garagen})}
               className={`w-full p-3 rounded-xl border text-left transition flex items-center gap-3 ${form.garagen ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-black/10 border-black/10'}`}>
               <SymbolIcon e="🚗" />
@@ -1050,24 +1049,24 @@ function leeresFormS2() {
             <label className="block text-sm font-medium mb-2 text-[#424245]">Anzahl Hauseingänge</label>
             <input type="number" value={form.hauseingaenge}
               onChange={(e) => setForm({...form, hauseingaenge: e.target.value})}
-              className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f]"
+              className="w-full bg-white border border-slate-300 rounded-lg px-4 py-2 text-[#1d1d1f]"
               placeholder="z.B. 2" />
           </div>
 
           {/* ⭐ KI-WARNUNGEN: Erscheinen automatisch bei relevanten Eingaben */}
           <KIWarnings ruleset={kiResult} />
 
-          <div className="flex gap-3 pt-4">
-            <button onClick={zurueck} className="flex-1 bg-black/10 hover:bg-black/15 text-[#1d1d1f] font-semibold py-3 px-4 rounded-xl">← Zurück</button>
-            <button onClick={handleWeiter} className="flex-1 bg-[#e8590c] hover:bg-[#d9480f] text-white font-semibold py-3 px-4 rounded-xl">Weiter →</button>
-          </div>
-
-          <button onClick={handleDirektAngebot}
-            className="w-full bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/50 text-teal-300 font-semibold py-3 px-4 rounded-xl transition">
-            Direkt zum Angebot (Schritte 3–5 mit Standardwerten)
-          </button>
-
         </div>
+
+        <footer className="z-10 mt-3 rounded-2xl border border-slate-200 bg-white/95 shadow-[0_4px_16px_rgba(15,23,42,0.10)] backdrop-blur lg:sticky lg:bottom-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+            <button onClick={zurueck} className="h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">Zurück</button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={handleDirektAngebot} className="h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">Direkt zum Angebot (Schritte 3–5 mit Standardwerten)</button>
+              <button onClick={handleWeiter} className="h-11 rounded-lg bg-[#e8590c] px-5 text-sm font-semibold text-white hover:bg-[#d9480f]" data-testid="gebaeude-weiter">Speichern und weiter</button>
+            </div>
+          </div>
+        </footer>
       </div>
     </div>
   );

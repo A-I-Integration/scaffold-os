@@ -5,7 +5,7 @@ import WizardKopf from '@/components/aufmaß/WizardKopf';
 import { Package } from 'lucide-react';
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { setzeMarkierung, leseSchrittGeladenesProjekt, setzeSchrittGeladenesProjekt } from '@/lib/aufmass-projekt-session';
+import { setzeMarkierung, leseSchrittGeladenesProjekt, setzeSchrittGeladenesProjekt, aufmassSchrittZiel, istBrueckeLokal } from '@/lib/aufmass-projekt-session';
 import { speichereEntwurf } from '@/lib/aufmass-entwurf';
 import { speichereSchrittAuto } from '@/lib/aufmass-autosave';
 
@@ -65,11 +65,11 @@ function Schritt5Content() {
   function handleWeiter() {
     localStorage.setItem('scaffold_step5', JSON.stringify(form));
     if (!projectId) void speichereEntwurf(); else void speichereSchrittAuto(projectId, 'step5', form);
-    router.push(projectId ? `/aufmass/schritt6?id=${projectId}` : '/aufmass/schritt6');
+    router.push(aufmassSchrittZiel(6, projectId, { bruecke: istBrueckeLokal() }));
   }
 
   function zurueck() {
-    router.push(projectId ? `/aufmass/schritt4?id=${projectId}` : '/aufmass/schritt4');
+    router.push(aufmassSchrittZiel(4, projectId, { bruecke: istBrueckeLokal() }));
   }
 
   // Automatische Schätzung basierend auf Schritt 2

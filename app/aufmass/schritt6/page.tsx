@@ -858,7 +858,7 @@ function Schritt6Content() {
       setAufmassLaeuft(false);
     }
   }
-  function handleZurueck() { router.push(searchParams.get('id') ? `/aufmass/schritt5?id=${searchParams.get('id')}` : '/aufmass/schritt5'); }
+  function handleZurueck() { router.push(searchParams.get('id') ? `/aufmass/cockpit/${searchParams.get('id')}` : '/aufmass/schritt5'); }
 
   // ═══════════════════════════════════════════════════════════
   // NEU: E-MAIL, QR, UNTERSCHRIFT HANDLER
