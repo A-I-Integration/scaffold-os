@@ -150,3 +150,15 @@ describe('Noch abzurechnen als Aufgaben', () => {
   it('eine erledigte Aufgabe zählt nicht als verteilt', () => { expect(l.find((x) => x.projectId === 'p3')?.aufgabe).toBeNull() })
   it('ohne Punkte bleibt die Liste leer', () => { expect(abrechnungsAufgaben([], offene)).toEqual([]) })
 })
+
+import { abrechnungLink } from '../aufgaben'
+describe('Abrechnungspunkt ist anklickbar', () => {
+  it('führt in den Kundenordner der Baustelle, ohne Kunden ins Aufmaß', () => {
+    expect(abrechnungLink({ projectId: 'p1', customerId: 'k1' })).toBe('/kunden/k1?baustelle=p1')
+    expect(abrechnungLink({ projectId: 'p1', customerId: null })).toBe('/aufmass/cockpit/p1')
+    expect(abrechnungLink({ projectId: 'p1' })).toBe('/aufmass/cockpit/p1')
+  })
+  it('Beginn und Kunde bleiben an der Aufgabe erhalten', () => {
+    expect(abrechnungsAufgaben([{ projectId: 'p1', name: 'Halle', kunde: 'Musterbau', fehlt: [], beginn: '2026-11-02', customerId: 'k1' }], [])[0]).toMatchObject({ beginn: '2026-11-02', customerId: 'k1' })
+  })
+})

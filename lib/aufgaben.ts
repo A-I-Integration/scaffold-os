@@ -145,7 +145,7 @@ ${zeilen ? `<table style="border-collapse:collapse;font-size:14px;margin:0 0 16p
 }
 
 // ---------- Noch abzurechnen: Punkte aus der Monatsabrechnung als Aufgaben ----------
-export interface AbrechnungsPunkt { projectId: string; name: string; kunde: string; fehlt: string[] }
+export interface AbrechnungsPunkt { projectId: string; name: string; kunde: string; fehlt: string[]; beginn?: string; customerId?: string | null }
 export interface AbrechnungsAufgabe extends AbrechnungsPunkt {
   /** Titel der Aufgabe, wenn sie zugewiesen wird */
   titel: string
@@ -168,3 +168,7 @@ export function abrechnungsAufgaben(punkte: AbrechnungsPunkt[], offene: { id: st
     aufgabe: jeProjekt.get(p.projectId) ?? null,
   })).sort((a, b) => Number(!!a.aufgabe) - Number(!!b.aufgabe))
 }
+
+/** Wohin ein Abrechnungspunkt führt: in den Kundenordner der Baustelle; ohne zugeordneten Kunden ins Aufmaß des Auftrags. */
+export const abrechnungLink = (p: { projectId: string; customerId?: string | null }): string =>
+  p.customerId ? `/kunden/${p.customerId}?baustelle=${p.projectId}` : `/aufmass/cockpit/${p.projectId}`
