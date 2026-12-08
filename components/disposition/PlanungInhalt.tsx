@@ -89,7 +89,7 @@ function PlanungContent() {
     try {
       const kontoPromise = fetch('/api/urlaubskonto?alle=1', { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
       const [empData, absData, tourData, statsData] = await Promise.all([
-        getEmployees(),
+        getEmployees({ ohneBuero: true }),
         getAbsences(),
         getTourPlans(),
         getEmployeeStats(),
