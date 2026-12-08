@@ -11,7 +11,7 @@ const BUERO = ['admin', 'disponent'], BAU = ['admin', 'disponent', 'bauleiter'],
 const VORHER: Record<string, string[]> = {
   // /aufgaben: Lager seit „Aufgaben zuweisen“ dabei (kann Aufgaben bekommen)
   '/aufgaben': ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'], '/externe-anfragen': BUERO, '/kunden': BUERO, '/meine-email': ALLE,
-  '/aufmass/massenermittlung': ['admin', 'disponent', 'bauleiter'], '/aufmass/ki-angebot': BUERO,
+  '/aufmass/schritt1': ['admin', 'bauleiter', 'mitarbeiter'], '/aufmass/massenermittlung': ['admin', 'disponent', 'bauleiter'], '/aufmass/ki-angebot': BUERO,
   '/cad': BAU, '/cad/maker': BAU, '/cad/bruecke': BAU, '/cad/traggeruest': BAU, '/cad/pylon': BAU,
   '/mj-katalog': ['admin', 'disponent', 'bauleiter', 'lager'], '/gaeb': ['admin', 'disponent', 'mitarbeiter'],
   '/disposition': BAU, '/kolonnen': BAU, '/nachunternehmer': BUERO, '/dokumentation': ALLE,
@@ -46,9 +46,9 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
     expect(NAV_UEBERSICHT.roles).toEqual(['admin', 'disponent'])
   })
 
-  it('neu im Menü sind nur die Rechnungsliste, die Genehmigungen und die Unternehmensdokumente; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
+  it('neu im Menü sind nur die Rechnungsliste und die Genehmigungen; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
     const neu = NAV_GRUPPEN.flatMap((g) => g.eintraege).filter((e) => !(e.href in VORHER))
-    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/genehmigungen', '/rechnungen', '/unternehmensdokumente'])
+    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/genehmigungen', '/rechnungen'])
     expect(neu.filter((e) => e.href.includes('?')).map((e) => e.href).sort()).toEqual(
       ['/disposition?bereich=baustellen', '/disposition?bereich=plan', '/disposition?bereich=ressourcen', '/einstellungen?bereich=kalkulation#kalkulation', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
   })
@@ -63,6 +63,13 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
     }
     // Materialverkauf: der Reiter im Lager ist nur für Chef und Disposition da
     expect(alle.find((e) => e.href === '/lager?reiter=verkauf')!.roles).toEqual(['admin', 'disponent'])
+  })
+
+  it('Aufmaß ist für Chef, Bauleitung und Mitarbeiter sichtbar, nicht für Lager', () => {
+    expect(alleLinks('mitarbeiter')).toContain('/aufmass/schritt1')
+    expect(alleLinks('bauleiter')).toContain('/aufmass/schritt1')
+    expect(alleLinks('admin')).toContain('/aufmass/schritt1')
+    expect(alleLinks('lager')).not.toContain('/aufmass/schritt1')
   })
 
   it('Einstellungen und Datenpflege nur für den Chef', () => {
@@ -92,12 +99,12 @@ describe('Zuordnung der Bereiche', () => {
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
     expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/kunden', '/auftragsliste', '/meine-email'])
-    expect(gruppe('planung')).toEqual(['/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/gaeb', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/einstellungen?bereich=kalkulation#kalkulation'])
+    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/gaeb', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/einstellungen?bereich=kalkulation#kalkulation'])
     expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
     expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/buchhaltung'])
-    expect(gruppe('verwaltung')).toEqual(['/fahrzeuge', '/unternehmensdokumente', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/hilfe'])
+    expect(gruppe('verwaltung')).toEqual(['/fahrzeuge', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/hilfe'])
   })
   it('Personal je Rolle wie bisher', () => {
     const personal = (r: Rolle) => sichtbareGruppen(r).find((g) => g.key === 'personal')?.eintraege.map((e) => e.href) ?? []
@@ -113,6 +120,8 @@ describe('aktive Seite', () => {
     expect(findeAktuell('admin', '/cad')?.eintrag.href).toBe('/cad')
   })
   it('alle Aufmaß-Schritte gehören zu Aufmaß, Massenermittlung und KI-Angebot zu sich selbst', () => {
+    expect(findeAktuell('admin', '/aufmass/schritt4')?.eintrag.label).toBe('Aufmaß')
+    expect(istAktiverPfad('/aufmass/schritt1', '/aufmass/schritt6')).toBe(true)
     expect(findeAktuell('admin', '/aufmass/massenermittlung')?.eintrag.href).toBe('/aufmass/massenermittlung')
     expect(findeAktuell('admin', '/aufmass/ki-angebot')?.eintrag.href).toBe('/aufmass/ki-angebot')
   })
