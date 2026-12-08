@@ -2,14 +2,14 @@
 
 import SymbolIcon from '@/components/aufmaß/SymbolIcon';
 import WizardKopf from '@/components/aufmaß/WizardKopf';
-import { ClipboardList } from 'lucide-react';
+import { ArrowRight, ClipboardList } from 'lucide-react';
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { ansprechpartnerAusKunde } from '@/lib/kunde-vorbelegung';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { vorschlagLastklasse, LASTKLASSEN, BREITENKLASSEN, breitenklasseText } from '@/lib/geruestklassen';
 import { setzeMarkierung, leseSchrittGeladenesProjekt, setzeSchrittGeladenesProjekt, WIZARD_KEYS, gewerkeVonStep1 } from '@/lib/aufmass-projekt-session';
 import { NEU, SESSION_EIGENTUEMER_KEY, setzeLidarEigentuemer, sitzungGehoertZu } from '@/lib/aufmass-eigentuemer';
-import { speichereEntwurf } from '@/lib/aufmass-entwurf';
+import { speichereEntwurf, leseEntwurfId } from '@/lib/aufmass-entwurf';
 import { speichereSchrittAuto } from '@/lib/aufmass-autosave';
 import PhotoUpload from '@/components/aufmaß/PhotoUpload';
 import LiDARUpload from '@/components/aufmaß/LiDARUpload';
@@ -317,24 +317,25 @@ function Schritt1Content() {
     else if (form.name.trim() && form.adresse.trim() && form.gewerke.length > 0) void speichereEntwurf();
   }
 
-  function handleWeiter() {
-    if (!form.name.trim() || !form.adresse.trim()) {
-      alert('Bitte gib mindestens Kunde und Adresse ein!');
-      return;
-    }
-    if (form.gewerke.length === 0) {
-      alert('Bitte wähle mindestens ein Gewerk aus!');
-      return;
-    }
+  const [meldung, setMeldung] = useState('');
+  const [weiterLaeuft, setWeiterLaeuft] = useState(false);
+  async function handleWeiter() {
+    if (!form.name.trim() || !form.adresse.trim()) { setMeldung('Bitte Kunde und Adresse eintragen.'); return; }
+    if (form.gewerke.length === 0) { setMeldung('Bitte mindestens ein Gewerk wählen.'); return; }
+    setMeldung('');
     localStorage.setItem('scaffold_step1', JSON.stringify({ ...form, dauerEinheit: 'wochen' }));
-    if (!projectId) void speichereEntwurf(); else void speichereSchrittAuto(projectId, 'step1', form);
-    router.push(projectId ? `/aufmass/schritt2?id=${projectId}` : '/aufmass/schritt2');
+    setWeiterLaeuft(true);
+    if (projectId) { await speichereSchrittAuto(projectId, 'step1', form); router.push(`/aufmass/cockpit/${projectId}`); return; }
+    // Neues Aufmaß: erst sichern, dann im Cockpit weiterarbeiten. Ohne Verbindung geht es wie bisher mit Schritt 2 weiter.
+    await speichereEntwurf();
+    const neuId = leseEntwurfId();
+    router.push(neuId ? `/aufmass/cockpit/${neuId}` : '/aufmass/schritt2');
   }
 
+  const standTage = getStandzeit();
   return (
-    <div className="min-h-screen bg-white text-[#1d1d1f] p-6">
-      <div className="max-w-2xl mx-auto">
-        <WizardKopf schritt={1} titel="Projekt anlegen" icon={ClipboardList} vorWechsel={sichereStill} />
+    <main className="mx-auto max-w-[1560px] p-3 sm:p-4 text-slate-900" data-testid="aufmass-start">
+        <WizardKopf schritt={1} titel={projectId ? 'Projektdaten' : 'Neues Aufmaß'} icon={ClipboardList} vorWechsel={sichereStill} breit />
 
         {hatAlteDaten && (
           <div className="mb-6 bg-orange-50 border border-[#e8590c]/40 rounded-xl p-4">
@@ -361,16 +362,17 @@ function Schritt1Content() {
           </div>
         )}
 
-        <div className="bg-[#f5f5f7] rounded-xl p-6 space-y-8">
-
+        <div className="grid items-start gap-3 lg:grid-cols-2 xl:grid-cols-3">
+          {/* ── Links: Projekt ── */}
+          <div className="space-y-3">
           {/* ─── PROJEKTART ─── */}
-          <div className="border-b border-black/10 pb-6">
-            <h3 className="text-[#e8590c] text-xs font-bold uppercase tracking-wider mb-4">Projektart</h3>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Projektart</h3>
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => handleChange('projektart', 'gebaeude')}
-                className={`rounded-xl border-2 p-4 text-left transition ${form.projektart === 'gebaeude' ? 'border-[#e8590c] bg-[#e8590c]/10' : 'border-black/10 bg-black/5 hover:bg-black/10'}`}
+                className={`rounded-xl border-2 p-4 text-left transition ${form.projektart === 'gebaeude' ? 'border-[#e8590c] bg-[#e8590c]/10' : 'border-slate-200 bg-white hover:border-slate-400'}`}
               >
                 <SymbolIcon e="🏢" className="w-6 h-6 mb-1 shrink-0" />
                 <div className="font-semibold text-[#1d1d1f]">Gebäude</div>
@@ -379,7 +381,7 @@ function Schritt1Content() {
               <button
                 type="button"
                 onClick={() => handleChange('projektart', 'bruecke')}
-                className={`rounded-xl border-2 p-4 text-left transition ${form.projektart === 'bruecke' ? 'border-[#e8590c] bg-[#e8590c]/10' : 'border-black/10 bg-black/5 hover:bg-black/10'}`}
+                className={`rounded-xl border-2 p-4 text-left transition ${form.projektart === 'bruecke' ? 'border-[#e8590c] bg-[#e8590c]/10' : 'border-slate-200 bg-white hover:border-slate-400'}`}
               >
                 <SymbolIcon e="🌉" className="w-6 h-6 mb-1 shrink-0" />
                 <div className="font-semibold text-[#1d1d1f]">Brücke</div>
@@ -387,10 +389,9 @@ function Schritt1Content() {
               </button>
             </div>
           </div>
-
           {/* ─── PROJEKT ─── */}
-          <div className="border-b border-black/10 pb-6">
-            <h3 className="text-[#e8590c] text-xs font-bold uppercase tracking-wider mb-4">Projekt</h3>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Projekt</h3>
             <div className="space-y-4">
               <div className="relative">
                 <label className="block text-sm font-medium mb-2 text-[#424245]">Kunde / Projektname *</label>
@@ -400,7 +401,7 @@ function Schritt1Content() {
                   onChange={(e) => { handleChange('name', e.target.value); handleChange('customerId', null); setZeigeKundenDropdown(true); }}
                   onFocus={() => setZeigeKundenDropdown(true)}
                   onBlur={() => setTimeout(() => setZeigeKundenDropdown(false), 150)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-3 text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-slate-500 transition"
                   placeholder="z.B. Musterbau GmbH"
                 />
                 {form.customerId && (
@@ -471,7 +472,7 @@ function Schritt1Content() {
                   type="text"
                   value={form.baustelle}
                   onChange={(e) => handleChange('baustelle', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-3 text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-slate-500 transition"
                   placeholder="z.B. Haus Müller, Nordseite"
                 />
               </div>
@@ -481,7 +482,7 @@ function Schritt1Content() {
                   type="text"
                   value={form.adresse}
                   onChange={(e) => handleChange('adresse', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-3 text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-slate-500 transition"
                   placeholder={form.projektart === 'bruecke' ? 'z.B. A1, Rheinbrücke Musterhausen' : 'z.B. Musterstraße 1, 12345 Berlin'}
                 />
               </div>
@@ -490,16 +491,31 @@ function Schritt1Content() {
                 <LandAuswahl
                   value={form.land}
                   onChange={(l) => handleChange('land', l)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-3 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                 />
                 <p className="text-xs text-[#86868b] mt-1">Luxemburg: In der Rechnung wird 17 % TVA vorgeschlagen.</p>
               </div>
             </div>
           </div>
-
+          {/* ─── NOTIZEN ─── */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Notizen</h3>
+            <textarea
+              value={form.notizen}
+              onChange={(e) => handleChange('notizen', e.target.value)}
+              rows={3}
+              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-slate-500 transition resize-none"
+              placeholder="Besonderheiten, Zugang, Parken..."
+            />
+            {/* NEU (Phase 18): Sprachnotiz – sprechen statt tippen */}
+            <SprachNotiz onText={(t) => handleChange('notizen', (form.notizen ? form.notizen + '\n' : '') + t)} />
+          </div>
+          </div>
+          {/* ── Mitte: Kontakte und Termine ── */}
+          <div className="space-y-3">
           {/* ─── ANSPRECHPARTNER ─── */}
-          <div className="border-b border-black/10 pb-6">
-            <h3 className="text-[#e8590c] text-xs font-bold uppercase tracking-wider mb-4">Ansprechpartner vor Ort</h3>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Ansprechpartner vor Ort</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium mb-2 text-[#424245]">Name</label>
@@ -507,7 +523,7 @@ function Schritt1Content() {
                   type="text"
                   value={form.ansprechpartnerName}
                   onChange={(e) => handleChange('ansprechpartnerName', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                   placeholder="Name"
                 />
               </div>
@@ -517,7 +533,7 @@ function Schritt1Content() {
                   type="tel"
                   value={form.ansprechpartnerTelefon}
                   onChange={(e) => handleChange('ansprechpartnerTelefon', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                   placeholder="+49..."
                 />
               </div>
@@ -527,16 +543,15 @@ function Schritt1Content() {
                   type="email"
                   value={form.ansprechpartnerEmail}
                   onChange={(e) => handleChange('ansprechpartnerEmail', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                   placeholder="email@beispiel.de"
                 />
               </div>
             </div>
           </div>
-
           {/* ─── BAULEITER ─── */}
-          <div className="border-b border-black/10 pb-6">
-            <h3 className="text-[#e8590c] text-xs font-bold uppercase tracking-wider mb-4">Bauleiter</h3>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Bauleiter</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium mb-2 text-[#424245]">Name</label>
@@ -544,7 +559,7 @@ function Schritt1Content() {
                   type="text"
                   value={form.bauleiterName}
                   onChange={(e) => handleChange('bauleiterName', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                   placeholder="Name"
                 />
               </div>
@@ -554,7 +569,7 @@ function Schritt1Content() {
                   type="tel"
                   value={form.bauleiterTelefon}
                   onChange={(e) => handleChange('bauleiterTelefon', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                   placeholder="+49..."
                 />
               </div>
@@ -564,16 +579,15 @@ function Schritt1Content() {
                   type="email"
                   value={form.bauleiterEmail}
                   onChange={(e) => handleChange('bauleiterEmail', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                   placeholder="email@beispiel.de"
                 />
               </div>
             </div>
           </div>
-
           {/* ─── TERMINE ─── */}
-          <div className="border-b border-black/10 pb-6">
-            <h3 className="text-[#e8590c] text-xs font-bold uppercase tracking-wider mb-4">Termine</h3>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Termine</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium mb-2 text-[#424245]">Projektbeginn</label>
@@ -581,7 +595,7 @@ function Schritt1Content() {
                   type="date"
                   value={form.projektbeginn}
                   onChange={(e) => handleChange('projektbeginn', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                 />
               </div>
               <div>
@@ -590,7 +604,7 @@ function Schritt1Content() {
                   type="date"
                   value={form.projektende}
                   onChange={(e) => handleChange('projektende', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                 />
               </div>
               <div>
@@ -599,7 +613,7 @@ function Schritt1Content() {
                   type="text"
                   value={form.arbeitszeiten}
                   onChange={(e) => handleChange('arbeitszeiten', e.target.value)}
-                  className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f] focus:outline-none focus:border-orange-500 transition"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] focus:outline-none focus:border-slate-500 transition"
                   placeholder="Mo–Fr 7:00–17:00"
                 />
               </div>
@@ -612,19 +626,43 @@ function Schritt1Content() {
               </div>
             )}
           </div>
-
+          {/* ─── PROJEKTDAUER ─── */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Projektdauer</h3>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-[#424245]">Wochen</span>
+                <span className="text-2xl font-bold text-[#e8590c]">{getWochen()}</span>
+              </div>
+              <input
+                type="range"
+                min="1"
+                max="52"
+                value={getWochen()}
+                onChange={(e) => handleChange('dauer', e.target.value)}
+                className="w-full h-2 bg-black/10 rounded-xl appearance-none cursor-pointer accent-orange-500"
+              />
+              <div className="flex justify-between text-xs text-[#86868b]">
+                <span>1 Woche</span>
+                <span>52 Wochen</span>
+              </div>
+            </div>
+          </div>
+          </div>
+          {/* ── Rechts: Gewerke und Erfassung ── */}
+          <div className="space-y-3 lg:col-span-2 xl:col-span-1">
           {/* ─── GEWERKE ─── */}
-          <div className="border-b border-black/10 pb-6">
-            <h3 className="text-[#e8590c] text-xs font-bold uppercase tracking-wider mb-4">Gewerke</h3>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Gewerke</h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {gewerkListe.map((g) => (
                 <button
                   key={g.id}
                   onClick={() => toggleGewerk(g.id)}
-                  className={`p-4 rounded-xl border-2 text-sm font-medium transition flex flex-col items-center gap-2 ${
+                  className={`p-3 rounded-xl border-2 text-sm font-medium transition flex flex-col items-center gap-1.5 ${
                     form.gewerke.includes(g.id)
-                      ? g.color + ' ring-2 ring-offset-2 ring-offset-white'
-                      : 'bg-black/10 border-black/10 text-[#86868b] hover:border-black/20'
+                      ? g.color
+                      : 'bg-white border-slate-200 text-slate-600 hover:border-slate-400'
                   }`}
                 >
                   <SymbolIcon e={g.icon} />
@@ -645,10 +683,10 @@ function Schritt1Content() {
               })()}
               <div>
                 <p className="text-xs font-medium text-[#424245] mb-1">Lastklasse (DIN EN 12811-1)</p>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   {LASTKLASSEN.map((l) => (
                     <button key={l.klasse} type="button" onClick={() => setForm((prev) => ({ ...prev, lastklasse: prev.lastklasse === l.klasse ? null : l.klasse }))}
-                      className={`p-2 rounded-xl border text-sm transition ${form.lastklasse === l.klasse ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c] font-semibold' : 'bg-black/10 border-black/10 text-[#424245]'}`}>
+                      className={`p-2 rounded-xl border text-sm transition ${form.lastklasse === l.klasse ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c] font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>
                       <div>LK {l.klasse}</div>
                       <div className="text-[10px] text-[#86868b]">{l.q1KnM2.toLocaleString('de-DE')} kN/m²</div>
                     </button>
@@ -660,7 +698,7 @@ function Schritt1Content() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {BREITENKLASSEN.map((b) => (
                     <button key={b.klasse} type="button" onClick={() => setForm((prev) => ({ ...prev, breitenklasse: prev.breitenklasse === b.klasse ? '' : b.klasse }))}
-                      className={`p-2 rounded-xl border text-sm transition ${form.breitenklasse === b.klasse ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c] font-semibold' : 'bg-black/10 border-black/10 text-[#424245]'}`}>
+                      className={`p-2 rounded-xl border text-sm transition ${form.breitenklasse === b.klasse ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c] font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>
                       <div>{b.klasse}</div>
                       <div className="text-[10px] text-[#86868b]">{breitenklasseText(b).replace(b.klasse + ' ', '')}</div>
                     </button>
@@ -670,56 +708,18 @@ function Schritt1Content() {
               </div>
             </div>
           </div>
-
-          {/* ─── PROJEKTDAUER ─── */}
-          <div className="border-b border-black/10 pb-6">
-            <h3 className="text-[#e8590c] text-xs font-bold uppercase tracking-wider mb-4">Projektdauer</h3>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-[#424245]">Wochen</span>
-                <span className="text-2xl font-bold text-[#e8590c]">{getWochen()}</span>
-              </div>
-              <input
-                type="range"
-                min="1"
-                max="52"
-                value={getWochen()}
-                onChange={(e) => handleChange('dauer', e.target.value)}
-                className="w-full h-2 bg-black/10 rounded-xl appearance-none cursor-pointer accent-orange-500"
-              />
-              <div className="flex justify-between text-xs text-[#86868b]">
-                <span>1 Woche</span>
-                <span>52 Wochen</span>
-              </div>
-            </div>
-          </div>
-
-          {/* ─── NOTIZEN ─── */}
-          <div className="border-b border-black/10 pb-6">
-            <h3 className="text-[#e8590c] text-xs font-bold uppercase tracking-wider mb-4">Notizen</h3>
-            <textarea
-              value={form.notizen}
-              onChange={(e) => handleChange('notizen', e.target.value)}
-              rows={3}
-              className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-3 text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-orange-500 transition resize-none"
-              placeholder="Besonderheiten, Zugang, Parken..."
-            />
-            {/* NEU (Phase 18): Sprachnotiz – sprechen statt tippen */}
-            <SprachNotiz onText={(t) => handleChange('notizen', (form.notizen ? form.notizen + '\n' : '') + t)} />
-          </div>
-
           {/* ─── DIGITALE ERFASSUNG ─── */}
-          <div className="border-b border-black/10 pb-6">
-            <h3 className="text-[#e8590c] text-xs font-bold uppercase tracking-wider mb-4">Digitale Erfassung</h3>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Digitale Erfassung</h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {erfassungKacheln.map((k) => (
                 <button
                   key={k.id}
                   onClick={() => toggleErfassung(k.id)}
-                  className={`p-4 rounded-xl border-2 text-sm font-medium transition flex flex-col items-center gap-2 ${
+                  className={`p-3 rounded-xl border-2 text-sm font-medium transition flex flex-col items-center gap-1.5 ${
                     form[k.id as keyof typeof form]
-                      ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c] ring-2 ring-offset-2 ring-offset-white'
-                      : 'bg-black/10 border-black/10 text-[#86868b] hover:border-black/20'
+                      ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]'
+                      : 'bg-white border-slate-200 text-slate-600 hover:border-slate-400'
                   }`}
                 >
                   <SymbolIcon e={k.icon} />
@@ -728,10 +728,13 @@ function Schritt1Content() {
               ))}
             </div>
           </div>
+          </div>
+        </div>
 
+        <div className="mt-3 space-y-3">
           {/* ─── GPS-STANDORT (nur wenn aktiviert) ─── */}
           {form.gps && (
-            <div className="bg-black/10/30 rounded-xl p-6 border border-black/10">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
               <h3 className="text-lg font-bold text-[#1d1d1f] mb-2 flex items-center gap-2"><SymbolIcon e="📍" className="w-5 h-5 shrink-0 text-[#e8590c]" />Baustellen-Standort</h3>
               <p className="text-sm text-[#86868b] mb-4">
                 Erfasst die GPS-Koordinaten der Baustelle – Grundlage für Anfahrtsplanung und Leerfahrt-Reduktion.
@@ -772,10 +775,9 @@ function Schritt1Content() {
               )}
             </div>
           )}
-
           {/* ─── FOTO-UPLOAD (nur wenn aktiviert) ─── */}
           {form.fotos && sessionId && (
-            <div className="bg-black/10/30 rounded-xl p-6 border border-black/10">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
               <h3 className="text-lg font-bold text-[#1d1d1f] mb-2 flex items-center gap-2"><SymbolIcon e="📸" className="w-5 h-5 shrink-0 text-[#e8590c]" />Baustellen-Fotos</h3>
               <p className="text-sm text-[#86868b] mb-4">
                 Fotos werden mit dem Projekt verknüpft, sobald es gespeichert wird.
@@ -786,10 +788,9 @@ function Schritt1Content() {
               </div>
             </div>
           )}
-
           {/* ─── LiDAR-UPLOAD (nur wenn aktiviert) ─── */}
           {form.lidar && sessionId && (
-            <div className="bg-black/10/30 rounded-xl p-6 border border-black/10">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
               <h3 className="text-lg font-bold text-[#1d1d1f] mb-2 flex items-center gap-2"><SymbolIcon e="📐" className="w-5 h-5 shrink-0 text-[#e8590c]" />LiDAR / 3D-Scan</h3>
               <p className="text-sm text-[#86868b] mb-4">
                 Punktwolke oder 3D-Modell hochladen (Drohne: .laz/.las/.e57, Textliste: .xyz/.pts, Polycam: .ply/.las, 3D-Modell: .glb/.obj) für automatische Maßextraktion.
@@ -815,7 +816,7 @@ function Schritt1Content() {
           )}
           {/* ─── DROHNEN-UPLOAD (nur wenn aktiviert) ─── */}
           {form.drohnen && sessionId && (
-            <div className="bg-black/10/30 rounded-xl p-6 border border-black/10">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
               <h3 className="text-lg font-bold text-[#1d1d1f] mb-2 flex items-center gap-2"><SymbolIcon e="🚁" className="w-5 h-5 shrink-0 text-[#e8590c]" />Drohnen-Aufnahmen</h3>
               <p className="text-sm text-[#86868b] mb-4">
                 Luftbilder der Baustelle hochladen – Dachform, Aufbauten und schwer zugängliche
@@ -824,10 +825,9 @@ function Schritt1Content() {
               <DrohnenUpload sessionId={sessionId} projectId={projectId} />
             </div>
           )}
-
           {/* ─── GRUNDRISS-UPLOAD + KI (nur wenn aktiviert) ─── */}
           {form.grundrisse && sessionId && (
-            <div className="bg-black/10/30 rounded-xl p-6 border border-black/10">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
               <h3 className="text-lg font-bold text-[#1d1d1f] mb-2 flex items-center gap-2"><SymbolIcon e="📋" className="w-5 h-5 shrink-0 text-[#e8590c]" />Grundrisse / Baupläne</h3>
               <p className="text-sm text-[#86868b] mb-4">
                 Grundriss als Bild oder PDF hochladen – die KI liest Maße und Gebäudedaten aus
@@ -836,22 +836,28 @@ function Schritt1Content() {
               <GrundrissUpload sessionId={sessionId} projectId={projectId} />
             </div>
           )}
-
           {/* ─── LV (Leistungsverzeichnis) einlesen ─── */}
           <LbImport onLvPositionen={(p) => setForm((prev) => ({ ...prev, lvPositionen: p }))} onKlassen={(k) => setForm((prev) => ({ ...prev, ...(k.lastklasse ? { lastklasse: k.lastklasse } : {}), ...(k.breitenklasse ? { breitenklasse: k.breitenklasse } : {}) }))} />
-
-          {/* ─── WEITER ─── */}
-          <div className="pt-4">
-            <button
-              onClick={handleWeiter}
-              className="w-full bg-[#e8590c] hover:bg-[#d9480f] text-white font-semibold py-3.5 rounded-xl transition text-base"
-            >
-              Weiter zu Schritt 2 →
-            </button>
-          </div>
         </div>
-      </div>
-    </div>
+
+        {/* Fußleiste wie im Cockpit: Stand und nächster Schritt */}
+        <footer className="z-10 mt-3 rounded-2xl border border-slate-200 bg-white/95 shadow-[0_4px_16px_rgba(15,23,42,0.10)] backdrop-blur lg:sticky lg:bottom-2" aria-label="Projektübersicht">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="min-w-[120px]"><p className="text-[11px] text-slate-500">Kunde</p><p className="max-w-[260px] truncate text-sm font-semibold text-slate-900" data-testid="start-kunde">{form.name.trim() || 'fehlt'}</p></div>
+              <div className="min-w-[120px] border-l border-slate-200 pl-4"><p className="text-[11px] text-slate-500">Adresse</p><p className="max-w-[260px] truncate text-sm font-semibold text-slate-900">{form.adresse.trim() || 'fehlt'}</p></div>
+              <div className="min-w-[90px] border-l border-slate-200 pl-4"><p className="text-[11px] text-slate-500">Gewerke</p><p className="text-sm font-semibold text-slate-900">{form.gewerke.length > 0 ? form.gewerke.length : 'fehlt'}</p></div>
+              <div className="min-w-[90px] border-l border-slate-200 pl-4"><p className="text-[11px] text-slate-500">Standzeit</p><p className="text-sm font-semibold text-slate-900">{standTage !== null ? `${standTage} Tage` : `${getWochen()} Wo.`}</p></div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {meldung && (!form.name.trim() || !form.adresse.trim() || form.gewerke.length === 0) && <p role="alert" className="text-sm font-medium text-red-700" data-testid="start-meldung">{meldung}</p>}
+              <button type="button" onClick={handleWeiter} disabled={weiterLaeuft} className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#e8590c] px-4 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-60" data-testid="start-weiter">
+                {weiterLaeuft ? 'Wird gespeichert …' : 'Weiter: 2. Gebäude'} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </footer>
+    </main>
   );
 }
 // useSearchParams braucht in Next eine Suspense-Grenze (Prerendering)
