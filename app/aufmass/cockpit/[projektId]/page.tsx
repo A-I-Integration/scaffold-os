@@ -24,6 +24,8 @@ import { standzeitWochen, setzeTermine, mietVorschau } from '@/lib/aufmass-stand
 import type { MieteFelder } from '@/lib/mietregel'
 import { kalkulationAus } from '@/lib/aufmass-kalkulation'
 import { blattAus } from '@/lib/aufmass-blatt'
+import { uebergabeStand, uebernimmUebergabe, type UebergabeWahl } from '@/lib/aufmass-uebergabe'
+import Uebergabeprotokoll from '@/components/Uebergabeprotokoll'
 import { STAENDE, standVon, leseAbschnitt, setzeAbschnitt, gruppiereAbschnitte, vorhandeneBauabschnitte, type StandId } from '@/lib/aufmass-bauabschnitte'
 import { BESONDERHEITEN, leseExtra, setzeExtra, zaehleBesonderheiten } from '@/lib/aufmass-besonderheiten'
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme'
@@ -243,6 +245,28 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     } catch (e: unknown) { setTerminMeldung(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
     finally { setLaeuft(false) }
   }
+  // ── Übergabe: abgelegtes Protokoll mit Vorhaltung und Ampel verbinden (nur auf ausdrückliche Auswahl) ──
+  const [uebergabeNeu, setUebergabeNeu] = useState<{ datum: string; wahl: UebergabeWahl } | null>(null)
+  const [uebergabeMeldung, setUebergabeMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  async function uebergabeUebernehmen() {
+    if (!uebergabeNeu) return
+    const r = uebernimmUebergabe(projekt?.data, uebergabeNeu.datum, uebergabeNeu.wahl, cockpit?.fassaden.length ?? 0)
+    if ('fehler' in r) { setUebergabeMeldung({ ok: false, text: r.fehler }); return }
+    setLaeuft(true); setUebergabeMeldung(null)
+    try {
+      const sende = async (data: Record<string, unknown>, autosave: boolean) => {
+        const res = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, ...(autosave ? { autosave: true } : { aenderungsgrund: 'Übergabe laut Protokoll' }), data }) })
+        const j = await res.json().catch(() => null)
+        if (!res.ok || j?.success === false) throw new Error(j?.error || 'Speichern fehlgeschlagen.')
+        setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...data } } : p))
+      }
+      if (r.vorhaltung) await sende({ vorhaltung: r.vorhaltung }, false)
+      if (r.step2) { await sende({ step2: r.step2 }, true); aktualisiereSchrittCache(2, projektId, r.step2); if (offen !== null) ladeFassade(r.step2, offen) }
+      setUebergabeNeu(null); setGesichert(true)
+      setUebergabeMeldung({ ok: true, text: 'Übernommen.' })
+    } catch (e: unknown) { setUebergabeMeldung({ ok: false, text: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' }) }
+    finally { setLaeuft(false) }
+  }
   function bereichOeffnen(nr: 3 | 4 | 5) {
     const d = mitAbgeleitetenSchritten(projekt?.data)
     if (nr === 3) {
@@ -304,6 +328,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const mitAmpel = c.art !== 'bruecke'
   const punkt = (id: StandId, gross?: boolean) => <span title={standVon(id).name} className={`inline-block shrink-0 rounded-full ring-2 ring-white ${gross ? 'h-3 w-3' : 'h-2.5 w-2.5'}`} style={{ background: standVon(id).farbe }} data-testid='cockpit-ampel' data-stand={id}><span className='sr-only'>{standVon(id).name}</span></span>
   const blatt = blattAus(step2, c.fassaden.map((f) => f.name))
+  const ueStand = uebergabeStand(projekt?.data)
+  const datumText = (iso: string) => (iso ? iso.split('-').reverse().join('.') : '')
   const fassadeStatus = (f: (typeof c.fassaden)[number]) => (f.ausPlan ? 'Aus Plan – prüfen' : f.erfasst ? 'Erfasst' : 'Offen')
   const kennzahl = (name: string, wert: React.ReactNode, zusatz?: string, testid?: string) => (
     <div className='min-w-[120px] border-l border-slate-200 pl-4 first:border-l-0 first:pl-0'>
@@ -731,6 +757,40 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
               {termine !== null && <button type='submit' disabled={laeuft} className='h-10 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40' style={{ background: AKZENT }} data-testid='cockpit-termine-speichern'>Termine speichern</button>}
             </div>
           </form>
+
+          <section className={tafel} data-testid='cockpit-uebergabe'>
+            <h2 className={tafelKopf}>Übergabe</h2>
+            <div className='space-y-2 p-4'>
+              <p className={zeileFeld}><span>Übergeben am</span><span className='font-semibold text-slate-900' data-testid='cockpit-uebergabe-datum'>{datumText(ueStand.uebergabeDatum) || 'noch nicht'}</span></p>
+              <p className={zeileFeld}><span>Beginn der Vorhaltung</span><span className='font-semibold text-slate-900' data-testid='cockpit-vorhaltung-beginn'>{datumText(ueStand.beginn) || 'nicht vereinbart'}</span></p>
+              {ueStand.abbauFreigabe && <p className={zeileFeld}><span>Freigabe zum Abbau</span><span className='font-semibold text-slate-900'>{datumText(ueStand.abbauFreigabe)}</span></p>}
+              {ueStand.abbauDatum && <p className={zeileFeld}><span>Abgebaut am</span><span className='font-semibold text-slate-900'>{datumText(ueStand.abbauDatum)}</span></p>}
+              {uebergabeNeu ? (
+                <div className='space-y-2 rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm' data-testid='cockpit-uebergabe-wahl'>
+                  <p className='font-semibold text-slate-900'>Protokoll vom {datumText(uebergabeNeu.datum)} liegt in der Baustellenmappe. Was soll übernommen werden?</p>
+                  {([
+                    ['datumEintragen', 'Übergabedatum in die Vorhaltung eintragen', true],
+                    ['beginnSetzen', ueStand.beginnFrei ? 'Vorhaltung beginnt an diesem Tag' : 'Beginn der Vorhaltung ist schon vereinbart oder abgerechnet', ueStand.beginnFrei],
+                    ['fassadenGruen', 'Alle Fassaden auf „Abgenommen“ setzen', c.art !== 'bruecke'],
+                  ] as const).map(([key, text, moeglich]) => (
+                    <label key={key} className={`flex items-start gap-2 ${moeglich ? 'text-slate-800' : 'text-slate-400'}`}>
+                      <input type='checkbox' className='mt-0.5 h-4 w-4' disabled={!moeglich} checked={moeglich && uebergabeNeu.wahl[key]} onChange={(e) => setUebergabeNeu({ ...uebergabeNeu, wahl: { ...uebergabeNeu.wahl, [key]: e.target.checked } })} data-testid={`cockpit-uebergabe-${key}`} />{text}
+                    </label>
+                  ))}
+                  <p className='text-[11px] text-slate-500'>Preis, kostenlose Vorhaltezeit und Abrechnung legst du weiter in der Vorhaltung beim Kunden fest. Abgerechnet wird nie von selbst.</p>
+                  <div className='flex gap-2'>
+                    <button type='button' disabled={laeuft} onClick={() => void uebergabeUebernehmen()} className='h-10 flex-1 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-uebergabe-uebernehmen'>Übernehmen</button>
+                    <button type='button' disabled={laeuft} onClick={() => setUebergabeNeu(null)} className={knopf}>Nichts übernehmen</button>
+                  </div>
+                </div>
+              ) : (
+                <div className='pt-1 text-sm text-slate-900' data-testid='cockpit-uebergabe-protokoll'>
+                  <Uebergabeprotokoll projectId={projektId} titel='Übergabeprotokoll mit Unterschrift' onAbgelegt={(u) => { setUebergabeMeldung(null); setUebergabeNeu({ datum: u.datum, wahl: { datumEintragen: true, beginnSetzen: uebergabeStand(projekt?.data).beginnFrei, fassadenGruen: c.art !== 'bruecke' } }) }} />
+                </div>
+              )}
+              {uebergabeMeldung && <p role={uebergabeMeldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${uebergabeMeldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid='cockpit-uebergabe-meldung'>{uebergabeMeldung.text}</p>}
+            </div>
+          </section>
         </div>
       </div>
 

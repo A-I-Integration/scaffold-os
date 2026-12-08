@@ -4,13 +4,13 @@ import { useState } from 'react'
 import SignaturePad from '@/components/aufmaß/SignaturePad'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import { generateUebergabeprotokollPDF } from '@/lib/uebergabeprotokoll-pdf'
-import { leereUebergabe, uebergabeFehlt } from '@/lib/uebergabeprotokoll'
+import { leereUebergabe, uebergabeFehlt, type Uebergabe } from '@/lib/uebergabeprotokoll'
 import { lokalesDatumIso } from '@/lib/datum'
 
 const feld = 'border border-black/30 rounded px-2 py-1.5 bg-white text-black w-full'
 const knopf = 'rounded border border-black/30 px-3 py-1.5 bg-[#f0f0f0] text-black hover:bg-[#e4e4e4] disabled:opacity-50'
 
-export default function Uebergabeprotokoll({ projectId, onAbgelegt }: { projectId: string; onAbgelegt?: () => void }) {
+export default function Uebergabeprotokoll({ projectId, onAbgelegt, titel }: { projectId: string; /** erhält das abgelegte Protokoll (z. B. um das Datum weiterzuverwenden) */ onAbgelegt?: (abgelegt: Uebergabe) => void; /** Überschrift; ohne Angabe die Nummerierung der Baustellenmappe */ titel?: string }) {
   const [offen, setOffen] = useState(false)
   const [u, setU] = useState(() => leereUebergabe(lokalesDatumIso()))
   const [sig, setSig] = useState<'uebergeber' | 'uebernehmer' | null>(null)
@@ -32,7 +32,8 @@ export default function Uebergabeprotokoll({ projectId, onAbgelegt }: { projectI
       const j = await r.json()
       if (!j.success) throw new Error(j.error || 'Ablage fehlgeschlagen')
       setMsg({ ok: true, text: 'Das Übergabeprotokoll liegt jetzt in der Baustellenmappe.' })
-      setU(leereUebergabe(lokalesDatumIso())); setOffen(false); onAbgelegt?.()
+      const abgelegt = u
+      setU(leereUebergabe(lokalesDatumIso())); setOffen(false); onAbgelegt?.(abgelegt)
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Fehlgeschlagen' }) }
     setBusy(false)
   }
@@ -52,7 +53,7 @@ export default function Uebergabeprotokoll({ projectId, onAbgelegt }: { projectI
 
   return (
     <section className="space-y-2">
-      <h3 className="font-bold text-base">7. Übergabeprotokoll erstellen</h3>
+      <h3 className="font-bold text-base">{titel ?? '7. Übergabeprotokoll erstellen'}</h3>
       {!offen && <button className={knopf} onClick={() => { setOffen(true); setMsg(null) }}>Neues Übergabeprotokoll</button>}
       {msg && <p className={msg.ok ? '' : 'text-red-600'}>{msg.ok ? '✅' : '❌'} {msg.text}</p>}
       {offen && (
