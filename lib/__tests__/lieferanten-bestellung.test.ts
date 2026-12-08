@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pruefeBestellung, pruefeAntwort, linkZustand, darfAntworten, oeffentlicheSicht, preisText, type Bestellung } from '@/lib/lieferanten-bestellung'
+import { rechnungVorbelegung, pruefeBestellung, pruefeAntwort, linkZustand, darfAntworten, oeffentlicheSicht, preisText, type Bestellung } from '@/lib/lieferanten-bestellung'
 
 const basis: Bestellung = {
   id: 'i', project_id: 'p', token: 't', lieferant: 'Muster Aufzüge GmbH', geraet: 'Bauaufzug 500 kg', menge: 1, wunsch_von: '2027-01-11', wunsch_bis: null, hinweis: null,
@@ -55,5 +55,12 @@ describe('Bestellung beim Lieferanten: Antwort über den Link', () => {
   it('Preistext', () => {
     expect(preisText({ preis_netto: 180, preis_einheit: 'woche' })).toBe('180,00 € netto pro Woche')
     expect(preisText({ preis_netto: null, preis_einheit: null })).toBe('kein Preis angegeben')
+  })
+})
+
+describe('Aus der bestätigten Bestellung die externe Rechnung vorbelegen', () => {
+  it('Lieferant und Notiz mit Gerät, Gerätenummer und zugesagtem Preis', () => {
+    expect(rechnungVorbelegung({ ...basis, menge: 2, geraete_nr: 'A-17', preis_netto: 180, preis_einheit: 'woche' })).toEqual({ lieferant: 'Muster Aufzüge GmbH', notiz: '2 × Bauaufzug 500 kg, Gerät A-17, zugesagt 180,00 € netto pro Woche' })
+    expect(rechnungVorbelegung(basis)).toEqual({ lieferant: 'Muster Aufzüge GmbH', notiz: '1 × Bauaufzug 500 kg' })
   })
 })

@@ -21,13 +21,15 @@ const btnSecondary = 'px-3 py-1.5 rounded-lg bg-black/5 hover:bg-black/10 text-[
 const heute = () => new Date().toISOString().slice(0, 10)
 const LEER = { lieferant: '', subcontractor_id: '', art: 'material' as EingangsArt, rechnungsnummer: '', rechnungsdatum: heute(), faellig_am: '', leistungsdatum: '', kundennummer: '', iban: '', netto: '', ust_satz: '19', status: 'offen' as 'offen' | 'bezahlt', bezahlt_am: '', notiz: '' }
 
-export default function BaustellenBelege({ projectId, projektName, rechnungen, rechnungenBereit, onGeaendert }: {
+export default function BaustellenBelege({ projectId, projektName, rechnungen, rechnungenBereit, onGeaendert, vorbelegung }: {
   projectId: string
   projektName: string | null
   /** Alle Rechnungen/Gutschriften der Baustelle aus der Faktura */
   rechnungen: Invoice[]
   rechnungenBereit: boolean
   onGeaendert?: () => void
+  /** Aus einer bestätigten Bestellung: Formular öffnen und Lieferant/Notiz vorbelegen (nr zählt hoch, damit derselbe Inhalt erneut greift) */
+  vorbelegung?: { nr: number; lieferant: string; notiz: string } | null
 }) {
   const [eingang, setEingang] = useState<Eingangsrechnung[]>([])
   // Weiterberechnung an den Kunden: Formular an einer externen Rechnung
@@ -63,6 +65,16 @@ export default function BaustellenBelege({ projectId, projektName, rechnungen, r
   useEffect(() => {
     fetch('/api/nachunternehmer').then(r => r.json()).then(j => { if (j.success) setNu((j.nachunternehmer || []).map((n: any) => ({ id: n.id, firma: n.firma }))) }).catch(() => undefined)
   }, [])
+
+  // Vorbelegung aus einer Bestellung: beim Rendern übernehmen (kein Effekt), danach zum Formular rollen
+  const [vorNr, setVorNr] = useState(0)
+  const eingangKopf = useRef<HTMLElement | null>(null)
+  if (vorbelegung && vorbelegung.nr !== vorNr) {
+    setVorNr(vorbelegung.nr)
+    setForm({ ...LEER, lieferant: vorbelegung.lieferant, art: 'sonstiges', notiz: vorbelegung.notiz })
+    setOffen(true)
+  }
+  useEffect(() => { if (vorNr > 0) eingangKopf.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [vorNr])
 
   const summe = useMemo(() => summiereEingang(eingang), [eingang])
   const nettoEingabe = parseBetrag(form.netto)
@@ -212,7 +224,7 @@ export default function BaustellenBelege({ projectId, projektName, rechnungen, r
       </section>
 
       {/* ───── Eingang ───── */}
-      <section className="bg-white rounded-xl border border-black/10 overflow-hidden">
+      <section ref={eingangKopf} className="bg-white rounded-xl border border-black/10 overflow-hidden">
         <div className="px-5 py-3 border-b border-black/5 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-[#1d1d1f]">Eingang · externe Rechnungen ({laedt ? '…' : summe.anzahl})</h3>
