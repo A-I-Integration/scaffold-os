@@ -1,3 +1,4 @@
+import { hatMietregel, mietAbWoche, mietBedingung } from '@/lib/mietregel'
 import { lvUebersicht, type LvPosition } from '@/lib/lv-preise';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -123,8 +124,15 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
       doc.text(fahrtText(anpassungen.fahrt), 116, cy); doc.text('+' + ang.fahrtBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
     }
     if (anpassungen.miete.aktiv && ang.mieteBetrag > 0) {
-      doc.text(`Mietverlängerung (${anpassungen.miete.wochen} Wo.)`, 116, cy);
+      doc.text(hatMietregel(anpassungen.miete) ? `Miete ab der ${mietAbWoche(anpassungen.miete)}. Woche (${anpassungen.miete.wochen} Wo.)` : `Mietverlängerung (${anpassungen.miete.wochen} Wo.)`, 116, cy);
       doc.text('+' + ang.mieteBetrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
+    }
+    // Mietregel als Bedingung: steht auch dann im Angebot, wenn (noch) kein Betrag anfällt
+    const mietSatz = anpassungen.miete.aktiv ? mietBedingung(anpassungen.miete, Number(kiResult?.totalAreaM2) || 0) : null;
+    if (mietSatz) {
+      doc.setFontSize(8);
+      for (const zeile of doc.splitTextToSize(mietSatz, 74) as string[]) { doc.text(zeile, 116, cy); cy += 4.5; }
+      doc.setFontSize(9); cy += 4.5;
     }
     if (anpassungen.nachtrag.aktiv && ang.nachtragBetrag > 0) {
       doc.text(`Nachtrag: ${(anpassungen.nachtrag.text || 'gem. Vereinbarung').slice(0, 30)}`, 116, cy);

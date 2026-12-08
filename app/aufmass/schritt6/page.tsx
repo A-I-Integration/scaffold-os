@@ -1,5 +1,6 @@
 'use client';
 
+import { wendeMietregelAn, mietBedingung, mietPosition, hatMietregel, type MieteFelder } from '@/lib/mietregel'
 import { adresseMitLand } from '@/lib/land';
 import { zahlAusEingabe } from '@/lib/zahl-eingabe';
 import { berechneAngebot, gueltigeZusatzpositionen, type ZusatzPosition } from '@/lib/schlussrechnung';
@@ -135,7 +136,8 @@ function Schritt6Content() {
   // ═══════════════════════════════════════════════════════════
   const [anpassungen, setAnpassungen] = useState({
     skonto: false,
-    miete: { aktiv: false, wochen: '', preisProWoche: '' },
+    // Mietregel: enthaltene Standzeit, danach Satz je Woche oder je m² und Woche (lib/mietregel.ts); wochen/preisProWoche bleiben die maßgeblichen Werte
+    miete: { aktiv: false, wochen: '', preisProWoche: '', inklWochen: '', standzeit: '', satz: '', basis: 'woche' } as MieteFelder,
     nachtrag: { aktiv: false, text: '', betrag: '' },
     // Statik / Standsicherheitsnachweis: Fremdleistung (Statiker/Prüfstatiker), keine Software-Berechnung
     statik: { aktiv: false, text: '', betrag: '' },
@@ -207,6 +209,11 @@ function Schritt6Content() {
     });
     return { basis: r.basis, mieteBetrag: r.mieteBetrag, nachtragBetrag: r.nachtragBetrag, statikBetrag: r.statikBetrag, kranBetrag: r.kranBetrag, kranTage, kranTagessatz, kranAktiv, fahrtBetrag: r.fahrtBetrag, rabattBetrag: r.rabattBetrag, zusatzBetrag: r.zusatzBetrag, endpreis: r.endpreis, skontoBetrag: r.skontoBetrag };
   }
+  // Mietregel: ändert sich die Gerüstfläche (neue Berechnung), rechnet sich der Preis je Woche neu
+  const mietFlaeche = Number((kiResult as { totalAreaM2?: number } | null)?.totalAreaM2) || 0;
+  const mieteNachRegel = wendeMietregelAn(anpassungen.miete, mietFlaeche);
+  if (mieteNachRegel !== anpassungen.miete) setAnpassungen((p) => ({ ...p, miete: wendeMietregelAn(p.miete, mietFlaeche) }));
+  const setzeMiete = (teil: Partial<MieteFelder>) => setAnpassungen((p) => ({ ...p, miete: wendeMietregelAn({ ...p.miete, ...teil }, mietFlaeche) }));
   const eur = (n: number) => n.toFixed(2) + ' €';
 
   // ── Kunde mit festem Preis ──
@@ -999,7 +1006,7 @@ function Schritt6Content() {
       positions.push({ bezeichnung: fahrtText(anpassungen.fahrt), menge: 1, einheit: 'Pauschale', einzelpreis: ang.fahrtBetrag });
     }
     if (anpassungen.miete.aktiv && ang.mieteBetrag > 0) {
-      positions.push({ bezeichnung: `Mietverlängerung ${anpassungen.miete.wochen} Wo. à ${anpassungen.miete.preisProWoche} €`, menge: 1, einheit: 'Pauschale', einzelpreis: ang.mieteBetrag });
+      positions.push({ bezeichnung: mietPosition(anpassungen.miete, mietFlaeche), menge: 1, einheit: 'Pauschale', einzelpreis: ang.mieteBetrag });
     }
     if (anpassungen.nachtrag.aktiv && ang.nachtragBetrag > 0) {
       positions.push({ bezeichnung: anpassungen.nachtrag.text?.trim() || 'Nachtrag', menge: 1, einheit: 'Pauschale', einzelpreis: ang.nachtragBetrag });
@@ -1670,27 +1677,61 @@ function Schritt6Content() {
                   <div className="bg-black/10/40 rounded-xl p-3 mb-3">
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="text-sm font-semibold text-[#1d1d1f]">Länger mieten (Option)</p>
-                        <p className="text-xs text-[#86868b]">Zusatzwochen und Preis pro Woche selbst eintragen</p>
+                        <p className="text-sm font-semibold text-[#1d1d1f]">Miete nach der enthaltenen Standzeit</p>
+                        <p className="text-xs text-[#86868b]">Ab welcher Woche Miete berechnet wird und zu welchem Satz – steht so im Angebot</p>
                       </div>
                       <button onClick={() => setAnpassungen((p) => ({ ...p, miete: { ...p.miete, aktiv: !p.miete.aktiv } }))} className={toggleCls(anpassungen.miete.aktiv)}>
                         {anpassungen.miete.aktiv ? '✅ Aktiv' : 'Aktivieren'}
                       </button>
                     </div>
                     {anpassungen.miete.aktiv && (
-                      <div className="grid grid-cols-2 gap-3 mt-3">
-                        <div>
-                          <label className="block text-xs text-[#86868b] mb-1">Zusätzliche Wochen</label>
-                          <input type="number" min="0" value={anpassungen.miete.wochen}
-                            onChange={(e) => setAnpassungen((p) => ({ ...p, miete: { ...p.miete, wochen: e.target.value } }))}
-                            placeholder="z. B. 4" className={inputCls} />
+                      <div className="mt-3 space-y-3" data-testid="miete-regel">
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                          <div>
+                            <label className="block text-xs text-[#86868b] mb-1">Im Preis enthalten (Wochen)</label>
+                            <input inputMode="numeric" value={anpassungen.miete.inklWochen ?? ''} onChange={(e) => setzeMiete({ inklWochen: e.target.value })} placeholder="z. B. 4" className={inputCls} data-testid="miete-inkl" />
+                          </div>
+                          <div>
+                            <label className="block text-xs text-[#86868b] mb-1">Mietsatz danach (€)</label>
+                            <input inputMode="decimal" value={anpassungen.miete.satz ?? ''} onChange={(e) => setzeMiete({ satz: e.target.value })} placeholder="z. B. 0,12" className={inputCls} data-testid="miete-satz" />
+                          </div>
+                          <div>
+                            <label className="block text-xs text-[#86868b] mb-1">gerechnet</label>
+                            <select value={anpassungen.miete.basis ?? 'woche'} onChange={(e) => setzeMiete({ basis: e.target.value === 'm2woche' ? 'm2woche' : 'woche' })} className={inputCls} data-testid="miete-basis">
+                              <option value="woche">je Woche</option>
+                              <option value="m2woche">je m² und Woche</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-xs text-[#86868b] mb-1">Geplante Standzeit (Wochen)</label>
+                            <input inputMode="numeric" value={anpassungen.miete.standzeit ?? ''} onChange={(e) => setzeMiete({ standzeit: e.target.value })} placeholder="z. B. 10" className={inputCls} data-testid="miete-standzeit" />
+                          </div>
                         </div>
-                        <div>
-                          <label className="block text-xs text-[#86868b] mb-1">Preis pro Woche (€)</label>
-                          <input type="number" min="0" step="0.01" value={anpassungen.miete.preisProWoche}
-                            onChange={(e) => setAnpassungen((p) => ({ ...p, miete: { ...p.miete, preisProWoche: e.target.value } }))}
-                            placeholder="z. B. 180" className={inputCls} />
-                        </div>
+                        {hatMietregel(anpassungen.miete) ? (
+                          <div className="rounded-lg bg-white/70 p-2 text-xs text-[#1d1d1f]" data-testid="miete-ergebnis">
+                            <p>{mietBedingung(anpassungen.miete, mietFlaeche)}</p>
+                            <p className="mt-1 text-[#424245]">
+                              {anpassungen.miete.preisProWoche === '' ? 'Die Gerüstfläche ist noch nicht berechnet – der Preis je Woche folgt nach der Berechnung.'
+                                : Number(anpassungen.miete.wochen) > 0 ? <>Im Angebot: {anpassungen.miete.wochen} Mietwochen × {anpassungen.miete.preisProWoche} € = <strong>{eur(a.mieteBetrag)}</strong></>
+                                : 'Ohne geplante Standzeit über die enthaltenen Wochen hinaus steht nur die Bedingung im Angebot, kein Betrag.'}
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs text-[#86868b] mb-1">Zusätzliche Wochen (ohne Regel, von Hand)</label>
+                              <input type="number" min="0" value={anpassungen.miete.wochen}
+                                onChange={(e) => setAnpassungen((p) => ({ ...p, miete: { ...p.miete, wochen: e.target.value } }))}
+                                placeholder="z. B. 4" className={inputCls} />
+                            </div>
+                            <div>
+                              <label className="block text-xs text-[#86868b] mb-1">Preis pro Woche (€)</label>
+                              <input type="number" min="0" step="0.01" value={anpassungen.miete.preisProWoche}
+                                onChange={(e) => setAnpassungen((p) => ({ ...p, miete: { ...p.miete, preisProWoche: e.target.value } }))}
+                                placeholder="z. B. 180" className={inputCls} />
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
