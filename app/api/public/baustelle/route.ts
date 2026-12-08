@@ -3,6 +3,8 @@ import { serverErrorResponse } from '@/lib/auth';
 import { meldungsText, tonVon, istMeldungsArt } from '@/lib/baustellen-meldungen';
 import { STATUS, statusHinweis, istStatus } from '@/lib/geruest-abschnitte';
 import { TOKEN_MUSTER, mappeDokumente, mappeLinkStatus, type MediaRow } from '@/lib/baustellenmappe';
+import { oeffentlichRateLimitPruefen } from '@/lib/rate-limit';
+import { pruefeFreimeldung, MAX_OFFEN } from '@/lib/freimeldung';
 
 // Öffentliche Baustellenmappe (ohne Login): GET ?token=…
 // Liefert Baustellenname/-adresse, Firmenkontakt und NUR die als „in Mappe" markierten
@@ -44,4 +46,31 @@ export async function GET(req: NextRequest) {
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (err) { return serverErrorResponse(err, 'public/baustelle GET'); }
+}
+
+// Freimeldung über den QR-Code (ohne Login): POST JSON { token, name, frei_ab, bereich?, bemerkung? }
+// Der Auftraggeber meldet, ab wann das Gerüst frei ist. Gespeichert wird nur die Meldung; der Betrieb bestätigt sie.
+export async function POST(req: NextRequest) {
+  try {
+    const rl = oeffentlichRateLimitPruefen(req, 'baustelle-freimeldung', { max: 5, fensterMs: 10 * 60_000 });
+    if (!rl.ok) return rl.response;
+    let body: Record<string, unknown>;
+    try { body = await req.json(); } catch { return NextResponse.json({ success: false, error: 'Ungültige Anfrage.' }, { status: 400 }); }
+    const token = String(body?.token || '');
+    if (!TOKEN_MUSTER.test(token)) return nein();
+    const lRes = await fetch(`${url}/rest/v1/project_mappe_links?token=eq.${token}&select=project_id,expires_at,revoked_at`, { headers });
+    if (!lRes.ok) throw new Error(await lRes.text());
+    const link = (await lRes.json())?.[0];
+    if (!link || mappeLinkStatus(link) !== 'aktiv') return nein();
+    const heute = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
+    const p = pruefeFreimeldung(body, heute);
+    if (!p.ok) return NextResponse.json({ success: false, error: p.fehler }, { status: 400 });
+    const fehlt = (t: string) => /project_freimeldungen|PGRST205|42P01|does not exist|schema cache/i.test(t);
+    const offen = await fetch(`${url}/rest/v1/project_freimeldungen?project_id=eq.${link.project_id}&status=eq.neu&select=id`, { headers });
+    if (!offen.ok) { const t = await offen.text(); if (fehlt(t)) return NextResponse.json({ success: false, error: 'Die Freimeldung ist für diese Baustelle noch nicht eingerichtet. Bitte rufen Sie den Gerüstersteller an.' }, { status: 503 }); throw new Error(t); }
+    if (((await offen.json()) as unknown[]).length >= MAX_OFFEN) return NextResponse.json({ success: false, error: 'Es liegen schon mehrere Freimeldungen vor. Bitte rufen Sie den Gerüstersteller an.' }, { status: 429 });
+    const ins = await fetch(`${url}/rest/v1/project_freimeldungen`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ project_id: link.project_id, ...p.wert }) });
+    if (!ins.ok) throw new Error(await ins.text());
+    return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (err) { return serverErrorResponse(err, 'public/baustelle POST'); }
 }

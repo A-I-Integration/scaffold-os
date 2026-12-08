@@ -26,6 +26,7 @@ import { kalkulationAus } from '@/lib/aufmass-kalkulation'
 import { blattAus } from '@/lib/aufmass-blatt'
 import { uebergabeStand, uebernimmUebergabe, type UebergabeWahl } from '@/lib/aufmass-uebergabe'
 import Uebergabeprotokoll from '@/components/Uebergabeprotokoll'
+import { mitAbmeldung, FREIMELDUNG_STATUS, type Freimeldung } from '@/lib/freimeldung'
 import { STAENDE, standVon, leseAbschnitt, setzeAbschnitt, gruppiereAbschnitte, vorhandeneBauabschnitte, type StandId } from '@/lib/aufmass-bauabschnitte'
 import { BESONDERHEITEN, leseExtra, setzeExtra, zaehleBesonderheiten } from '@/lib/aufmass-besonderheiten'
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme'
@@ -267,6 +268,46 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     } catch (e: unknown) { setUebergabeMeldung({ ok: false, text: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' }) }
     finally { setLaeuft(false) }
   }
+  // ── Freimeldungen vom Auftraggeber (QR-Code am Gerüst): ansehen, bestätigen oder ablehnen ──
+  const darfFreimeldungSehen = rolle === 'admin' || rolle === 'disponent' || rolle === 'bauleiter'
+  const darfFreimeldungBearbeiten = rolle === 'admin' || rolle === 'disponent'
+  const [freimeldungen, setFreimeldungen] = useState<Freimeldung[]>([])
+  const [freiMeldung, setFreiMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  useEffect(() => {
+    if (!darfFreimeldungSehen) return
+    let aktiv = true
+    fetch(`/api/freimeldungen?project_id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (aktiv && j?.success) setFreimeldungen(j.freimeldungen || []) }).catch(() => { /* ohne Freimeldungen weiter */ })
+    return () => { aktiv = false }
+  }, [darfFreimeldungSehen, projektId])
+  async function freimeldungBearbeiten(f: Freimeldung, status: 'bestaetigt' | 'abgelehnt') {
+    setLaeuft(true); setFreiMeldung(null)
+    try {
+      const jsonPost = async (pfad: string, method: string, body: unknown) => {
+        const res = await fetch(pfad, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        const j = await res.json().catch(() => null)
+        if (!res.ok || j?.success === false) throw new Error(j?.error || 'Speichern fehlgeschlagen.')
+        return j
+      }
+      const j = await jsonPost('/api/freimeldungen', 'PATCH', { id: f.id, status })
+      setFreimeldungen((l) => l.map((x) => (x.id === f.id ? { ...x, ...(j.freimeldung ?? { status }) } : x)))
+      if (status === 'abgelehnt') { setFreiMeldung({ ok: true, text: 'Freimeldung abgelehnt. Es wurde nichts geändert.' }); return }
+      const teile = ['Freimeldung bestätigt.']
+      // Abmeldung in die Vorhaltung (nur gesamtes Gerüst und nur mit Vereinbarung); Fehler hier machen die Bestätigung nicht rückgängig
+      const a = mitAbmeldung(projekt?.data, f)
+      if ('vorhaltung' in a) {
+        try { await jsonPost('/api/projects', 'PATCH', { id: projektId, aenderungsgrund: 'Freimeldung durch den Auftraggeber', data: { vorhaltung: a.vorhaltung } }); setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), vorhaltung: a.vorhaltung } } : p)); teile.push('Abmeldung in der Vorhaltung eingetragen.') }
+        catch (e: unknown) { teile.push(`Abmeldung nicht eingetragen: ${e instanceof Error ? e.message : 'Fehler'}`) }
+      } else teile.push(a.hinweis)
+      // Meldung auf der QR-Seite am Gerüst
+      try {
+        const am = f.created_at.slice(0, 10) <= f.frei_ab ? f.created_at.slice(0, 10) : f.frei_ab
+        await jsonPost('/api/baustellenmappe', 'POST', { action: 'meldung', project_id: projektId, art: 'freigemeldet', am, zum: f.frei_ab, zusatz: f.bereich ? `Bereich: ${f.bereich}` : '' })
+        teile.push('Meldung am Gerüst (QR-Seite) gesetzt.')
+      } catch (e: unknown) { teile.push(`Meldung am Gerüst nicht gesetzt: ${e instanceof Error ? e.message : 'Fehler'}`) }
+      setFreiMeldung({ ok: true, text: teile.join(' ') })
+    } catch (e: unknown) { setFreiMeldung({ ok: false, text: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' }) }
+    finally { setLaeuft(false) }
+  }
   function bereichOeffnen(nr: 3 | 4 | 5) {
     const d = mitAbgeleitetenSchritten(projekt?.data)
     if (nr === 3) {
@@ -329,6 +370,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const punkt = (id: StandId, gross?: boolean) => <span title={standVon(id).name} className={`inline-block shrink-0 rounded-full ring-2 ring-white ${gross ? 'h-3 w-3' : 'h-2.5 w-2.5'}`} style={{ background: standVon(id).farbe }} data-testid='cockpit-ampel' data-stand={id}><span className='sr-only'>{standVon(id).name}</span></span>
   const blatt = blattAus(step2, c.fassaden.map((f) => f.name))
   const ueStand = uebergabeStand(projekt?.data)
+  const freiNeu = freimeldungen.filter((f) => f.status === 'neu').length
   const datumText = (iso: string) => (iso ? iso.split('-').reverse().join('.') : '')
   const fassadeStatus = (f: (typeof c.fassaden)[number]) => (f.ausPlan ? 'Aus Plan – prüfen' : f.erfasst ? 'Erfasst' : 'Offen')
   const kennzahl = (name: string, wert: React.ReactNode, zusatz?: string, testid?: string) => (
@@ -356,6 +398,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
 
       {/* Die sechs Schritte */}
       <Schrittleiste schritte={c.schritte} hervor={bereichEdit ? bereichEdit.nr : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr >= 3 && nr <= 5 && c.art !== 'bruecke'} onWahl={(nr) => bereichOeffnen(nr as 3 | 4 | 5)} />
+      {freiNeu > 0 && <a href='#cockpit-freimeldungen' className='block rounded-xl border border-sky-300 bg-sky-50 p-3 text-sm font-semibold text-sky-900 hover:bg-sky-100' data-testid='cockpit-freimeldung-banner'>{freiNeu === 1 ? 'Eine Freimeldung vom Auftraggeber ist eingegangen' : `${freiNeu} Freimeldungen vom Auftraggeber sind eingegangen`} – ansehen</a>}
       {cadMeldung && <p role='alert' className='rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-cad-meldung'>{cadMeldung}</p>}
 
       <div className='grid items-start gap-3 lg:grid-cols-[270px_minmax(0,1fr)_330px]'>
@@ -791,6 +834,33 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
               {uebergabeMeldung && <p role={uebergabeMeldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${uebergabeMeldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid='cockpit-uebergabe-meldung'>{uebergabeMeldung.text}</p>}
             </div>
           </section>
+
+          {darfFreimeldungSehen && (
+            <section className={tafel} id='cockpit-freimeldungen' data-testid='cockpit-freimeldungen'>
+              <h2 className={tafelKopf}>Freimeldungen vom Auftraggeber</h2>
+              <div className='space-y-2 p-4'>
+                {ueStand.abbauAbmeldung && <p className={zeileFeld}><span>Abmeldung in der Vorhaltung</span><span className='font-semibold text-slate-900' data-testid='cockpit-abmeldung'>{datumText(ueStand.abbauAbmeldung)}</span></p>}
+                {freimeldungen.length === 0 && <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-freimeldung-leer'>Noch keine Freimeldung. Der Auftraggeber kann das Gerüst über den QR-Code der Baustellenmappe freimelden.</p>}
+                <ul className='space-y-2'>
+                  {freimeldungen.map((f) => (
+                    <li key={f.id} className={`rounded-lg border p-3 text-sm ${f.status === 'neu' ? 'border-sky-300 bg-sky-50' : 'border-slate-200 bg-white'}`} data-testid='cockpit-freimeldung'>
+                      <p className='flex items-baseline justify-between gap-2'><span className='font-semibold text-slate-900'>Frei ab {datumText(f.frei_ab)}</span><span className={`text-xs font-semibold ${f.status === 'neu' ? 'text-sky-800' : f.status === 'bestaetigt' ? 'text-emerald-700' : 'text-slate-500'}`} data-testid='cockpit-freimeldung-status'>{FREIMELDUNG_STATUS[f.status]}</span></p>
+                      <p className='text-slate-700'>{f.bereich ? `Bereich: ${f.bereich}` : 'Gesamtes Gerüst'} · gemeldet von {f.name} am {datumText(f.created_at.slice(0, 10))}</p>
+                      {f.bemerkung && <p className='mt-1 text-xs text-slate-600'>{f.bemerkung}</p>}
+                      {f.status === 'neu' && darfFreimeldungBearbeiten && (
+                        <div className='mt-2 flex gap-2'>
+                          <button type='button' disabled={laeuft} onClick={() => void freimeldungBearbeiten(f, 'bestaetigt')} className='h-9 flex-1 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-freimeldung-bestaetigen'>Bestätigen</button>
+                          <button type='button' disabled={laeuft} onClick={() => void freimeldungBearbeiten(f, 'abgelehnt')} className={`${knopf} h-9`} data-testid='cockpit-freimeldung-ablehnen'>Ablehnen</button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {freiMeldung && <p role={freiMeldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${freiMeldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid='cockpit-freimeldung-meldung'>{freiMeldung.text}</p>}
+                <p className='text-[11px] text-slate-500'>Bestätigen trägt die Abmeldung in die Vorhaltung ein und setzt die Meldung am Gerüst. Abbau und Abrechnung laufen weiter nach eurer Vereinbarung.</p>
+              </div>
+            </section>
+          )}
         </div>
       </div>
 

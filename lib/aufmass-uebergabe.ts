@@ -16,6 +16,7 @@ const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v
 export interface UebergabeStand {
   uebergabeDatum: string
   beginn: string
+  abbauAbmeldung: string
   abbauFreigabe: string
   abbauDatum: string
   /** true, solange der Beginn der Vorhaltung noch aus der Übergabe gesetzt werden darf */
@@ -27,7 +28,7 @@ export function uebergabeStand(data: unknown): UebergabeStand {
   const v = normalisiereVereinbarung(d.vorhaltung)
   const perioden = normalisierePerioden(d.vorhaltePerioden)
   return {
-    uebergabeDatum: v?.uebergabeDatum || '', beginn: v?.beginn || '', abbauFreigabe: v?.abbauFreigabe || '', abbauDatum: v?.abbauDatum || '',
+    uebergabeDatum: v?.uebergabeDatum || '', beginn: v?.beginn || '', abbauAbmeldung: v?.abbauAbmeldung || '', abbauFreigabe: v?.abbauFreigabe || '', abbauDatum: v?.abbauDatum || '',
     beginnFrei: !v?.beginn && perioden.length === 0,
   }
 }
