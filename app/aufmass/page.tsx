@@ -2,13 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { Plus, Ruler, Search } from 'lucide-react'
-import { starteNeuesAufmass } from '@/lib/aufmass-projekt-session'
+import { Ruler, Search } from 'lucide-react'
 import { cockpitAus } from '@/lib/aufmass-cockpit'
 
 // ============================================================
-// SCAFFOLD OS – Aufmaß: Einstieg. Bestehende Aufmaße öffnen im Cockpit (Arbeitsplatz), ein neues beginnt mit „Projekt anlegen“.
+// SCAFFOLD OS – Aufmaß: Einstieg. Bestehende Aufmaße öffnen im Cockpit. Neue Baustellen entstehen beim Kunden (Kunden & Adressen → Kunde → Neue Baustelle).
 // ============================================================
 
 interface Projekt { id: string; name?: string | null; adresse?: string | null; data?: unknown; updated_at?: string | null; created_at?: string | null }
@@ -16,7 +14,6 @@ const AKZENT = '#e8590c'
 const MAX = 30
 
 export default function AufmassEinstieg() {
-  const router = useRouter()
   const [projekte, setProjekte] = useState<Projekt[] | null>(null)
   const [fehler, setFehler] = useState('')
   const [suche, setSuche] = useState('')
@@ -37,13 +34,11 @@ export default function AufmassEinstieg() {
       .slice(0, MAX)
   }, [projekte, suche])
 
-  function neu() { starteNeuesAufmass(); router.push('/aufmass/schritt1') }
-
   return (
     <main className="mx-auto max-w-3xl space-y-4 p-3 sm:p-4" data-testid="aufmass-einstieg">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3 text-white">
         <h1 className="flex items-center gap-2 text-lg font-semibold" style={{ color: '#ffffff' }}><Ruler className="h-5 w-5" style={{ color: AKZENT }} aria-hidden="true" />Aufmaß</h1>
-        <button type="button" onClick={neu} className="inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold text-white" style={{ background: AKZENT }} data-testid="aufmass-neu"><Plus className="h-4 w-4" aria-hidden="true" />Neues Aufmaß</button>
+        <Link href="/kunden" className="text-sm font-semibold underline" style={{ color: '#ffffff' }} data-testid="aufmass-zu-kunden">Zu den Kunden</Link>
       </header>
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]" aria-label="Bestehende Aufmaße">
@@ -53,7 +48,7 @@ export default function AufmassEinstieg() {
         </div>
         {fehler && <p role="alert" className="m-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{fehler}</p>}
         {!fehler && projekte === null && <p className="p-4 text-sm text-slate-500">Aufmaße werden geladen …</p>}
-        {projekte !== null && zeilen.length === 0 && <p className="p-4 text-sm text-slate-500" data-testid="aufmass-leer">{suche.trim() ? 'Kein Aufmaß gefunden.' : 'Noch kein Aufmaß vorhanden. Lege mit „Neues Aufmaß“ das erste an.'}</p>}
+        {projekte !== null && zeilen.length === 0 && <p className="p-4 text-sm text-slate-500" data-testid="aufmass-leer">{suche.trim() ? 'Kein Aufmaß gefunden.' : 'Noch kein Aufmaß vorhanden. Eine neue Baustelle legst du beim Kunden an.'}</p>}
         <ul className="divide-y divide-slate-100">
           {zeilen.map(({ p, c }) => (
             <li key={p.id}>

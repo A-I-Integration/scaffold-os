@@ -1372,8 +1372,7 @@ export default function KundenDetailPage() {
                       {project.adresse && <p className="text-xs text-[#86868b]">{project.adresse}</p>}
                       {ki?.estimatedLaborHours != null && <SollIstStunden projectId={project.id} geplantStunden={ki.estimatedLaborHours} />}
                     </div>
-                    <a href={`/aufmass/schritt6?id=${project.id}`} className={btnSecondary}>Aufmaß öffnen</a>
-                    <a href={`/aufmass/manuell?kunde=${kunde.id}`} className={btnSecondary}>Aufmaß anlegen</a>
+                    <a href={`/aufmass/cockpit/${project.id}`} className={btnPrimary} data-testid="kunde-aufmass-oeffnen">Aufmaß öffnen</a>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                     <div><p className="text-[10px] text-[#86868b] uppercase">Gewerk</p><p className="text-[#1d1d1f]">{gewerkeVonStep1(s1).join(', ') || '–'}</p></div>
@@ -1387,10 +1386,6 @@ export default function KundenDetailPage() {
                   </div>
                   {!project.data?.step1 && <p className="text-xs text-[#86868b] mt-3">Für diesen Auftrag liegen noch keine Aufmaß-Detaildaten vor.</p>}
                   <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-[#86868b]">Ändern:</span>
-                    {[[1, 'Auftrag & Zeitraum'], [2, 'Maße'], [3, 'System'], [4, ''], [5, '']].map(([n, t]) => (
-                      <a key={String(n)} href={`/aufmass/schritt${n}?id=${project.id}`} className="rounded border border-black/15 px-2 py-1 hover:bg-[#f3f5f7]">Schritt {n}{t ? ` – ${t}` : ''}</a>
-                    ))}
                     <a href={`/aufmass/schritt6?id=${project.id}`} className="rounded border border-black/15 px-2 py-1 hover:bg-[#f3f5f7]">Angebot (Schritt 6)</a>
                   </div>
                   <AuftragsTeam projectId={project.id} />
