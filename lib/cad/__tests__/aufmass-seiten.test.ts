@@ -60,7 +60,7 @@ describe('Aufmaß → CAD mit vier Seiten', () => {
     if (!e.ok) throw new Error('nicht gelesen')
     let n = 0
     const r = aufmassZuCad({ step2: uebernimmPlan({}, e, () => `o${++n}`).step2, step3: { system: 'mj-uniconnect' } })
-    expect(r.building).toMatchObject({ lengthM: 12.5, widthM: 9, heightM: 6, windowCount: 20, doorCount: 1, floors: 2, roofForm: 'satteldach' })
+    expect(r.building).toMatchObject({ lengthM: 12.5, widthM: 9, heightM: 9.4, eavesHeightM: 6, roofHeightM: 3.4, windowCount: 20, doorCount: 1, floors: 2, roofForm: 'satteldach' })
     const lage = (side: string) => [...new Set(r.building!.fensterFest!.filter((f) => f.side === side).map((f) => f.offsetAlongM))].sort((a, b) => a - b)
     const dxf = (side: string) => [...new Set(e.oeffnungen!.liste.filter((o) => o.seite === side && o.art === 'fenster').map((o) => o.mitteM))].sort((a, b) => a - b)
     for (const s of ['front', 'back', 'left', 'right']) for (let i = 0; i < dxf(s).length; i++) expect(Math.abs(lage(s)[i] - dxf(s)[i]), s).toBeLessThanOrEqual(0.006)

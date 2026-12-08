@@ -87,6 +87,7 @@ export function uebernimmPlan(step2: unknown, e: DxfUmrissErgebnis, neueId: () =
   const fassaden = fassadenAusPlan(e)
   const oeff = (f: PlanFassade) => f.oeffnungen.map((o) => ({ id: neueId(), art: o.art, breite: k(o.breiteM), hoehe: k(o.hoeheM), abstand: k(o.abstandM), bruestung: k(o.bruestungM) }))
   const [haupt, ...weitere] = fassaden
+  const first = e.textAngaben.hoeheM ?? e.ansicht?.firstM ?? null
   const balkone = Array.isArray(s.balkone) ? s.balkone.filter((b) => obj(b).abschnitt === '0' || obj(b).abschnitt === 0) : undefined
   return {
     step2: {
@@ -95,6 +96,8 @@ export function uebernimmPlan(step2: unknown, e: DxfUmrissErgebnis, neueId: () =
       abschnitte: weitere.map((f) => ({ bezeichnung: f.name, laenge: k(f.laengeM), hoehe: f.hoeheM !== null ? k(f.hoeheM) : '', oeffnungen: oeff(f), ausPlan: true })),
       ...(balkone ? { balkone } : {}),
       ...(e.textAngaben.dachform ? { dachform: e.textAngaben.dachform } : {}),
+      // First nur, wenn der Plan ihn nennt oder eine Ansicht ihn zeigt und er über der Wandhöhe liegt
+      ...(first !== null && haupt.hoeheM !== null && first > haupt.hoeheM + 0.3 ? { firsthoehe: k(first) } : {}),
     },
     fassaden: fassaden.length, oeffnungen: fassaden.reduce((n, f) => n + f.oeffnungen.length, 0),
   }

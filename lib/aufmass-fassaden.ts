@@ -42,6 +42,25 @@ export function setzeFassade(step2: unknown, index: number, e: FassadeEingabe): 
   return { step2: { ...s, abschnitte: ab } }
 }
 
+export const DACHFORMEN = ['Flachdach', 'Satteldach', 'Pultdach', 'Walmdach', 'Mansarddach', 'Zeltdach'] as const
+
+/**
+ * Dach des Gebäudes: Dachform und Firsthöhe (höchster Punkt über dem Gelände). Die Höhe der Fassaden bleibt die Wandhöhe –
+ * daraus rechnet das Aufmaß die Gerüstfläche. Der First dient der 3D-Ansicht im CAD (Dachhöhe = First − Wandhöhe).
+ * Leerer First ist erlaubt; ein First unter der Wandhöhe der Hauptfassade wird abgelehnt.
+ */
+export function setzeDach(step2: unknown, e: { dachform: string; firsthoehe: string }): { step2: Obj } | { fehler: string } {
+  const s = obj(step2)
+  const f = pruefeMass(e.firsthoehe)
+  if (!f.ok) return { fehler: f.fehler }
+  if (e.dachform !== '' && !(DACHFORMEN as readonly string[]).includes(e.dachform)) return { fehler: 'Unbekannte Dachform.' }
+  const wand = Number(String(s.hoehe ?? '').replace(',', '.'))
+  const first = f.wert === '' ? 0 : Number(f.wert.replace(',', '.'))
+  if (first > 0 && wand > 0 && first < wand) return { fehler: `Der First (${f.wert} m) liegt unter der Wandhöhe der Hauptfassade (${String(s.hoehe)} m) – bitte prüfen.` }
+  if (first > 0 && e.dachform === 'Flachdach') return { fehler: 'Ein Flachdach hat keinen First – bitte die Firsthöhe leeren oder die Dachform ändern.' }
+  return { step2: { ...s, dachform: e.dachform, firsthoehe: f.wert } }
+}
+
 /** Neue Fassade anhängen (noch ohne Maß). Eine Bezeichnung, die es schon gibt, wird nicht doppelt angelegt. */
 export function neueFassade(step2: unknown, bezeichnung: string): { step2: Obj; index: number } | { fehler: string } {
   const s = obj(step2)

@@ -147,7 +147,10 @@ export function aufmassZuCad(a: AufmassFuerCad): CadUebernahme {
   const dachform = DACH[String(s2.dachform || '').toLowerCase()] ?? 'flachdach'
   if (s2.dachform && !DACH[String(s2.dachform).toLowerCase()]) hinweise.push(`Dachform „${s2.dachform}“ ist im CAD nicht vorhanden – Flachdach gesetzt.`)
 
-  const roofHeightM = dachform !== 'flachdach' && dachform !== 'kein' && traufe > 0 && traufe < hoehe ? Math.round((hoehe - traufe) * 100) / 100 : 0
+  // Aufmaß-Cockpit: `hoehe` ist die Wandhöhe, der First steht eigens in `firsthoehe`. Dann gilt: Traufe = Wandhöhe, Höhe = First.
+  const first = zahl(s2.firsthoehe)
+  const mitFirst = dachform !== 'flachdach' && dachform !== 'kein' && first > hoehe + 0.3
+  const roofHeightM = mitFirst ? Math.round((first - hoehe) * 100) / 100 : dachform !== 'flachdach' && dachform !== 'kein' && traufe > 0 && traufe < hoehe ? Math.round((hoehe - traufe) * 100) / 100 : 0
   if (dachform !== 'flachdach' && dachform !== 'kein' && roofHeightM === 0) hinweise.push('Traufhöhe fehlt oder ist nicht kleiner als die Höhe – Dachhöhe im CAD auf 0 gesetzt, bitte ergänzen.')
 
   const zusatz: BuildingSection[] = vier.gebaeude ? [] : (Array.isArray(s2.abschnitte) ? (s2.abschnitte as Record<string, unknown>[]) : [])
@@ -161,8 +164,8 @@ export function aufmassZuCad(a: AufmassFuerCad): CadUebernahme {
   const balkone = (Array.isArray(s2.balkone) ? (s2.balkone as Record<string, unknown>[]) : []).reduce((s: number, b) => s + Math.max(1, Math.round(zahl(b?.anzahl) || 1)), 0)
 
   const building: BuildingParams = {
-    lengthM: laenge, widthM: breite, heightM: hoehe,
-    eavesHeightM: traufe || hoehe, roofHeightM, roofForm: dachform,
+    lengthM: laenge, widthM: breite, heightM: mitFirst ? first : hoehe,
+    eavesHeightM: mitFirst ? hoehe : traufe || hoehe, roofHeightM, roofForm: dachform,
     floors: 0, floorHeightsM: [],
     windowCount: 0, doorCount: Math.max(0, Math.round(zahl(s2.hauseingaenge))), balconyCount: balkone,
     overhangM: zahl(s2.dachueberstand) || 0, setbackM: 0,

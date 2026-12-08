@@ -67,3 +67,31 @@ describe('Fassade anlegen und entfernen', () => {
     }
   })
 })
+
+import { setzeDach } from '../aufmass-fassaden'
+import { aufmassZuCad } from '@/lib/cad/aufmass-zu-cad'
+describe('Dach: Dachform und Firsthöhe', () => {
+  const S = { laenge: '12,5', hoehe: '6', lastklasse: 3, abschnitte: [{ bezeichnung: 'Linke Seite', laenge: '9', hoehe: '6' }] }
+  it('speichert Dachform und First, alles andere bleibt', () => {
+    const r = setzeDach(S, { dachform: 'Satteldach', firsthoehe: '9,40' })
+    expect(r).toEqual({ step2: { ...S, dachform: 'Satteldach', firsthoehe: '9,40' } })
+  })
+  it('leerer First ist erlaubt; First unter der Wandhöhe, First beim Flachdach und Unsinn werden abgelehnt', () => {
+    expect('step2' in setzeDach(S, { dachform: 'Satteldach', firsthoehe: '' })).toBe(true)
+    expect(setzeDach(S, { dachform: 'Satteldach', firsthoehe: '5' })).toEqual({ fehler: 'Der First (5 m) liegt unter der Wandhöhe der Hauptfassade (6 m) – bitte prüfen.' })
+    expect('fehler' in setzeDach(S, { dachform: 'Flachdach', firsthoehe: '7' })).toBe(true)
+    expect('fehler' in setzeDach(S, { dachform: 'Satteldach', firsthoehe: 'hoch' })).toBe(true)
+    expect('fehler' in setzeDach(S, { dachform: 'Kuppel', firsthoehe: '' })).toBe(true)
+  })
+  it('im CAD kommt das Dach an: Höhe = First, Traufe = Wandhöhe, Dachhöhe = Differenz – ohne Hinweis „Dachhöhe ergänzen“', () => {
+    const r = setzeDach(S, { dachform: 'Satteldach', firsthoehe: '9,40' })
+    if ('fehler' in r) throw new Error(r.fehler)
+    const c = aufmassZuCad({ step2: r.step2, step3: { system: 'mj-uniconnect' } })
+    expect(c.building).toMatchObject({ lengthM: 12.5, widthM: 9, heightM: 9.4, eavesHeightM: 6, roofHeightM: 3.4, roofForm: 'satteldach' })
+    expect(c.hinweise.join(' ')).not.toContain('Dachhöhe im CAD auf 0')
+  })
+  it('ohne First gilt die bisherige Regel (Höhe und Traufhöhe aus Schritt 2)', () => {
+    const c = aufmassZuCad({ step2: { laenge: '12', breite: '8', hoehe: '9', traufhoehe: '6', dachform: 'Satteldach' }, step3: { system: 'mj-uniconnect' } })
+    expect(c.building).toMatchObject({ heightM: 9, eavesHeightM: 6, roofHeightM: 3 })
+  })
+})
