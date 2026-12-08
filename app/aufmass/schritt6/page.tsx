@@ -1671,6 +1671,11 @@ function Schritt6Content() {
                     <p className="text-[10px] text-[#86868b] mt-1.5">Material-/Kostenaufstellung unten zeigt weiterhin die KI-Kalkulation (für die eigene Kalkulation) – der Angebotspreis an den Kunden folgt der hier gewählten Basis.</p>
                   </div>
 
+                  {savedProjectId && (
+                    <p className="mb-3 text-xs text-[#86868b]" data-testid="aufmass-aufgabe">
+                      Soll jemand anderes weitermachen? <a className="font-semibold text-[#e8590c] hover:underline" href={`/aufgaben?bezug_art=projekt&bezug_id=${savedProjectId}&bezug_label=${encodeURIComponent(String(s1.name || 'Aufmaß').slice(0, 120))}&titel=${encodeURIComponent('Angebot schreiben')}`}>Aufgabe zuweisen</a> (z. B. „Angebot schreiben“).
+                    </p>
+                  )}
                   {preisModus !== 'lv' && (() => {
                     const ansicht = angebotAnsicht(anpassungen);
                     const auf = kundenAufstellung({ basis: a.basis, flaecheM2: kiResult.totalAreaM2, preisModus, festpreisProM2, abschnitte: kiResult.sectionBreakdown });
