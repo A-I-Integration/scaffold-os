@@ -13,6 +13,8 @@ import {
 import { generateInvoicePDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice-pdf';
 import KundeAuftrag from '@/components/KundeAuftrag';
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog';
+import KundenKontakteEntwurf from '@/components/KundenKontakteEntwurf';
+import { bereinigeKontakte, LEERER_KONTAKT, type KontaktEntwurf } from '@/lib/kunden-kontakte';
 import { lokalesDatumIso } from '@/lib/datum'
 import { WIN } from '@/components/win/Win'
 import { FELD, KNOPF, KNOPF_HAUPT, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile } from '@/components/fachtabelle/dicht'
@@ -106,6 +108,7 @@ export default function KundenPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [neu, setNeu] = useState(false);
   const [form, setForm] = useState({ ...LEER_FORM });
+  const [kontakte, setKontakte] = useState<KontaktEntwurf[]>([]);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -153,10 +156,13 @@ export default function KundenPage() {
     setSelectedId(null);
     setNeu(true);
     setForm({ ...LEER_FORM, kundenart: reiter });
+    setKontakte([LEERER_KONTAKT()]);
   }
 
   async function speichern() {
     if (!form.name.trim()) { alert('Bitte Name eingeben!'); return; }
+    const pruefung = neu ? bereinigeKontakte(kontakte) : { kontakte: [] as KontaktEntwurf[], fehler: null };
+    if (pruefung.fehler) { alert(pruefung.fehler); return; }
     setSaving(true);
     try {
       const payload = Object.fromEntries(
@@ -176,10 +182,27 @@ export default function KundenPage() {
           });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Speichern fehlgeschlagen');
+      // Weitere Ansprechpartner anlegen (nur bei neuem Kunden); Fehler einzeln sammeln, der Kunde ist da.
+      const nichtGespeichert: string[] = [];
+      if (neu && json.kunde?.id) {
+        for (const k of pruefung.kontakte) {
+          try {
+            const r = await fetch('/api/kunden-kontakte', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ customer_id: json.kunde.id, ...k }),
+            });
+            const rj = await r.json();
+            if (!rj.success) throw new Error(rj.error || 'Fehler');
+          } catch { nichtGespeichert.push(k.name); }
+        }
+      }
       await load();
       if (json.kunde?.id) setSelectedId(json.kunde.id);
       setNeu(false);
-      alert(neu ? 'Kunde angelegt.' : 'Kunde gespeichert.');
+      setKontakte([]);
+      alert(nichtGespeichert.length
+        ? `Kunde angelegt. Nicht gespeichert: ${nichtGespeichert.join(', ')}. Bitte im Kunden unter „Weitere Ansprechpartner“ nachtragen.`
+        : neu ? 'Kunde angelegt.' : 'Kunde gespeichert.');
     } catch (err: any) {
       alert('Fehler: ' + err.message);
     } finally {
@@ -542,6 +565,8 @@ export default function KundenPage() {
                       <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={inputCls + ' h-auto min-h-[56px] py-1'} placeholder="z.B. zahlt immer schnell, Pönalen vereinbart…" />
                     </div>
                   </div>
+
+                  {neu && <KundenKontakteEntwurf liste={kontakte} onChange={setKontakte} />}
 
                   <div className="flex gap-2">
                     <button
