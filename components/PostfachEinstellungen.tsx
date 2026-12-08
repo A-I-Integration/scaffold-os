@@ -20,6 +20,8 @@ interface Konto {
   imap_port: number;
   smtp_host: string;
   smtp_port: number;
+  bezeichnung?: string | null;
+  provider?: string;
 }
 
 const INPUT = 'w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]';
@@ -41,6 +43,11 @@ export default function PostfachEinstellungen() {
   const [smtpPort, setSmtpPort] = useState('587');
   const [smtpSecure, setSmtpSecure] = useState(false);
   const [manuell, setManuell] = useState(false);
+  // Gemeinsame Postfächer (z. B. info@, rechnungseingang@): für das ganze Büro sichtbar, verbinden und trennen darf nur der Admin
+  const [gemeinsame, setGemeinsame] = useState<Konto[]>([]);
+  const [istAdmin, setIstAdmin] = useState(false);
+  const [geteilt, setGeteilt] = useState(false);
+  const [bezeichnung, setBezeichnung] = useState('');
 
   async function ladeKonto() {
     try {
@@ -48,6 +55,7 @@ export default function PostfachEinstellungen() {
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Laden fehlgeschlagen');
       setEigenes(json.eigenes || null);
+      setGemeinsame(json.gemeinsame || []);
     } catch (e: any) {
       setFehler(e.message);
     } finally {
@@ -55,6 +63,7 @@ export default function PostfachEinstellungen() {
     }
   }
   useEffect(() => { ladeKonto(); }, []);
+  useEffect(() => { fetch('/api/me', { cache: 'no-store' }).then((r) => r.json()).then((j) => setIstAdmin(j?.role === 'admin')).catch(() => undefined); }, []);
 
   function waehleAnbieter(id: AnbieterId) {
     setAnbieterId(id);
@@ -91,12 +100,14 @@ export default function PostfachEinstellungen() {
           email_address: adresse.trim(), password: passwort,
           imap_host: imapHost.trim(), imap_port: Number(imapPort), imap_secure: imapSecure,
           smtp_host: smtpHost.trim(), smtp_port: Number(smtpPort), smtp_secure: smtpSecure,
+          ...(geteilt ? { geteilt: true, bezeichnung: bezeichnung.trim() || adresse.trim() } : {}),
         }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Verbinden fehlgeschlagen');
       setPasswort('');
-      setMeldung('Postfach verbunden. Die Verbindung wurde getestet.');
+      setMeldung(geteilt ? 'Gemeinsames Postfach verbunden. Die Verbindung wurde getestet.' : 'Postfach verbunden. Die Verbindung wurde getestet.');
+      if (geteilt) { setAdresse(''); setBezeichnung(''); setGeteilt(false); }
       await ladeKonto();
     } catch (e: any) {
       setFehler(e.message);
@@ -116,6 +127,22 @@ export default function PostfachEinstellungen() {
       await ladeKonto();
     } catch (e: any) {
       setFehler(e.message);
+    } finally {
+      setArbeitet(false);
+    }
+  }
+
+  async function gemeinsamesTrennen(k: Konto) {
+    if (!confirm(`Gemeinsames Postfach ${k.email_address} wirklich trennen? Bereits archivierte Mails bleiben erhalten.`)) return;
+    setFehler(null); setMeldung(null); setArbeitet(true);
+    try {
+      const res = await fetch(`/api/email-accounts?id=${encodeURIComponent(k.id)}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Trennen fehlgeschlagen');
+      setMeldung('Gemeinsames Postfach getrennt.');
+      await ladeKonto();
+    } catch (e) {
+      setFehler(e instanceof Error ? e.message : 'Trennen fehlgeschlagen');
     } finally {
       setArbeitet(false);
     }
@@ -156,8 +183,34 @@ export default function PostfachEinstellungen() {
         <p className="text-sm text-[#86868b]">Noch kein Postfach verbunden.</p>
       )}
 
+      {!laden && (gemeinsame.length > 0 || istAdmin) && (
+        <div className="space-y-2 border-t border-black/10 pt-4" data-testid="postfach-gemeinsame">
+          <h3 className="text-sm font-bold text-[#1d1d1f]">Gemeinsame Postfächer ({gemeinsame.length})</h3>
+          <p className="text-xs text-[#86868b]">Postfächer wie info@ oder rechnungseingang@, die das ganze Büro nutzt. Es können mehrere verbunden sein. Verbinden und trennen darf nur der Admin.</p>
+          {gemeinsame.length === 0 ? <p className="text-sm text-[#86868b]">Noch kein gemeinsames Postfach verbunden.</p> : (
+            <ul className="space-y-1.5">
+              {gemeinsame.map((k) => (
+                <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/5 px-3 py-2 text-sm text-[#1d1d1f]" data-testid="postfach-gemeinsam-zeile">
+                  <span><span className="font-semibold">{k.bezeichnung && k.bezeichnung !== k.email_address ? `${k.bezeichnung} · ` : ''}{k.email_address}</span>{k.provider === 'microsoft' ? <span className="text-xs text-[#86868b]"> · Microsoft-Anmeldung</span> : null}</span>
+                  {istAdmin && <button type="button" onClick={() => gemeinsamesTrennen(k)} disabled={arbeitet} className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50">trennen</button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {!laden && (
         <div className="space-y-3">
+          {istAdmin && (
+            <div className="rounded-xl bg-black/5 p-3">
+              <label className="flex items-start gap-2 text-sm text-[#1d1d1f]">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={geteilt} onChange={(e) => setGeteilt(e.target.checked)} data-testid="postfach-geteilt" />
+                <span><span className="font-semibold">Als gemeinsames Postfach für das Büro verbinden</span><span className="block text-xs text-[#86868b]">Für Adressen wie info@ oder rechnungseingang@. Ohne Haken wird dein eigenes Postfach verbunden bzw. ersetzt.</span></span>
+              </label>
+              {geteilt && <div className="mt-2"><label className="block text-xs text-[#86868b] mb-1">Bezeichnung</label><input value={bezeichnung} onChange={(e) => setBezeichnung(e.target.value)} className={INPUT} placeholder="z. B. Rechnungseingang" maxLength={80} data-testid="postfach-bezeichnung" /></div>}
+            </div>
+          )}
           <div>
             <label className="block text-xs text-[#86868b] mb-1">Anbieter</label>
             <select value={anbieterId} onChange={(e) => waehleAnbieter(e.target.value as AnbieterId)} className={INPUT}>
