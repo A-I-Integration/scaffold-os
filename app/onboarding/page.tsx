@@ -17,11 +17,12 @@ type Firm = {
   company_name: string; street: string; zip: string; city: string;
   phone: string; email: string; steuer_nr: string; ust_id: string;
   bank_name: string; iban: string; bic: string; depot_address: string;
+  bank2_name: string; bank2_iban: string; bank2_bic: string; steuer_zusatz_label: string; steuer_zusatz_nr: string;
 };
 
 const LEER: Firm = {
   company_name: '', street: '', zip: '', city: '', phone: '', email: '',
-  steuer_nr: '', ust_id: '', bank_name: '', iban: '', bic: '', depot_address: '',
+  steuer_nr: '', ust_id: '', bank_name: '', iban: '', bic: '', depot_address: '', bank2_name: '', bank2_iban: '', bank2_bic: '', steuer_zusatz_label: '', steuer_zusatz_nr: '',
 };
 
 const FIRMEN_FELDER: { key: keyof Firm; label: string; pflicht?: boolean; hint?: string }[] = [
@@ -36,6 +37,11 @@ const FIRMEN_FELDER: { key: keyof Firm; label: string; pflicht?: boolean; hint?:
   { key: 'bank_name', label: 'Bank' },
   { key: 'iban', label: 'IBAN' },
   { key: 'bic', label: 'BIC' },
+  { key: 'bank2_name', label: 'Zweite Bank', hint: 'Freiwillig' },
+  { key: 'bank2_iban', label: 'IBAN der zweiten Bank' },
+  { key: 'bank2_bic', label: 'BIC der zweiten Bank' },
+  { key: 'steuer_zusatz_label', label: 'Weitere Steuernummer: Bezeichnung', hint: 'Freiwillig, z. B. USt-IdNr. Luxemburg' },
+  { key: 'steuer_zusatz_nr', label: 'Weitere Steuernummer' },
   { key: 'depot_address', label: 'Lager / Depot (Startpunkt der Tourenplanung)', hint: 'Komplette Adresse, z. B. Industriestr. 5, 60311 Frankfurt' },
 ];
 
@@ -75,6 +81,9 @@ export default function OnboardingPage() {
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
+      // gespeichert ist nur, was der Server als Firmenprofil zurückgibt
+      if (!json.company) throw new Error('Das Firmenprofil wurde nicht gespeichert. Bitte noch einmal versuchen.');
+      if (json.hinweis) alert(json.hinweis);
       setSchritt(2);
     } catch (e: any) {
       setFehler(e.message);

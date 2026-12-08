@@ -1,6 +1,7 @@
 import { hatMietregel, mietAbWoche, mietBedingung } from '@/lib/mietregel'
 import { angebotAnsicht, kundenAufstellung } from '@/lib/aufmass-kundenaufstellung'
 import { lvUebersicht, type LvPosition } from '@/lib/lv-preise';
+import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { adresseMitLand } from '@/lib/land';
@@ -208,11 +209,13 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
     doc.setDrawColor(226, 232, 240); doc.line(14, 266, pageWidth - 14, 266);
     doc.setTextColor(100, 116, 139); doc.setFontSize(7); doc.setFont('helvetica', 'normal');
     const fk1 = [companyProfile.phone ? 'Tel. ' + companyProfile.phone : '', companyProfile.email || '', companyProfile.website || ''].filter(Boolean).join('  •  ');
-    const fk2 = [companyProfile.steuer_nr ? 'Steuer-Nr. ' + companyProfile.steuer_nr : '', companyProfile.ust_id ? 'USt-IdNr. ' + companyProfile.ust_id : ''].filter(Boolean).join('  •  ');
+    const fk2 = steuerZeile(companyProfile, '  •  ');
     const fk3 = [companyProfile.bank_name || '', companyProfile.iban ? 'IBAN ' + companyProfile.iban : '', companyProfile.bic ? 'BIC ' + companyProfile.bic : ''].filter(Boolean).join('  •  ');
     if (fk1) doc.text(fk1, pageWidth / 2, 271, { align: 'center' });
     if (fk2) doc.text(fk2, pageWidth / 2, 275.5, { align: 'center' });
     if (fk3) doc.text(fk3, pageWidth / 2, 280, { align: 'center' });
+    const fk4 = bank2Zeile(companyProfile, '  •  ');
+    if (fk4) doc.text(fk4, pageWidth / 2, 284, { align: 'center' });
   }
   doc.setTextColor(148, 163, 184); doc.setFontSize(7); doc.text('SCAFFOLD OS • KI-gestützte Gerüstbau-Software • Automatisch generiert', pageWidth / 2, 288, { align: 'center' });
   return doc.output('datauristring');

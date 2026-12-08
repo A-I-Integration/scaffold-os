@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { KALENDER_ARTEN, KALENDER_LABEL } from '@/lib/betriebskalender';
+import { KALENDER_ARTEN, KALENDER_LABEL, lohnausgleichVorschlag } from '@/lib/betriebskalender';
 import { arbeitstage, feiertageNrw, kalenderTage } from '@/lib/urlaubskonto';
 
 // ============================================================
@@ -53,6 +53,22 @@ export default function BetriebskalenderBlock() {
     await laden();
   }
 
+  // Gerüstbau: 24.12. und 31.12. in den Betriebsferien sind Lohnausgleich-Tage, kein Urlaub – Vorschlag zum Eintragen
+  const vorschlag = lohnausgleichVorschlag(liste);
+  async function lohnausgleichEintragen() {
+    setLaeuft(true); setMeldung(null);
+    try {
+      for (const v of vorschlag) {
+        const res = await fetch('/api/betriebskalender', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ art: 'feiertag', bezeichnung: v.bezeichnung, von: v.tag, bis: v.tag }) });
+        const j = await res.json().catch(() => ({}));
+        if (res.status === 403) { setDarfPflegen(false); setMeldung({ ok: false, text: 'Nur der Chef darf den Betriebskalender ändern.' }); return; }
+        if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Speichern fehlgeschlagen' }); return; }
+      }
+      await laden(); setMeldung({ ok: true, text: 'Die Tage sind als freie Tage eingetragen und werden nicht mehr vom Urlaub abgezogen.' });
+    } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Fehler beim Speichern' }); }
+    finally { setLaeuft(false); }
+  }
+
   const frei = kalenderTage({ anspruch: [], kalender: liste }).frei;
   const tageVon = (e: Eintrag) => e.art === 'betriebsferien' ? arbeitstage(e.von, e.bis, frei).length : null;
   const jahr = Number(heute().slice(0, 4));
@@ -69,6 +85,12 @@ export default function BetriebskalenderBlock() {
           <div><label className="block text-xs text-[#86868b] mb-1">Bis</label><input type="date" value={bis} onChange={e => setBis(e.target.value)} className={inputCls} data-testid="kalender-bis" /></div>
           <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung *</label><input value={bez} onChange={e => setBez(e.target.value)} placeholder="z. B. Betriebsferien Sommer" className={inputCls} data-testid="kalender-bezeichnung" /></div>
           <div className="md:col-span-5"><button type="button" disabled={laeuft} onClick={speichern} data-testid="kalender-speichern" className="rounded-lg bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">Eintragen</button></div>
+        </div>
+      )}
+      {vorschlag.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="kalender-lohnausgleich">
+          <p><b>Gerüstbau-Tarif:</b> Für den {vorschlag.map(v => de(v.tag)).join(' und ')} gibt es Lohnausgleich über die Sozialkasse. {vorschlag.length === 1 ? 'Der Tag liegt' : 'Die Tage liegen'} in den Betriebsferien und {vorschlag.length === 1 ? 'wird' : 'werden'} zurzeit als Urlaub abgezogen.</p>
+          {darfPflegen && <button type="button" disabled={laeuft} onClick={lohnausgleichEintragen} className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60" data-testid="kalender-lohnausgleich-eintragen">Als freie Tage eintragen (kein Urlaubsabzug)</button>}
         </div>
       )}
       {liste.length === 0 ? <p className="text-sm text-[#86868b]" data-testid="kalender-leer">Noch keine Betriebsferien oder freien Tage eingetragen.</p> : (

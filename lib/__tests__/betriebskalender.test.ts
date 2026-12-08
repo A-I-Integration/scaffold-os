@@ -18,3 +18,25 @@ describe('Betriebskalender-Prüfung', () => {
     if (!r.ok) expect(r.fehler).toContain(wort)
   })
 })
+
+import { lohnausgleichVorschlag } from '../betriebskalender'
+import { arbeitstage, kalenderTage } from '../urlaubskonto'
+describe('Lohnausgleich im Gerüstbau: 24.12. und 31.12. in den Betriebsferien', () => {
+  const ferien = { art: 'betriebsferien', von: '2026-12-22', bis: '2027-01-10' }
+  it('schlägt beide Tage vor, solange sie nicht als freier Tag eingetragen sind', () => {
+    expect(lohnausgleichVorschlag([ferien])).toEqual([{ tag: '2026-12-24', bezeichnung: 'Heiligabend (Lohnausgleich)' }, { tag: '2026-12-31', bezeichnung: 'Silvester (Lohnausgleich)' }])
+  })
+  it('Winterferien 22.12.2026–10.01.2027: 12 Arbeitstage, mit den beiden freien Tagen 10', () => {
+    expect(arbeitstage(ferien.von, ferien.bis).length).toBe(12)
+    const mit = [ferien, { art: 'feiertag', von: '2026-12-24', bis: '2026-12-24' }, { art: 'feiertag', von: '2026-12-31', bis: '2026-12-31' }]
+    expect(arbeitstage(ferien.von, ferien.bis, kalenderTage({ anspruch: [], kalender: mit as never }).frei).length).toBe(10)
+    expect(lohnausgleichVorschlag(mit)).toEqual([])
+  })
+  it('nur was in den Betriebsferien liegt und ein Arbeitstag ist', () => {
+    expect(lohnausgleichVorschlag([{ art: 'betriebsferien', von: '2026-12-28', bis: '2027-01-08' }]).map((v) => v.tag)).toEqual(['2026-12-31'])
+    expect(lohnausgleichVorschlag([{ art: 'betriebsferien', von: '2027-07-19', bis: '2027-08-06' }])).toEqual([])
+    // 2027: der 24.12. ist ein Freitag, der 31.12. ein Freitag; 2028: beide fallen auf Sonntag
+    expect(lohnausgleichVorschlag([{ art: 'betriebsferien', von: '2028-12-18', bis: '2029-01-05' }])).toEqual([])
+    expect(lohnausgleichVorschlag([{ art: 'feiertag', von: '2026-12-24', bis: '2026-12-24' }])).toEqual([])
+  })
+})

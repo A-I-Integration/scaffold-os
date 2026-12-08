@@ -8,6 +8,8 @@
 // `pflichtHinweise` meldet, was in der Fußzeile fehlt (§ 14 Abs. 4 UStG), die Rechnung verhindert das Abschalten nicht still.
 // ============================================================
 
+import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz'
+
 export const LOGO_POSITIONEN = ['links', 'mitte', 'rechts'] as const
 export type LogoPosition = (typeof LOGO_POSITIONEN)[number]
 export const KOPF_VARIANTEN = ['band', 'schlicht'] as const
@@ -95,8 +97,8 @@ export function fussZeilen(layout: DokumentLayout, cs: Record<string, any>): str
   const z: string[] = []
   if (layout.fuss.adresse) z.push([cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • '))
   if (layout.fuss.kontakt) z.push([cs.phone ? 'Tel. ' + cs.phone : '', cs.email || '', cs.website || ''].filter(Boolean).join(' • '))
-  if (layout.fuss.steuer) z.push([cs.steuer_nr ? 'Steuer-Nr. ' + cs.steuer_nr : '', cs.ust_id ? 'USt-IdNr. ' + cs.ust_id : ''].filter(Boolean).join(' • '))
-  if (layout.fuss.bank) z.push([cs.bank_name || '', cs.iban ? 'IBAN ' + cs.iban : '', cs.bic ? 'BIC ' + cs.bic : ''].filter(Boolean).join(' • '))
+  if (layout.fuss.steuer) z.push(steuerZeile(cs))
+  if (layout.fuss.bank) z.push([cs.bank_name || '', cs.iban ? 'IBAN ' + cs.iban : '', cs.bic ? 'BIC ' + cs.bic : ''].filter(Boolean).join(' • '), bank2Zeile(cs))
   if (layout.fuss.freitext.trim()) z.push(...layout.fuss.freitext.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 2))
   return z.filter(Boolean)
 }

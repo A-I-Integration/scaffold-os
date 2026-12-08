@@ -30,3 +30,31 @@ export function pruefeKalenderEintrag(e: { art?: unknown; bezeichnung?: unknown;
   if (tage > MAX_TAGE) return { ok: false, fehler: `Der Zeitraum darf höchstens ${MAX_TAGE} Tage umfassen.` };
   return { ok: true, art, bezeichnung, von, bis };
 }
+
+// ---------- Lohnausgleich im Gerüstbau: 24.12. und 31.12. ----------
+// Für den 24. und den 31. Dezember erhalten gewerbliche Arbeitnehmer im Gerüstbauer-Handwerk Lohnausgleich über die
+// Sozialkasse (Tarifvertrag Lohnausgleich, Ausgleichszeitraum 24.–26.12. sowie 31.12. und 1.1.). Liegen diese Tage in
+// den Betriebsferien, dürfen sie deshalb nicht als Urlaubstag abgezogen werden. Der 25./26.12. und der 1.1. sind
+// ohnehin gesetzliche Feiertage. Es wird nichts stillschweigend geändert: der Chef bekommt einen Vorschlag und trägt
+// die beiden Tage mit einem Klick als „Freier Tag“ ein.
+export interface LohnausgleichTag { tag: string; bezeichnung: string }
+const WOCHENTAG = (iso: string) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)))).getUTCDay()
+/** 24.12. und 31.12., die als Arbeitstag in Betriebsferien liegen und noch nicht als freier Tag eingetragen sind. */
+export function lohnausgleichVorschlag(kalender: { art: string; von: string; bis: string }[]): LohnausgleichTag[] {
+  const ferien = kalender.filter((e) => e.art === 'betriebsferien' && istIsoDatum(e.von) && istIsoDatum(e.bis) && e.bis >= e.von)
+  const frei = kalender.filter((e) => e.art === 'feiertag')
+  const aus = new Map<string, LohnausgleichTag>()
+  for (const e of ferien) {
+    for (let jahr = Number(e.von.slice(0, 4)); jahr <= Number(e.bis.slice(0, 4)); jahr++) {
+      for (const [mmtt, name] of [['12-24', 'Heiligabend'], ['12-31', 'Silvester']] as const) {
+        const tag = `${jahr}-${mmtt}`
+        if (tag < e.von || tag > e.bis) continue
+        const wt = WOCHENTAG(tag)
+        if (wt === 0 || wt === 6) continue
+        if (frei.some((f) => f.von <= tag && f.bis >= tag)) continue
+        aus.set(tag, { tag, bezeichnung: `${name} (Lohnausgleich)` })
+      }
+    }
+  }
+  return [...aus.values()].sort((a, b) => a.tag.localeCompare(b.tag))
+}
