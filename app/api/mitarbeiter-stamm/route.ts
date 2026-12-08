@@ -1,3 +1,4 @@
+import { pruefePersonalnummer } from '@/lib/personalnummer';
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefePersonalEingabe } from '@/lib/personalstamm';
@@ -24,6 +25,8 @@ const MA_FELDER = 'id,first_name,last_name,email,phone,role,status,weekly_hours,
 // zeitkonto_ab kommt per SQL (phase-zeitkonto.sql); fehlt die Spalte noch, wird ohne sie gelesen
 const mitKonto = async (pfad: (felder: string) => string) => {
   // befaehigte_person kommt per SQL (phase-befaehigte-person.sql). Fehlt eine Spalte, wird schrittweise ohne sie gelesen.
+  const r0 = await fetch(pfad(`${MA_FELDER},zeitkonto_ab,befaehigte_person,personalnummer`), { headers });
+  if (r0.ok) return r0;
   const r = await fetch(pfad(`${MA_FELDER},zeitkonto_ab,befaehigte_person`), { headers });
   if (r.ok) return r;
   const r2 = await fetch(pfad(`${MA_FELDER},zeitkonto_ab`), { headers });
@@ -127,6 +130,16 @@ export async function POST(req: NextRequest) {
       if (ka && !istIsoDatum(ka)) return fehler('Arbeitszeitkonto ab: kein gültiges Datum.')
       const kr = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}`, { method: 'PATCH', headers, body: JSON.stringify({ zeitkonto_ab: ka || null }) })
       if (!kr.ok && ka) kontoHinweis = 'Arbeitszeitkonto konnte nicht gespeichert werden (SQL phase-zeitkonto fehlt noch).'
+    }
+    if (b.personalnummer !== undefined) {
+      const pn = pruefePersonalnummer(b.personalnummer);
+      if (!pn.ok) return fehler(pn.fehler);
+      const pr = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}`, { method: 'PATCH', headers, body: JSON.stringify({ personalnummer: pn.wert }) });
+      if (!pr.ok) {
+        const t = await pr.text();
+        if (t.includes('employees_personalnummer_eindeutig') || t.includes('duplicate')) return fehler('Diese Personalnummer ist schon an einen anderen Mitarbeiter vergeben.', 409);
+        if (pn.wert) kontoHinweis = [kontoHinweis, 'Personalnummer konnte nicht gespeichert werden (SQL phase-158 fehlt noch).'].filter(Boolean).join(' ');
+      }
     }
     if (b.befaehigte_person !== undefined) {
       const bp = b.befaehigte_person === true || b.befaehigte_person === 'ja'

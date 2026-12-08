@@ -2,6 +2,7 @@
 
 import SteuerberaterPaket from '@/components/SteuerberaterPaket';
 import { stundenCsv } from '@/lib/steuerberater-paket';
+import { pnrVon } from '@/lib/personalnummer';
 import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { workdaysInMonth, BREAK_RULE_TEXT } from '@/lib/worktime';
@@ -30,6 +31,7 @@ import {
 
 interface Employee {
   id: string;
+  personalnummer?: string | null;
   first_name: string;
   last_name: string;
   weekly_hours: number;
@@ -308,8 +310,7 @@ export default function ZeiterfassungPage() {
   // ─── DATEV-Lohnexport (Stundenerfassungsdaten für den Steuerberater) ───
   // Pragmatisches Importformat: Personalnummer;Name;Vorname;Datum;Stunden;Bemerkung
   // – vom Steuerberater in DATEV Lohn und Gehalt importierbar/zuordenbar.
-  // Personalnummer: stabiles Kürzel aus der Mitarbeiter-ID (erste 8 Zeichen),
-  // bis ein echtes Personalnummern-Feld an den Stammdaten eingeführt wird.
+  // Personalnummer: das Feld aus dem Personalstamm; ist es leer, das bisherige Kürzel aus der Mitarbeiter-ID.
   function exportDatev() {
     const { csv } = stundenCsv(employees, entriesBy);
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
@@ -323,7 +324,7 @@ export default function ZeiterfassungPage() {
   // ─── Spesen-Export (eigene Datei, damit das bestehende DATEV-Format unverändert bleibt) ───
   function exportSpesen() {
     const ma: Record<string, { nachname: string; vorname: string; pnr: string }> = {};
-    for (const e of employees) ma[e.id] = { nachname: e.last_name || '', vorname: e.first_name || '', pnr: String(e.id).replace(/-/g, '').slice(0, 8).toUpperCase() };
+    for (const e of employees) ma[e.id] = { nachname: e.last_name || '', vorname: e.first_name || '', pnr: pnrVon(e.id, e.personalnummer) };
     const csv = spesenCsv(spesenJeTag(Object.values(entriesBy).flat(), spesenTage), ma, auszahlung);
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
