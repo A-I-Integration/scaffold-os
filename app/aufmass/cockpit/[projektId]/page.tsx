@@ -12,6 +12,8 @@ import { setzeFassade, neueFassade, entferneFassade, setzeDach, DACHFORMEN, SEIT
 import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
 import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oeffnung, type OeffnungArt } from '@/lib/aufmass-oeffnungen'
 import GeruestFormular, { LEERES_FORM_S3, type AbschnittS3, type FormS3 } from '@/components/aufmaß/GeruestFormular'
+import SicherheitFormular, { LEERES_FORM_S4, type FormS4 } from '@/components/aufmaß/SicherheitFormular'
+import MaterialFormular, { mitVorschlaegen, type FormS5 } from '@/components/aufmaß/MaterialFormular'
 import { sichtbareGeruesttypen, leseAngeboteneTypen } from '@/lib/geruesttypen'
 import Schrittleiste from '@/components/aufmaß/Schrittleiste'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
@@ -36,6 +38,10 @@ function eingabeAus(step2: unknown, i: number): FassadeEingabe {
 }
 const PLAN_NAME: Record<PlanStatus, string> = { erkannt: 'Erkannt', pruefen: 'Prüfen', fehlt: 'Fehlt' }
 const PLAN_FARBE: Record<PlanStatus, string> = { erkannt: 'bg-green-50 text-green-800', pruefen: 'bg-amber-50 text-amber-800', fehlt: 'bg-black/[0.06] text-[#424245]' }
+
+const ANKERUNG: Record<string, string> = { fassade: 'Fassadenanker', duesen: 'Düsenanker', dach: 'Dachanker', gewicht: 'Gewichtsanker' }
+const UNTERGRUND: Record<string, string> = { beton: 'Beton / Estrich', asphalt: 'Asphalt', pflaster: 'Pflaster', erdreich: 'Erdreich / Rasen', schotter: 'Schotter', kies: 'Kies' }
+const MATERIAL_ZEILEN: [string, string][] = [['arbeitsbuehnen', 'Arbeitsbühnen (Stk)'], ['rahmen', 'Rahmen (Stk)'], ['diagonale', 'Diagonalen (Stk)'], ['spindeltreppe', 'Spindeltreppen (Stk)'], ['gelander', 'Geländer (Stk)'], ['anker', 'Anker (Stk)']]
 
 export default function AufmassCockpitSeite({ params }: { params: Promise<{ projektId: string }> }) {
   const { projektId } = use(params)
@@ -66,8 +72,9 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [termine, setTermine] = useState<{ aufbau: string; abbau: string } | null>(null)
   const [terminMeldung, setTerminMeldung] = useState('')
   const [gesichert, setGesichert] = useState(false)
-  // Gerüst (Schritt 3) wird hier im Cockpit bearbeitet: null = Fassadenansicht, sonst die Eingabe
-  const [geruestEdit, setGeruestEdit] = useState<{ form: FormS3; abschnitte: AbschnittS3[]; meldung: string } | null>(null)
+  // Gerüst (3), Sicherheit (4) und Material (5) werden hier im Cockpit bearbeitet: null = Fassadenansicht, sonst die Eingabe
+  type BereichEdit = { nr: 3; form: FormS3; abschnitte: AbschnittS3[]; meldung: string } | { nr: 4; form: FormS4; meldung: string } | { nr: 5; form: FormS5; meldung: string }
+  const [bereichEdit, setBereichEdit] = useState<BereichEdit | null>(null)
   const [angeboten, setAngeboten] = useState<string[] | null>(null)
   useEffect(() => { fetch('/api/company').then((r) => r.json()).then((j) => { if (j?.success) setAngeboten(leseAngeboteneTypen(j.company?.angebotene_geruesttypen)) }).catch(() => {}) }, [])
   // 3D-Ansicht im CAD: nur für Rollen, die das CAD öffnen dürfen
@@ -205,6 +212,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     typ: ALLE_GERUESTTYPEN.find((t) => t.id === feldText(s3.geruesttyp))?.name || (feldText(s3.geruesttyp) ? feldText(s3.geruesttyp) : 'noch nicht gewählt'),
     feld: feldText(s3.feldlange) ? `${feldText(s3.feldlange).replace('.', ',')} m` : 'offen',
   }
+  const s4 = (mitAbgeleitetenSchritten(projekt?.data).step4 ?? {}) as Record<string, unknown>
   const abschnitteBerechnet = ((daten.kiResult as { sectionBreakdown?: { bezeichnung: string; fields: number; levels: number }[] } | null | undefined)?.sectionBreakdown ?? [])
   const extraGespeichert = offen !== null ? leseExtra(step2, offen) : null
   const besonderheitenZahl = zaehleBesonderheiten(step2, cockpit?.art === 'bruecke' ? 0 : cockpit?.fassaden.length ?? 0)
@@ -222,28 +230,35 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     } catch (e: unknown) { setTerminMeldung(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
     finally { setLaeuft(false) }
   }
-  function geruestOeffnen() {
+  function bereichOeffnen(nr: 3 | 4 | 5) {
     const d = mitAbgeleitetenSchritten(projekt?.data)
-    const roh = ((d.step2 as { abschnitte?: unknown } | undefined)?.abschnitte)
-    setGeruestEdit({ form: { ...LEERES_FORM_S3, ...((d.step3 ?? {}) as Partial<FormS3>) }, abschnitte: Array.isArray(roh) ? (roh as AbschnittS3[]) : [], meldung: '' })
+    if (nr === 3) {
+      const roh = ((d.step2 as { abschnitte?: unknown } | undefined)?.abschnitte)
+      setBereichEdit({ nr, form: { ...LEERES_FORM_S3, ...((d.step3 ?? {}) as Partial<FormS3>) }, abschnitte: Array.isArray(roh) ? (roh as AbschnittS3[]) : [], meldung: '' })
+    } else if (nr === 4) setBereichEdit({ nr, form: { ...LEERES_FORM_S4, ...((d.step4 ?? {}) as Partial<FormS4>) }, meldung: '' })
+    else setBereichEdit({ nr, form: mitVorschlaegen(d.step5 ?? null, d.step1 ?? null, d.step2 ?? null, d.step4 ?? null) as FormS5, meldung: '' })
   }
-  async function geruestSpeichern() {
-    if (!geruestEdit) return
-    if (!geruestEdit.form.geruesttyp) { setGeruestEdit({ ...geruestEdit, meldung: 'Bitte wähle einen Gerüsttyp aus.' }); return }
+  const geruestOeffnen = () => bereichOeffnen(3)
+  async function bereichSpeichern() {
+    const e = bereichEdit
+    if (!e) return
+    if (e.nr === 3 && !e.form.geruesttyp) { setBereichEdit({ ...e, meldung: 'Bitte wähle einen Gerüsttyp aus.' }); return }
     setLaeuft(true)
     try {
       const d = mitAbgeleitetenSchritten(projekt?.data)
-      const s2alt = (d.step2 ?? {}) as Record<string, unknown>
-      const typenGeaendert = Array.isArray(s2alt.abschnitte) && geruestEdit.abschnitte.some((a, i) => (a.geruesttyp || '') !== String(((s2alt.abschnitte as AbschnittS3[])[i] || {}).geruesttyp || ''))
-      const step2neu = typenGeaendert ? { ...s2alt, abschnitte: geruestEdit.abschnitte } : null
-      const res = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, autosave: true, data: { step3: geruestEdit.form, ...(step2neu ? { step2: step2neu } : {}) } }) })
+      const neu: Record<string, unknown> = { [`step${e.nr}`]: e.form }
+      if (e.nr === 3) {
+        const s2alt = (d.step2 ?? {}) as Record<string, unknown>
+        const typenGeaendert = Array.isArray(s2alt.abschnitte) && e.abschnitte.some((a, i) => (a.geruesttyp || '') !== String(((s2alt.abschnitte as AbschnittS3[])[i] || {}).geruesttyp || ''))
+        if (typenGeaendert) neu.step2 = { ...s2alt, abschnitte: e.abschnitte }
+      }
+      const res = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, autosave: true, data: neu }) })
       const j = await res.json().catch(() => null)
       if (!res.ok || j?.success === false) throw new Error(j?.error || 'Speichern fehlgeschlagen.')
-      setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), step3: geruestEdit.form, ...(step2neu ? { step2: step2neu } : {}) } } : p))
-      aktualisiereSchrittCache(3, projektId, geruestEdit.form)
-      if (step2neu) aktualisiereSchrittCache(2, projektId, step2neu)
-      setGeruestEdit(null); setGesichert(true)
-    } catch (e: unknown) { setGeruestEdit((x) => (x ? { ...x, meldung: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' } : x)) }
+      setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...neu } } : p))
+      for (const [k, v] of Object.entries(neu)) aktualisiereSchrittCache(Number(k.slice(4)), projektId, v)
+      setBereichEdit(null); setGesichert(true)
+    } catch (err: unknown) { setBereichEdit((x) => (x ? { ...x, meldung: err instanceof Error ? err.message : 'Speichern fehlgeschlagen.' } : x)) }
     finally { setLaeuft(false) }
   }
   function imCadOeffnen() {
@@ -295,7 +310,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       </header>
 
       {/* Die sechs Schritte */}
-      <Schrittleiste schritte={c.schritte} hervor={geruestEdit ? 3 : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr === 3 && c.art !== 'bruecke'} onWahl={() => geruestOeffnen()} />
+      <Schrittleiste schritte={c.schritte} hervor={bereichEdit ? bereichEdit.nr : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr >= 3 && nr <= 5 && c.art !== 'bruecke'} onWahl={(nr) => bereichOeffnen(nr as 3 | 4 | 5)} />
       {cadMeldung && <p role='alert' className='rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-cad-meldung'>{cadMeldung}</p>}
 
       <div className='grid items-start gap-3 lg:grid-cols-[270px_minmax(0,1fr)_330px]'>
@@ -361,20 +376,24 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
         </div>
 
         {/* ── Mitte: Ansicht der gewählten Fassade ── */}
-        {geruestEdit ? (
-        <section className={`${tafel} min-w-0`} aria-label='Gerüst bearbeiten' data-testid='cockpit-geruest-editor'>
+        {bereichEdit ? (
+        <section className={`${tafel} min-w-0`} aria-label='Bereich bearbeiten' data-testid='cockpit-bereich-editor'>
           <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
-            <h2 className='text-[15px] font-semibold text-slate-900'>Gerüst – Typ und Aufbau</h2>
+            <h2 className='text-[15px] font-semibold text-slate-900'>{bereichEdit.nr === 3 ? 'Gerüst – Typ und Aufbau' : bereichEdit.nr === 4 ? 'Sicherheit und Umgebung' : 'Material und Termine'}</h2>
             <div className='flex gap-2'>
-              <button type='button' onClick={() => setGeruestEdit(null)} className={`${knopf} h-9`}>Abbrechen</button>
-              <button type='button' disabled={laeuft} onClick={() => void geruestSpeichern()} className='h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-geruest-speichern'>Speichern</button>
+              <button type='button' onClick={() => setBereichEdit(null)} className={`${knopf} h-9`}>Abbrechen</button>
+              <button type='button' disabled={laeuft} onClick={() => void bereichSpeichern()} className='h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-bereich-speichern'>Speichern</button>
             </div>
           </div>
           <div className='p-4'>
-            <GeruestFormular form={geruestEdit.form} setForm={(f) => setGeruestEdit({ ...geruestEdit, form: f })} abschnitte={geruestEdit.abschnitte}
-              abschnittTypAendern={(i, typ) => setGeruestEdit({ ...geruestEdit, abschnitte: geruestEdit.abschnitte.map((a, k) => (k === i ? { ...a, geruesttyp: typ } : a)) })}
-              geruestTypen={sichtbareGeruesttypen(angeboten, [geruestEdit.form.geruesttyp, ...geruestEdit.abschnitte.map((a) => a.geruesttyp || '')])} />
-            {geruestEdit.meldung && <p role='alert' className='mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800' data-testid='cockpit-geruest-meldung'>{geruestEdit.meldung}</p>}
+            {bereichEdit.nr === 3 && (
+              <GeruestFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} abschnitte={bereichEdit.abschnitte}
+                abschnittTypAendern={(i, typ) => setBereichEdit({ ...bereichEdit, abschnitte: bereichEdit.abschnitte.map((a, k) => (k === i ? { ...a, geruesttyp: typ } : a)) })}
+                geruestTypen={sichtbareGeruesttypen(angeboten, [bereichEdit.form.geruesttyp, ...bereichEdit.abschnitte.map((a) => a.geruesttyp || '')])} />
+            )}
+            {bereichEdit.nr === 4 && <SicherheitFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} />}
+            {bereichEdit.nr === 5 && <MaterialFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} />}
+            {bereichEdit.meldung && <p role='alert' className='mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800' data-testid='cockpit-bereich-meldung'>{bereichEdit.meldung}</p>}
           </div>
         </section>
         ) : (
@@ -510,6 +529,33 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             </section>
           )}
 
+          {c.art !== 'bruecke' && (
+            <section className={tafel} data-testid='cockpit-sicherheit'>
+              <h2 className={tafelKopf}>Sicherheit und Umgebung</h2>
+              <div className='space-y-2 p-4'>
+                {Object.keys(s4).length > 0 ? (<>
+                  <p className={zeileFeld}><span>Ankerung</span><span className='text-right font-semibold text-slate-900'>{ANKERUNG[feldText(s4.ankerung)] || 'offen'}{feldText(s4.ankerAbstand) ? ` · ${feldText(s4.ankerAbstand).replace('.', ',')} m` : ''}</span></p>
+                  <p className={zeileFeld}><span>Untergrund</span><span className='text-right font-semibold text-slate-900'>{UNTERGRUND[feldText(s4.untergrund)] || 'offen'}</span></p>
+                  <p className={zeileFeld}><span>Windlast-Zone</span><span className='font-semibold text-slate-900'>{feldText(s4.windzone) ? `Zone ${feldText(s4.windzone)}` : 'offen'}</span></p>
+                  {Array.isArray(s4.gefahren) && s4.gefahren.length > 0 && <p className={zeileFeld}><span>Besondere Gefahren</span><span className='text-right font-semibold text-slate-900'>{(s4.gefahren as unknown[]).map(String).join(', ')}</span></p>}
+                </>) : <p className='text-sm text-slate-600'>Noch nicht erfasst.</p>}
+                <button type='button' onClick={() => bereichOeffnen(4)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-sicherheit-bearbeiten'>Sicherheit bearbeiten</button>
+              </div>
+            </section>
+          )}
+
+          {c.art !== 'bruecke' && (
+            <section className={tafel} data-testid='cockpit-material'>
+              <h2 className={tafelKopf}>Material und Termine</h2>
+              <div className='space-y-2 p-4'>
+                {MATERIAL_ZEILEN.some(([k]) => feldText(s5[k]) !== '') ? MATERIAL_ZEILEN.filter(([k]) => feldText(s5[k]) !== '').map(([k, name]) => (
+                  <p key={k} className={zeileFeld}><span>{name}</span><span className='font-semibold text-slate-900'>{feldText(s5[k])}</span></p>
+                )) : <p className='text-sm text-slate-600'>Noch keine Angabe.</p>}
+                <button type='button' onClick={() => bereichOeffnen(5)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-material-bearbeiten'>Material bearbeiten</button>
+              </div>
+            </section>
+          )}
+
           <form className={tafel} onSubmit={(e) => { e.preventDefault(); void termineSpeichern() }} data-testid='cockpit-standzeit'>
             <h2 className={tafelKopf}>Standzeit und Miete</h2>
             <div className='space-y-3 p-4'>
@@ -547,8 +593,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             {kennzahl('Standzeit', wochen !== null ? `${wochen} Wo.` : 'offen')}
             {miete.betrag !== null && kennzahl('Miete (netto)', euro(miete.betrag))}
           </div>
-          {c.naechster && c.naechster.nr === 3 && c.art !== 'bruecke' ? (
-            <button type='button' onClick={geruestOeffnen} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
+          {c.naechster && c.naechster.nr >= 3 && c.naechster.nr <= 5 && c.art !== 'bruecke' ? (
+            <button type='button' onClick={() => bereichOeffnen(c.naechster!.nr as 3 | 4 | 5)} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
               Weiter: {c.naechster.nr}. {c.naechster.name} <ArrowRight className='h-4 w-4' aria-hidden='true' />
             </button>
           ) : c.naechster ? (
