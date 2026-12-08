@@ -423,7 +423,7 @@ export default function DashboardPage() {
                   monthLabel={formatMonth(selectedMonth)}
                   projects={projectsByMonth[selectedMonth] || []}
                   onClose={() => setSelectedMonth(null)}
-                  onOpenProject={(id) => router.push(`/aufmass/schritt1?id=${id}`)}
+                  onOpenProject={(id) => router.push(`/aufmass/cockpit/${id}`)}
                 />
               )}
             </div>
@@ -470,7 +470,7 @@ export default function DashboardPage() {
               {charts.topProfitProjects.map((p) => (
                 <div key={p.id}
                   className="bg-[#f5f5f7] rounded-md p-4 hover:ring-1 hover:ring-[#e8590c]/40 transition cursor-pointer"
-                  onClick={() => router.push(`/aufmass/schritt1?id=${p.id}`)}>
+                  onClick={() => router.push(`/aufmass/cockpit/${p.id}`)}>
                   <div className="text-sm font-medium text-[#1d1d1f] truncate">{p.name}</div>
                   <div className="text-xs text-[#86868b] mt-1">Umsatz: {formatCurrency(p.revenue)}</div>
                   <div className="text-lg font-bold text-emerald-600 mt-2">+{formatCurrency(p.profit)}</div>
@@ -516,7 +516,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-black/5">
                   {letzteProjekteListe.map((p) => (
                     <tr key={p.id} className="hover:bg-[#f5f5f7] transition-colors cursor-pointer"
-                      onClick={() => router.push(`/aufmass/schritt1?id=${p.id}`)}>
+                      onClick={() => router.push(`/aufmass/cockpit/${p.id}`)}>
                       <td className="px-4 py-3 font-medium text-[#1d1d1f]">{p.name}</td>
                       <td className="px-4 py-3 text-[#86868b]">{p.customer}</td>
                       <td className="px-4 py-3 text-emerald-600">

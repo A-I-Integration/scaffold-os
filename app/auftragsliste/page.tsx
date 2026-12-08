@@ -42,7 +42,8 @@ export default function AuftragslisteSeite() {
   const summe = useMemo(() => summiereListe(sichtbar), [sichtbar])
 
   const sortiere = (k: SortSchluessel) => { if (k === sortKey) setAuf(!auf); else { setSortKey(k); setAuf(k !== 'angebotNetto' && k !== 'fakturiert' && k !== 'offen' && k !== 'geaendert' && k !== 'angelegt') } }
-  const oeffne = (id: string) => router.push(`/aufmass/schritt1?id=${id}`)
+  // Ein Auftrag öffnet sich in der Aufmaß-Übersicht (Cockpit); von dort geht es in die einzelnen Schritte
+  const oeffne = (id: string) => router.push(`/aufmass/cockpit/${id}`)
 
   const taste = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement
