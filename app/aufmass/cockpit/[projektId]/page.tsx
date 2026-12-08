@@ -253,8 +253,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       {/* Kopf: Projekt, Speicherstand, Sprung zum Angebot */}
       <header className='flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3 text-white'>
         <div className='min-w-0'>
-          <h1 className='truncate text-lg font-semibold' data-testid='cockpit-projekt'><span className='font-normal text-slate-300'>Aufmaß – </span>{c.projekt || 'Aufmaß ohne Namen'}</h1>
-          <p className='truncate text-sm text-slate-300'>{c.adresse || 'Adresse fehlt'}</p>
+          <h1 className='truncate text-lg font-semibold' style={{ color: '#ffffff' }} data-testid='cockpit-projekt'><span className='font-normal' style={{ color: '#cbd5e1' }}>Aufmaß – </span>{c.projekt || 'Aufmaß ohne Namen'}</h1>
+          <p className='truncate text-sm' style={{ color: '#cbd5e1' }}>{c.adresse || 'Adresse fehlt'}</p>
         </div>
         <div className='flex flex-wrap items-center gap-2'>
           {gesichert && <span className='inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-sm font-medium text-emerald-300' data-testid='cockpit-gesichert'><Check className='h-4 w-4' aria-hidden='true' />Gespeichert</span>}
@@ -364,12 +364,12 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                 </div>
                 <p className='text-xs text-slate-500'>Öffnung antippen zum Ändern, ziehen zum Verschieben. Maß in Rot antippen, um Länge oder Höhe zu ändern.</p>
                 {oeffnungId && oeffnungen.some((x) => x.id === oeffnungId) && (
-                  <div className='grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-5' data-testid='cockpit-oeffnung'>
+                  <div className='grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 xl:grid-cols-4' data-testid='cockpit-oeffnung'>
                     {([['breite', 'Breite (m)'], ['hoehe', 'Höhe (m)'], ['abstand', 'Abstand von links (m)'], ['bruestung', 'Brüstung (m)']] as const).map(([k, name]) => (
                       <label key={k} className='text-xs font-medium text-slate-600'>{name}<input className={feld} inputMode='decimal' value={oe[k]} onChange={(e) => setOe({ ...oe, [k]: e.target.value })} data-testid={`cockpit-oeffnung-${k}`} /></label>
                     ))}
-                    <div className='flex items-end gap-2'>
-                      <button type='button' disabled={laeuft} onClick={uebernehmeOeffnung} className='h-11 flex-1 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-oeffnung-uebernehmen'>Übernehmen</button>
+                    <div className='col-span-2 flex items-end gap-2 xl:col-span-4'>
+                      <button type='button' disabled={laeuft} onClick={uebernehmeOeffnung} className='h-11 rounded-lg px-5 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-oeffnung-uebernehmen'>Übernehmen</button>
                       <button type='button' disabled={laeuft} onClick={() => void loescheOeffnung()} className='h-11 rounded-lg border border-red-200 px-3 text-sm font-medium text-red-700' data-testid='cockpit-oeffnung-entfernen'>Entfernen</button>
                     </div>
                   </div>
