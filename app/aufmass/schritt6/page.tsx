@@ -1166,13 +1166,13 @@ function Schritt6Content() {
   );
 
   return (
-    <div className="min-h-screen bg-white text-[#1d1d1f] p-6">
-      <div className="max-w-6xl mx-auto">
-        <button onClick={handleZurueck} className="text-[#86868b] hover:text-[#1d1d1f] text-sm mb-2">← Zurück</button>
-        <WizardKopf schritt={6} titel="Zusammenfassung & KI-Planung" icon={ClipboardList} />
+    <div className="min-h-screen p-3 text-[#1d1d1f] sm:p-4">
+      <div className="mx-auto max-w-[1560px]" data-testid="aufmass-planung">
+        <WizardKopf schritt={6} titel="Planung und Angebot" icon={ClipboardList} breit />
+        {!searchParams.get('id') && <button onClick={handleZurueck} className="mb-3 h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">Zurück zu Schritt 5</button>}
 
         {/* Vorgangskopf: Kunde, Zustand und Kennzahlen auf einen Blick */}
-        <div className="mb-6 rounded-xl border border-black/10 bg-white">
+        <div className="mb-3 rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-t-xl border-b border-black/10 bg-[#f5f5f7] px-4 py-3 text-sm">
             <span className="font-semibold">{s1.name || 'Ohne Kundenname'}</span>
             {s1.baustelle && <span className="font-medium text-[#424245]">{s1.baustelle}</span>}
@@ -1229,7 +1229,7 @@ function Schritt6Content() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           <div className="lg:col-span-1 space-y-6">
             <div className="bg-[#f5f5f7] rounded-xl p-6">
               <h2 className="text-lg font-bold text-[#1d1d1f] mb-4">Projektdaten</h2>
