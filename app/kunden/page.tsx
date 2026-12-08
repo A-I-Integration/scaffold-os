@@ -14,7 +14,7 @@ import { generateInvoicePDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice
 import KundeAuftrag from '@/components/KundeAuftrag';
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog';
 import KundenKontakteEntwurf from '@/components/KundenKontakteEntwurf';
-import { bereinigeKontakte, type KontaktEntwurf } from '@/lib/kunden-kontakte';
+import { bereinigeKontakte, LEERER_KONTAKT, type KontaktEntwurf } from '@/lib/kunden-kontakte';
 import { lokalesDatumIso } from '@/lib/datum'
 import { WIN } from '@/components/win/Win'
 import { FELD, KNOPF, KNOPF_HAUPT, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile } from '@/components/fachtabelle/dicht'
@@ -156,7 +156,7 @@ export default function KundenPage() {
     setSelectedId(null);
     setNeu(true);
     setForm({ ...LEER_FORM, kundenart: reiter });
-    setKontakte([]);
+    setKontakte([LEERER_KONTAKT()]);
   }
 
   async function speichern() {

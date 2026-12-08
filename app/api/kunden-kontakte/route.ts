@@ -6,7 +6,7 @@ import { serverErrorResponse } from '@/lib/auth';
 // SCAFFOLD OS – Mehrere Kunden-Ansprechpartner (Phase 28)
 //
 // GET    ?customer_id=... → alle Kontakte dieses Kunden
-// POST   { customer_id, name, bezeichnung?, email?, phone?, mobil?, is_primary? }
+// POST   { customer_id, name, bezeichnung?, email?, phone?, mobil?, anrede?, notiz?, is_primary? }
 // DELETE ?id=...
 //
 // Rollen: admin + disponent (gleiches Muster wie /api/kunden).
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
   if (!role || !ROLES.includes(role)) return NextResponse.json({ success: false, error: 'Nur Admin und Disposition.' }, { status: 403 });
 
   try {
-    const { customer_id, name, bezeichnung, email, phone, mobil, is_primary } = await req.json();
+    const { customer_id, name, bezeichnung, email, phone, mobil, anrede, notiz, is_primary } = await req.json();
     if (!customer_id || !name?.trim()) {
       return NextResponse.json({ success: false, error: 'customer_id und name erforderlich' }, { status: 400 });
     }
@@ -71,6 +71,8 @@ export async function POST(req: NextRequest) {
         customer_id, name: name.trim(), bezeichnung: bezeichnung?.trim() || null,
         email: email?.trim() || null, phone: phone?.trim() || null, is_primary: !!is_primary,
         ...(mobil?.trim() ? { mobil: mobil.trim() } : {}),
+        ...(anrede?.trim() ? { anrede: anrede.trim() } : {}),
+        ...(notiz?.trim() ? { notiz: notiz.trim() } : {}),
       }),
     });
     if (!res.ok) throw new Error(await res.text());
