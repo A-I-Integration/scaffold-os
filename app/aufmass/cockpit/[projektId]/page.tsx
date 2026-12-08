@@ -17,6 +17,9 @@ import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } fro
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { standzeitWochen, setzeTermine, mietVorschau } from '@/lib/aufmass-standzeit'
 import type { MieteFelder } from '@/lib/mietregel'
+import { BESONDERHEITEN, leseExtra, setzeExtra, zaehleBesonderheiten } from '@/lib/aufmass-besonderheiten'
+import { systemAnzeigename } from '@/lib/calculations/geruest-systeme'
+import { ALLE_GERUESTTYPEN } from '@/lib/geruesttypen'
 
 const zahl = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const AKZENT = '#e8590c'
@@ -40,6 +43,9 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [offen, setOffen] = useState<number | null>(null)
   const [eingabe, setEingabe] = useState<FassadeEingabe>({ bezeichnung: '', laenge: '', hoehe: '' })
   const [meldung, setMeldung] = useState('')
+  // Besonderheiten und Notiz der geöffneten Fassade (werden mit „Speichern“ gesichert)
+  const [extra, setExtra] = useState<{ besonderheiten: string[]; notiz: string }>({ besonderheiten: [], notiz: '' })
+  const ladeFassade = (s2: unknown, i: number) => { setEingabe(eingabeAus(s2, i)); const x = leseExtra(s2, i); setExtra({ besonderheiten: x.besonderheiten, notiz: x.notiz }) }
   const [laeuft, setLaeuft] = useState(false)
   const [entfernenFrage, setEntfernenFrage] = useState(false)
   // Fassadenansicht: gewählte Öffnung und ihre Eingabe (Texte wie im Formular)
@@ -69,7 +75,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       if (!j?.success) throw new Error(j?.error || 'Das Aufmaß konnte nicht geladen werden.')
       setProjekt(j.project); setFehler('')
       // Arbeitsplatz: die Hauptfassade ist gleich geöffnet (bei Brücken gibt es keine Fassadenansicht)
-      if (cockpitAus(j.project).art !== 'bruecke') { setEingabe(eingabeAus(mitAbgeleitetenSchritten(j.project?.data).step2, 0)); setOffen(0) }
+      if (cockpitAus(j.project).art !== 'bruecke') { ladeFassade(mitAbgeleitetenSchritten(j.project?.data).step2, 0); setOffen(0) }
     }).catch((e: unknown) => setFehler(e instanceof Error ? e.message : 'Das Aufmaß konnte nicht geladen werden.'))
   }, [projektId])
 
@@ -84,7 +90,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), step2: neu } } : p))
       aktualisiereSchrittCache(2, projektId, neu)
       setOffen(danachOffen); setEntfernenFrage(false); setGesichert(true)
-      if (danachOffen !== null) setEingabe(eingabeAus(neu, danachOffen))
+      if (danachOffen !== null) ladeFassade(neu, danachOffen)
       return true
     } catch (e: unknown) { setMeldung(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.'); return false }
     finally { setLaeuft(false) }
@@ -92,7 +98,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   function oeffne(i: number) {
     const f = cockpit?.fassaden[i]
     if (!f || cockpit?.art === 'bruecke') return
-    setEingabe(eingabeAus(step2, i))
+    ladeFassade(step2, i)
     setOffen(i); setMeldung(''); setEntfernenFrage(false); setOeffnungId(null)
   }
   // ── Fenster und Türen der geöffneten Fassade ──
@@ -134,7 +140,9 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     if (offen === null) return
     const r = setzeFassade(step2, offen, eingabe)
     if ('fehler' in r) { setMeldung(r.fehler); return }
-    void speichere(r.step2, offen)   // offen lassen: nach dem Speichern erscheint die Ansicht der Fassade
+    const x = setzeExtra(r.step2, offen, extra)
+    if ('fehler' in x) { setMeldung(x.fehler); return }
+    void speichere(x.step2, offen)   // offen lassen: nach dem Speichern erscheint die Ansicht der Fassade
   }
   async function anlegen(name: string) {
     const r = neueFassade(step2, name)
@@ -183,6 +191,16 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const geruestFlaeche = Number((daten.kiResult as { totalAreaM2?: number } | null | undefined)?.totalAreaM2) || 0
   const mietregel = (daten.angebotAnpassungen as { miete?: Partial<MieteFelder> } | null | undefined)?.miete
   const miete = mietVorschau(mietregel, wochen, geruestFlaeche)
+  // ── Gerüst (aus Schritt 3) und Besonderheiten ──
+  const s3 = (mitAbgeleitetenSchritten(projekt?.data).step3 ?? {}) as Record<string, unknown>
+  const geruest = {
+    system: systemAnzeigename(feldText(s3.system) || undefined, feldText(s3.customSystem)) || 'herstellerneutral',
+    typ: ALLE_GERUESTTYPEN.find((t) => t.id === feldText(s3.geruesttyp))?.name || (feldText(s3.geruesttyp) ? feldText(s3.geruesttyp) : 'noch nicht gewählt'),
+    feld: feldText(s3.feldlange) ? `${feldText(s3.feldlange).replace('.', ',')} m` : 'offen',
+  }
+  const abschnitteBerechnet = ((daten.kiResult as { sectionBreakdown?: { bezeichnung: string; fields: number; levels: number }[] } | null | undefined)?.sectionBreakdown ?? [])
+  const extraGespeichert = offen !== null ? leseExtra(step2, offen) : null
+  const besonderheitenZahl = zaehleBesonderheiten(step2, cockpit?.art === 'bruecke' ? 0 : cockpit?.fassaden.length ?? 0)
   async function termineSpeichern() {
     const r = setzeTermine(daten.step5, terminEingabe)
     if ('fehler' in r) { setTerminMeldung(r.fehler); return }
@@ -396,6 +414,18 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                 <p className={zeileFeld}><span>Fläche</span><span className='font-semibold text-slate-900'>{aktiv.erfasst ? `${zahl(aktiv.flaecheM2 as number)} m²` : 'offen'}</span></p>
                 <p className={zeileFeld}><span>Fenster und Türen</span><span className='font-semibold text-slate-900'>{oeffnungen.length}</span></p>
                 <p className={zeileFeld}><span>Stand</span><span className={`font-semibold ${aktiv.erfasst && !aktiv.ausPlan ? 'text-emerald-700' : 'text-amber-700'}`}>{fassadeStatus(aktiv)}</span></p>
+                <fieldset className='border-t border-slate-100 pt-3' data-testid='cockpit-besonderheiten'>
+                  <legend className='text-xs font-semibold text-slate-900'>Besonderheiten</legend>
+                  <div className='mt-2 flex flex-wrap gap-1.5'>
+                    {BESONDERHEITEN.map((b) => { const an = extra.besonderheiten.includes(b.id); return (
+                      <button key={b.id} type='button' aria-pressed={an} onClick={() => setExtra({ ...extra, besonderheiten: an ? extra.besonderheiten.filter((x) => x !== b.id) : [...extra.besonderheiten, b.id] })} data-testid={`cockpit-besonderheit-${b.id}`}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-medium ${an ? 'text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`} style={an ? { background: AKZENT, borderColor: AKZENT } : undefined}>{b.name}</button>
+                    ) })}
+                  </div>
+                  <p className={`${zeileFeld} mt-3`}><span>Balkone (in Schritt 2 mit Maßen)</span><span className='font-semibold text-slate-900'>{extraGespeichert?.balkone ?? 0}</span></p>
+                  <label className='mt-3 block text-xs font-medium text-slate-600'>Notiz<textarea className='mt-1 block min-h-[72px] w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none' maxLength={1000} value={extra.notiz} onChange={(e) => setExtra({ ...extra, notiz: e.target.value })} placeholder='z. B. Balkon rechts, Ausladung 1,20 m' data-testid='cockpit-notiz' /></label>
+                  <p className='mt-1 text-[11px] text-slate-500'>Hinweise für Planung und Kalkulation. Sie ändern keine Menge und stehen nicht im Angebot.</p>
+                </fieldset>
                 {meldung && <p role='alert' className='rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
                 <button type='submit' disabled={laeuft} className='h-11 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-eingabe-speichern'>{laeuft ? 'Speichert …' : aktiv.ausPlan ? 'Geprüft – speichern' : 'Speichern'}</button>
                 {offen > 0 && (
@@ -428,6 +458,19 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                 {dach !== null && <button type='submit' disabled={laeuft} className='h-10 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40' style={{ background: AKZENT }} data-testid='cockpit-dach-speichern'>Dach speichern</button>}
               </div>
             </form>
+          )}
+
+          {c.art !== 'bruecke' && (
+            <section className={tafel} data-testid='cockpit-geruest'>
+              <h2 className={tafelKopf}>Gerüst</h2>
+              <div className='space-y-2 p-4'>
+                <p className={zeileFeld}><span>Gerüstsystem</span><span className='text-right font-semibold text-slate-900'>{geruest.system}</span></p>
+                <p className={zeileFeld}><span>Gerüsttyp</span><span className='text-right font-semibold text-slate-900'>{geruest.typ}</span></p>
+                <p className={zeileFeld}><span>Feldlänge</span><span className='font-semibold text-slate-900'>{geruest.feld}</span></p>
+                {(() => { const b = abschnitteBerechnet.find((x) => x.bezeichnung.trim().toLowerCase() === (aktiv?.name ?? '').trim().toLowerCase()); return b ? <p className={zeileFeld}><span>{aktivName}: Felder × Lagen</span><span className='font-semibold text-slate-900' data-testid='cockpit-lagen'>{b.fields} × {b.levels}</span></p> : null })()}
+                <Link href={schrittLink(3)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }}>Gerüst in Schritt 3 ändern</Link>
+              </div>
+            </section>
           )}
 
           <form className={tafel} onSubmit={(e) => { e.preventDefault(); void termineSpeichern() }} data-testid='cockpit-standzeit'>
@@ -463,6 +506,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             {kennzahl(teile, `${c.erfasst} / ${c.fassaden.length}`, undefined, 'cockpit-erfasst')}
             {kennzahl(c.art === 'bruecke' ? 'Fläche der Felder' : 'Fassadenfläche', c.flaecheM2 !== null ? `${zahl(c.flaecheM2)} m²` : 'offen', undefined, 'cockpit-flaeche')}
             {kennzahl('Gerüstfläche', geruestFlaeche > 0 ? `${zahl(geruestFlaeche)} m²` : 'offen', geruestFlaeche > 0 ? 'berechnet' : 'nach Schritt 6')}
+            {c.art !== 'bruecke' && kennzahl('Besonderheiten', String(besonderheitenZahl), undefined, 'cockpit-besonderheiten-zahl')}
             {kennzahl('Standzeit', wochen !== null ? `${wochen} Wo.` : 'offen')}
             {miete.betrag !== null && kennzahl('Miete (netto)', euro(miete.betrag))}
           </div>
