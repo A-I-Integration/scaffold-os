@@ -61,3 +61,35 @@ export function faelligeErinnerung(a: { erledigt: boolean; faellig: string | nul
   return null
 }
 export const markiereErinnerung = (e: Record<string, string> | null | undefined, stufe: 'heute' | 'ueberfaellig', heute: string) => ({ ...(e || {}), [stufe]: heute })
+
+// ---------- Schnell zuweisen mit @Name im Titel ----------
+export interface ErwaehnungErgebnis { /** Titel ohne die Erwähnung */ titel: string; personId: string | null; name: string | null }
+const norm = (s: string) => s.toLocaleLowerCase('de').replace(/\s+/g, ' ').trim()
+/**
+ * „Angebot schreiben @Petra Spanier“ → Titel „Angebot schreiben“, zuständig Petra Spanier.
+ * Erkannt wird der volle Name oder ein eindeutiger Namensteil (Vor- oder Nachname) direkt hinter dem @.
+ * Passt der Text hinter dem @ zu keiner oder zu mehreren Personen, bleibt der Titel unverändert und niemand wird zugewiesen.
+ */
+export function leseErwaehnung(titel: string, personen: { id: string; name: string }[]): ErwaehnungErgebnis {
+  const ohne: ErwaehnungErgebnis = { titel, personId: null, name: null }
+  const at = titel.lastIndexOf('@')
+  if (at < 0 || (at > 0 && !/\s/.test(titel[at - 1]))) return ohne   // kein @ oder Teil einer E-Mail-Adresse
+  const rest = titel.slice(at + 1)
+  const restN = norm(rest)
+  if (!restN) return ohne
+  // 1) voller Name am Anfang des Rests (längster zuerst, damit „Petra Spanier-Bichler“ vor „Petra Spanier“ greift)
+  const voll = [...personen].filter((p) => norm(p.name)).sort((a, b) => b.name.length - a.name.length)
+    .find((p) => { const n = norm(p.name); return restN === n || restN.startsWith(n + ' ') })
+  let treffer = voll ?? null
+  let verbraucht = voll ? norm(voll.name).split(' ').length : 0
+  if (!treffer) {
+    // 2) erstes Wort hinter dem @ als eindeutiger Namensteil
+    const wort = restN.split(' ')[0]
+    const kandidaten = personen.filter((p) => norm(p.name).split(/[ -]/).includes(wort))
+    if (kandidaten.length !== 1) return ohne
+    treffer = kandidaten[0]; verbraucht = 1
+  }
+  const danach = rest.trim().split(/\s+/).slice(verbraucht).join(' ')
+  const sauber = [titel.slice(0, at).trim(), danach].filter(Boolean).join(' ').trim()
+  return { titel: sauber, personId: treffer.id, name: treffer.name }
+}

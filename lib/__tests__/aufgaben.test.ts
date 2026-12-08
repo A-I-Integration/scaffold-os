@@ -47,3 +47,26 @@ describe('Erinnerung', () => {
     expect(faelligeErinnerung({ ...a, zugewiesen_an: null }, '2026-12-05')).toBeNull()
   })
 })
+
+import { leseErwaehnung } from '../aufgaben'
+describe('Schnell zuweisen mit @Name', () => {
+  const personen = [{ id: 'p1', name: 'Erika Beispiel' }, { id: 'p2', name: 'Max Muster' }, { id: 'p3', name: 'Erika Muster-Beispiel' }, { id: 'p4', name: 'Jonas Probe' }]
+  it('voller Name hinter dem @', () => {
+    expect(leseErwaehnung('Angebot schreiben @Max Muster', personen)).toEqual({ titel: 'Angebot schreiben', personId: 'p2', name: 'Max Muster' })
+    expect(leseErwaehnung('Daten zum Abrechnen fehlen @jonas probe bis Freitag', personen)).toEqual({ titel: 'Daten zum Abrechnen fehlen bis Freitag', personId: 'p4', name: 'Jonas Probe' })
+    expect(leseErwaehnung('@Erika Muster-Beispiel Aufmaß prüfen', personen)).toEqual({ titel: 'Aufmaß prüfen', personId: 'p3', name: 'Erika Muster-Beispiel' })
+  })
+  it('eindeutiger Vor- oder Nachname genügt', () => {
+    expect(leseErwaehnung('Angebot schreiben @Jonas', personen)).toMatchObject({ titel: 'Angebot schreiben', personId: 'p4' })
+    expect(leseErwaehnung('Rückruf @Probe', personen)).toMatchObject({ titel: 'Rückruf', personId: 'p4' })
+  })
+  it('mehrdeutig oder unbekannt: nichts wird zugewiesen, der Titel bleibt', () => {
+    expect(leseErwaehnung('Angebot schreiben @Erika', personen)).toEqual({ titel: 'Angebot schreiben @Erika', personId: null, name: null })
+    expect(leseErwaehnung('Angebot schreiben @Petra', personen).personId).toBeNull()
+    expect(leseErwaehnung('Angebot schreiben', personen).personId).toBeNull()
+    expect(leseErwaehnung('Angebot schreiben @', personen).personId).toBeNull()
+  })
+  it('eine E-Mail-Adresse im Titel ist keine Erwähnung', () => {
+    expect(leseErwaehnung('Mail an max@muster.de schreiben', personen)).toEqual({ titel: 'Mail an max@muster.de schreiben', personId: null, name: null })
+  })
+})

@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
+import { leseErwaehnung, BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
 
 // ============================================================
 // SCAFFOLD OS – Aufgabenlisten: Aufgaben an Personen zuweisen, mit Fälligkeit und Bezug, abhaken.
@@ -61,10 +61,12 @@ function AufgabenInhalt() {
     return () => clearTimeout(t)
   }, [art, suche, verantwortlich])
 
+  // „Angebot schreiben @Name“: die Person hinter dem @ wird zuständig, solange keine andere gewählt ist
+  const erw = verantwortlich && !zu ? leseErwaehnung(titel, personen) : { titel, personId: null, name: null }
   async function anlegen() {
     setSendet(true); setFehler('')
     try {
-      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel, beschreibung, zugewiesen_an: zu || undefined, faellig: faellig || undefined, bezug_art: art, bezug_id: art !== 'allgemein' ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
+      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel: erw.personId ? erw.titel : titel, beschreibung, zugewiesen_an: zu || erw.personId || undefined, faellig: faellig || undefined, bezug_art: art, bezug_id: art !== 'allgemein' ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
       if (!j.success) { setFehler(j.error || 'Speichern fehlgeschlagen.'); return }
       setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); setBezugId(''); setSuche(''); await laden()
     } finally { setSendet(false) }
@@ -90,7 +92,11 @@ function AufgabenInhalt() {
       <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4" aria-label="Neue Aufgabe">
         <h2 className="mb-3 font-semibold">Neue Aufgabe</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="sm:col-span-2 text-sm">Titel<input className={feld} value={titel} onChange={(e) => setTitel(e.target.value)} maxLength={200} placeholder="z. B. Angebot nachfassen" /></label>
+          <label className="sm:col-span-2 text-sm">Titel<input className={feld} value={titel} onChange={(e) => setTitel(e.target.value)} maxLength={200} placeholder={verantwortlich ? 'z. B. Angebot schreiben @Name' : 'z. B. Angebot nachfassen'} data-testid="aufgabe-titel" />
+            {verantwortlich && (erw.personId
+              ? <span className="mt-1 block text-xs text-emerald-700" data-testid="aufgabe-erwaehnung">Wird {erw.name} zugewiesen. Titel: „{erw.titel || '…'}“</span>
+              : <span className="mt-1 block text-xs text-slate-500">Tipp: mit @ und dem Namen direkt im Titel zuweisen.</span>)}
+          </label>
           {verantwortlich && (
             <label className="text-sm">Zuständig<select className={feld} value={zu} onChange={(e) => setZu(e.target.value)}><option value="">Ich selbst</option>{personen.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           )}
@@ -108,7 +114,7 @@ function AufgabenInhalt() {
           {art !== 'allgemein' && !verantwortlich && <label className="text-sm">Bezeichnung (Nummer/Name)<input className={feld} value={bezugLabel} onChange={(e) => setBezugLabel(e.target.value)} maxLength={120} /></label>}
           <label className="sm:col-span-2 text-sm">Beschreibung (optional)<textarea className={feld} rows={2} value={beschreibung} onChange={(e) => setBeschreibung(e.target.value)} maxLength={2000} /></label>
         </div>
-        <button type="button" className={`${primaer} mt-3`} disabled={sendet || !titel.trim()} onClick={anlegen}>Aufgabe anlegen</button>
+        <button type="button" className={`${primaer} mt-3`} disabled={sendet || !(erw.personId ? erw.titel : titel).trim()} onClick={anlegen}>Aufgabe anlegen</button>
       </section>
 
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
