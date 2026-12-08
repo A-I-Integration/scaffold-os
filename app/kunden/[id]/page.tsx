@@ -14,6 +14,7 @@
 
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import GenehmigungenBlock from '@/components/GenehmigungenBlock'
+import LieferantenBestellungen from '@/components/baustelle/LieferantenBestellungen'
 import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab'
 import MaterialAngebotPanel from '@/components/kunden/MaterialAngebotPanel'
 import LandAuswahl from '@/components/LandAuswahl';
@@ -1733,7 +1734,10 @@ export default function KundenDetailPage() {
 
         {/* ═══════════ TAB: BELEGE (nur Baustelle): erstellte Rechnungen + externe Rechnungen ═══════════ */}
         {tabAktiv === 'belege' && baustelle && (
-          <BaustellenBelege projectId={baustelle.id} projektName={baustelle.name} rechnungen={sichtBelege as unknown as Invoice[]} rechnungenBereit={rechnungsLadung === 'ok'} />
+          <>
+            <BaustellenBelege projectId={baustelle.id} projektName={baustelle.name} rechnungen={sichtBelege as unknown as Invoice[]} rechnungenBereit={rechnungsLadung === 'ok'} />
+            <LieferantenBestellungen key={baustelle.id} projectId={baustelle.id} />
+          </>
         )}
 
         {/* ═══════════ TAB: NOCH ABZURECHNEN (nur Baustelle): von Hand erfasste Posten, die noch in eine Rechnung gehören ═══════════ */}
