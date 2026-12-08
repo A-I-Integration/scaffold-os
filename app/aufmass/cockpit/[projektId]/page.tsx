@@ -43,6 +43,7 @@ const ANKERUNG: Record<string, string> = { fassade: 'Fassadenanker', duesen: 'D�
 const UNTERGRUND: Record<string, string> = { beton: 'Beton / Estrich', asphalt: 'Asphalt', pflaster: 'Pflaster', erdreich: 'Erdreich / Rasen', schotter: 'Schotter', kies: 'Kies' }
 const MATERIAL_ZEILEN: [string, string][] = [['arbeitsbuehnen', 'Arbeitsbühnen (Stk)'], ['rahmen', 'Rahmen (Stk)'], ['diagonale', 'Diagonalen (Stk)'], ['spindeltreppe', 'Spindeltreppen (Stk)'], ['gelander', 'Geländer (Stk)'], ['anker', 'Anker (Stk)']]
 
+const ANGEBOT_STATUS: Record<string, string> = { erstellt: 'erstellt', versendet: 'versendet', gelesen: 'vom Kunden gelesen', angenommen: 'angenommen', korrektur: 'Korrektur gewünscht', abgelehnt: 'abgelehnt' }
 export default function AufmassCockpitSeite({ params }: { params: Promise<{ projektId: string }> }) {
   const { projektId } = use(params)
   const [projekt, setProjekt] = useState<{ name?: unknown; adresse?: unknown; data?: Record<string, unknown> | null } | null>(null)
@@ -213,6 +214,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     feld: feldText(s3.feldlange) ? `${feldText(s3.feldlange).replace('.', ',')} m` : 'offen',
   }
   const s4 = (mitAbgeleitetenSchritten(projekt?.data).step4 ?? {}) as Record<string, unknown>
+  const angebotsStatusText = ANGEBOT_STATUS[feldText(daten.angebotsStatus)] ?? ''
   const abschnitteBerechnet = ((daten.kiResult as { sectionBreakdown?: { bezeichnung: string; fields: number; levels: number }[] } | null | undefined)?.sectionBreakdown ?? [])
   const extraGespeichert = offen !== null ? leseExtra(step2, offen) : null
   const besonderheitenZahl = zaehleBesonderheiten(step2, cockpit?.art === 'bruecke' ? 0 : cockpit?.fassaden.length ?? 0)
@@ -555,6 +557,17 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
               </div>
             </section>
           )}
+
+          <section className={tafel} data-testid='cockpit-planung'>
+            <h2 className={tafelKopf}>Planung und Angebot</h2>
+            <div className='space-y-2 p-4'>
+              <p className={zeileFeld}><span>Material</span><span className='font-semibold text-slate-900'>{c.schritte[5]?.fertig ? 'berechnet' : 'noch nicht berechnet'}</span></p>
+              {geruestFlaeche > 0 && <p className={zeileFeld}><span>Gerüstfläche</span><span className='font-semibold text-slate-900'>{zahl(geruestFlaeche)} m²</span></p>}
+              {c.schritte[5]?.fertig && angebotsStatusText && <p className={zeileFeld}><span>Angebot</span><span className='font-semibold text-slate-900' data-testid='cockpit-angebotsstatus'>{angebotsStatusText}</span></p>}
+              <p className='text-[11px] text-slate-500'>Materialberechnung, Preise, PDF, Versand und Rechnung laufen weiter in Schritt 6.</p>
+              <Link href={schrittLink(6)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-planung-oeffnen'>Planung und Angebot öffnen</Link>
+            </div>
+          </section>
 
           <form className={tafel} onSubmit={(e) => { e.preventDefault(); void termineSpeichern() }} data-testid='cockpit-standzeit'>
             <h2 className={tafelKopf}>Standzeit und Miete</h2>
