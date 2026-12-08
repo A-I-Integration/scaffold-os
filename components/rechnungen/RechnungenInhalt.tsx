@@ -1,6 +1,8 @@
 'use client';
 
 import { speichereDokument } from '@/lib/dokument-layout-pdf';
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { berechneForderung, statusJe, FORDERUNGSSTATUS_LABEL, type ForderungsStatus } from '@/lib/forderung';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
@@ -402,7 +404,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
   async function mahnPost(id: string, body: object, ok: (j: any) => string) {
     setMahnBusy(id); setMahnMeldung(null);
     try {
-      const res = await fetch('/api/mahnung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ invoice_id: id, ...body }) });
+      const res = await fetch('/api/mahnung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ invoice_id: id, ...body, ...absenderFeld('rechnung') }) });
       const j = await res.json().catch(() => ({}));
       if (!j.success) throw new Error(j.error || 'Fehlgeschlagen');
       setMahnMeldung({ text: ok(j), fehler: false });
@@ -966,6 +968,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
             </button>
           ))}
         </div>
+        <AbsenderWahl zweck="rechnung" className="max-w-sm" titel="Mahnungen und Zahlungserinnerungen senden von" />
         {mahnMeldung && <p className={`text-sm ${mahnMeldung.fehler ? 'text-red-700' : 'text-emerald-700'}`} role="status">{mahnMeldung.text}</p>}
 
         {filter === 'entwuerfe' && entwuerfe ? (

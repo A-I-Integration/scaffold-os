@@ -26,7 +26,7 @@ export async function POST(req: Request) {
       }, { status: 503 });
     }
 
-    const { to, projectName, projectId, pdfBase64, customerName, type, invoiceNumber, grossAmount, dueDate, projektnummer, format, xmlBase64, vorabFehler } = await req.json();
+    const { to, projectName, projectId, pdfBase64, customerName, type, invoiceNumber, grossAmount, dueDate, projektnummer, format, xmlBase64, vorabFehler, absender_id } = await req.json();
     if (!to || !projectName) {
       return NextResponse.json({ error: 'Empfänger und Projektname erforderlich' }, { status: 400 });
     }
@@ -63,7 +63,7 @@ export async function POST(req: Request) {
     }
 
     // Absender laut Versand-Zuordnung (E-Mail → Versand): Rechnungen/Mahnungen bzw. Angebote
-    const resend = await mailClient(apiKey, mailType === 'angebot' ? 'angebot' : 'rechnung');
+    const resend = await mailClient(apiKey, mailType === 'angebot' ? 'angebot' : 'rechnung', absender_id);
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://scaffold-os.vercel.app';
 
     // NEU (Phase 33): Fern-Annahme-Link statt der geschützten internen Seite –

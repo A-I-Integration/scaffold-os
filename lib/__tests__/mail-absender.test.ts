@@ -97,3 +97,79 @@ describe('Mail-Client mit Zuordnung', () => {
     expect(await zugeordnetesKonto('rechnung')).toBeNull()
   })
 })
+
+// ---------- Auswahl beim einzelnen Versand ----------
+import { leseWunsch, vorauswahl, AUTOMATISCH } from '@/lib/mail-absender'
+import { setzeAbsender, absenderFuer, absenderFeld, abonniereAbsender } from '@/lib/mail-absender-wahl'
+
+describe('Auswahl „Senden von“ beim einzelnen Versand', () => {
+  it('liest den Wunsch: nichts = Zuordnung, auto = Automatisch, sonst eine Konto-ID', () => {
+    expect([undefined, null, ''].map(leseWunsch)).toEqual([{ art: 'zuordnung' }, { art: 'zuordnung' }, { art: 'zuordnung' }])
+    expect(leseWunsch(AUTOMATISCH)).toEqual({ art: 'automatisch' })
+    expect(leseWunsch(B)).toEqual({ art: 'konto', id: B })
+    expect([5, 'irgendwas', {}].map((v) => leseWunsch(v).art)).toEqual(['ungueltig', 'ungueltig', 'ungueltig'])
+  })
+  it('Vorauswahl ist das zugeordnete Postfach, sonst Automatisch', () => {
+    expect(vorauswahl({ rechnung: B }, 'rechnung', [A, B])).toBe(B)
+    expect(vorauswahl({ rechnung: B }, 'angebot', [A, B])).toBe(AUTOMATISCH)
+    expect(vorauswahl({ rechnung: B }, 'rechnung', [A])).toBe(AUTOMATISCH) // Postfach inzwischen getrennt
+  })
+  it('die Auswahl der Seite wird je Zweck gemerkt und an die Anfrage gehängt', () => {
+    let rufe = 0
+    const ab = abonniereAbsender(() => { rufe++ })
+    expect(absenderFeld('angebot')).toEqual({})
+    setzeAbsender('angebot', A)
+    expect(absenderFuer('angebot')).toBe(A)
+    expect(absenderFeld('angebot')).toEqual({ absender_id: A })
+    expect(absenderFeld('rechnung')).toEqual({})
+    setzeAbsender('angebot', null)
+    expect(absenderFeld('angebot')).toEqual({})
+    expect(rufe).toBe(2)
+    ab(); setzeAbsender('angebot', A); expect(rufe).toBe(2); setzeAbsender('angebot', null)
+  })
+})
+
+describe('Mail-Client mit Auswahl im Senden-Dialog', () => {
+  const env = { ...process.env }
+  beforeEach(() => {
+    gesendet.length = 0; smtpFehler = ''
+    process.env.MS_CLIENT_ID = 'cid'; process.env.MS_CLIENT_SECRET = 'geheim'; process.env.EMAIL_ENCRYPTION_KEY = 'a'.repeat(64)
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://x.supabase.co'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'svc'
+  })
+  afterEach(() => { process.env = { ...env }; vi.unstubAllGlobals() })
+  const konto = () => ({ id: B, email_address: 'rechnung@muster-geruest.de', provider: 'imap', employee_id: null, smtp_host: 'smtp.muster.de', smtp_port: 587, smtp_secure: false, encrypted_password: verschluesseln('pw') })
+  const netz = (aufrufe: string[]) => vi.fn(async (url: string) => {
+    aufrufe.push(String(url))
+    if (String(url).includes('/rest/v1/company_settings')) return new Response(JSON.stringify([{ mail_absender: { angebot: B } }]), { status: 200 })
+    if (String(url).includes(`id=eq.${B}`)) return new Response(JSON.stringify([konto()]), { status: 200 })
+    return new Response(JSON.stringify([]), { status: 200 })
+  })
+
+  it('ein im Dialog gewähltes Postfach sendet, auch wenn für den Zweck nichts zugeordnet ist', async () => {
+    vi.stubGlobal('fetch', netz([]))
+    const { mailClient } = await import('@/lib/mail-versand')
+    const r = await (await mailClient('re_key', 'sonstiges', B)).emails.send({ to: ['a@x.de'], subject: 's', html: 'h' })
+    expect(r.error).toBeNull()
+    expect(gesendet[0].m).toMatchObject({ from: 'rechnung@muster-geruest.de' })
+  })
+  it('„Automatisch“ im Dialog übergeht die Zuordnung', async () => {
+    const aufrufe: string[] = []
+    vi.stubGlobal('fetch', netz(aufrufe))
+    const { mailClient } = await import('@/lib/mail-versand')
+    const r = await (await mailClient(undefined, 'angebot', AUTOMATISCH)).emails.send({ to: ['a@x.de'], subject: 's', html: 'h' })
+    expect(gesendet).toHaveLength(0)
+    expect(r.error?.message).toMatch(/Kein E-Mail-Versand/)
+    expect(aufrufe.some((u) => u.includes('company_settings'))).toBe(false)
+  })
+  it('gibt es das gewählte Postfach nicht mehr, kommt eine Meldung – kein anderer Absender', async () => {
+    const aufrufe: string[] = []
+    vi.stubGlobal('fetch', netz(aufrufe))
+    const { mailClient } = await import('@/lib/mail-versand')
+    const r = await (await mailClient('re_key', 'angebot', A)).emails.send({ to: ['a@x.de'], subject: 's', html: 'h' })
+    expect(r.error?.message).toMatch(/nicht mehr verbunden/)
+    expect(gesendet).toHaveLength(0)
+    expect(aufrufe.some((u) => u.includes('resend.com'))).toBe(false)
+    const u = await (await mailClient('re_key', 'angebot', 'kaputt')).emails.send({ to: ['a@x.de'], subject: 's', html: 'h' })
+    expect(u.error?.message).toMatch(/nicht mehr verbunden/)
+  })
+})

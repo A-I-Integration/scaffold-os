@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import type { BuildingParams } from '@/lib/calculations/cad-engine'
 import { baueMakerKalkulation, baueMakerProjektDaten } from '@/lib/geruest/maker-angebot'
 import { baueDirektAngebot } from '@/lib/ki-angebot-direkt'
@@ -123,7 +125,7 @@ export default function MakerAngebot(props: {
     try {
       const a = await legeAn()
       const pdf = await dataUriMitAgb(baueAngebotPdf(a.daten, await holeKundennummer(a.kundeId)), 'angebot')
-      const res = await fetch('/api/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: email.trim(), projectName: kundenName, projectId: a.projectId, customerName: kundenName, pdfBase64: pdf }) })
+      const res = await fetch('/api/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: email.trim(), projectName: kundenName, projectId: a.projectId, customerName: kundenName, pdfBase64: pdf, ...absenderFeld('angebot') }) })
       const j = await res.json().catch(() => ({}))
       if (!res.ok || !j.success) throw new Error(`${j.error || 'E-Mail konnte nicht versendet werden.'} Die Baustelle ist angelegt, das Angebot wurde nicht versendet.`)
       await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.projectId, data: { angebotsStatus: 'versendet' } }) }).catch(() => undefined)
@@ -193,6 +195,7 @@ export default function MakerAngebot(props: {
       {fehler && <p role='alert' className='mt-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{fehler}</p>}
       {erfolg && <p role='status' className='mt-2 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900'>{erfolg.text} <a className='underline' href={erfolg.link}>Zur Kundenseite</a></p>}
 
+      <AbsenderWahl zweck='angebot' className='mt-3 max-w-sm' />
       <div className='mt-3 flex flex-wrap items-center gap-2'>
         <button type='button' onClick={() => void pdfErstellen()} disabled={!bereit || aktion !== null} className='px-4 py-2 rounded-lg border text-sm disabled:opacity-40'>{aktion === 'pdf' ? 'Wird erstellt …' : 'Angebot erstellen (PDF)'}</button>
         <button type='button' onClick={() => setFrage(true)} disabled={!bereit || !emailOk(email) || aktion !== null} className='px-4 py-2 rounded-lg bg-slate-800 text-white text-sm disabled:opacity-40'>Per E-Mail senden …</button>

@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { erzeugeMaterialAngebotPdf, standardGueltigBis } from '@/lib/materialangebot-pdf'
 import type { VerkaufPosition } from '@/lib/materialverkauf'
 
@@ -47,7 +49,7 @@ export default function MaterialAngebotPanel({ verkauf, kunde }: { verkauf: Ange
       const pdfBase64 = baue().output('datauristring').split(',')[1]
       const res = await fetch(`/api/kunden/${kunde.id}/mail`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: empfaenger.trim(), subject: betreff.trim(), text, pdfBase64, pdfName: `Angebot_${verkauf.nummer}.pdf`, materialAngebot: true }),
+        body: JSON.stringify({ to: empfaenger.trim(), subject: betreff.trim(), text, pdfBase64, pdfName: `Angebot_${verkauf.nummer}.pdf`, materialAngebot: true, zweck: 'angebot', ...absenderFeld('angebot') }),
       })
       const j = await res.json().catch(() => ({}))
       if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
@@ -85,6 +87,7 @@ export default function MaterialAngebotPanel({ verkauf, kunde }: { verkauf: Ange
         <input value={empfaenger} onChange={(e) => setEmpfaenger(e.target.value)} placeholder="E-Mail des Kunden" aria-label="Empfänger" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
         <input value={betreff} onChange={(e) => setBetreff(e.target.value)} aria-label="Betreff" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} aria-label="Nachricht" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
+        <AbsenderWahl zweck="angebot" className="max-w-sm" />
         {meldung && <p role="status" className={`text-sm ${meldung.ok ? 'text-green-800' : 'text-red-700'}`}>{meldung.text}</p>}
         <button type="button" onClick={senden} disabled={sendet || positionen.length === 0 || !gueltigBis || !betreff.trim() || !text.trim()} className="px-3 py-1.5 text-sm text-white bg-slate-800 disabled:opacity-50" data-testid="mv-angebot-mail">{sendet ? 'Sendet …' : 'Angebot per E-Mail senden'}</button>
       </div>

@@ -51,6 +51,8 @@ export async function sendeMahnschritt(
   rechnung: Invoice | string,
   aktion: MahnAktion,
   einstellungen?: { pauschale: number; zinssatz: number },
+  /** Auswahl im Senden-Dialog (Postfach-ID oder 'auto'); ohne Angabe gilt die Zuordnung aus „E-Mail → Versand“ */
+  absenderWahl?: unknown,
 ): Promise<VersandErgebnis> {
   try {
     let inv: Invoice
@@ -132,7 +134,7 @@ export async function sendeMahnschritt(
 
     let sendefehler: string | null = null
     try {
-      const { error } = await (await mailClient(process.env.RESEND_API_KEY, 'rechnung')).emails.send({
+      const { error } = await (await mailClient(process.env.RESEND_API_KEY, 'rechnung', absenderWahl)).emails.send({
         from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
         to: [email], subject, html,
         attachments: [{ filename: `${aktion === 'erinnerung' ? 'Zahlungserinnerung' : `${aktion}_Mahnung`}_${inv.invoice_number.replace(/\s+/g, '_')}.pdf`, content: pdf }],

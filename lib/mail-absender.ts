@@ -56,3 +56,19 @@ export function waehleKonto<T extends AbsenderKonto>(zuordnung: Zuordnung, zweck
   const id = zuordnung[zweck]
   return (id && konten.find((k) => k.id === id && sendefaehig(k))) || null
 }
+
+// ---------- Auswahl beim einzelnen Versand ----------
+/** Wert der Auswahl „Automatisch“ im Senden-Dialog */
+export const AUTOMATISCH = 'auto'
+export type AbsenderWunsch = { art: 'zuordnung' } | { art: 'automatisch' } | { art: 'konto'; id: string }
+/** Was beim Senden gewählt wurde: nichts mitgegeben = Zuordnung aus „E-Mail → Versand“; 'auto' = Automatisch; sonst eine Konto-ID. */
+export function leseWunsch(v: unknown): AbsenderWunsch | { art: 'ungueltig' } {
+  if (v === undefined || v === null || v === '') return { art: 'zuordnung' }
+  if (v === AUTOMATISCH) return { art: 'automatisch' }
+  return typeof v === 'string' && UUID.test(v) ? { art: 'konto', id: v } : { art: 'ungueltig' }
+}
+/** Vorauswahl im Senden-Dialog: das zugeordnete Postfach, sonst „Automatisch“. */
+export function vorauswahl(zuordnung: Zuordnung, zweck: Zweck, waehlbareIds: string[]): string {
+  const id = zuordnung[zweck]
+  return id && waehlbareIds.includes(id) ? id : AUTOMATISCH
+}

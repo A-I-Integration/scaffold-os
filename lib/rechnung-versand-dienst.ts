@@ -1,3 +1,4 @@
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { holeVersandAnhang, fmtDate, type Invoice, type VersandFormat } from '@/lib/invoice-pdf';
 
 // ============================================================
@@ -66,6 +67,8 @@ export async function versendeRechnung(inv: Invoice, an: string, optionen: Versa
       xmlBase64,
       format,
       projektnummer: projektnummer || undefined,
+      // Auswahl „Senden von“ im Dialog; ohne Auswahl gilt die Zuordnung aus „E-Mail → Versand“
+      ...absenderFeld('rechnung'),
     }),
   });
   const json = await res.json().catch(() => ({}));

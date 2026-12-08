@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { Mail, RefreshCw, Send, AlertTriangle } from 'lucide-react'
 
 // ============================================================
@@ -50,7 +52,7 @@ export default function KundeEmails({ customerId, kundenEmail }: { customerId: s
     try {
       const res = await fetch(`/api/kunden/${customerId}/mail`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: kundenEmail, subject: (/^re:/i.test(email.betreff || '') ? email.betreff : `Re: ${email.betreff || ''}`).slice(0, 200), text: antwortText }),
+        body: JSON.stringify({ to: kundenEmail, subject: (/^re:/i.test(email.betreff || '') ? email.betreff : `Re: ${email.betreff || ''}`).slice(0, 200), text: antwortText, ...absenderFeld('sonstiges') }),
       })
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
@@ -113,6 +115,7 @@ export default function KundeEmails({ customerId, kundenEmail }: { customerId: s
               <div className="border-t border-black/5 p-3 space-y-3">
                 <p className="text-sm text-[#424245] whitespace-pre-wrap">{e.text}</p>
                 <div className="pt-2 border-t border-black/5">
+                  <AbsenderWahl zweck="sonstiges" className="mb-2" />
                   <textarea
                     value={antwortText}
                     onChange={(ev) => setAntwortText(ev.target.value)}

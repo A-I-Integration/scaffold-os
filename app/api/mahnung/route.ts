@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
 
     const aktion = b.aktion === 'erinnerung' ? 'erinnerung' : b.aktion === 1 || b.aktion === 2 ? (b.aktion as 1 | 2) : null
     if (!aktion) return bad('aktion muss "erinnerung", 1 oder 2 sein.')
-    const e = await sendeMahnschritt(id, aktion)
+    const e = await sendeMahnschritt(id, aktion, undefined, b.absender_id)
     if (!e.ok) return bad(e.error, e.ohneEmail ? 422 : 400)
     return NextResponse.json({ success: true, an: e.an, nummer: e.nummer })
   } catch (err) { return serverErrorResponse(err, 'mahnung POST') }

@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { Send } from 'lucide-react'
 import SprachNotiz from '@/components/aufmaß/SprachNotiz'
 import { FELD_LABEL, baueAufmassDaten, fuehreEntwurfZusammen, beschreibeAenderungen, type AnfrageEntwurf, type KundenTreffer } from '@/lib/ki-anfrage'
@@ -242,7 +244,7 @@ export default function KiAngebotChat({ kunde, onFertig }: {
     try {
       const a = await legeAn(true, email.trim(), true)
       const pdf = await dataUriMitAgb(baueDirektPdf(a, await holeKundennummer(a.kundeId)), 'angebot')
-      const res = await fetch('/api/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: email.trim(), projectName: a.name, projectId: a.projectId, customerName: a.name, pdfBase64: pdf }) })
+      const res = await fetch('/api/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: email.trim(), projectName: a.name, projectId: a.projectId, customerName: a.name, pdfBase64: pdf, ...absenderFeld('angebot') }) })
       const j = await res.json().catch(() => ({}))
       if (!res.ok || !j.success) throw new Error(`${j.error || 'E-Mail konnte nicht versendet werden.'} Die Baustelle ist angelegt, das Angebot wurde nicht versendet.`)
       await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.projectId, data: { angebotsStatus: 'versendet' } }) }).catch(() => undefined)
@@ -357,6 +359,7 @@ export default function KiAngebotChat({ kunde, onFertig }: {
               <label className="block text-xs text-[#86868b] mb-1">E-Mail des Kunden{gewaehlteKundenId ? (email ? ' (aus dem Kundenordner, änderbar)' : ' (im Kundenordner keine hinterlegt, bitte eintragen)') : ' (neuer Kunde: bitte eintragen, wird beim Anlegen gespeichert)'}</label>
               <input className={`${inputCls} ${email && !emailOk ? 'border-red-400' : ''}`} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="kunde@beispiel.de" data-testid="ki-email" />
             </div>
+            <AbsenderWahl zweck="angebot" />
             {!vorabAktuell && <p className="text-xs text-amber-800">{vorab ? 'Die Angaben wurden nach der Berechnung geändert. ' : ''}„Angebot erstellen“ und „Per Mail versenden“ gibt es erst nach (neuer) Vorab-Kalkulation (oben berechnen).</p>}
             {direkt?.hinweise.map((h, i) => <p key={i} className="text-xs text-[#86868b]">{h}</p>)}
             {direkt?.brauchtKm && (
