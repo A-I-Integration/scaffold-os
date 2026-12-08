@@ -132,7 +132,7 @@ export async function sendeMahnschritt(
 
     let sendefehler: string | null = null
     try {
-      const { error } = await (await mailClient(process.env.RESEND_API_KEY)).emails.send({
+      const { error } = await (await mailClient(process.env.RESEND_API_KEY, 'rechnung')).emails.send({
         from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
         to: [email], subject, html,
         attachments: [{ filename: `${aktion === 'erinnerung' ? 'Zahlungserinnerung' : `${aktion}_Mahnung`}_${inv.invoice_number.replace(/\s+/g, '_')}.pdf`, content: pdf }],

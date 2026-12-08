@@ -58,7 +58,7 @@ export async function POST(req: Request) {
       attachments = [{ filename: row.attachment_name || 'Anhang.pdf', content: buf.toString('base64') }];
     }
 
-    const resend = await mailClient(apiKey);
+    const resend = await mailClient(apiKey, row.type === 'rechnung' || row.type === 'mahnung' ? 'rechnung' : row.type === 'angebot' ? 'angebot' : 'sonstiges');
     const { data, error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
       to: [empfaenger],
