@@ -23,6 +23,7 @@ import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { standzeitWochen, setzeTermine, mietVorschau } from '@/lib/aufmass-standzeit'
 import type { MieteFelder } from '@/lib/mietregel'
 import { kalkulationAus } from '@/lib/aufmass-kalkulation'
+import { baueScaffoldInput } from '@/lib/aufmass-scaffold-input'
 import { blattAus } from '@/lib/aufmass-blatt'
 import { uebergabeStand, uebernimmUebergabe, type UebergabeWahl } from '@/lib/aufmass-uebergabe'
 import Uebergabeprotokoll from '@/components/Uebergabeprotokoll'
@@ -342,6 +343,31 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       await pinSichern({ ...p, notiz: pinNotiz, fotoPfad: m.storage_path, fotoName: m.file_name })
     } catch (e: unknown) { setMeldung(e instanceof Error ? e.message : 'Das Foto konnte nicht hochgeladen werden.') }
     finally { setPinFotoLaeuft(false) }
+  }
+  // ── Neu berechnen: dieselbe Materialberechnung wie in Schritt 6, Ergebnis wird am Aufmaß gespeichert ──
+  const [rechnet, setRechnet] = useState(false)
+  const [rechenMeldung, setRechenMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  const [rechenFrage, setRechenFrage] = useState(false)
+  async function neuBerechnen(bestaetigt = false) {
+    const d = mitAbgeleitetenSchritten(projekt?.data)
+    const status = typeof projekt?.data?.angebotsStatus === 'string' ? projekt.data.angebotsStatus : ''
+    // Ein schon versendetes oder angenommenes Angebot ändert seinen Wert nie ohne ausdrückliche Bestätigung
+    if (!bestaetigt && d.kiResult && ['versendet', 'gelesen', 'angenommen'].includes(status)) { setRechenFrage(true); setRechenMeldung(null); return }
+    setRechenFrage(false); setRechnet(true); setRechenMeldung(null)
+    try {
+      const eingabe = baueScaffoldInput(d.step1 ?? {}, d.step2 ?? {}, d.step3 ?? {}, d.step4 ?? {})
+      if (!eingabe.lengthM || !eingabe.heightM) throw new Error('Länge und Höhe fehlen. Bitte zuerst eine Fassade mit Maßen speichern.')
+      const res = await fetch('/api/ki-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(eingabe) })
+      const j = await res.json().catch(() => null)
+      if (!res.ok || !j?.data) throw new Error(j?.error || 'Berechnung fehlgeschlagen.')
+      const sp = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, aenderungsgrund: 'Neu berechnet im Aufmaß-Cockpit', data: { kiResult: j.data } }) })
+      const sj = await sp.json().catch(() => null)
+      if (!sp.ok || sj?.success === false) throw new Error(sj?.error || 'Die Berechnung konnte nicht gespeichert werden.')
+      setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), kiResult: j.data } } : p))
+      setGesichert(true)
+      setRechenMeldung({ ok: true, text: `Neu berechnet und gespeichert.${typeof j.preisHinweis === 'string' && j.preisHinweis ? ` ${j.preisHinweis}` : ''}` })
+    } catch (e: unknown) { setRechenMeldung({ ok: false, text: e instanceof Error ? e.message : 'Berechnung fehlgeschlagen.' }) }
+    finally { setRechnet(false) }
   }
   function bereichOeffnen(nr: 3 | 4 | 5) {
     const d = mitAbgeleitetenSchritten(projekt?.data)
@@ -692,9 +718,22 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
           <section className={tafel} data-testid='cockpit-kalkulation'>
             <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
               <h2 className='text-[15px] font-semibold text-slate-900'>Kalkulation</h2>
-              <Link href={schrittLink(6)} className='text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-kalk-oeffnen'>{kalk.vorhanden ? 'Preise und Angebot anpassen' : 'Jetzt berechnen'}</Link>
+              <div className='flex flex-wrap items-center gap-3'>
+                <Link href={schrittLink(6)} className='text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-kalk-oeffnen'>Preise und Angebot anpassen</Link>
+                {c.art !== 'bruecke' && <button type='button' disabled={rechnet || laeuft} onClick={() => void neuBerechnen()} className='h-9 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-neu-berechnen'>{rechnet ? 'Rechnet …' : kalk.vorhanden ? 'Neu berechnen' : 'Jetzt berechnen'}</button>}
+              </div>
             </div>
             <div className='p-4'>
+              {rechenFrage && (
+                <div className='mb-3 space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-rechen-frage'>
+                  <p className='font-semibold'>Das Angebot ist schon {angebotsStatusText || 'versendet'}. Neu berechnen ändert Material und Angebotswert.</p>
+                  <div className='flex gap-2'>
+                    <button type='button' onClick={() => void neuBerechnen(true)} className='h-9 rounded-lg bg-amber-700 px-3 text-sm font-semibold text-white' data-testid='cockpit-rechen-trotzdem'>Trotzdem neu berechnen</button>
+                    <button type='button' onClick={() => setRechenFrage(false)} className={`${knopf} h-9`}>Abbrechen</button>
+                  </div>
+                </div>
+              )}
+              {rechenMeldung && <p role={rechenMeldung.ok ? 'status' : 'alert'} className={`mb-3 rounded-lg border p-3 text-sm ${rechenMeldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid='cockpit-rechen-meldung'>{rechenMeldung.text}</p>}
               {kalk.vorhanden ? (
                 <>
                   <div className='overflow-x-auto'>
@@ -723,9 +762,9 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                       </tfoot>
                     </table>
                   </div>
-                  <p className='mt-2 text-[11px] text-slate-500'>Stand der letzten Berechnung. Nach geänderten Maßen in Schritt 6 neu berechnen.</p>
+                  <p className='mt-2 text-[11px] text-slate-500'>Stand der letzten Berechnung. Nach geänderten Maßen oben „Neu berechnen“ klicken.</p>
                 </>
-              ) : <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-kalk-offen'>Noch keine Preise. Sie entstehen mit der Berechnung in Schritt 6.</p>}
+              ) : <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-kalk-offen'>Noch keine Preise. Sie entstehen mit der Berechnung.</p>}
             </div>
           </section>
         )}
