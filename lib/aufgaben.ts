@@ -52,15 +52,33 @@ export function sortiereAufgaben<T extends { erledigt: boolean; faellig: string 
   })
 }
 
-/** Welche Erinnerung ist für diese Aufgabe fällig? 'heute' am Fälligkeitstag, 'ueberfaellig' einmalig danach; jede Stufe nur einmal. */
-export function faelligeErinnerung(a: { erledigt: boolean; faellig: string | null; zugewiesen_an: string | null; erinnerungen?: Record<string, string> | null }, heute: string): 'heute' | 'ueberfaellig' | null {
-  if (a.erledigt || !a.faellig || !a.zugewiesen_an) return null
+export type ErinnerungStufe = 'heute' | 'ueberfaellig' | 'offen3'
+/** Tage, nach denen an eine noch offene Aufgabe erinnert wird */
+export const ERINNERUNG_NACH_TAGEN = 3
+const tagePlus = (iso: string, n: number) => { const d = new Date(iso.slice(0, 10) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+/**
+ * Welche Erinnerung ist für diese Aufgabe fällig? Jede Stufe nur einmal:
+ *   'heute' am Fälligkeitstag · 'ueberfaellig' einmalig danach ·
+ *   'offen3' wenn die Aufgabe drei Tage nach dem Anlegen noch offen ist (auch ohne Fälligkeitsdatum).
+ * Fällt 'offen3' mit einer Fälligkeits-Erinnerung zusammen, geht nur die Fälligkeits-Erinnerung raus; 'offen3' folgt dann nicht mehr doppelt am selben Tag.
+ */
+export function faelligeErinnerung(a: { erledigt: boolean; faellig: string | null; zugewiesen_an: string | null; created_at?: string | null; erinnerungen?: Record<string, string> | null }, heute: string): ErinnerungStufe | null {
+  if (a.erledigt || !a.zugewiesen_an) return null
   const e = a.erinnerungen || {}
-  if (a.faellig === heute) return e.heute ? null : 'heute'
-  if (a.faellig < heute) return e.ueberfaellig ? null : 'ueberfaellig'
+  if (a.faellig === heute && !e.heute) return 'heute'
+  if (a.faellig && a.faellig < heute && !e.ueberfaellig) return 'ueberfaellig'
+  const heuteSchonErinnert = e.heute === heute || e.ueberfaellig === heute
+  if (!e.offen3 && !heuteSchonErinnert && a.created_at && tagePlus(a.created_at, ERINNERUNG_NACH_TAGEN) <= heute) return 'offen3'
   return null
 }
-export const markiereErinnerung = (e: Record<string, string> | null | undefined, stufe: 'heute' | 'ueberfaellig', heute: string) => ({ ...(e || {}), [stufe]: heute })
+export const markiereErinnerung = (e: Record<string, string> | null | undefined, stufe: ErinnerungStufe, heute: string) => ({ ...(e || {}), [stufe]: heute })
+/** Text je Stufe für die Erinnerungs-Mail */
+export function erinnerungText(stufe: ErinnerungStufe, a: { faellig: string | null; created_at?: string | null }): string {
+  const de = (iso: string) => iso.slice(0, 10).split('-').reverse().join('.')
+  if (stufe === 'heute') return 'heute fällig'
+  if (stufe === 'ueberfaellig') return `überfällig seit ${de(a.faellig as string)}`
+  return `noch offen${a.created_at ? `, angelegt am ${de(a.created_at)}` : ''}`
+}
 
 // ---------- Schnell zuweisen mit @Name im Titel ----------
 export interface ErwaehnungErgebnis { /** Titel ohne die Erwähnung */ titel: string; personId: string | null; name: string | null }
@@ -124,4 +142,29 @@ ${zeilen ? `<table style="border-collapse:collapse;font-size:14px;margin:0 0 16p
 <p style="font-size:12px;color:#64748b;margin:0">Falls der Knopf nicht funktioniert: ${escHtml(link)}</p>
 </div>`,
   }
+}
+
+// ---------- Noch abzurechnen: Punkte aus der Monatsabrechnung als Aufgaben ----------
+export interface AbrechnungsPunkt { projectId: string; name: string; kunde: string; fehlt: string[] }
+export interface AbrechnungsAufgabe extends AbrechnungsPunkt {
+  /** Titel der Aufgabe, wenn sie zugewiesen wird */
+  titel: string
+  bezugLabel: string
+  /** schon vorhandene offene Aufgabe zu dieser Baustelle (dann ist der Punkt verteilt) */
+  aufgabe: { id: string; titel: string; zugewiesenName: string | null } | null
+}
+/**
+ * Baustellen mit gestelltem Gerüst ohne Rechnung als Aufgabenliste. Ein Punkt verschwindet von selbst, sobald die Rechnung
+ * geschrieben ist (er kommt dann nicht mehr aus der Monatsabrechnung). Gibt es zur Baustelle schon eine offene Aufgabe,
+ * steht dabei, wer sie hat – so wird nichts doppelt verteilt. Unverteilte Punkte stehen oben.
+ */
+export function abrechnungsAufgaben(punkte: AbrechnungsPunkt[], offene: { id: string; titel: string; bezug_id: string | null; erledigt: boolean; zugewiesen_name?: string | null }[]): AbrechnungsAufgabe[] {
+  const jeProjekt = new Map<string, { id: string; titel: string; zugewiesenName: string | null }>()
+  for (const a of offene) if (!a.erledigt && a.bezug_id && !jeProjekt.has(a.bezug_id)) jeProjekt.set(a.bezug_id, { id: a.id, titel: a.titel, zugewiesenName: a.zugewiesen_name ?? null })
+  return punkte.map((p) => ({
+    ...p,
+    titel: p.fehlt.length ? `Rechnung vorbereiten, es fehlt: ${p.fehlt.join(', ')}`.slice(0, 200) : 'Rechnung schreiben',
+    bezugLabel: [p.name, p.kunde].filter(Boolean).join(' · ').slice(0, 120),
+    aufgabe: jeProjekt.get(p.projectId) ?? null,
+  })).sort((a, b) => Number(!!a.aufgabe) - Number(!!b.aufgabe))
 }

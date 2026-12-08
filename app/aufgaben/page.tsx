@@ -3,7 +3,7 @@
 import { useRef, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { leseErwaehnung, BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
+import { abrechnungsAufgaben, type AbrechnungsAufgabe, leseErwaehnung, BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
 
 // ============================================================
 // SCAFFOLD OS – Aufgabenlisten: Aufgaben an Personen zuweisen, mit Fälligkeit und Bezug, abhaken.
@@ -42,6 +42,23 @@ function AufgabenInhalt() {
   const [suche, setSuche] = useState('')
   const [sendet, setSendet] = useState(false)
   const [hinweis, setHinweis] = useState('')
+  // Noch abzurechnen: Punkte aus der Monatsabrechnung (nur Admin/Disposition) – als Aufgaben zum Verteilen
+  const [abrechnung, setAbrechnung] = useState<{ punkte: AbrechnungsAufgabe[]; miete: number } | null>(null)
+  const formular = useRef<HTMLElement | null>(null)
+  const ladeAbrechnung = useCallback(() => {
+    Promise.all([
+      fetch('/api/monatsabrechnung', { cache: 'no-store' }).then((r) => r.json()),
+      fetch('/api/aufgaben?scope=alle&offen=1', { cache: 'no-store' }).then((r) => r.json()),
+    ]).then(([m, a]) => {
+      if (!m?.success) { setAbrechnung(null); return }   // kein Recht (Bauleitung, Mitarbeiter, Lager) oder Fehler: Abschnitt bleibt weg
+      setAbrechnung({ punkte: abrechnungsAufgaben(m.ohneRechnung || [], a?.success ? a.aufgaben || [] : []), miete: Array.isArray(m.miete) ? m.miete.length : 0 })
+    }).catch(() => setAbrechnung(null))
+  }, [])
+  useEffect(() => { ladeAbrechnung() }, [ladeAbrechnung])
+  function verteile(p: AbrechnungsAufgabe) {
+    setTitel(p.titel); setArt('projekt'); setBezugId(p.projectId); setBezugLabel(p.bezugLabel); setSuche(''); setHinweis('')
+    formular.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   // Aufgabe aus dem Link der Benachrichtigungs-Mail: hervorheben und hinrollen
   const markiert = sp.get('aufgabe') || ''
   const gerollt = useRef(false)
@@ -73,7 +90,7 @@ function AufgabenInhalt() {
       const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel: erw.personId ? erw.titel : titel, beschreibung, zugewiesen_an: zu || erw.personId || undefined, faellig: faellig || undefined, bezug_art: art, bezug_id: art !== 'allgemein' ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
       if (!j.success) { setFehler(j.error || 'Speichern fehlgeschlagen.'); return }
       setHinweis(j.mail ? (j.mail.gesendet ? `Aufgabe angelegt. ${j.mail.an} wurde per Mail benachrichtigt.` : `Aufgabe angelegt, aber die Benachrichtigung per Mail ging nicht raus: ${j.mail.grund || 'unbekannter Grund'}`) : '')
-      setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); setBezugId(''); setSuche(''); await laden()
+      setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); setBezugId(''); setSuche(''); await laden(); ladeAbrechnung()
     } finally { setSendet(false) }
   }
   async function haken(a: Aufgabe) {
@@ -94,7 +111,33 @@ function AufgabenInhalt() {
       {warnung && <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">{warnung}</div>}
       {fehler && <div role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{fehler}</div>}
 
-      <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4" aria-label="Neue Aufgabe">
+      {abrechnung && (abrechnung.punkte.length > 0 || abrechnung.miete > 0) && (
+        <section className="mb-6 rounded-xl border border-amber-300 bg-amber-50/60 p-4" aria-label="Noch abzurechnen" data-testid="aufgaben-abrechnung">
+          <h2 className="font-semibold">Noch abzurechnen ({abrechnung.punkte.length + (abrechnung.miete > 0 ? 1 : 0)})</h2>
+          <p className="mb-3 text-xs text-slate-600">Diese Punkte entstehen von selbst und verschwinden, sobald die Rechnung geschrieben ist. Verteile sie an die Person, die sich darum kümmert.</p>
+          <ul className="space-y-2">
+            {abrechnung.miete > 0 && (
+              <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+                <span><strong>{abrechnung.miete} {abrechnung.miete === 1 ? 'Mietrechnung' : 'Mietrechnungen'} für diesen Monat fällig</strong><span className="block text-slate-600">Mit einem Klick je Baustelle anlegen.</span></span>
+                <a className={knopf} href="/monatsabrechnung">Mietrechnungen anlegen</a>
+              </li>
+            )}
+            {abrechnung.punkte.map((p) => (
+              <li key={p.projectId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm" data-testid="aufgaben-abrechnung-punkt">
+                <span className="min-w-0">
+                  <strong>{p.bezugLabel || 'Baustelle'}</strong>
+                  <span className={`block ${p.fehlt.length ? 'text-amber-800' : 'text-emerald-800'}`}>{p.fehlt.length ? `Gerüst gestellt, noch keine Rechnung. Es fehlt: ${p.fehlt.join(', ')}` : 'Gerüst gestellt, noch keine Rechnung. Alle Angaben vorhanden.'}</span>
+                </span>
+                {p.aufgabe
+                  ? <span className="text-xs text-slate-600" data-testid="aufgaben-abrechnung-verteilt">Verteilt{p.aufgabe.zugewiesenName ? ` an ${p.aufgabe.zugewiesenName}` : ''}</span>
+                  : <button type="button" className={knopf} onClick={() => verteile(p)} data-testid="aufgaben-abrechnung-zuweisen">Zuweisen</button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section ref={formular} className="mb-6 scroll-mt-4 rounded-xl border border-slate-200 bg-white p-4" aria-label="Neue Aufgabe">
         <h2 className="mb-3 font-semibold">Neue Aufgabe</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="sm:col-span-2 text-sm">Titel<input className={feld} value={titel} onChange={(e) => setTitel(e.target.value)} maxLength={200} placeholder={verantwortlich ? 'z. B. Angebot schreiben @Name' : 'z. B. Angebot nachfassen'} data-testid="aufgabe-titel" />
