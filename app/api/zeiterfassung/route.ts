@@ -1,3 +1,5 @@
+import { leseMitPersonalnummer } from '@/lib/personalnummer'
+type MitarbeiterZeile = { id: string; first_name: string; last_name: string; weekly_hours: number | null; status: string | null; personalnummer?: string | null }
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { computeNetHours } from '@/lib/worktime';
@@ -99,7 +101,7 @@ export async function GET(req: NextRequest) {
 
     // Seitenweise lesen: Die Datenbank liefert je Anfrage höchstens 1000 Zeilen, sonst wären die Monatssummen bei vielen Mitarbeitern zu klein.
     const [employees, entries] = await Promise.all([
-      leseAlleZeilen<any>(empEndpoint, headers),
+      leseMitPersonalnummer<MitarbeiterZeile>(empEndpoint, (e) => leseAlleZeilen<MitarbeiterZeile>(e, headers)),
       leseAlleZeilen<any>(entEndpointFuer('id,name,land'), headers).catch(() => leseAlleZeilen<any>(entEndpointFuer('id,name'), headers)),
     ]);
 

@@ -5,17 +5,17 @@
 // Dateien ohne Datenzeilen gehören nicht ins Paket; sie werden als „keine Daten“ gemeldet.
 // ============================================================
 
+import { pnrVon } from '@/lib/personalnummer'
 import { spesenCsv, spesenJeTag, type SpesenEintrag, type SpesenTagZeile } from '@/lib/spesen-export'
 
-export interface MitarbeiterKurz { id: string; first_name: string | null; last_name: string | null }
+export interface MitarbeiterKurz { id: string; first_name: string | null; last_name: string | null; personalnummer?: string | null }
 export interface StundenEintrag { employee_id: string; work_date: string; hours: number | null; note?: string | null; spesen_euro?: number | string | null }
 
 const zq = (s: unknown) => `"${String(s ?? '').replace(/"/g, '""')}"`
 const zahl = (n: number | string | null | undefined) => (n === null || n === undefined || n === '' ? '' : String(Math.round(Number(n) * 100) / 100).replace('.', ','))
 const datumDe = (d: string) => { const [y, m, t] = d.split('-'); return `${t}.${m}.${y}` }
 
-/** Stabiles Kürzel aus der Mitarbeiter-ID, bis es ein echtes Personalnummern-Feld gibt (wie im bisherigen Export) */
-export const pnrVon = (id: string) => String(id).replace(/-/g, '').slice(0, 8).toUpperCase()
+export { pnrVon }
 
 export interface PaketDatei { name: string; inhalt: string; zeilen: number }
 
@@ -25,7 +25,7 @@ export function stundenCsv(employees: MitarbeiterKurz[], eintraegeJe: Record<str
   for (const emp of employees) {
     for (const e of eintraegeJe[emp.id] || []) {
       if (!e.hours) continue
-      out.push([zq(pnrVon(emp.id)), zq(emp.last_name || ''), zq(emp.first_name || ''), datumDe(e.work_date), zahl(e.hours), zq(e.note || '')].join(';'))
+      out.push([zq(pnrVon(emp.id, emp.personalnummer)), zq(emp.last_name || ''), zq(emp.first_name || ''), datumDe(e.work_date), zahl(e.hours), zq(e.note || '')].join(';'))
     }
   }
   return { csv: out.join('\r\n'), zeilen: out.length - 1 }
@@ -37,7 +37,7 @@ export function zulagenCsv(employees: MitarbeiterKurz[], zeilen: SonderZeile[], 
   const out = ['Personalnummer;Nachname;Vorname;Monat;Art;Bezeichnung;Betrag (EUR);Menge;Satz;Notiz']
   for (const z of zeilen) {
     const m = emp.get(z.employee_id); if (!m) continue
-    out.push([zq(pnrVon(m.id)), zq(m.last_name || ''), zq(m.first_name || ''), z.monat.split('-').reverse().join('/'), zq(artLabel[z.art] || z.art), zq(z.bezeichnung || ''), zahl(z.betrag), zahl(z.menge), zahl(z.satz), zq(z.notiz || '')].join(';'))
+    out.push([zq(pnrVon(m.id, m.personalnummer)), zq(m.last_name || ''), zq(m.first_name || ''), z.monat.split('-').reverse().join('/'), zq(artLabel[z.art] || z.art), zq(z.bezeichnung || ''), zahl(z.betrag), zahl(z.menge), zahl(z.satz), zq(z.notiz || '')].join(';'))
   }
   return { csv: out.join('\r\n'), zeilen: out.length - 1 }
 }
@@ -56,7 +56,7 @@ export function abwesenheitenCsv(employees: MitarbeiterKurz[], zeilen: Abwesenhe
     const mm = emp.get(a.employee_id); if (!mm) continue
     const von = a.start_date > erster ? a.start_date : erster, bis = a.end_date < letzter ? a.end_date : letzter
     if (bis < von) continue
-    out.push([zq(pnrVon(mm.id)), zq(mm.last_name || ''), zq(mm.first_name || ''), zq(TYP[a.type] || a.type), datumDe(a.start_date), datumDe(a.end_date), String(tageZwischen(von, bis)), zq(a.status || ''), zq(a.reason || '')].join(';'))
+    out.push([zq(pnrVon(mm.id, mm.personalnummer)), zq(mm.last_name || ''), zq(mm.first_name || ''), zq(TYP[a.type] || a.type), datumDe(a.start_date), datumDe(a.end_date), String(tageZwischen(von, bis)), zq(a.status || ''), zq(a.reason || '')].join(';'))
   }
   return { csv: out.join('\r\n'), zeilen: out.length - 1 }
 }
@@ -90,7 +90,7 @@ export function baueMonatspaket(e: PaketEingabe): PaketErgebnis {
   const je: Record<string, StundenEintrag[]> = {}
   for (const x of e.eintraege) (je[x.employee_id] ||= []).push(x)
   const ma: Record<string, { nachname: string; vorname: string; pnr: string }> = {}
-  for (const m of e.employees) ma[m.id] = { nachname: m.last_name || '', vorname: m.first_name || '', pnr: pnrVon(m.id) }
+  for (const m of e.employees) ma[m.id] = { nachname: m.last_name || '', vorname: m.first_name || '', pnr: pnrVon(m.id, m.personalnummer) }
   const spesenZeilen = spesenJeTag(e.eintraege as SpesenEintrag[], e.spesenTage)
   const kandidaten: { name: string; label: string; r: { csv: string; zeilen: number } }[] = [
     { name: `rechnungen_${e.monat}.csv`, label: 'Ausgangsrechnungen', r: rechnungslisteCsv(e.rechnungen) },

@@ -1,3 +1,4 @@
+import { leseMitPersonalnummer } from '@/lib/personalnummer';
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { baueMonatspaket } from '@/lib/steuerberater-paket';
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
     const [y, m] = monat.split('-').map(Number);
     const bis = `${monat}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
     const [employees, eintraege, spesenTage, saetze, sonder, abwesenheiten, rechnungen] = await Promise.all([
-      lesen('employees?select=id,first_name,last_name&order=last_name.asc,first_name.asc'),
+      leseMitPersonalnummer('employees?select=id,first_name,last_name&order=last_name.asc,first_name.asc', (e) => lesen(e)),
       lesen(`time_entries?select=employee_id,work_date,hours,note,spesen_euro&work_date=gte.${monat}-01&work_date=lte.${bis}&order=work_date.asc`),
       lesen(`spesen_tage?select=*&work_date=gte.${monat}-01&work_date=lte.${bis}&order=work_date.asc`, false),
       lesen('spesen_saetze?select=regelwerk,schluessel,wert,gueltig_ab,bemerkung,id', false),
