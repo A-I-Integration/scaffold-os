@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
-import { pruefeAufgabe, aufgabeStatus, sortiereAufgaben, bezugLink } from '@/lib/aufgaben';
+import { pruefeAufgabe, aufgabeStatus, sortiereAufgaben, bezugLink, sollBenachrichtigen, zuweisungsMail } from '@/lib/aufgaben';
+import { mailClient } from '@/lib/mail-versand';
 
 // ============================================================
 // SCAFFOLD OS – interne Aufgabenlisten
@@ -75,6 +76,24 @@ export async function GET(req: NextRequest) {
   } catch (err) { return serverErrorResponse(err, 'aufgaben GET'); }
 }
 
+/**
+ * Mail „Neue Aufgabe zugewiesen“ an die zuständige Person (profiles.email) mit Link auf die Aufgabe.
+ * Ein Mail-Problem verhindert nie das Speichern der Aufgabe; zurück kommt, ob und an wen gesendet wurde.
+ */
+async function benachrichtige(aufgabe: { id: string; titel: string; beschreibung?: string | null; faellig?: string | null; bezug_label?: string | null; zugewiesen_an: string }, akteur: string, basis: string): Promise<{ gesendet: boolean; an?: string; grund?: string }> {
+  try {
+    const pr = await fetch(`${url}/rest/v1/profiles?id=in.(${aufgabe.zugewiesen_an},${akteur})&select=id,email,full_name`, { headers });
+    const profile = new Map<string, { email?: string | null; full_name?: string | null }>(pr.ok ? ((await pr.json()) as { id: string; email?: string | null; full_name?: string | null }[]).map((p) => [p.id, p]) : []);
+    const an = (profile.get(aufgabe.zugewiesen_an)?.email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(an)) return { gesendet: false, grund: 'Bei der zuständigen Person ist keine E-Mail-Adresse hinterlegt.' };
+    const mail = zuweisungsMail({ id: aufgabe.id, titel: aufgabe.titel, beschreibung: aufgabe.beschreibung, faellig: aufgabe.faellig, bezug_label: aufgabe.bezug_label, vonName: (profile.get(akteur)?.full_name || '').trim() || null, basis });
+    // Absender: das Postfach für „Alles andere“ (E-Mail → Versand), sonst wie bisher
+    const { error } = await (await mailClient(process.env.RESEND_API_KEY, 'sonstiges')).emails.send({ from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>', to: [an], subject: mail.subject, html: mail.html });
+    return error ? { gesendet: false, an, grund: error.message } : { gesendet: true, an };
+  } catch (e) { return { gesendet: false, grund: e instanceof Error ? e.message : 'Versand fehlgeschlagen' }; }
+}
+const appBasis = (req: NextRequest) => process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin;
+
 export async function POST(req: NextRequest) {
   const u = await wer();
   if (!u) return nein('Keine Berechtigung.', 403);
@@ -87,7 +106,9 @@ export async function POST(req: NextRequest) {
     else if (!wert.zugewiesen_an) wert.zugewiesen_an = u.userId;
     const r = await fetch(`${url}/rest/v1/aufgaben`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ ...wert, created_by: u.userId }) });
     if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return nein(MIGRATION, 503); throw new Error(t); }
-    return NextResponse.json({ success: true, aufgabe: ((await r.json()) as any[])[0] });
+    const aufgabe = ((await r.json()) as any[])[0];
+    const mail = sollBenachrichtigen({ neuZu: aufgabe?.zugewiesen_an, akteur: u.userId }) ? await benachrichtige(aufgabe, u.userId, appBasis(req)) : null;
+    return NextResponse.json({ success: true, aufgabe, ...(mail ? { mail } : {}) });
   } catch (err) { return serverErrorResponse(err, 'aufgaben POST'); }
 }
 
@@ -116,7 +137,10 @@ export async function PATCH(req: NextRequest) {
     }
     const r = await fetch(`${url}/rest/v1/aufgaben?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(patch) });
     if (!r.ok) throw new Error(await r.text());
-    return NextResponse.json({ success: true, aufgabe: ((await r.json()) as any[])[0] });
+    const aufgabe = ((await r.json()) as any[])[0];
+    // Wird die Aufgabe einer anderen Person übergeben, bekommt diese die Mail
+    const mail = aufgabe && 'zugewiesen_an' in patch && sollBenachrichtigen({ neuZu: aufgabe.zugewiesen_an, altZu: alt.zugewiesen_an, akteur: u.userId, erledigt: aufgabe.erledigt }) ? await benachrichtige(aufgabe, u.userId, appBasis(req)) : null;
+    return NextResponse.json({ success: true, aufgabe, ...(mail ? { mail } : {}) });
   } catch (err) { return serverErrorResponse(err, 'aufgaben PATCH'); }
 }
 

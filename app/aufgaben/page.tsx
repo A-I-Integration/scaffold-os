@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { useRef, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { leseErwaehnung, BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
@@ -41,6 +41,10 @@ function AufgabenInhalt() {
   const [optionen, setOptionen] = useState<{ id: string; label: string }[]>([])
   const [suche, setSuche] = useState('')
   const [sendet, setSendet] = useState(false)
+  const [hinweis, setHinweis] = useState('')
+  // Aufgabe aus dem Link der Benachrichtigungs-Mail: hervorheben und hinrollen
+  const markiert = sp.get('aufgabe') || ''
+  const gerollt = useRef(false)
 
   const laden = useCallback(async () => {
     setLaedt(true)
@@ -64,10 +68,11 @@ function AufgabenInhalt() {
   // „Angebot schreiben @Name“: die Person hinter dem @ wird zuständig, solange keine andere gewählt ist
   const erw = verantwortlich && !zu ? leseErwaehnung(titel, personen) : { titel, personId: null, name: null }
   async function anlegen() {
-    setSendet(true); setFehler('')
+    setSendet(true); setFehler(''); setHinweis('')
     try {
       const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel: erw.personId ? erw.titel : titel, beschreibung, zugewiesen_an: zu || erw.personId || undefined, faellig: faellig || undefined, bezug_art: art, bezug_id: art !== 'allgemein' ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
       if (!j.success) { setFehler(j.error || 'Speichern fehlgeschlagen.'); return }
+      setHinweis(j.mail ? (j.mail.gesendet ? `Aufgabe angelegt. ${j.mail.an} wurde per Mail benachrichtigt.` : `Aufgabe angelegt, aber die Benachrichtigung per Mail ging nicht raus: ${j.mail.grund || 'unbekannter Grund'}`) : '')
       setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); setBezugId(''); setSuche(''); await laden()
     } finally { setSendet(false) }
   }
@@ -115,6 +120,7 @@ function AufgabenInhalt() {
           <label className="sm:col-span-2 text-sm">Beschreibung (optional)<textarea className={feld} rows={2} value={beschreibung} onChange={(e) => setBeschreibung(e.target.value)} maxLength={2000} /></label>
         </div>
         <button type="button" className={`${primaer} mt-3`} disabled={sendet || !(erw.personId ? erw.titel : titel).trim()} onClick={anlegen}>Aufgabe anlegen</button>
+        {hinweis && <p role="status" className="mt-2 text-sm text-slate-700" data-testid="aufgabe-hinweis">{hinweis}</p>}
       </section>
 
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
@@ -129,10 +135,13 @@ function AufgabenInhalt() {
 
       {laedt ? <p className="text-sm text-slate-500">Lädt …</p> : liste.length === 0 ? <p className="text-sm text-slate-500">Keine Aufgaben.</p> : (
         <ul className="space-y-2">
+          {markiert && !laedt && !liste.some((a) => a.id === markiert) && <li className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="aufgabe-markiert-fehlt">Die Aufgabe aus dem Link steht nicht in dieser Ansicht. Sie ist vielleicht schon erledigt – dann oben „Nur offene“ abwählen.</li>}
           {liste.map((a) => {
             const link = a.bezug_link || null
             return (
-              <li key={a.id} className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
+              <li key={a.id} data-testid={a.id === markiert ? 'aufgabe-markiert' : undefined}
+                ref={a.id === markiert ? (el) => { if (el && !gerollt.current) { gerollt.current = true; el.scrollIntoView({ block: 'center' }) } } : undefined}
+                className={`flex items-start gap-3 rounded-lg border bg-white p-3 ${a.id === markiert ? 'border-amber-500 ring-2 ring-amber-300' : 'border-slate-200'}`}>
                 <input type="checkbox" className="mt-1 h-5 w-5" checked={a.erledigt} onChange={() => haken(a)} aria-label={`${a.titel} erledigt`} />
                 <div className="min-w-0 flex-1">
                   <div className={a.erledigt ? 'text-slate-400 line-through' : 'font-medium'}>{a.titel}</div>

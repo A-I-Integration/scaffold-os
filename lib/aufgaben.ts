@@ -93,3 +93,35 @@ export function leseErwaehnung(titel: string, personen: { id: string; name: stri
   const sauber = [titel.slice(0, at).trim(), danach].filter(Boolean).join(' ').trim()
   return { titel: sauber, personId: treffer.id, name: treffer.name }
 }
+
+// ---------- Benachrichtigung bei Zuweisung ----------
+/** Mail nur, wenn die Aufgabe einer ANDEREN Person neu zugewiesen wird (nicht an sich selbst, nicht bei unveränderter Zuständigkeit, nicht bei erledigten). */
+export function sollBenachrichtigen(e: { neuZu: string | null | undefined; altZu?: string | null; akteur: string; erledigt?: boolean }): boolean {
+  return !!e.neuZu && e.neuZu !== e.akteur && e.neuZu !== (e.altZu ?? null) && !e.erledigt
+}
+/** Adresse der Aufgabe in der App; die Seite hebt die Aufgabe hervor. */
+export const aufgabeLink = (basis: string, id: string) => `${basis.replace(/\/+$/, '')}/aufgaben?aufgabe=${encodeURIComponent(id)}`
+
+const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
+/** Betreff und Inhalt der Mail „Neue Aufgabe zugewiesen“. Alle Angaben werden für HTML maskiert. */
+export function zuweisungsMail(e: { id: string; titel: string; beschreibung?: string | null; faellig?: string | null; bezug_label?: string | null; vonName?: string | null; basis: string }): { subject: string; html: string } {
+  const link = aufgabeLink(e.basis, e.id)
+  const zeile = (name: string, wert: string) => `<tr><td style="padding:4px 12px 4px 0;color:#64748b;vertical-align:top">${name}</td><td style="padding:4px 0;color:#0f172a">${wert}</td></tr>`
+  const zeilen = [
+    e.vonName ? zeile('Von', escHtml(e.vonName)) : '',
+    e.faellig ? zeile('Fällig am', escHtml(e.faellig.split('-').reverse().join('.'))) : '',
+    e.bezug_label ? zeile('Bezug', escHtml(e.bezug_label)) : '',
+    e.beschreibung ? zeile('Beschreibung', escHtml(e.beschreibung).replace(/\r?\n/g, '<br>')) : '',
+  ].join('')
+  return {
+    subject: `Neue Aufgabe: ${e.titel}`.slice(0, 200),
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">
+<h2 style="color:#e8590c;margin:0 0 4px">SCAFFOLD OS</h2>
+<p style="color:#0f172a;margin:0 0 12px">Dir wurde eine Aufgabe zugewiesen:</p>
+<p style="font-size:18px;font-weight:bold;color:#0f172a;margin:0 0 12px">${escHtml(e.titel)}</p>
+${zeilen ? `<table style="border-collapse:collapse;font-size:14px;margin:0 0 16px">${zeilen}</table>` : ''}
+<p style="margin:0 0 16px"><a href="${escHtml(link)}" style="display:inline-block;background:#e8590c;color:#ffffff;text-decoration:none;font-weight:bold;padding:10px 18px;border-radius:8px">Aufgabe öffnen</a></p>
+<p style="font-size:12px;color:#64748b;margin:0">Falls der Knopf nicht funktioniert: ${escHtml(link)}</p>
+</div>`,
+  }
+}
