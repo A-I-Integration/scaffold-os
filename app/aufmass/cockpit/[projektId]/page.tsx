@@ -14,6 +14,8 @@ import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oef
 import GeruestFormular, { LEERES_FORM_S3, type AbschnittS3, type FormS3 } from '@/components/aufmaß/GeruestFormular'
 import SicherheitFormular, { LEERES_FORM_S4, type FormS4 } from '@/components/aufmaß/SicherheitFormular'
 import MaterialFormular, { mitVorschlaegen, type FormS5 } from '@/components/aufmaß/MaterialFormular'
+import GebaeudeAngabenFormular, { LEERES_FORM_GEBAEUDE, GEBAEUDE_FELDER, type FormGebaeude } from '@/components/aufmaß/GebaeudeAngabenFormular'
+import { gewerkeVonStep1 } from '@/lib/aufmass-projekt-session'
 import { sichtbareGeruesttypen, leseAngeboteneTypen } from '@/lib/geruesttypen'
 import Schrittleiste from '@/components/aufmaß/Schrittleiste'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
@@ -84,7 +86,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [terminMeldung, setTerminMeldung] = useState('')
   const [gesichert, setGesichert] = useState(false)
   // Gerüst (3), Sicherheit (4) und Material (5) werden hier im Cockpit bearbeitet: null = Fassadenansicht, sonst die Eingabe
-  type BereichEdit = { nr: 3; form: FormS3; abschnitte: AbschnittS3[]; meldung: string } | { nr: 4; form: FormS4; meldung: string } | { nr: 5; form: FormS5; meldung: string }
+  type BereichEdit = { nr: 2; form: FormGebaeude; meldung: string } | { nr: 3; form: FormS3; abschnitte: AbschnittS3[]; meldung: string } | { nr: 4; form: FormS4; meldung: string } | { nr: 5; form: FormS5; meldung: string }
   const [bereichEdit, setBereichEdit] = useState<BereichEdit | null>(null)
   const [angeboten, setAngeboten] = useState<string[] | null>(null)
   useEffect(() => { fetch('/api/company').then((r) => r.json()).then((j) => { if (j?.success) setAngeboten(leseAngeboteneTypen(j.company?.angebotene_geruesttypen)) }).catch(() => {}) }, [])
@@ -372,8 +374,19 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     } catch (e: unknown) { setRechenMeldung({ ok: false, text: e instanceof Error ? e.message : 'Berechnung fehlgeschlagen.' }) }
     finally { setRechnet(false) }
   }
-  function bereichOeffnen(nr: 3 | 4 | 5) {
+  function bereichOeffnen(nr: 2 | 3 | 4 | 5) {
     const d = mitAbgeleitetenSchritten(projekt?.data)
+    if (nr === 2) {
+      // Gebäudeangaben: nur die Felder dieses Formulars; Fassadenmaße, Öffnungen, Pins usw. bleiben beim Speichern unberührt
+      const s2 = (d.step2 ?? {}) as Record<string, unknown>
+      const form: FormGebaeude = { ...LEERES_FORM_GEBAEUDE }
+      for (const k of GEBAEUDE_FELDER) if (s2[k] !== undefined && s2[k] !== null) (form as unknown as Record<string, unknown>)[k] = s2[k]
+      form.abschnitte = Array.isArray(s2.abschnitte) ? (s2.abschnitte as FormGebaeude['abschnitte']) : []
+      form.balkone = Array.isArray(s2.balkone) ? (s2.balkone as FormGebaeude['balkone']) : []
+      form.hindernisse = Array.isArray(s2.hindernisse) ? (s2.hindernisse as string[]) : []
+      setBereichEdit({ nr, form, meldung: '' })
+      return
+    }
     if (nr === 3) {
       const roh = ((d.step2 as { abschnitte?: unknown } | undefined)?.abschnitte)
       setBereichEdit({ nr, form: { ...LEERES_FORM_S3, ...((d.step3 ?? {}) as Partial<FormS3>) }, abschnitte: Array.isArray(roh) ? (roh as AbschnittS3[]) : [], meldung: '' })
@@ -397,7 +410,13 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     setLaeuft(true)
     try {
       const d = mitAbgeleitetenSchritten(projekt?.data)
-      const neu: Record<string, unknown> = { [`step${e.nr}`]: e.form }
+      const neu: Record<string, unknown> = e.nr === 2 ? {} : { [`step${e.nr}`]: e.form }
+      if (e.nr === 2) {
+        const s2alt = (d.step2 ?? {}) as Record<string, unknown>
+        const felder: Record<string, unknown> = {}
+        for (const k of GEBAEUDE_FELDER) felder[k] = e.form[k]
+        neu.step2 = { ...s2alt, ...felder }
+      }
       if (e.nr === 3) {
         const s2alt = (d.step2 ?? {}) as Record<string, unknown>
         const typenGeaendert = Array.isArray(s2alt.abschnitte) && e.abschnitte.some((a, i) => (a.geruesttyp || '') !== String(((s2alt.abschnitte as AbschnittS3[])[i] || {}).geruesttyp || ''))
@@ -474,7 +493,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       </header>
 
       {/* Die sechs Schritte */}
-      <Schrittleiste schritte={c.schritte} hervor={bereichEdit ? bereichEdit.nr : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr >= 3 && nr <= 5 && c.art !== 'bruecke'} onWahl={(nr) => bereichOeffnen(nr as 3 | 4 | 5)} />
+      <Schrittleiste schritte={c.schritte} hervor={bereichEdit ? bereichEdit.nr : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr >= 2 && nr <= 5 && c.art !== 'bruecke'} onWahl={(nr) => { if (nr === 2) { setBereichEdit(null); if (offen === null) oeffne(0) } else bereichOeffnen(nr as 3 | 4 | 5) }} />
       {freiNeu > 0 && <a href='#cockpit-freimeldungen' className='block rounded-xl border border-sky-300 bg-sky-50 p-3 text-sm font-semibold text-sky-900 hover:bg-sky-100' data-testid='cockpit-freimeldung-banner'>{freiNeu === 1 ? 'Eine Freimeldung vom Auftraggeber ist eingegangen' : `${freiNeu} Freimeldungen vom Auftraggeber sind eingegangen`} – ansehen</a>}
       {cadMeldung && <p role='alert' className='rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-cad-meldung'>{cadMeldung}</p>}
 
@@ -522,7 +541,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             <section className={tafel} data-testid='cockpit-plan'>
               <h2 className={tafelKopf}>Planerkennung</h2>
               <div className='space-y-3 p-4'>
-                <p className='text-xs text-slate-600'>DXF-Zeichnung lesen: Umriss, Wandhöhe, Dach, Fenster und Türen. Die Datei bleibt in diesem Browser. PDF, Foto und Scan werden in Schritt 2 ausgewertet.</p>
+                <p className='text-xs text-slate-600'>DXF-Zeichnung lesen: Umriss, Wandhöhe, Dach, Fenster und Türen. Die Datei bleibt in diesem Browser. PDF, Foto und Scan werden auf der Seite „Gebäude“ ausgewertet.</p>
+                <Link href={schrittLink(2)} className='block text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-plan-seite'>PDF, Foto oder Scan auswerten</Link>
                 <label className={`${knopf} w-full cursor-pointer border-dashed`}>
                   DXF-Datei wählen
                   <input type='file' accept='.dxf' className='hidden' onChange={(e) => { const f = e.target.files?.[0]; if (f) void planLesen(f); e.target.value = '' }} data-testid='cockpit-plan-datei' />
@@ -556,13 +576,18 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
         {bereichEdit ? (
         <section className={`${tafel} min-w-0`} aria-label='Bereich bearbeiten' data-testid='cockpit-bereich-editor'>
           <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
-            <h2 className='text-[15px] font-semibold text-slate-900'>{bereichEdit.nr === 3 ? 'Gerüst – Typ und Aufbau' : bereichEdit.nr === 4 ? 'Sicherheit und Umgebung' : 'Material und Termine'}</h2>
+            <h2 className='text-[15px] font-semibold text-slate-900'>{bereichEdit.nr === 2 ? 'Gebäude – Balkone, Dach und weitere Angaben' : bereichEdit.nr === 3 ? 'Gerüst – Typ und Aufbau' : bereichEdit.nr === 4 ? 'Sicherheit und Umgebung' : 'Material und Termine'}</h2>
             <div className='flex gap-2'>
               <button type='button' onClick={() => setBereichEdit(null)} className={`${knopf} h-9`}>Abbrechen</button>
               <button type='button' disabled={laeuft} onClick={() => void bereichSpeichern()} className='h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-bereich-speichern'>Speichern</button>
             </div>
           </div>
           <div className='p-4'>
+            {bereichEdit.nr === 2 && (
+              <div className='columns-1 gap-3 xl:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid' data-testid='cockpit-gebaeude-formular'>
+                <GebaeudeAngabenFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} gewerke={gewerkeVonStep1(mitAbgeleitetenSchritten(projekt?.data).step1)} mitBreite />
+              </div>
+            )}
             {bereichEdit.nr === 3 && (
               <GeruestFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} abschnitte={bereichEdit.abschnitte}
                 abschnittTypAendern={(i, typ) => setBereichEdit({ ...bereichEdit, abschnitte: bereichEdit.abschnitte.map((a, k) => (k === i ? { ...a, geruesttyp: typ } : a)) })}
@@ -801,7 +826,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                         className={`rounded-full border px-3 py-1.5 text-xs font-medium ${an ? 'text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`} style={an ? { background: AKZENT, borderColor: AKZENT } : undefined}>{b.name}</button>
                     ) })}
                   </div>
-                  <p className={`${zeileFeld} mt-3`}><span>Balkone (in Schritt 2 mit Maßen)</span><span className='font-semibold text-slate-900'>{extraGespeichert?.balkone ?? 0}</span></p>
+                  <p className={`${zeileFeld} mt-3`}><span>Balkone</span><span className='font-semibold text-slate-900'>{extraGespeichert?.balkone ?? 0}</span></p>
+                  <button type='button' onClick={() => bereichOeffnen(2)} className='mt-1 block text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-balkone-bearbeiten'>Balkone bearbeiten</button>
                   <label className='mt-3 block text-xs font-medium text-slate-600'>Notiz<textarea className='mt-1 block min-h-[72px] w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none' maxLength={1000} value={extra.notiz} onChange={(e) => setExtra({ ...extra, notiz: e.target.value })} placeholder='z. B. Balkon rechts, Ausladung 1,20 m' data-testid='cockpit-notiz' /></label>
                   <p className='mt-1 text-[11px] text-slate-500'>Hinweise für Planung und Kalkulation. Sie ändern keine Menge und stehen nicht im Angebot.</p>
                 </fieldset>
@@ -848,6 +874,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                   <label className='block text-xs font-medium text-slate-600'>Firsthöhe (m)<input className={feld} inputMode='decimal' value={dachEingabe.firsthoehe} onChange={(e) => setDach({ ...dachEingabe, firsthoehe: e.target.value })} placeholder='z. B. 9,40' data-testid='cockpit-firsthoehe' /></label>
                 </div>
                 <p className='text-[11px] text-slate-500'>Für die 3D-Ansicht. Die Gerüstfläche rechnet sich aus der Wandhöhe.</p>
+                <button type='button' onClick={() => bereichOeffnen(2)} className='block text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-gebaeude-bearbeiten'>Balkone, Fassadenmaterial, Klassen und Hindernisse bearbeiten</button>
                 {dachMeldung && <p role='alert' className='rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{dachMeldung}</p>}
                 {dach !== null && <button type='submit' disabled={laeuft} className='h-10 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40' style={{ background: AKZENT }} data-testid='cockpit-dach-speichern'>Dach speichern</button>}
               </div>
@@ -1008,6 +1035,10 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
           {c.naechster && c.naechster.nr >= 3 && c.naechster.nr <= 5 && c.art !== 'bruecke' ? (
             <button type='button' onClick={() => bereichOeffnen(c.naechster!.nr as 3 | 4 | 5)} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
               Weiter: {c.naechster.nr}. {c.naechster.name} <ArrowRight className='h-4 w-4' aria-hidden='true' />
+            </button>
+          ) : c.naechster && c.naechster.nr === 2 && c.art !== 'bruecke' ? (
+            <button type='button' onClick={() => { setBereichEdit(null); const i = c.fassaden.findIndex((f) => !f.erfasst); oeffne(i >= 0 ? i : 0); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
+              Weiter: 2. Gebäude <ArrowRight className='h-4 w-4' aria-hidden='true' />
             </button>
           ) : c.naechster ? (
             <Link href={schrittLink(c.naechster.nr)} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
