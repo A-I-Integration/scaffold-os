@@ -3,7 +3,7 @@
 // Aufmaß-Cockpit: Übersicht eines Aufmaßes. Fortschritt, Fassaden, Fläche und der nächste offene Schritt.
 // Alle Zahlen kommen aus den gespeicherten Schritten (lib/aufmass-cockpit.ts). Fassaden (Länge, Höhe, Bezeichnung) lassen sich
 // hier direkt erfassen; gespeichert wird im Format von Schritt 2 (lib/aufmass-fassaden.ts), alles andere bleibt in den Schritten.
-import { Fragment, use, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, Camera, Check, CircleDashed, Home, MapPin, Plus } from 'lucide-react'
@@ -27,6 +27,8 @@ import type { MieteFelder } from '@/lib/mietregel'
 import { kalkulationAus } from '@/lib/aufmass-kalkulation'
 import { baueScaffoldInput, eingabeFingerabdruck, kalkulationVeraltet } from '@/lib/aufmass-scaffold-input'
 import { blattAus } from '@/lib/aufmass-blatt'
+import { grundrissVorschau, uebernimmGrundriss } from '@/lib/aufmass-grundriss'
+import GrundrissUpload from '@/components/aufmaß/GrundrissUpload'
 import { uebergabeStand, uebernimmUebergabe, type UebergabeWahl } from '@/lib/aufmass-uebergabe'
 import Uebergabeprotokoll from '@/components/Uebergabeprotokoll'
 import { mitAbmeldung, abbauAufgabeText, FREIMELDUNG_STATUS, type Freimeldung } from '@/lib/freimeldung'
@@ -379,6 +381,19 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     } catch (e: unknown) { setRechenMeldung({ ok: false, text: e instanceof Error ? e.message : 'Berechnung fehlgeschlagen.' }) }
     finally { setRechnet(false) }
   }
+  // ── Plan, PDF oder Bild auswerten: Ergebnis prüfen und auf Klick in das Aufmaß übernehmen ──
+  const [planAuswertung, setPlanAuswertung] = useState(false)
+  const [grundrissDaten, setGrundrissDaten] = useState<Record<string, unknown> | null>(null)
+  const [grundrissMeldung, setGrundrissMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  const grundrissMelden = useCallback((d: Record<string, unknown>) => { setGrundrissDaten(d); setGrundrissMeldung(null) }, [])
+  const uploadSitzung = useMemo(() => { try { return (typeof window !== 'undefined' && localStorage.getItem('scaffold_session_id')) || 'cockpit' } catch { return 'cockpit' } }, [])
+  async function grundrissUebernehmen(ersetzen: boolean) {
+    if (!grundrissDaten) return
+    const r = uebernimmGrundriss(step2, grundrissDaten, ersetzen)
+    if (r.geaendert === 0) { setGrundrissMeldung({ ok: true, text: 'Nichts zu übernehmen: die Angaben stehen schon so im Aufmaß.' }); return }
+    if (await speichere(r.step2, 0)) { setGrundrissMeldung({ ok: true, text: `${r.geaendert} ${r.geaendert === 1 ? 'Angabe' : 'Angaben'} übernommen. Bitte die Hauptfassade prüfen und speichern.` }); setPlanAuswertung(false) }
+    else setGrundrissMeldung({ ok: false, text: 'Die Übernahme konnte nicht gespeichert werden.' })
+  }
   function bereichOeffnen(nr: 2 | 3 | 4 | 5) {
     const d = mitAbgeleitetenSchritten(projekt?.data)
     if (nr === 2) {
@@ -546,8 +561,9 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             <section className={tafel} data-testid='cockpit-plan'>
               <h2 className={tafelKopf}>Planerkennung</h2>
               <div className='space-y-3 p-4'>
-                <p className='text-xs text-slate-600'>DXF-Zeichnung lesen: Umriss, Wandhöhe, Dach, Fenster und Türen. Die Datei bleibt in diesem Browser. PDF, Foto und Scan werden auf der Seite „Gebäude“ ausgewertet.</p>
-                <Link href={schrittLink(2)} className='block text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-plan-seite'>PDF, Foto oder Scan auswerten</Link>
+                <p className='text-xs text-slate-600'>DXF-Zeichnung lesen: Umriss, Wandhöhe, Dach, Fenster und Türen. Die Datei bleibt in diesem Browser. PDF-Pläne und Bilder wertest du hier aus.</p>
+                <button type='button' onClick={() => { setBereichEdit(null); setPlanAuswertung(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className='block text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-plan-auswerten'>PDF-Plan oder Bild auswerten</button>
+                <Link href={schrittLink(2)} className='block text-xs text-slate-500 hover:underline' data-testid='cockpit-plan-seite'>3D-Scan (LiDAR) auf der Seite „Gebäude“</Link>
                 <label className={`${knopf} w-full cursor-pointer border-dashed`}>
                   DXF-Datei wählen
                   <input type='file' accept='.dxf' className='hidden' onChange={(e) => { const f = e.target.files?.[0]; if (f) void planLesen(f); e.target.value = '' }} data-testid='cockpit-plan-datei' />
@@ -578,6 +594,39 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
 
         {/* ── Mitte: Ansicht der gewählten Fassade, darunter die Kalkulation ── */}
         <div className='min-w-0 space-y-3'>
+        {planAuswertung && (
+          <section className={`${tafel} min-w-0`} aria-label='Plan auswerten' data-testid='cockpit-plan-auswertung'>
+            <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
+              <h2 className='text-[15px] font-semibold text-slate-900'>PDF-Plan oder Bild auswerten</h2>
+              <button type='button' onClick={() => setPlanAuswertung(false)} className={`${knopf} h-9`}>Schließen</button>
+            </div>
+            <div className='space-y-4 p-4'>
+              <p className='text-xs text-slate-600'>Grundriss oder Ansicht als PDF oder Bild hochladen. Aus Vektor-Plänen werden die Maße aus den Zeichenlinien gelesen, sonst schätzt die KI. Übernommen wird erst auf deinen Klick.</p>
+              <GrundrissUpload sessionId={uploadSitzung} projectId={projektId} onDaten={grundrissMelden} />
+              {grundrissDaten && (() => {
+                const zeilen = grundrissVorschau(step2, grundrissDaten)
+                return zeilen.length === 0 ? <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-grundriss-leer'>Aus der Auswertung ließ sich nichts für das Aufmaß ableiten.</p> : (
+                  <div className='rounded-lg border border-slate-300 bg-slate-50 p-3' data-testid='cockpit-grundriss-vorschau'>
+                    <p className='text-sm font-semibold text-slate-900'>Erkannt – was soll ins Aufmaß?</p>
+                    <table className='mt-2 w-full text-sm'>
+                      <thead><tr className='text-left text-[11px] uppercase tracking-wide text-slate-500'><th className='py-1 font-medium'>Angabe</th><th className='py-1 font-medium'>Im Aufmaß</th><th className='py-1 font-medium'>Erkannt</th></tr></thead>
+                      <tbody className='divide-y divide-slate-200'>
+                        {zeilen.map((z) => <tr key={z.feld} data-testid='cockpit-grundriss-zeile'><td className='py-1.5 pr-3 text-slate-700'>{z.name}</td><td className='py-1.5 pr-3 tabular-nums text-slate-500'>{z.alt || '–'}</td><td className={`py-1.5 font-semibold tabular-nums ${z.geschaetzt ? 'text-amber-800' : 'text-slate-900'}`}>{z.neu}</td></tr>)}
+                      </tbody>
+                    </table>
+                    {zeilen.some((z) => z.geschaetzt) && <p className='mt-2 text-xs text-amber-800'>Die Höhe ist nur geschätzt. Bitte vor Ort oder am Plan nachmessen.</p>}
+                    <div className='mt-3 flex flex-wrap gap-2'>
+                      <button type='button' disabled={laeuft} onClick={() => void grundrissUebernehmen(false)} className='h-10 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-grundriss-ergaenzen'>Nur leere Felder füllen</button>
+                      <button type='button' disabled={laeuft} onClick={() => void grundrissUebernehmen(true)} className={knopf} data-testid='cockpit-grundriss-ersetzen'>Vorhandene Werte ersetzen</button>
+                    </div>
+                  </div>
+                )
+              })()}
+              {grundrissMeldung && <p role={grundrissMeldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${grundrissMeldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid='cockpit-grundriss-meldung'>{grundrissMeldung.text}</p>}
+            </div>
+          </section>
+        )}
+        {!planAuswertung && grundrissMeldung?.ok && <p role='status' className='rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800' data-testid='cockpit-grundriss-erfolg'>{grundrissMeldung.text}</p>}
         {bereichEdit ? (
         <section className={`${tafel} min-w-0`} aria-label='Bereich bearbeiten' data-testid='cockpit-bereich-editor'>
           <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
