@@ -13,11 +13,13 @@ type Props = {
   icon: LucideIcon;
   /** Sichert den aktuellen Stand still (ohne Pflichtfeld-Prüfung), bevor zu einem anderen Schritt gewechselt wird. */
   vorWechsel?: () => void;
+  /** breite Seite im Raster des Cockpits: Schrittleiste in voller Größe */
+  breit?: boolean;
 };
 
 const LEER = COCKPIT_SCHRITTE.map((name, i) => ({ nr: i + 1, name, fertig: false, stand: '' }));
 
-export default function WizardKopf({ schritt, titel, icon: Icon, vorWechsel }: Props) {
+export default function WizardKopf({ schritt, titel, icon: Icon, vorWechsel, breit }: Props) {
   const router = useRouter();
   const projectId = useSearchParams().get('id');
   const [stand, setStand] = useState<Cockpit | null>(null);
@@ -46,7 +48,7 @@ export default function WizardKopf({ schritt, titel, icon: Icon, vorWechsel }: P
   }
 
   return (
-    <div className="mb-4 space-y-3" data-testid="wizard-kopf">
+    <div className="mb-3 space-y-3" data-testid="wizard-kopf">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3 text-white">
         <div className="min-w-0">
           <h1 className="flex items-center gap-2 truncate text-lg font-semibold" style={{ color: '#ffffff' }}>
@@ -60,7 +62,7 @@ export default function WizardKopf({ schritt, titel, icon: Icon, vorWechsel }: P
           <button type="button" onClick={() => { try { vorWechsel?.(); } catch { /* Sichern ist best-effort */ } router.push(`/aufmass/cockpit/${projectId}`); }} className="h-10 rounded-lg border border-white/25 px-4 text-sm font-medium hover:bg-white/10" data-testid="wizard-zur-uebersicht">Zur Übersicht</button>
         )}
       </header>
-      <Schrittleiste schritte={projectId && stand ? stand.schritte : LEER} hervor={schritt} onWahl={gehe} kompakt />
+      <Schrittleiste schritte={projectId && stand ? stand.schritte : LEER} hervor={schritt} onWahl={gehe} kompakt={!breit} />
     </div>
   );
 }
