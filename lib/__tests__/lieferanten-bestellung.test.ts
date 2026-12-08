@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { rechnungVorbelegung, pruefeBestellung, pruefeAntwort, linkZustand, darfAntworten, oeffentlicheSicht, preisText, type Bestellung } from '@/lib/lieferanten-bestellung'
+import { zaehleStatus, sortiereUebersicht, rechnungVorbelegung, pruefeBestellung, pruefeAntwort, linkZustand, darfAntworten, oeffentlicheSicht, preisText, type Bestellung } from '@/lib/lieferanten-bestellung'
 
 const basis: Bestellung = {
   id: 'i', project_id: 'p', token: 't', lieferant: 'Muster Aufzüge GmbH', geraet: 'Bauaufzug 500 kg', menge: 1, wunsch_von: '2027-01-11', wunsch_bis: null, hinweis: null,
@@ -62,5 +62,19 @@ describe('Aus der bestätigten Bestellung die externe Rechnung vorbelegen', () =
   it('Lieferant und Notiz mit Gerät, Gerätenummer und zugesagtem Preis', () => {
     expect(rechnungVorbelegung({ ...basis, menge: 2, geraete_nr: 'A-17', preis_netto: 180, preis_einheit: 'woche' })).toEqual({ lieferant: 'Muster Aufzüge GmbH', notiz: '2 × Bauaufzug 500 kg, Gerät A-17, zugesagt 180,00 € netto pro Woche' })
     expect(rechnungVorbelegung(basis)).toEqual({ lieferant: 'Muster Aufzüge GmbH', notiz: '1 × Bauaufzug 500 kg' })
+  })
+})
+
+describe('Übersicht über alle Baustellen', () => {
+  const l = [
+    { status: 'bestaetigt' as const, wunsch_von: '2027-01-05' },
+    { status: 'angefragt' as const, wunsch_von: '2027-02-01' },
+    { status: 'storniert' as const, wunsch_von: '2027-01-01' },
+    { status: 'angefragt' as const, wunsch_von: '2027-01-20' },
+  ]
+  it('zählt je Stand', () => { expect(zaehleStatus(l)).toEqual({ angefragt: 2, bestaetigt: 1, abgelehnt: 0, storniert: 1 }) })
+  it('Wartende zuerst, darin der früheste Liefertermin oben; die Eingabe bleibt unverändert', () => {
+    expect(sortiereUebersicht(l).map((b) => `${b.status} ${b.wunsch_von}`)).toEqual(['angefragt 2027-01-20', 'angefragt 2027-02-01', 'bestaetigt 2027-01-05', 'storniert 2027-01-01'])
+    expect(l[0].status).toBe('bestaetigt')
   })
 })

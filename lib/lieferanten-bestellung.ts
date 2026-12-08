@@ -99,3 +99,17 @@ export function rechnungVorbelegung(b: Pick<Bestellung, 'lieferant' | 'geraet' |
   const teile = [`${b.menge} × ${b.geraet}`, b.geraete_nr ? `Gerät ${b.geraete_nr}` : '', b.preis_netto !== null && b.preis_netto !== undefined ? `zugesagt ${preisText(b)}` : '']
   return { lieferant: b.lieferant, notiz: teile.filter(Boolean).join(', ') }
 }
+
+// ---------- Übersicht über alle Baustellen ----------
+export const STATUS_REIHE: readonly BestellStatus[] = ['angefragt', 'bestaetigt', 'abgelehnt', 'storniert']
+export const STATUS_KURZ: Record<BestellStatus, string> = { angefragt: 'Angefragt', bestaetigt: 'Bestätigt', abgelehnt: 'Abgelehnt', storniert: 'Storniert' }
+export function zaehleStatus(liste: Pick<Bestellung, 'status'>[]): Record<BestellStatus, number> {
+  const z: Record<BestellStatus, number> = { angefragt: 0, bestaetigt: 0, abgelehnt: 0, storniert: 0 }
+  for (const b of liste) if (b.status in z) z[b.status]++
+  return z
+}
+/** Reihenfolge der Übersicht: zuerst, was noch auf den Lieferanten wartet, dann nach gewünschtem Liefertermin (frühester oben). */
+export function sortiereUebersicht<T extends Pick<Bestellung, 'status' | 'wunsch_von'>>(liste: T[]): T[] {
+  const rang = (s: BestellStatus) => STATUS_REIHE.indexOf(s)
+  return [...liste].sort((a, b) => rang(a.status) - rang(b.status) || a.wunsch_von.localeCompare(b.wunsch_von))
+}

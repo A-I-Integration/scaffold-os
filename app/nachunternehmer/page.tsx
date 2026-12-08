@@ -5,6 +5,7 @@ import {
   Handshake, Plus, Save, X, Trash2, Printer, CheckCheck, AlertTriangle,
 } from 'lucide-react';
 import { fmtEur } from '@/lib/invoice-pdf';
+import BestellungenUebersicht from '@/components/baustelle/BestellungenUebersicht';
 
 // ============================================================
 // SCAFFOLD OS – Nachunternehmer (Reiter für Admin + Disposition)
@@ -118,6 +119,8 @@ const AMPEL_TEXT: Record<string, string> = {
 };
 
 export default function NachunternehmerPage() {
+  // Reiter der Seite: Nachunternehmer | Lieferantenbestellungen
+  const [reiter, setReiter] = useState<'nu' | 'bestellungen'>('nu');
   const [subs, setSubs] = useState<Sub[]>([]);
   const [projekte, setProjekte] = useState<Projekt[]>([]);
   const [eintraege, setEintraege] = useState<Eintrag[]>([]);
@@ -392,6 +395,15 @@ export default function NachunternehmerPage() {
           </button>
         </div>
 
+        {/* Reiter: Nachunternehmer | Bestellungen von Fremdgeräten beim Lieferanten */}
+        <div className="flex flex-wrap gap-2" role="tablist">
+          {([['nu', 'Nachunternehmer'], ['bestellungen', 'Lieferantenbestellungen']] as const).map(([id, name]) => (
+            <button key={id} type="button" role="tab" aria-selected={reiter === id} onClick={() => setReiter(id)} data-testid={`nu-reiter-${id}`}
+              className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${reiter === id ? 'bg-slate-900 text-white' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>{name}</button>
+          ))}
+        </div>
+        {reiter === 'bestellungen' && <BestellungenUebersicht />}
+        <div className={reiter === 'nu' ? 'space-y-6' : 'hidden'}>
         {/* Hinweis, falls die Migration noch fehlt */}
         {migrationFehlt && (
           <div className="rounded-xl border border-[#e8590c]/40 bg-[#e8590c]/10 p-4 text-sm text-amber-800">
@@ -861,6 +873,7 @@ export default function NachunternehmerPage() {
           Regiearbeiten nur mit unterschriebenem Stundenlohnzettel (VOB/B § 15). Gutschriftverfahren
           nur mit schriftlicher Vereinbarung (§ 14 Abs. 2 UStG). Lasst euren Rahmenvertrag von einem
           Fachanwalt für Baurecht prüfen – diese Übersicht ersetzt keine Rechtsberatung.
+        </div>
         </div>
       </div>
     </div>
