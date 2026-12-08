@@ -23,6 +23,19 @@ export default function BaustellePage() {
   const [daten, setDaten] = useState<{ projekt: { name: string; adresse: string | null }; firma: { name: string | null; telefon: string | null; email: string | null } | null; dokumente: Dok[]; meldungen?: Meldung[]; abschnitte?: AbschnittOeff[] } | null>(null);
   const [fehler, setFehler] = useState('');
   const [laedt, setLaedt] = useState(true);
+  // Freimeldung: der Auftraggeber meldet, ab wann das Gerüst frei ist. Der Betrieb bestätigt die Meldung.
+  const [frei, setFrei] = useState<{ offen: boolean; name: string; bereich: string; frei_ab: string; bemerkung: string }>({ offen: false, name: '', bereich: '', frei_ab: '', bemerkung: '' });
+  const [freiStand, setFreiStand] = useState<{ art: 'laeuft' | 'ok' | 'fehler'; text?: string } | null>(null);
+  async function freimelden(e: React.FormEvent) {
+    e.preventDefault();
+    setFreiStand({ art: 'laeuft' });
+    try {
+      const r = await fetch('/api/public/baustelle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, name: frei.name, bereich: frei.bereich, frei_ab: frei.frei_ab, bemerkung: frei.bemerkung }) });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j?.success) throw new Error(j?.error || 'Die Freimeldung konnte nicht gesendet werden.');
+      setFreiStand({ art: 'ok' }); setFrei({ offen: false, name: '', bereich: '', frei_ab: '', bemerkung: '' });
+    } catch (err) { setFreiStand({ art: 'fehler', text: err instanceof Error ? err.message : 'Die Freimeldung konnte nicht gesendet werden.' }); }
+  }
 
   useEffect(() => {
     fetch(`/api/public/baustelle?token=${encodeURIComponent(token)}`)
@@ -85,6 +98,26 @@ export default function BaustellePage() {
             </ul>
           </section>
         ))}
+        <section className="border-t border-black/20 pt-4" data-testid="baustelle-freimeldung">
+          <h2 className="text-lg font-bold mb-2">Gerüst freimelden</h2>
+          {freiStand?.art === 'ok' && <p role="status" className="rounded border-2 px-4 py-3 text-lg font-bold" style={{ background: TON.gruen.bg, borderColor: TON.gruen.rand }} data-testid="freimeldung-ok">Ihre Freimeldung ist eingegangen. Der Gerüstersteller meldet sich wegen des Abbaus.</p>}
+          {!frei.offen ? (
+            <button type="button" onClick={() => { setFrei({ ...frei, offen: true }); setFreiStand(null); }} className="w-full rounded border-2 border-black px-4 py-3 text-lg font-bold hover:bg-[#f3f5f7]" data-testid="freimeldung-oeffnen">Gerüst wird nicht mehr gebraucht</button>
+          ) : (
+            <form onSubmit={freimelden} className="space-y-3">
+              <p className="text-base">Sie melden dem Gerüstersteller, ab wann das Gerüst abgebaut werden kann. Der Abbautermin wird danach mit Ihnen abgestimmt.</p>
+              <label className="block text-base font-semibold">Ihr Name<input required minLength={2} maxLength={80} value={frei.name} onChange={(e) => setFrei({ ...frei, name: e.target.value })} className="mt-1 block w-full rounded border border-black/40 px-3 py-3 text-lg font-normal" data-testid="freimeldung-name" /></label>
+              <label className="block text-base font-semibold">Frei ab<input required type="date" value={frei.frei_ab} onChange={(e) => setFrei({ ...frei, frei_ab: e.target.value })} className="mt-1 block w-full rounded border border-black/40 px-3 py-3 text-lg font-normal" data-testid="freimeldung-datum" /></label>
+              <label className="block text-base font-semibold">Bereich (leer lassen für das gesamte Gerüst)<input maxLength={80} value={frei.bereich} onChange={(e) => setFrei({ ...frei, bereich: e.target.value })} placeholder="z. B. Nordseite" className="mt-1 block w-full rounded border border-black/40 px-3 py-3 text-lg font-normal" data-testid="freimeldung-bereich" /></label>
+              <label className="block text-base font-semibold">Bemerkung<textarea maxLength={500} rows={2} value={frei.bemerkung} onChange={(e) => setFrei({ ...frei, bemerkung: e.target.value })} className="mt-1 block w-full rounded border border-black/40 px-3 py-3 text-lg font-normal" data-testid="freimeldung-bemerkung" /></label>
+              {freiStand?.art === 'fehler' && <p role="alert" className="rounded border-2 px-4 py-3 text-base font-bold" style={{ background: TON.rot.bg, borderColor: TON.rot.rand }} data-testid="freimeldung-fehler">{freiStand.text}</p>}
+              <div className="flex gap-2">
+                <button type="submit" disabled={freiStand?.art === 'laeuft'} className="flex-1 rounded px-4 py-3 text-lg font-bold text-white disabled:opacity-60" style={{ background: '#171b20' }} data-testid="freimeldung-senden">{freiStand?.art === 'laeuft' ? 'Wird gesendet …' : 'Freimeldung senden'}</button>
+                <button type="button" onClick={() => setFrei({ ...frei, offen: false })} className="rounded border border-black/40 px-4 py-3 text-lg">Abbrechen</button>
+              </div>
+            </form>
+          )}
+        </section>
         {daten.firma && (daten.firma.name || daten.firma.telefon) && (
           <footer className="border-t border-black/20 pt-4 text-base">
             <p className="font-semibold">Gerüstersteller / Ansprechpartner</p>

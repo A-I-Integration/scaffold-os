@@ -7,7 +7,7 @@ const alles = { datumEintragen: true, beginnSetzen: true, fassadenGruen: true }
 
 describe('Übergabe mit Vorhaltung und Ampel verbinden', () => {
   it('ohne Vereinbarung: Stand leer, Beginn frei', () => {
-    expect(uebergabeStand({})).toEqual({ uebergabeDatum: '', beginn: '', abbauFreigabe: '', abbauDatum: '', beginnFrei: true })
+    expect(uebergabeStand({})).toEqual({ uebergabeDatum: '', beginn: '', abbauAbmeldung: '', abbauFreigabe: '', abbauDatum: '', beginnFrei: true })
   })
   it('übernimmt Datum, Beginn und setzt alle Fassaden grün; Maße und Bauabschnitt bleiben', () => {
     const r = uebernimmUebergabe({ step2: s2 }, '2026-12-10', alles, 2)
