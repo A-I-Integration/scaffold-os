@@ -1,3 +1,4 @@
+import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz';
 import { positionDetailZeilen, regieSummeText } from './rechnung-position';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
@@ -179,8 +180,9 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
   const footerParts = [
     [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • '),
     [cs.phone ? 'Tel. ' + cs.phone : '', cs.email || ''].filter(Boolean).join(' • '),
-    [cs.steuer_nr ? 'Steuer-Nr. ' + cs.steuer_nr : '', cs.ust_id ? 'USt-IdNr. ' + cs.ust_id : ''].filter(Boolean).join(' • '),
+    steuerZeile(cs),
     [cs.bank_name || '', cs.iban ? 'IBAN ' + cs.iban : ''].filter(Boolean).join(' • '),
+    bank2Zeile(cs, ' • ', false),
   ].filter(Boolean);
   footerParts.forEach((line) => {
     const tw = font.widthOfTextAtSize(line, 7);

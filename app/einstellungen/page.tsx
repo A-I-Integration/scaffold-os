@@ -29,6 +29,11 @@ interface Company {
   bank_name: string;
   iban: string;
   bic: string;
+  bank2_name: string;
+  bank2_iban: string;
+  bank2_bic: string;
+  steuer_zusatz_label: string;
+  steuer_zusatz_nr: string;
   depot_address: string;
   // Kalkulations-Grundlagen (als String im Formular, Komma erlaubt)
   calc_hourly_rate: string;
@@ -47,7 +52,7 @@ interface Company {
 
 const EMPTY: Company = {
   company_name: '', street: '', zip: '', city: '', phone: '', email: '',
-  website: '', ansprechpartner: '', steuer_nr: '', ust_id: '', bank_name: '', iban: '', bic: '',
+  website: '', ansprechpartner: '', steuer_nr: '', ust_id: '', bank_name: '', iban: '', bic: '', bank2_name: '', bank2_iban: '', bank2_bic: '', steuer_zusatz_label: '', steuer_zusatz_nr: '',
   depot_address: '',
   calc_hourly_rate: '', calc_hours_per_sqm: '', calc_transport_per_kg: '',
   calc_transport_min: '', calc_trip_flat: '', calc_permit_low: '',
@@ -92,6 +97,11 @@ const FIELDS: { key: keyof Company; label: string; hint?: string; span?: boolean
   { key: 'bank_name', label: 'Bank' },
   { key: 'iban', label: 'IBAN', hint: 'Für den Zahlungshinweis auf Rechnungen' },
   { key: 'bic', label: 'BIC' },
+  { key: 'bank2_name', label: 'Zweite Bank', hint: 'Freiwillig – steht zusätzlich in der Fußzeile von Rechnung und Angebot' },
+  { key: 'bank2_iban', label: 'IBAN der zweiten Bank' },
+  { key: 'bank2_bic', label: 'BIC der zweiten Bank' },
+  { key: 'steuer_zusatz_label', label: 'Weitere Steuernummer: Bezeichnung', hint: 'z. B. USt-IdNr. Luxemburg' },
+  { key: 'steuer_zusatz_nr', label: 'Weitere Steuernummer', hint: 'Freiwillig – steht hinter Steuernummer und USt-IdNr. in der Fußzeile' },
   { key: 'depot_address', label: 'Lager / Depot (Startpunkt der Touren)', hint: 'Wird in der Routenoptimierung als Startadresse voreingestellt', span: true },
 ];
 
@@ -206,7 +216,7 @@ export default function EinstellungenPage() {
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Speichern fehlgeschlagen');
-      alert('✅ Firmenprofil gespeichert! Es wird ab sofort auf Rechnungen und bei der Routenplanung benutzt.');
+      alert(json.hinweis ? `Firmenprofil gespeichert.\n\n${json.hinweis}` : '✅ Firmenprofil gespeichert! Es wird ab sofort auf Rechnungen und bei der Routenplanung benutzt.');
     } catch (err: any) {
       alert('❌ ' + err.message);
     } finally {

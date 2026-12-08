@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { ZUSATZ_FELDER, zusatzSpalteFehlt, ohneZusatz } from '@/lib/firma-zusatz';
 
 // ============================================================
 // SCAFFOLD OS – Firmenprofil API (Phase 14)
@@ -72,6 +73,8 @@ export async function POST(req: NextRequest) {
     const allowed = [
       'company_name', 'street', 'zip', 'city', 'phone', 'email', 'website', 'ansprechpartner',
       'steuer_nr', 'ust_id', 'bank_name', 'iban', 'bic', 'depot_address',
+      // zweite Bankverbindung und weitere Steuernummer (z. B. Luxemburg), SQL phase-155
+      ...ZUSATZ_FELDER,
       'onboarding_done',
       // Kalkulations-Grundlagen (Einstellungen → Angebots-Kalkulation)
       'calc_hourly_rate', 'calc_hours_per_sqm', 'calc_transport_per_kg',
@@ -95,15 +98,27 @@ export async function POST(req: NextRequest) {
       if (f in body) patch[f] = body[f] === '' ? null : body[f];
     }
 
-    const res = await fetch(`${url}/rest/v1/company_settings?id=eq.${SINGLETON_ID}`, {
-      method: 'PATCH',
-      headers: { ...headers, 'Prefer': 'return=representation' },
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) throw new Error(await res.text());
-
-    const rows = await res.json();
-    return NextResponse.json({ success: true, company: rows?.[0] || null });
+    // Speichern: vorhandene Zeile ändern; gibt es sie noch nicht (frisch eingerichteter Betrieb), wird sie angelegt.
+    // Früher lief nur das Ändern – ohne Zeile wurde dann nichts gespeichert, aber „Erfolg“ gemeldet.
+    const schreibe = async (werte: Record<string, unknown>): Promise<{ ok: true; zeile: Record<string, unknown> } | { ok: false; text: string }> => {
+      const res = await fetch(`${url}/rest/v1/company_settings?id=eq.${SINGLETON_ID}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(werte) });
+      if (!res.ok) return { ok: false, text: await res.text() };
+      const rows = await res.json();
+      if (rows?.[0]) return { ok: true, zeile: rows[0] };
+      const ins = await fetch(`${url}/rest/v1/company_settings`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation,resolution=merge-duplicates' }, body: JSON.stringify({ id: SINGLETON_ID, ...werte }) });
+      if (!ins.ok) return { ok: false, text: await ins.text() };
+      const neu = await ins.json();
+      return neu?.[0] ? { ok: true, zeile: neu[0] } : { ok: false, text: 'Das Firmenprofil konnte nicht angelegt werden.' };
+    };
+    let erg = await schreibe(patch);
+    let hinweis: string | undefined;
+    if (!erg.ok && zusatzSpalteFehlt(erg.text)) {
+      // Die neuen Spalten fehlen noch: das übrige Profil trotzdem speichern und sagen, was fehlt
+      erg = await schreibe(ohneZusatz(patch));
+      if (erg.ok && ZUSATZ_FELDER.some((f) => f in body && body[f] !== '' && body[f] != null)) hinweis = 'Zweite Bank und weitere Steuernummer wurden noch nicht gespeichert: bitte zuerst die SQL phase-155-firma-zweite-bank-steuer.sql in Supabase ausführen.';
+    }
+    if (!erg.ok) throw new Error(erg.text);
+    return NextResponse.json({ success: true, company: erg.zeile, ...(hinweis ? { hinweis } : {}) });
   } catch (err: any) {
     return serverErrorResponse(err);
   }

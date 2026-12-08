@@ -1,3 +1,4 @@
+import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -379,10 +380,12 @@ export function generateInvoicePDF(inv: Invoice) {
     const footerParts = [
       [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • '),
       [cs.phone ? 'Tel. ' + cs.phone : '', cs.email || '', cs.website || ''].filter(Boolean).join(' • '),
-      [cs.steuer_nr ? 'Steuer-Nr. ' + cs.steuer_nr : '', cs.ust_id ? 'USt-IdNr. ' + cs.ust_id : ''].filter(Boolean).join(' • '),
+      steuerZeile(cs),
       [cs.bank_name || '', cs.iban ? 'IBAN ' + cs.iban : '', cs.bic ? 'BIC ' + cs.bic : ''].filter(Boolean).join(' • '),
+      bank2Zeile(cs),
     ].filter(Boolean);
-    let fy = 278;
+    // mit zweiter Bank eine Zeile mehr: die Fußzeile beginnt entsprechend höher
+    let fy = footerParts.length > 4 ? 274 : 278;
     footerParts.forEach((line: string) => { doc.text(line, pageWidth / 2, fy, { align: 'center' }); fy += 4; });
     if (!footerParts.length) {
       doc.text('Hinweis: Firmenprofil unter Einstellungen ausfüllen – Anschrift, Steuer-Nr./USt-IdNr. und Bank sind Pflicht (§ 14 Abs. 4 UStG).', pageWidth / 2, 285, { align: 'center' });
