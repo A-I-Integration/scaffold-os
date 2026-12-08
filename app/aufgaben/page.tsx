@@ -3,7 +3,7 @@
 import { useRef, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { abrechnungsAufgaben, type AbrechnungsAufgabe, leseErwaehnung, BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
+import { abrechnungLink, abrechnungsAufgaben, type AbrechnungsAufgabe, leseErwaehnung, BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
 
 // ============================================================
 // SCAFFOLD OS – Aufgabenlisten: Aufgaben an Personen zuweisen, mit Fälligkeit und Bezug, abhaken.
@@ -44,7 +44,6 @@ function AufgabenInhalt() {
   const [hinweis, setHinweis] = useState('')
   // Noch abzurechnen: Punkte aus der Monatsabrechnung (nur Admin/Disposition) – als Aufgaben zum Verteilen
   const [abrechnung, setAbrechnung] = useState<{ punkte: AbrechnungsAufgabe[]; miete: number } | null>(null)
-  const formular = useRef<HTMLElement | null>(null)
   const ladeAbrechnung = useCallback(() => {
     Promise.all([
       fetch('/api/monatsabrechnung', { cache: 'no-store' }).then((r) => r.json()),
@@ -55,9 +54,17 @@ function AufgabenInhalt() {
     }).catch(() => setAbrechnung(null))
   }, [])
   useEffect(() => { ladeAbrechnung() }, [ladeAbrechnung])
-  function verteile(p: AbrechnungsAufgabe) {
-    setTitel(p.titel); setArt('projekt'); setBezugId(p.projectId); setBezugLabel(p.bezugLabel); setSuche(''); setHinweis('')
-    formular.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  // Punkt direkt an eine Person geben: die Aufgabe wird sofort angelegt (Titel und Bezug stehen fest), die Person bekommt die Mail
+  const [zuweist, setZuweist] = useState<string | null>(null)
+  const [zuweisFehler, setZuweisFehler] = useState('')
+  async function weiseZu(p: AbrechnungsAufgabe, personId: string) {
+    setZuweist(p.projectId); setZuweisFehler(''); setHinweis('')
+    try {
+      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel: p.titel, zugewiesen_an: personId, bezug_art: 'projekt', bezug_id: p.projectId, bezug_label: p.bezugLabel }) })).json()
+      if (!j.success) { setZuweisFehler(j.error || 'Zuweisen fehlgeschlagen.'); return }
+      if (j.mail && !j.mail.gesendet) setZuweisFehler(`Zugewiesen, aber die Benachrichtigung per Mail ging nicht raus: ${j.mail.grund || 'unbekannter Grund'}`)
+      await laden(); ladeAbrechnung()
+    } catch { setZuweisFehler('Zuweisen fehlgeschlagen.') } finally { setZuweist(null) }
   }
   // Aufgabe aus dem Link der Benachrichtigungs-Mail: hervorheben und hinrollen
   const markiert = sp.get('aufgabe') || ''
@@ -111,33 +118,7 @@ function AufgabenInhalt() {
       {warnung && <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">{warnung}</div>}
       {fehler && <div role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{fehler}</div>}
 
-      {abrechnung && (abrechnung.punkte.length > 0 || abrechnung.miete > 0) && (
-        <section className="mb-6 rounded-xl border border-amber-300 bg-amber-50/60 p-4" aria-label="Noch abzurechnen" data-testid="aufgaben-abrechnung">
-          <h2 className="font-semibold">Noch abzurechnen ({abrechnung.punkte.length + (abrechnung.miete > 0 ? 1 : 0)})</h2>
-          <p className="mb-3 text-xs text-slate-600">Diese Punkte entstehen von selbst und verschwinden, sobald die Rechnung geschrieben ist. Verteile sie an die Person, die sich darum kümmert.</p>
-          <ul className="space-y-2">
-            {abrechnung.miete > 0 && (
-              <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm">
-                <span><strong>{abrechnung.miete} {abrechnung.miete === 1 ? 'Mietrechnung' : 'Mietrechnungen'} für diesen Monat fällig</strong><span className="block text-slate-600">Mit einem Klick je Baustelle anlegen.</span></span>
-                <a className={knopf} href="/monatsabrechnung">Mietrechnungen anlegen</a>
-              </li>
-            )}
-            {abrechnung.punkte.map((p) => (
-              <li key={p.projectId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm" data-testid="aufgaben-abrechnung-punkt">
-                <span className="min-w-0">
-                  <strong>{p.bezugLabel || 'Baustelle'}</strong>
-                  <span className={`block ${p.fehlt.length ? 'text-amber-800' : 'text-emerald-800'}`}>{p.fehlt.length ? `Gerüst gestellt, noch keine Rechnung. Es fehlt: ${p.fehlt.join(', ')}` : 'Gerüst gestellt, noch keine Rechnung. Alle Angaben vorhanden.'}</span>
-                </span>
-                {p.aufgabe
-                  ? <span className="text-xs text-slate-600" data-testid="aufgaben-abrechnung-verteilt">Verteilt{p.aufgabe.zugewiesenName ? ` an ${p.aufgabe.zugewiesenName}` : ''}</span>
-                  : <button type="button" className={knopf} onClick={() => verteile(p)} data-testid="aufgaben-abrechnung-zuweisen">Zuweisen</button>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section ref={formular} className="mb-6 scroll-mt-4 rounded-xl border border-slate-200 bg-white p-4" aria-label="Neue Aufgabe">
+      <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4" aria-label="Neue Aufgabe">
         <h2 className="mb-3 font-semibold">Neue Aufgabe</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="sm:col-span-2 text-sm">Titel<input className={feld} value={titel} onChange={(e) => setTitel(e.target.value)} maxLength={200} placeholder={verantwortlich ? 'z. B. Angebot schreiben @Name' : 'z. B. Angebot nachfassen'} data-testid="aufgabe-titel" />
@@ -200,6 +181,41 @@ function AufgabenInhalt() {
             )
           })}
         </ul>
+      )}
+      {abrechnung && (abrechnung.punkte.length > 0 || abrechnung.miete > 0) && (
+        <section className="mt-6 rounded-xl border border-slate-200 bg-white p-4" aria-label="Noch abzurechnen" data-testid="aufgaben-abrechnung">
+          <h2 className="mb-1 font-semibold">Noch abzurechnen ({abrechnung.punkte.length + (abrechnung.miete > 0 ? 1 : 0)})</h2>
+          <p className="mb-3 text-xs text-slate-500">Aktive Aufträge mit gestelltem Gerüst, zu denen es noch keine Rechnung gibt. Ein Punkt verschwindet von selbst, sobald die Rechnung geschrieben ist. Wähle rechts die Person, die sich darum kümmert – sie bekommt die Aufgabe und eine Mail.</p>
+          {zuweisFehler && <div role="alert" className="mb-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{zuweisFehler}</div>}
+          <ul className="space-y-2">
+            {abrechnung.miete > 0 && (
+              <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3">
+                <div className="min-w-0"><div className="font-medium">{abrechnung.miete} {abrechnung.miete === 1 ? 'Mietrechnung' : 'Mietrechnungen'} für diesen Monat fällig</div><div className="text-sm text-slate-600">Mit einem Klick je Baustelle anlegen.</div></div>
+                <a className={knopf} href="/monatsabrechnung">Mietrechnungen anlegen</a>
+              </li>
+            )}
+            {abrechnung.punkte.map((p) => (
+              <li key={p.projectId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3" data-testid="aufgaben-abrechnung-punkt">
+                <div className="min-w-0">
+                  <a className="font-medium underline decoration-slate-300 underline-offset-2 hover:decoration-slate-600" href={abrechnungLink(p)} data-testid="aufgaben-abrechnung-link">{p.bezugLabel || 'Baustelle'}</a>
+                  {p.beginn && <div className="text-sm text-slate-600">Beginn {de(p.beginn)}</div>}
+                  <div className={`text-sm ${p.fehlt.length ? 'text-amber-800' : 'text-emerald-800'}`}>
+                    {p.fehlt.length ? <>Es fehlt: {p.fehlt.join(', ')} · <a className="underline" href={`/aufmass/cockpit/${p.projectId}`}>Aufmaß öffnen</a></> : 'Alle Angaben vorhanden, Rechnung kann geschrieben werden.'}
+                  </div>
+                </div>
+                {p.aufgabe
+                  ? <span className="text-sm text-slate-600" data-testid="aufgaben-abrechnung-verteilt">Verteilt{p.aufgabe.zugewiesenName ? ` an ${p.aufgabe.zugewiesenName}` : ''}</span>
+                  : (
+                    <select className={`${feld} w-auto min-w-[12rem]`} value="" disabled={zuweist !== null} aria-label={`${p.bezugLabel}: zuweisen an`} data-testid="aufgaben-abrechnung-zuweisen"
+                      onChange={(e) => { if (e.target.value) void weiseZu(p, e.target.value) }}>
+                      <option value="">{zuweist === p.projectId ? 'Wird zugewiesen …' : 'Zuweisen an …'}</option>
+                      {personen.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === ich ? ' (ich)' : ''}</option>)}
+                    </select>
+                  )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </main>
   )
