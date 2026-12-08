@@ -6,7 +6,7 @@
 import { use, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, Check, CircleDashed } from 'lucide-react'
+import { ArrowRight, Check, CircleDashed, Home, Plus } from 'lucide-react'
 import { cockpitAus, mitAbgeleitetenSchritten } from '@/lib/aufmass-cockpit'
 import { setzeFassade, neueFassade, entferneFassade, setzeDach, DACHFORMEN, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
 import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
@@ -15,9 +15,19 @@ import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
 import { leseDxfUmriss, type DxfLeseErgebnis } from '@/lib/cad/dxf-umriss'
 import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } from '@/lib/aufmass-planerkennung'
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
+import { standzeitWochen, setzeTermine, mietVorschau } from '@/lib/aufmass-standzeit'
+import type { MieteFelder } from '@/lib/mietregel'
 
 const zahl = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const AKZENT = '#e8590c'
+const euro = (v: number) => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })
+const feldText = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v).replace('.', ',') : '')
+/** Eingabefelder einer Fassade aus dem gespeicherten Schritt 2 (0 = Hauptfassade) */
+function eingabeAus(step2: unknown, i: number): FassadeEingabe {
+  const s2 = (step2 ?? {}) as Record<string, unknown>
+  const roh = i === 0 ? s2 : ((Array.isArray(s2.abschnitte) ? s2.abschnitte : []) as Record<string, unknown>[])[i - 1]
+  return { bezeichnung: i === 0 ? '' : feldText(roh?.bezeichnung), laenge: feldText(roh?.laenge), hoehe: feldText(roh?.hoehe) }
+}
 const PLAN_NAME: Record<PlanStatus, string> = { erkannt: 'Erkannt', pruefen: 'Prüfen', fehlt: 'Fehlt' }
 const PLAN_FARBE: Record<PlanStatus, string> = { erkannt: 'bg-green-50 text-green-800', pruefen: 'bg-amber-50 text-amber-800', fehlt: 'bg-black/[0.06] text-[#424245]' }
 
@@ -43,6 +53,10 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   // Dach: Eingabe folgt dem gespeicherten Stand, bis sie geändert wird (null = unverändert)
   const [dach, setDach] = useState<{ dachform: string; firsthoehe: string } | null>(null)
   const [dachMeldung, setDachMeldung] = useState('')
+  // Standzeit: Aufbau- und Abbautermin aus Schritt 5 (null = unverändert)
+  const [termine, setTermine] = useState<{ aufbau: string; abbau: string } | null>(null)
+  const [terminMeldung, setTerminMeldung] = useState('')
+  const [gesichert, setGesichert] = useState(false)
   // 3D-Ansicht im CAD: nur für Rollen, die das CAD öffnen dürfen
   const router = useRouter()
   const [rolle, setRolle] = useState('')
@@ -54,6 +68,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     fetch(`/api/projects?id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
       if (!j?.success) throw new Error(j?.error || 'Das Aufmaß konnte nicht geladen werden.')
       setProjekt(j.project); setFehler('')
+      // Arbeitsplatz: die Hauptfassade ist gleich geöffnet (bei Brücken gibt es keine Fassadenansicht)
+      if (cockpitAus(j.project).art !== 'bruecke') { setEingabe(eingabeAus(mitAbgeleitetenSchritten(j.project?.data).step2, 0)); setOffen(0) }
     }).catch((e: unknown) => setFehler(e instanceof Error ? e.message : 'Das Aufmaß konnte nicht geladen werden.'))
   }, [projektId])
 
@@ -67,7 +83,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       if (!r.ok || j?.success === false) throw new Error(j?.error || 'Speichern fehlgeschlagen.')
       setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), step2: neu } } : p))
       aktualisiereSchrittCache(2, projektId, neu)
-      setOffen(danachOffen); setEntfernenFrage(false)
+      setOffen(danachOffen); setEntfernenFrage(false); setGesichert(true)
+      if (danachOffen !== null) setEingabe(eingabeAus(neu, danachOffen))
       return true
     } catch (e: unknown) { setMeldung(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.'); return false }
     finally { setLaeuft(false) }
@@ -75,9 +92,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   function oeffne(i: number) {
     const f = cockpit?.fassaden[i]
     if (!f || cockpit?.art === 'bruecke') return
-    const roh = i === 0 ? (step2 as Record<string, unknown> | undefined) : ((step2 as { abschnitte?: Record<string, unknown>[] } | undefined)?.abschnitte ?? [])[i - 1]
-    const t = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v).replace('.', ',') : '')
-    setEingabe({ bezeichnung: i === 0 ? '' : t(roh?.bezeichnung), laenge: t(roh?.laenge), hoehe: t(roh?.hoehe) })
+    setEingabe(eingabeAus(step2, i))
     setOffen(i); setMeldung(''); setEntfernenFrage(false); setOeffnungId(null)
   }
   // ── Fenster und Türen der geöffneten Fassade ──
@@ -124,13 +139,13 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   async function anlegen(name: string) {
     const r = neueFassade(step2, name)
     if ('fehler' in r) { setMeldung(r.fehler); return }
-    if (await speichere(r.step2, r.index)) { setEingabe({ bezeichnung: name, laenge: '', hoehe: '' }) }
+    await speichere(r.step2, r.index)
   }
   function entfernen() {
     if (offen === null) return
     const r = entferneFassade(step2, offen)
     if ('fehler' in r) { setMeldung(r.fehler); return }
-    void speichere(r.step2, null)
+    void speichere(r.step2, 0)
   }
 
   async function planLesen(datei: File) {
@@ -143,7 +158,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     if (!plan || !plan.ergebnis.ok) return
     if (hatVorhandeneFassaden(step2) && !planFrage) { setPlanFrage(true); return }
     const r = uebernimmPlan(step2, plan.ergebnis, () => crypto.randomUUID())
-    if (await speichere(r.step2, null)) {
+    if (await speichere(r.step2, 0)) {
       setPlanMeldung(`${r.fassaden} Fassaden und ${r.oeffnungen} Öffnungen aus „${plan.name}“ übernommen. Orange markierte Fassaden bitte ansehen und speichern, damit sie als geprüft gelten.`)
       setPlan(null); setPlanFrage(false)
     }
@@ -158,6 +173,29 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     if ('fehler' in r) { setDachMeldung(r.fehler); return }
     setDachMeldung('')
     if (await speichere(r.step2, offen)) setDach(null)
+  }
+  // ── Standzeit und Miete ──
+  const daten = (projekt?.data ?? {}) as Record<string, unknown>
+  const s5 = (daten.step5 ?? {}) as Record<string, unknown>
+  const termineGespeichert = { aufbau: feldText(s5.liefertermin), abbau: feldText(s5.abholtermin) }
+  const terminEingabe = termine ?? termineGespeichert
+  const wochen = standzeitWochen(terminEingabe.aufbau, terminEingabe.abbau)
+  const geruestFlaeche = Number((daten.kiResult as { totalAreaM2?: number } | null | undefined)?.totalAreaM2) || 0
+  const mietregel = (daten.angebotAnpassungen as { miete?: Partial<MieteFelder> } | null | undefined)?.miete
+  const miete = mietVorschau(mietregel, wochen, geruestFlaeche)
+  async function termineSpeichern() {
+    const r = setzeTermine(daten.step5, terminEingabe)
+    if ('fehler' in r) { setTerminMeldung(r.fehler); return }
+    setLaeuft(true); setTerminMeldung('')
+    try {
+      const res = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, autosave: true, data: { step5: r.step5 } }) })
+      const j = await res.json().catch(() => null)
+      if (!res.ok || j?.success === false) throw new Error(j?.error || 'Speichern fehlgeschlagen.')
+      setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), step5: r.step5 } } : p))
+      aktualisiereSchrittCache(5, projektId, r.step5)
+      setTermine(null); setGesichert(true)
+    } catch (e: unknown) { setTerminMeldung(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    finally { setLaeuft(false) }
   }
   function imCadOeffnen() {
     const d = mitAbgeleitetenSchritten(projekt?.data)
@@ -174,204 +212,267 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
 
   const c = cockpit
   const schrittLink = (nr: number) => `/aufmass/schritt${nr}?id=${projektId}`
-  const kachel = 'rounded-2xl border border-black/10 bg-white p-5'
-  const klein = 'text-[11px] font-semibold uppercase tracking-wider text-[#86868b]'
+  const tafel = 'rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+  const tafelKopf = 'border-b border-slate-100 px-4 py-3 text-[13px] font-semibold text-slate-900'
   const teile = c.art === 'bruecke' ? 'Felder' : 'Fassaden'
-  const feld = 'mt-1 h-12 w-full rounded-xl border border-black/15 bg-white px-3 text-[16px]'
+  const feld = 'mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-[15px] text-slate-900 focus:border-slate-500 focus:outline-none'
+  const zeileFeld = 'flex items-center justify-between gap-3 text-sm text-slate-600'
+  const knopf = 'inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50'
   const fehlendeSeiten = SEITEN_NAMEN.filter((n) => !c.fassaden.some((f) => f.name.trim().toLowerCase() === n.toLowerCase()))
+  const aktiv = offen !== null ? c.fassaden[offen] : undefined
+  const aktivName = offen === 0 ? 'Hauptfassade' : aktiv?.name || 'Fassade'
+  const fassadeStatus = (f: (typeof c.fassaden)[number]) => (f.ausPlan ? 'Aus Plan – prüfen' : f.erfasst ? 'Erfasst' : 'Offen')
+  const kennzahl = (name: string, wert: React.ReactNode, zusatz?: string, testid?: string) => (
+    <div className='min-w-[120px] border-l border-slate-200 pl-4 first:border-l-0 first:pl-0'>
+      <p className='text-[11px] text-slate-500'>{name}</p>
+      <p className='text-lg font-semibold leading-tight text-slate-900' data-testid={testid}>{wert}</p>
+      {zusatz && <p className='text-[11px] text-slate-500'>{zusatz}</p>}
+    </div>
+  )
 
   return (
-    <main className='mx-auto max-w-5xl space-y-5 p-4 sm:p-6' data-testid='aufmass-cockpit'>
-      <header>
-        <p className={klein}>Aufmaß</p>
-        <h1 className='text-2xl font-semibold text-[#1d1d1f]' data-testid='cockpit-projekt'>{c.projekt || 'Aufmaß ohne Namen'}</h1>
-        <p className='text-sm text-[#424245]'>{c.adresse || 'Adresse fehlt'}</p>
+    <main className='mx-auto max-w-[1560px] space-y-3 p-3 sm:p-4' data-testid='aufmass-cockpit'>
+      {/* Kopf: Projekt, Speicherstand, Sprung zum Angebot */}
+      <header className='flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3 text-white'>
+        <div className='min-w-0'>
+          <h1 className='truncate text-lg font-semibold' data-testid='cockpit-projekt'><span className='font-normal text-slate-300'>Aufmaß – </span>{c.projekt || 'Aufmaß ohne Namen'}</h1>
+          <p className='truncate text-sm text-slate-300'>{c.adresse || 'Adresse fehlt'}</p>
+        </div>
+        <div className='flex flex-wrap items-center gap-2'>
+          {gesichert && <span className='inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-sm font-medium text-emerald-300' data-testid='cockpit-gesichert'><Check className='h-4 w-4' aria-hidden='true' />Gespeichert</span>}
+          {darfCad && c.art !== 'bruecke' && <button type='button' onClick={imCadOeffnen} className='h-10 rounded-lg border border-white/25 px-3 text-sm font-medium hover:bg-white/10' data-testid='cockpit-cad'>In 3D ansehen (CAD)</button>}
+          <Link href={schrittLink(6)} className='inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-zum-angebot'>Zum Angebot <ArrowRight className='h-4 w-4' aria-hidden='true' /></Link>
+        </div>
       </header>
 
-      <section className='grid gap-3 sm:grid-cols-3' aria-label='Kennzahlen'>
-        <div className={kachel}>
-          <p className={klein}>Fortschritt</p>
-          <p className='mt-1 text-3xl font-semibold text-[#1d1d1f]' data-testid='cockpit-fortschritt'>{c.fertig} von {c.schritte.length} <span className='text-base font-normal text-[#86868b]'>Schritten</span></p>
-          <div className='mt-3 h-2 overflow-hidden rounded-full bg-black/10' role='progressbar' aria-valuemin={0} aria-valuemax={c.schritte.length} aria-valuenow={c.fertig}>
-            <div className='h-full rounded-full' style={{ width: `${(c.fertig / c.schritte.length) * 100}%`, background: AKZENT }} />
-          </div>
-        </div>
-        <div className={kachel}>
-          <p className={klein}>{c.art === 'bruecke' ? 'Fläche der Felder' : 'Fassadenfläche'}</p>
-          <p className='mt-1 text-3xl font-semibold text-[#1d1d1f]' data-testid='cockpit-flaeche'>{c.flaecheM2 !== null ? <>{zahl(c.flaecheM2)} <span className='text-base font-normal text-[#86868b]'>m²</span></> : <span className='text-xl text-[#86868b]'>noch offen</span>}</p>
-          <p className='mt-1 text-xs text-[#86868b]'>Länge × Höhe der erfassten {teile}</p>
-        </div>
-        <div className={kachel}>
-          <p className={klein}>Erfasste {teile}</p>
-          <p className='mt-1 text-3xl font-semibold text-[#1d1d1f]' data-testid='cockpit-erfasst'>{c.erfasst} / {c.fassaden.length}</p>
-          <p className='mt-1 text-xs text-[#86868b]'>{c.erfasst === c.fassaden.length ? 'Alle Maße eingetragen' : `${c.fassaden.length - c.erfasst} ohne Maß`}</p>
-        </div>
-      </section>
-
-      {c.naechster ? (
-        <Link href={schrittLink(c.naechster.nr)} className='flex items-center justify-between gap-4 rounded-2xl p-5 text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster'>
-          <span>
-            <span className='block text-[11px] font-semibold uppercase tracking-wider opacity-90'>Nächster Schritt</span>
-            <span className='block text-xl font-semibold'>{c.naechster.nr}. {c.naechster.name}</span>
-            <span className='block text-sm opacity-95'>{c.naechster.stand}</span>
-          </span>
-          <ArrowRight className='h-7 w-7 shrink-0' aria-hidden='true' />
-        </Link>
-      ) : (
-        <p className='rounded-2xl border border-green-200 bg-green-50 p-5 text-sm font-medium text-green-800' data-testid='cockpit-fertig'>Alle sechs Schritte sind erledigt.</p>
-      )}
-
-      <section aria-label={teile}>
-        <div className='mb-2 flex items-center justify-between'>
-          <h2 className='text-base font-semibold text-[#1d1d1f]'>{teile}</h2>
-          <span className='flex items-center gap-4'>
-            {darfCad && c.art !== 'bruecke' && <button type='button' onClick={imCadOeffnen} className='text-sm font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-cad'>In 3D ansehen (CAD)</button>}
-            <Link href={schrittLink(2)} className='text-sm font-semibold hover:underline' style={{ color: AKZENT }}>{c.art === 'bruecke' ? 'Maße bearbeiten' : 'Alle Angaben in Schritt 2'}</Link>
-          </span>
-        </div>
-        {cadMeldung && <p role='alert' className='mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-cad-meldung'>{cadMeldung}</p>}
-        <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
-          {c.fassaden.map((f, i) => (
-            <button key={i} type='button' onClick={() => (c.art === 'bruecke' ? undefined : oeffne(i))} aria-pressed={offen === i} className={`${kachel} block text-left hover:border-black/25`} style={offen === i ? { borderColor: AKZENT, boxShadow: `0 0 0 1px ${AKZENT}` } : undefined} data-testid='cockpit-fassade'>
-              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${f.erfasst && !f.ausPlan ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>
-                {f.erfasst && !f.ausPlan ? <Check className='h-3 w-3' aria-hidden='true' /> : <CircleDashed className='h-3 w-3' aria-hidden='true' />}{f.ausPlan ? 'Aus Plan – prüfen' : f.erfasst ? 'Erfasst' : 'Offen'}
-              </span>
-              <p className='mt-2 truncate font-semibold text-[#1d1d1f]'>{f.name}{i === 0 && c.art !== 'bruecke' ? <span className='font-normal text-[#86868b]'> · Vorderseite</span> : null}</p>
-              {f.erfasst ? (
-                <>
-                  <p className='text-2xl font-semibold text-[#1d1d1f]'>{zahl(f.laengeM as number)} m</p>
-                  <p className='text-xs text-[#86868b]'>{c.art === 'bruecke' ? 'Breite' : 'Höhe'} {zahl(f.hoeheM as number)} m · {zahl(f.flaecheM2 as number)} m²</p>
-                </>
-              ) : (
-                <>
-                  <p className='text-lg font-semibold text-[#86868b]'>Noch offen</p>
-                  <p className='text-xs text-amber-800'>{f.fehlt}</p>
-                </>
-              )}
-            </button>
+      {/* Die sechs Schritte */}
+      <nav aria-label='Schritte' className={`${tafel} overflow-x-auto px-3 py-2`}>
+        <ol className='flex min-w-[720px] items-center'>
+          {c.schritte.map((sch, i) => (
+            <li key={sch.nr} className='flex flex-1 items-center'>
+              <Link href={schrittLink(sch.nr)} title={sch.stand} className='flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50' data-testid='cockpit-schritt'>
+                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${sch.fertig ? 'bg-emerald-500 text-white' : c.naechster?.nr === sch.nr ? 'text-white' : 'bg-slate-200 text-slate-600'}`} style={!sch.fertig && c.naechster?.nr === sch.nr ? { background: AKZENT } : undefined}>{sch.fertig ? <Check className='h-4 w-4' aria-label='erledigt' /> : sch.nr}</span>
+                <span className={`whitespace-nowrap text-sm ${c.naechster?.nr === sch.nr ? 'font-semibold text-slate-900' : 'text-slate-600'}`}>{sch.name}</span>
+              </Link>
+              {i < c.schritte.length - 1 && <span className={`mx-1 h-px flex-1 ${sch.fertig ? 'bg-emerald-400' : 'bg-slate-200'}`} aria-hidden='true' />}
+            </li>
           ))}
+        </ol>
+      </nav>
+      {cadMeldung && <p role='alert' className='rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-cad-meldung'>{cadMeldung}</p>}
+
+      <div className='grid items-start gap-3 lg:grid-cols-[270px_minmax(0,1fr)_330px]'>
+        {/* ── Links: Gebäudestruktur und Planerkennung ── */}
+        <div className='space-y-3'>
+          <section className={tafel} aria-label={teile}>
+            <h2 className={tafelKopf}>Gebäudestruktur</h2>
+            <ul className='p-2'>
+              {c.fassaden.map((f, i) => (
+                <li key={i}>
+                  <button type='button' onClick={() => (c.art === 'bruecke' ? undefined : oeffne(i))} aria-pressed={offen === i} data-testid='cockpit-fassade'
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${offen === i ? 'text-white' : 'text-slate-800 hover:bg-slate-50'}`} style={offen === i ? { background: AKZENT } : undefined}>
+                    <span className='min-w-0 flex-1'>
+                      <span className='block truncate font-medium'>{f.name}{i === 0 && c.art !== 'bruecke' ? ' · Vorderseite' : ''}</span>
+                      <span className={`block text-[11px] ${offen === i ? 'text-white/85' : 'text-slate-500'}`}>{f.erfasst ? `${zahl(f.laengeM as number)} × ${zahl(f.hoeheM as number)} m · ${zahl(f.flaecheM2 as number)} m²` : f.fehlt}</span>
+                    </span>
+                    <span title={fassadeStatus(f)} className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${f.erfasst && !f.ausPlan ? 'bg-emerald-500 text-white' : offen === i ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-700'}`}>
+                      {f.erfasst && !f.ausPlan ? <Check className='h-3 w-3' aria-hidden='true' /> : <CircleDashed className='h-3 w-3' aria-hidden='true' />}<span className='sr-only'>{fassadeStatus(f)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {c.art !== 'bruecke' ? (
+              <div className='flex flex-wrap gap-1.5 border-t border-slate-100 p-3' data-testid='cockpit-fassade-neu'>
+                {fehlendeSeiten.map((n) => <button key={n} type='button' disabled={laeuft} onClick={() => void anlegen(n)} className={`${knopf} h-9 px-2.5 text-[13px]`}><Plus className='h-3.5 w-3.5' aria-hidden='true' />{n}</button>)}
+                <button type='button' disabled={laeuft} onClick={() => void anlegen('')} className={`${knopf} h-9 px-2.5 text-[13px]`}><Plus className='h-3.5 w-3.5' aria-hidden='true' />Weitere Fassade</button>
+              </div>
+            ) : <div className='border-t border-slate-100 p-3'><Link href={schrittLink(2)} className='text-sm font-semibold hover:underline' style={{ color: AKZENT }}>Maße in Schritt 2 bearbeiten</Link></div>}
+          </section>
+
+          {c.art !== 'bruecke' && (
+            <section className={tafel} data-testid='cockpit-plan'>
+              <h2 className={tafelKopf}>Planerkennung</h2>
+              <div className='space-y-3 p-4'>
+                <p className='text-xs text-slate-600'>DXF-Zeichnung lesen: Umriss, Wandhöhe, Dach, Fenster und Türen. Die Datei bleibt in diesem Browser. PDF, Foto und Scan werden in Schritt 2 ausgewertet.</p>
+                <label className={`${knopf} w-full cursor-pointer border-dashed`}>
+                  DXF-Datei wählen
+                  <input type='file' accept='.dxf' className='hidden' onChange={(e) => { const f = e.target.files?.[0]; if (f) void planLesen(f); e.target.value = '' }} data-testid='cockpit-plan-datei' />
+                </label>
+                {planMeldung && <p role='status' className='rounded-lg bg-slate-100 p-3 text-xs text-slate-800' data-testid='cockpit-plan-meldung'>{planMeldung}</p>}
+                {plan && (
+                  <div className='space-y-3' data-testid='cockpit-plan-ergebnis'>
+                    <p className='truncate text-sm font-semibold text-slate-900'>{plan.name}</p>
+                    <ul className='divide-y divide-slate-100 rounded-lg border border-slate-200'>
+                      {planPunkte(plan.ergebnis).map((pkt) => (
+                        <li key={pkt.id} className='px-3 py-2 text-xs' data-testid='cockpit-plan-punkt'>
+                          <span className='flex items-center justify-between gap-2'><span className='font-medium text-slate-900'>{pkt.name}</span><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${PLAN_FARBE[pkt.status]}`}>{PLAN_NAME[pkt.status]}</span></span>
+                          <span className='mt-0.5 block text-slate-600'>{pkt.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {plan.ergebnis.ok && (
+                      planFrage
+                        ? <div className='space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900'><p>Die vorhandenen Fassaden mit ihren Maßen und Öffnungen werden ersetzt. Fortfahren?</p><div className='flex gap-2'><button type='button' disabled={laeuft} onClick={() => void planUebernehmen()} className='h-9 rounded-lg bg-amber-600 px-3 font-semibold text-white disabled:opacity-50' data-testid='cockpit-plan-ersetzen'>Ja, ersetzen</button><button type='button' onClick={() => setPlanFrage(false)} className='h-9 rounded-lg border border-amber-300 px-3'>Abbrechen</button></div></div>
+                        : <button type='button' disabled={laeuft} onClick={() => void planUebernehmen()} className='h-10 w-full rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-plan-uebernehmen'>Erkannte Gebäudedaten übernehmen</button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
         </div>
-        {c.art !== 'bruecke' && (
-          <div className='mt-3 flex flex-wrap items-center gap-2' data-testid='cockpit-fassade-neu'>
-            {fehlendeSeiten.map((n) => <button key={n} type='button' disabled={laeuft} onClick={() => void anlegen(n)} className='h-11 rounded-xl border border-black/15 bg-white px-4 text-sm font-medium hover:bg-black/[0.03] disabled:opacity-50'>+ {n}</button>)}
-            <button type='button' disabled={laeuft} onClick={() => void anlegen('')} className='h-11 rounded-xl border border-black/15 bg-white px-4 text-sm font-medium hover:bg-black/[0.03] disabled:opacity-50'>+ Weitere Fassade</button>
+
+        {/* ── Mitte: Ansicht der gewählten Fassade ── */}
+        <section className={`${tafel} min-w-0`} aria-label='Fassadenansicht'>
+          <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
+            <h2 className='text-[15px] font-semibold text-slate-900'>{c.art === 'bruecke' ? 'Brücke' : `${aktivName} – Aufmaß`}</h2>
+            {aktiv?.erfasst && c.art !== 'bruecke' && (
+              <div className='flex flex-wrap gap-1.5'>
+                <button type='button' disabled={laeuft} onClick={() => neu('fenster')} className={`${knopf} h-9`} data-testid='cockpit-fenster-neu'><Plus className='h-3.5 w-3.5' aria-hidden='true' />Fenster</button>
+                <button type='button' disabled={laeuft} onClick={() => neu('tuer')} className={`${knopf} h-9`} data-testid='cockpit-tuer-neu'><Plus className='h-3.5 w-3.5' aria-hidden='true' />Tür</button>
+              </div>
+            )}
           </div>
-        )}
-        {meldung && offen === null && <p role='alert' className='mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
-        {c.art !== 'bruecke' && (
-          <form className='mt-3 grid gap-3 rounded-2xl border border-black/10 bg-white p-5 sm:grid-cols-4' onSubmit={(e) => { e.preventDefault(); void dachSpeichern() }} data-testid='cockpit-dach'>
-            <div className='sm:col-span-4'><h3 className='text-base font-semibold text-[#1d1d1f]'>Dach</h3><p className='text-xs text-[#86868b]'>Für die 3D-Ansicht im CAD. Die Fassadenhöhe bleibt die Wandhöhe, aus ihr rechnet sich die Gerüstfläche.</p></div>
-            <label className='text-sm font-medium text-[#424245] sm:col-span-2'>Dachform
-              <select className={feld} value={dachEingabe.dachform} onChange={(e) => setDach({ ...dachEingabe, dachform: e.target.value })} data-testid='cockpit-dachform'>
-                <option value=''>nicht angegeben</option>
-                {DACHFORMEN.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-            </label>
-            <label className='text-sm font-medium text-[#424245]'>Firsthöhe (m)<input className={feld} inputMode='decimal' value={dachEingabe.firsthoehe} onChange={(e) => setDach({ ...dachEingabe, firsthoehe: e.target.value })} placeholder='z. B. 9,40' data-testid='cockpit-firsthoehe' /></label>
-            <div className='flex items-end'><button type='submit' disabled={laeuft || dach === null} className='h-12 w-full rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-40' style={{ background: AKZENT }} data-testid='cockpit-dach-speichern'>Dach speichern</button></div>
-            {dachMeldung && <p role='alert' className='rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 sm:col-span-4'>{dachMeldung}</p>}
-          </form>
-        )}
-        {offen !== null && c.fassaden[offen] && (
-          <form className='mt-3 rounded-2xl border bg-white p-5' style={{ borderColor: AKZENT }} onSubmit={(e) => { e.preventDefault(); uebernehmen() }} data-testid='cockpit-fassade-bearbeiten'>
-            <h3 className='text-base font-semibold text-[#1d1d1f]'>{offen === 0 ? 'Hauptfassade (Vorderseite)' : c.fassaden[offen].name || 'Fassade'} erfassen</h3>
-            {c.fassaden[offen].erfasst ? (
-              <div className='mt-3 space-y-3' data-testid='cockpit-ansicht'>
-                <FassadenAnsicht laengeM={c.fassaden[offen].laengeM as number} hoeheM={c.fassaden[offen].hoeheM as number} oeffnungen={oeffnungen} gewaehlt={oeffnungId}
-                  onWaehlen={waehleOeffnung} onVerschieben={(id, abstandM) => { const o = oeffnungen.find((x) => x.id === id); if (o) void sichereOeffnung({ ...o, abstandM }) }}
-                  onLaenge={() => { feldLaenge.current?.focus(); feldLaenge.current?.select() }} onHoehe={() => { feldHoehe.current?.focus(); feldHoehe.current?.select() }} />
-                <div className='flex flex-wrap items-center gap-2'>
-                  <button type='button' disabled={laeuft} onClick={() => neu('fenster')} className='h-11 rounded-xl border border-black/15 bg-white px-4 text-sm font-medium hover:bg-black/[0.03] disabled:opacity-50' data-testid='cockpit-fenster-neu'>+ Fenster</button>
-                  <button type='button' disabled={laeuft} onClick={() => neu('tuer')} className='h-11 rounded-xl border border-black/15 bg-white px-4 text-sm font-medium hover:bg-black/[0.03] disabled:opacity-50' data-testid='cockpit-tuer-neu'>+ Tür</button>
-                  <span className='text-xs text-[#86868b]'>Öffnung antippen zum Ändern, ziehen zum Verschieben. Maß in Rot antippen, um Länge oder Höhe zu ändern.</span>
+          <div className='p-4'>
+            {c.art === 'bruecke' ? (
+              <p className='rounded-xl bg-slate-50 p-6 text-sm text-slate-600'>Brücken werden in Schritt 2 mit Spannweiten und Breiten erfasst. Hier siehst du links die Felder und unten die Summe.</p>
+            ) : aktiv?.erfasst && offen !== null ? (
+              <div className='space-y-3' data-testid='cockpit-ansicht'>
+                <div className='rounded-xl bg-slate-50 p-2'>
+                  <FassadenAnsicht laengeM={aktiv.laengeM as number} hoeheM={aktiv.hoeheM as number} oeffnungen={oeffnungen} gewaehlt={oeffnungId}
+                    onWaehlen={waehleOeffnung} onVerschieben={(id, abstandM) => { const o = oeffnungen.find((x) => x.id === id); if (o) void sichereOeffnung({ ...o, abstandM }) }}
+                    onLaenge={() => { feldLaenge.current?.focus(); feldLaenge.current?.select() }} onHoehe={() => { feldHoehe.current?.focus(); feldHoehe.current?.select() }} />
                 </div>
+                <p className='text-xs text-slate-500'>Öffnung antippen zum Ändern, ziehen zum Verschieben. Maß in Rot antippen, um Länge oder Höhe zu ändern.</p>
                 {oeffnungId && oeffnungen.some((x) => x.id === oeffnungId) && (
-                  <div className='grid gap-3 rounded-xl bg-black/[0.03] p-3 sm:grid-cols-5' data-testid='cockpit-oeffnung'>
+                  <div className='grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-5' data-testid='cockpit-oeffnung'>
                     {([['breite', 'Breite (m)'], ['hoehe', 'Höhe (m)'], ['abstand', 'Abstand von links (m)'], ['bruestung', 'Brüstung (m)']] as const).map(([k, name]) => (
-                      <label key={k} className='text-sm font-medium text-[#424245]'>{name}<input className={feld} inputMode='decimal' value={oe[k]} onChange={(e) => setOe({ ...oe, [k]: e.target.value })} data-testid={`cockpit-oeffnung-${k}`} /></label>
+                      <label key={k} className='text-xs font-medium text-slate-600'>{name}<input className={feld} inputMode='decimal' value={oe[k]} onChange={(e) => setOe({ ...oe, [k]: e.target.value })} data-testid={`cockpit-oeffnung-${k}`} /></label>
                     ))}
                     <div className='flex items-end gap-2'>
-                      <button type='button' disabled={laeuft} onClick={uebernehmeOeffnung} className='h-12 flex-1 rounded-xl px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-oeffnung-uebernehmen'>Übernehmen</button>
-                      <button type='button' disabled={laeuft} onClick={() => void loescheOeffnung()} className='h-12 rounded-xl border border-red-200 px-3 text-sm font-medium text-red-700' data-testid='cockpit-oeffnung-entfernen'>Entfernen</button>
+                      <button type='button' disabled={laeuft} onClick={uebernehmeOeffnung} className='h-11 flex-1 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-oeffnung-uebernehmen'>Übernehmen</button>
+                      <button type='button' disabled={laeuft} onClick={() => void loescheOeffnung()} className='h-11 rounded-lg border border-red-200 px-3 text-sm font-medium text-red-700' data-testid='cockpit-oeffnung-entfernen'>Entfernen</button>
                     </div>
                   </div>
                 )}
               </div>
-            ) : <p className='mt-2 text-sm text-[#86868b]'>Länge und Höhe eintragen und speichern – dann erscheint hier die Ansicht der Fassade mit Fenstern, Türen und Maßketten.</p>}
-            <div className='mt-3 grid gap-3 sm:grid-cols-3'>
-              {offen > 0 && <label className='text-sm font-medium text-[#424245] sm:col-span-3'>Bezeichnung<input className={feld} value={eingabe.bezeichnung} onChange={(e) => setEingabe({ ...eingabe, bezeichnung: e.target.value })} placeholder='z. B. Rückseite, Anbau, Giebel Ost' data-testid='cockpit-eingabe-bezeichnung' /></label>}
-              <label className='text-sm font-medium text-[#424245]'>Länge (m)<input className={feld} inputMode='decimal' value={eingabe.laenge} onChange={(e) => setEingabe({ ...eingabe, laenge: e.target.value })} placeholder='z. B. 18,40' ref={feldLaenge} data-testid='cockpit-eingabe-laenge' /></label>
-              <label className='text-sm font-medium text-[#424245]'>Höhe (m)<input className={feld} inputMode='decimal' value={eingabe.hoehe} onChange={(e) => setEingabe({ ...eingabe, hoehe: e.target.value })} placeholder='z. B. 6,50' ref={feldHoehe} data-testid='cockpit-eingabe-hoehe' /></label>
-              <div className='flex items-end gap-2'>
-                <button type='submit' disabled={laeuft} className='h-12 flex-1 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-eingabe-speichern'>{laeuft ? 'Speichert …' : 'Speichern'}</button>
-                <button type='button' disabled={laeuft} onClick={() => { setOffen(null); setMeldung(''); setEntfernenFrage(false) }} className='h-12 rounded-xl border border-black/15 px-4 text-sm font-medium'>Schließen</button>
-              </div>
-            </div>
-            {meldung && <p role='alert' className='mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
-            {offen > 0 && (
-              <div className='mt-4 border-t border-black/5 pt-3 text-sm'>
-                {entfernenFrage
-                  ? <span className='flex flex-wrap items-center gap-2 text-red-800'>Diese Fassade mit ihren Maßen und Balkonen entfernen?<button type='button' disabled={laeuft} onClick={entfernen} className='h-10 rounded-xl bg-red-600 px-4 font-semibold text-white disabled:opacity-50' data-testid='cockpit-eingabe-entfernen-ja'>Ja, entfernen</button><button type='button' onClick={() => setEntfernenFrage(false)} className='h-10 rounded-xl border border-black/15 px-4'>Nein</button></span>
-                  : <button type='button' onClick={() => setEntfernenFrage(true)} className='text-red-700 hover:underline' data-testid='cockpit-eingabe-entfernen'>Fassade entfernen</button>}
+            ) : (
+              <div className='flex min-h-[320px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center'>
+                <Home className='h-8 w-8 text-slate-400' aria-hidden='true' />
+                <p className='text-sm font-medium text-slate-800'>{aktiv ? `${aktivName}: Länge und Höhe fehlen noch` : 'Links eine Fassade wählen'}</p>
+                <p className='max-w-sm text-xs text-slate-500'>Rechts Länge und Höhe eintragen und speichern – dann erscheint hier die maßstäbliche Ansicht mit Fenstern, Türen und Maßketten.</p>
               </div>
             )}
-          </form>
-        )}
-      </section>
-
-      {c.art !== 'bruecke' && (
-        <details className='rounded-2xl border border-black/10 bg-white' data-testid='cockpit-plan'>
-          <summary className='cursor-pointer select-none px-5 py-4 text-base font-semibold text-[#1d1d1f]'>Planerkennung <span className='text-sm font-normal text-[#86868b]'>· DXF-Zeichnung lesen und Fassaden übernehmen</span></summary>
-          <div className='space-y-3 border-t border-black/5 p-5'>
-            <p className='text-sm text-[#424245]'>Die Zeichnung wird in diesem Browser gelesen und nicht hochgeladen. Erkannt werden Umriss, Einheit, Wandhöhe, Dach sowie Fenster und Türen aus den Ansichten. PDF, Foto und Scan werden in Schritt 2 ausgewertet.</p>
-            <label className='flex h-12 w-full cursor-pointer items-center justify-center rounded-xl border border-dashed border-black/25 text-sm font-medium hover:bg-black/[0.03] sm:w-auto sm:px-6'>
-              DXF-Datei wählen
-              <input type='file' accept='.dxf' className='hidden' onChange={(e) => { const f = e.target.files?.[0]; if (f) void planLesen(f); e.target.value = '' }} data-testid='cockpit-plan-datei' />
-            </label>
-            {planMeldung && <p role='status' className='rounded-xl bg-black/[0.04] p-3 text-sm text-[#1d1d1f]' data-testid='cockpit-plan-meldung'>{planMeldung}</p>}
-            {plan && (
-              <div className='space-y-3' data-testid='cockpit-plan-ergebnis'>
-                <p className='text-sm font-semibold text-[#1d1d1f]'>{plan.name}</p>
-                <ul className='divide-y divide-black/5 rounded-xl border border-black/10'>
-                  {planPunkte(plan.ergebnis).map((pkt) => (
-                    <li key={pkt.id} className='flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm' data-testid='cockpit-plan-punkt'>
-                      <span className={`inline-flex w-[92px] shrink-0 justify-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${PLAN_FARBE[pkt.status]}`}>{PLAN_NAME[pkt.status]}</span>
-                      <span className='w-[150px] shrink-0 font-medium text-[#1d1d1f]'>{pkt.name}</span>
-                      <span className='min-w-0 flex-1 text-[#424245]'>{pkt.text}</span>
-                    </li>
-                  ))}
-                </ul>
-                {plan.ergebnis.ok && (
-                  planFrage
-                    ? <div className='flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'>Die vorhandenen Fassaden mit ihren Maßen und Öffnungen werden ersetzt. Fortfahren?<button type='button' disabled={laeuft} onClick={() => void planUebernehmen()} className='h-10 rounded-xl px-4 font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-plan-ersetzen'>Ja, ersetzen</button><button type='button' onClick={() => setPlanFrage(false)} className='h-10 rounded-xl border border-black/15 bg-white px-4'>Nein</button></div>
-                    : <button type='button' disabled={laeuft} onClick={() => void planUebernehmen()} className='h-12 rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-plan-uebernehmen'>Erkannte Gebäudedaten übernehmen</button>
-                )}
-                {meldung && offen === null && <p role='alert' className='rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
+            {/* Leiste aller Fassaden */}
+            {c.art !== 'bruecke' && c.fassaden.length > 1 && (
+              <div className='mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4' aria-label='Alle Fassaden'>
+                {c.fassaden.map((f, i) => (
+                  <button key={i} type='button' onClick={() => oeffne(i)} className={`rounded-xl border p-2 text-left ${offen === i ? '' : 'border-slate-200 hover:border-slate-300'}`} style={offen === i ? { borderColor: AKZENT, boxShadow: `0 0 0 1px ${AKZENT}` } : undefined}>
+                    <svg viewBox='0 0 100 48' className='h-12 w-full' aria-hidden='true'>
+                      <rect x='0' y='0' width='100' height='48' rx='4' fill='#f1f5f9' />
+                      {f.erfasst && (() => { const k = Math.min(84 / (f.laengeM as number), 34 / (f.hoeheM as number)); const w = (f.laengeM as number) * k, h = (f.hoeheM as number) * k; return <rect x={50 - w / 2} y={42 - h} width={w} height={h} fill='#ffffff' stroke='#475569' strokeWidth='1.2' /> })()}
+                      <line x1='4' y1='42' x2='96' y2='42' stroke='#94a3b8' strokeWidth='1' />
+                    </svg>
+                    <span className='mt-1 flex items-center justify-between gap-1 text-xs'><span className='truncate font-medium text-slate-800'>{f.name}</span><span className={`h-2 w-2 shrink-0 rounded-full ${f.erfasst && !f.ausPlan ? 'bg-emerald-500' : 'bg-amber-400'}`} aria-hidden='true' /></span>
+                  </button>
+                ))}
               </div>
             )}
           </div>
-        </details>
-      )}
+        </section>
 
-      <section aria-label='Schritte'>
-        <h2 className='mb-2 text-base font-semibold text-[#1d1d1f]'>Schritte</h2>
-        <ol className='divide-y divide-black/5 overflow-hidden rounded-2xl border border-black/10 bg-white'>
-          {c.schritte.map((s) => (
-            <li key={s.nr}>
-              <Link href={schrittLink(s.nr)} className='flex min-h-[56px] items-center gap-3 px-4 py-2 hover:bg-black/[0.03]' data-testid='cockpit-schritt'>
-                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${s.fertig ? 'text-white' : 'border border-black/15 text-[#86868b]'}`} style={s.fertig ? { background: AKZENT } : undefined}>
-                  {s.fertig ? <Check className='h-4 w-4' aria-label='erledigt' /> : s.nr}
-                </span>
-                <span className='min-w-0 flex-1'>
-                  <span className='block font-medium text-[#1d1d1f]'>{s.name}</span>
-                  <span className='block truncate text-xs text-[#86868b]'>{s.stand}</span>
-                </span>
-                <ArrowRight className='h-4 w-4 shrink-0 text-[#86868b]' aria-hidden='true' />
-              </Link>
-            </li>
-          ))}
-        </ol>
-      </section>
+        {/* ── Rechts: Daten der Fassade, Dach, Standzeit und Miete ── */}
+        <div className='space-y-3'>
+          {c.art !== 'bruecke' && offen !== null && aktiv && (
+            <form className={tafel} onSubmit={(e) => { e.preventDefault(); uebernehmen() }} data-testid='cockpit-fassade-bearbeiten'>
+              <h2 className={tafelKopf}>Fassadendaten – {aktivName}</h2>
+              <div className='space-y-3 p-4'>
+                {offen > 0 && <label className='block text-xs font-medium text-slate-600'>Bezeichnung<input className={feld} value={eingabe.bezeichnung} onChange={(e) => setEingabe({ ...eingabe, bezeichnung: e.target.value })} placeholder='z. B. Rückseite, Anbau, Giebel Ost' data-testid='cockpit-eingabe-bezeichnung' /></label>}
+                <div className='grid grid-cols-2 gap-3'>
+                  <label className='block text-xs font-medium text-slate-600'>Fassadenlänge (m)<input className={feld} inputMode='decimal' value={eingabe.laenge} onChange={(e) => setEingabe({ ...eingabe, laenge: e.target.value })} placeholder='z. B. 18,40' ref={feldLaenge} data-testid='cockpit-eingabe-laenge' /></label>
+                  <label className='block text-xs font-medium text-slate-600'>Wandhöhe (m)<input className={feld} inputMode='decimal' value={eingabe.hoehe} onChange={(e) => setEingabe({ ...eingabe, hoehe: e.target.value })} placeholder='z. B. 6,50' ref={feldHoehe} data-testid='cockpit-eingabe-hoehe' /></label>
+                </div>
+                <p className={zeileFeld}><span>Fläche</span><span className='font-semibold text-slate-900'>{aktiv.erfasst ? `${zahl(aktiv.flaecheM2 as number)} m²` : 'offen'}</span></p>
+                <p className={zeileFeld}><span>Fenster und Türen</span><span className='font-semibold text-slate-900'>{oeffnungen.length}</span></p>
+                <p className={zeileFeld}><span>Stand</span><span className={`font-semibold ${aktiv.erfasst && !aktiv.ausPlan ? 'text-emerald-700' : 'text-amber-700'}`}>{fassadeStatus(aktiv)}</span></p>
+                {meldung && <p role='alert' className='rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
+                <button type='submit' disabled={laeuft} className='h-11 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-eingabe-speichern'>{laeuft ? 'Speichert …' : aktiv.ausPlan ? 'Geprüft – speichern' : 'Speichern'}</button>
+                {offen > 0 && (
+                  <div className='border-t border-slate-100 pt-3 text-sm'>
+                    {entfernenFrage
+                      ? <span className='flex flex-wrap items-center gap-2 text-red-800'>Diese Fassade mit ihren Maßen und Balkonen entfernen?<button type='button' disabled={laeuft} onClick={entfernen} className='h-9 rounded-lg bg-red-600 px-3 font-semibold text-white disabled:opacity-50' data-testid='cockpit-eingabe-entfernen-ja'>Ja, entfernen</button><button type='button' onClick={() => setEntfernenFrage(false)} className='h-9 rounded-lg border border-slate-300 px-3'>Abbrechen</button></span>
+                      : <button type='button' onClick={() => setEntfernenFrage(true)} className='text-red-700 hover:underline' data-testid='cockpit-eingabe-entfernen'>Fassade entfernen</button>}
+                  </div>
+                )}
+              </div>
+            </form>
+          )}
+          {meldung && offen === null && <p role='alert' className='rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
+
+          {c.art !== 'bruecke' && (
+            <form className={tafel} onSubmit={(e) => { e.preventDefault(); void dachSpeichern() }} data-testid='cockpit-dach'>
+              <h2 className={tafelKopf}>Dach</h2>
+              <div className='space-y-3 p-4'>
+                <div className='grid grid-cols-2 gap-3'>
+                  <label className='block text-xs font-medium text-slate-600'>Dachform
+                    <select className={feld} value={dachEingabe.dachform} onChange={(e) => setDach({ ...dachEingabe, dachform: e.target.value })} data-testid='cockpit-dachform'>
+                      <option value=''>nicht angegeben</option>
+                      {DACHFORMEN.map((d) => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </label>
+                  <label className='block text-xs font-medium text-slate-600'>Firsthöhe (m)<input className={feld} inputMode='decimal' value={dachEingabe.firsthoehe} onChange={(e) => setDach({ ...dachEingabe, firsthoehe: e.target.value })} placeholder='z. B. 9,40' data-testid='cockpit-firsthoehe' /></label>
+                </div>
+                <p className='text-[11px] text-slate-500'>Für die 3D-Ansicht. Die Gerüstfläche rechnet sich aus der Wandhöhe.</p>
+                {dachMeldung && <p role='alert' className='rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{dachMeldung}</p>}
+                {dach !== null && <button type='submit' disabled={laeuft} className='h-10 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40' style={{ background: AKZENT }} data-testid='cockpit-dach-speichern'>Dach speichern</button>}
+              </div>
+            </form>
+          )}
+
+          <form className={tafel} onSubmit={(e) => { e.preventDefault(); void termineSpeichern() }} data-testid='cockpit-standzeit'>
+            <h2 className={tafelKopf}>Standzeit und Miete</h2>
+            <div className='space-y-3 p-4'>
+              <div className='grid grid-cols-2 gap-3'>
+                <label className='block text-xs font-medium text-slate-600'>Aufbau<input type='date' className={feld} value={terminEingabe.aufbau} onChange={(e) => setTermine({ ...terminEingabe, aufbau: e.target.value })} data-testid='cockpit-aufbau' /></label>
+                <label className='block text-xs font-medium text-slate-600'>Abbau<input type='date' className={feld} value={terminEingabe.abbau} onChange={(e) => setTermine({ ...terminEingabe, abbau: e.target.value })} data-testid='cockpit-abbau' /></label>
+              </div>
+              <p className={zeileFeld}><span>Standzeit</span><span className='font-semibold text-slate-900' data-testid='cockpit-standzeit-wochen'>{wochen !== null ? `${wochen} ${wochen === 1 ? 'Woche' : 'Wochen'}` : 'Termine fehlen'}</span></p>
+              {miete.bedingung ? (
+                <div className='space-y-1.5 rounded-lg bg-slate-50 p-3 text-sm' data-testid='cockpit-miete'>
+                  <p className='text-xs text-slate-600'>{miete.bedingung}</p>
+                  {miete.mietwochen !== null && <p className={zeileFeld}><span>Berechnete Mietwochen</span><span className='font-semibold text-slate-900'>{miete.mietwochen}</span></p>}
+                  {miete.preisProWoche !== null && <p className={zeileFeld}><span>Miete je Woche</span><span className='font-semibold text-slate-900'>{euro(miete.preisProWoche)}</span></p>}
+                  {miete.betrag !== null && <p className={`${zeileFeld} border-t border-slate-200 pt-1.5`}><span>Miete gesamt (netto)</span><span className='text-base font-semibold text-slate-900' data-testid='cockpit-miete-betrag'>{euro(miete.betrag)}</span></p>}
+                  {miete.offen && <p className='text-xs text-amber-800'>{miete.offen}</p>}
+                </div>
+              ) : <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-miete-offen'>{miete.offen}</p>}
+              <Link href={schrittLink(6)} className='block text-xs font-semibold hover:underline' style={{ color: AKZENT }}>Mietregel und Preise im Angebot (Schritt 6) festlegen</Link>
+              {terminMeldung && <p role='alert' className='rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{terminMeldung}</p>}
+              {termine !== null && <button type='submit' disabled={laeuft} className='h-10 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40' style={{ background: AKZENT }} data-testid='cockpit-termine-speichern'>Termine speichern</button>}
+            </div>
+          </form>
+        </div>
+      </div>
+
+      {/* Fußleiste: Projektübersicht und nächster Schritt */}
+      <footer className='z-10 rounded-2xl lg:sticky lg:bottom-2 border border-slate-200 bg-white/95 shadow-[0_4px_16px_rgba(15,23,42,0.10)] backdrop-blur' aria-label='Projektübersicht'>
+        <div className='flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2.5'>
+          <div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
+            <div className='hidden sm:block'><p className='text-sm font-semibold text-slate-900'>Projektübersicht</p><p className='text-[11px] text-slate-500' data-testid='cockpit-fortschritt'>{c.fertig} von {c.schritte.length} Schritten</p></div>
+            {kennzahl(teile, `${c.erfasst} / ${c.fassaden.length}`, undefined, 'cockpit-erfasst')}
+            {kennzahl(c.art === 'bruecke' ? 'Fläche der Felder' : 'Fassadenfläche', c.flaecheM2 !== null ? `${zahl(c.flaecheM2)} m²` : 'offen', undefined, 'cockpit-flaeche')}
+            {kennzahl('Gerüstfläche', geruestFlaeche > 0 ? `${zahl(geruestFlaeche)} m²` : 'offen', geruestFlaeche > 0 ? 'berechnet' : 'nach Schritt 6')}
+            {kennzahl('Standzeit', wochen !== null ? `${wochen} Wo.` : 'offen')}
+            {miete.betrag !== null && kennzahl('Miete (netto)', euro(miete.betrag))}
+          </div>
+          {c.naechster ? (
+            <Link href={schrittLink(c.naechster.nr)} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
+              Weiter: {c.naechster.nr}. {c.naechster.name} <ArrowRight className='h-4 w-4' aria-hidden='true' />
+            </Link>
+          ) : <span className='inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-50 px-4 text-sm font-semibold text-emerald-800' data-testid='cockpit-fertig'><Check className='h-4 w-4' aria-hidden='true' />Alle sechs Schritte erledigt</span>}
+        </div>
+      </footer>
     </main>
   )
 }

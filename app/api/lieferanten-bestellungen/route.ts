@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
 import { UUID_MUSTER } from '@/lib/baustellenmappe'
-import { GUELTIG_TAGE, linkZustand, pruefeBestellung, type Bestellung } from '@/lib/lieferanten-bestellung'
+import { GUELTIG_TAGE, linkZustand, pruefeBestellung, sortiereUebersicht, type Bestellung } from '@/lib/lieferanten-bestellung'
 
 // ============================================================
 // SCAFFOLD OS – Fremdgeräte beim Lieferanten bestellen (nur Admin/Disposition)
 //
 // GET    ?project_id=…                    → Bestellungen der Baustelle (mit Link-Zustand)
+// GET    ?alle=1                          → Bestellungen aller laufenden Baustellen (Übersicht, ohne Token)
 // POST   { project_id, lieferant, geraet, menge?, wunsch_von, wunsch_bis?, hinweis? } → Bestellung anlegen
 // PATCH  { id, aktion: 'stornieren' }     → stornieren (der Link zeigt dem Lieferanten die Stornierung)
 // PATCH  { id, aktion: 'verlaengern' }    → Link um 60 Tage ab heute verlängern
@@ -28,6 +29,27 @@ export async function GET(req: NextRequest) {
   const r = await pruefeRolle(ROLLEN.ADMIN_DISPO)
   if (!r.ok) return r.response
   try {
+    if (req.nextUrl.searchParams.get('alle') === '1') {
+      const res = await fetch(`${url}/rest/v1/lieferanten_bestellungen?select=*&order=created_at.desc&limit=500`, { headers })
+      if (!res.ok) {
+        const t = await res.text()
+        if (tabelleFehlt(t)) return NextResponse.json({ success: true, bestellungen: [], tabelleFehlt: true, hinweis: TABELLE_FEHLT }, { headers: { 'Cache-Control': 'no-store' } })
+        throw new Error(t)
+      }
+      const rows = (await res.json()) as Bestellung[]
+      const pids = [...new Set(rows.map((b) => b.project_id))]
+      const projekte = new Map<string, { id: string; name: string | null; adresse: string | null; customer_id: string | null }>()
+      for (let i = 0; i < pids.length; i += 100) {
+        const pr = await fetch(`${url}/rest/v1/projects?id=in.(${pids.slice(i, i + 100).join(',')})&status=eq.active&select=id,name,adresse,customer_id`, { headers })
+        if (pr.ok) for (const x of (await pr.json()) as { id: string; name: string | null; adresse: string | null; customer_id: string | null }[]) projekte.set(x.id, x)
+      }
+      // Übersicht ist nur lesend: der Token bleibt an der Baustelle
+      const liste = sortiereUebersicht(rows.filter((b) => projekte.has(b.project_id))).map((b) => {
+        const pj = projekte.get(b.project_id)!
+        return { ...b, token: undefined, zustand: linkZustand(b), baustelle: pj.name || '–', adresse: pj.adresse, customer_id: pj.customer_id }
+      })
+      return NextResponse.json({ success: true, bestellungen: liste }, { headers: { 'Cache-Control': 'no-store' } })
+    }
     const projectId = req.nextUrl.searchParams.get('project_id') || ''
     if (!UUID_MUSTER.test(projectId)) return fehler('project_id fehlt oder ist ungültig.')
     const res = await fetch(`${url}/rest/v1/lieferanten_bestellungen?project_id=eq.${projectId}&select=*&order=created_at.desc&limit=200`, { headers })
