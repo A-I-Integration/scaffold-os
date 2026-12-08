@@ -25,6 +25,10 @@
       "schedule": "15 7 * * *"
     },
     {
+      "path": "/api/cron/firmen-dokument-fristen",
+      "schedule": "20 7 * * *"
+    },
+    {
       "path": "/api/cron/genehmigungen",
       "schedule": "30 7 * * *"
     },

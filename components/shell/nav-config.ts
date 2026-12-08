@@ -116,6 +116,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     key: 'verwaltung', nummer: 7, label: 'Verwaltung',
     eintraege: [
       { href: '/fahrzeuge', label: 'Prüfungen & Fristen', icon: CalendarCheck, roles: BUERO, stichwoerter: 'fahrzeuge tüv uvv frist prüfung' },
+      { href: '/unternehmensdokumente', label: 'Unternehmensdokumente', icon: FileText, roles: BUERO, stichwoerter: 'unternehmensdokumente firmendokumente handelsregister freistellung freistellungsbescheinigung versicherung gewerbeschein handwerkskarte unbedenklichkeit soka bg krankenkasse ausschreibung lohnbüro mindestlohn luxemburg' },
       { href: '/datenimport', label: 'Datenimport', icon: Upload, roles: BUERO },
       { href: '/einstellungen/dokumente', label: 'Dokumente', icon: FileText, roles: ['admin'], stichwoerter: 'dokumenten-maker briefpapier logo fußzeile agb rechnung angebot layout vorlage briefkopf rückseite' },
       { href: '/datenpflege', label: 'Datenpflege', icon: Database, roles: ['admin'] },
