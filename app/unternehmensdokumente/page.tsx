@@ -10,7 +10,7 @@ import { faelligkeit, faelligkeitText, sortiereNachFaelligkeit } from '@/lib/per
 // Oben der Ausschreibungs-Check (liegt alles gültig vor?), darunter fällige Dokumente, Eingabe und alle Dokumente je Kategorie.
 // ============================================================
 
-interface Dok { id: string; kategorie: string; bezeichnung: string; aussteller: string | null; ausgestellt_am: string | null; gueltig_bis: string | null; file_name: string | null; notiz: string | null; mitarbeiter_anzahl?: number | null }
+interface Dok { id: string; kategorie: string; bezeichnung: string; aussteller: string | null; ausgestellt_am: string | null; gueltig_bis: string | null; file_name: string | null; notiz: string | null; mitarbeiter_anzahl?: number | null; mindestlohn_bestaetigt?: boolean | null }
 
 const heuteIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#e8590c] focus:outline-none'
@@ -28,6 +28,7 @@ export default function UnternehmensdokumentePage() {
   const [gueltigBis, setGueltigBis] = useState('')
   const [notiz, setNotiz] = useState('')
   const [mitarbeiterAnzahl, setMitarbeiterAnzahl] = useState('')
+  const [mindestlohn, setMindestlohn] = useState(false)
   const [datei, setDatei] = useState<File | null>(null)
   const [ersetztId, setErsetztId] = useState('')
   const [laeuft, setLaeuft] = useState(false)
@@ -49,7 +50,7 @@ export default function UnternehmensdokumentePage() {
   const faellig = useMemo(() => sortiereNachFaelligkeit(alle.filter((d) => ['abgelaufen', 'bald'].includes(faelligkeit(d.gueltig_bis, tag))), tag), [alle, tag])
   const kritisch = check.filter((c) => c.status !== 'gueltig').length
 
-  function formularLeeren() { setBezeichnung(''); setAussteller(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setMitarbeiterAnzahl(''); setDatei(null); setErsetztId(''); if (dateiRef.current) dateiRef.current.value = '' }
+  function formularLeeren() { setBezeichnung(''); setAussteller(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setMitarbeiterAnzahl(''); setMindestlohn(false); setDatei(null); setErsetztId(''); if (dateiRef.current) dateiRef.current.value = '' }
 
   async function speichern() {
     setLaeuft(true); setMeldung(null)
@@ -57,7 +58,7 @@ export default function UnternehmensdokumentePage() {
       const fd = new FormData()
       fd.set('kategorie', kategorie); fd.set('bezeichnung', bezeichnung); fd.set('aussteller', aussteller)
       fd.set('ausgestellt_am', ausgestellt); fd.set('gueltig_bis', gueltigBis); fd.set('notiz', notiz)
-      if (kategorie === 'lohnbuero') fd.set('mitarbeiter_anzahl', mitarbeiterAnzahl)
+      if (kategorie === 'lohnbuero') { fd.set('mitarbeiter_anzahl', mitarbeiterAnzahl); if (mindestlohn) fd.set('mindestlohn_bestaetigt', '1') }
       if (ersetztId) fd.set('ersetzt_id', ersetztId)
       if (datei) fd.set('file', datei)
       const res = await fetch('/api/firmen-dokumente', { method: 'POST', body: fd })
@@ -88,7 +89,7 @@ export default function UnternehmensdokumentePage() {
 
   function erneuern(d: Dok) {
     setKategorie(d.kategorie); setBezeichnung(d.bezeichnung); setAussteller(d.aussteller || ''); setNotiz(d.notiz || '')
-    setAusgestellt(''); setGueltigBis(''); setMitarbeiterAnzahl(''); setDatei(null); setErsetztId(d.id)
+    setAusgestellt(''); setGueltigBis(''); setMitarbeiterAnzahl(''); setMindestlohn(false); setDatei(null); setErsetztId(d.id)
     setMeldung({ ok: true, text: `Neues Dokument für „${d.bezeichnung}“ eintragen: Ablaufdatum und Datei ergänzen, das alte wird beim Speichern ersetzt.` })
     formRef.current?.scrollIntoView({ behavior: 'smooth' })
   }
@@ -99,7 +100,7 @@ export default function UnternehmensdokumentePage() {
       <li key={d.id} data-testid="firmen-dok-zeile" className={`flex flex-wrap items-center justify-between gap-2 text-sm rounded-lg border px-3 py-2 ${farbe[f]}`}>
         <span>
           <b>{d.bezeichnung}</b> <span className="opacity-70">({kategorieLabel(d.kategorie)})</span> – {faelligkeitText(d.gueltig_bis, tag)}
-          {typeof d.mitarbeiter_anzahl === 'number' ? ` · ${d.mitarbeiter_anzahl} Mitarbeiter` : ''}{d.aussteller ? ` · ${d.aussteller}` : ''}{d.notiz ? ` · ${d.notiz}` : ''}{!d.file_name ? ' · keine Datei' : ''}
+          {typeof d.mitarbeiter_anzahl === 'number' ? ` · ${d.mitarbeiter_anzahl} Mitarbeiter` : ''}{d.mindestlohn_bestaetigt ? ' · Mindestlohn bestätigt' : ''}{d.aussteller ? ` · ${d.aussteller}` : ''}{d.notiz ? ` · ${d.notiz}` : ''}{!d.file_name ? ' · keine Datei' : ''}
         </span>
         <span className="flex gap-3 text-xs font-medium">
           {d.file_name && <button onClick={() => oeffnen(d.id)} className="underline">Ansehen</button>}
@@ -158,7 +159,8 @@ export default function UnternehmensdokumentePage() {
         </div>
         {kategorie === 'lohnbuero' && (
           <div className="max-w-xs"><label className="mb-1 block text-xs text-[#86868b]">Anzahl Mitarbeiter laut Bescheinigung</label>
-            <input type="number" min={0} max={100000} step={1} inputMode="numeric" value={mitarbeiterAnzahl} onChange={(e) => setMitarbeiterAnzahl(e.target.value)} className={inputCls} data-testid="firmen-dok-mitarbeiterzahl" /></div>
+            <input type="number" min={0} max={100000} step={1} inputMode="numeric" value={mitarbeiterAnzahl} onChange={(e) => setMitarbeiterAnzahl(e.target.value)} className={inputCls} data-testid="firmen-dok-mitarbeiterzahl" />
+            <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={mindestlohn} onChange={(e) => setMindestlohn(e.target.checked)} data-testid="firmen-dok-mindestlohn" /> Mindestlohn laut Bescheinigung bestätigt</label></div>
         )}
         <div><label className="mb-1 block text-xs text-[#86868b]">Notiz</label>
           <input value={notiz} onChange={(e) => setNotiz(e.target.value)} className={inputCls} placeholder="z. B. Anzahl Mitarbeiter laut Bescheinigung" /></div>
