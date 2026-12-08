@@ -1,11 +1,12 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Schrittleiste from '@/components/aufmaß/Schrittleiste';
+import { COCKPIT_SCHRITTE, cockpitAus, type Cockpit } from '@/lib/aufmass-cockpit';
 
-// Gemeinsamer Kopf der Aufmaß-Schritte: Titel mit Icon und klickbare Schrittleiste über alle sechs Schritte.
-const SCHRITTE = ['Projekt', 'Gebäude', 'Gerüst', 'Sicherheit', 'Material', 'Planung'];
-
+// Gemeinsamer Kopf der Aufmaß-Schritte im Look des Cockpits: dunkler Projektkopf und klickbare runde Schrittleiste über alle sechs Schritte.
 type Props = {
   schritt: number;
   titel: string;
@@ -14,9 +15,20 @@ type Props = {
   vorWechsel?: () => void;
 };
 
+const LEER = COCKPIT_SCHRITTE.map((name, i) => ({ nr: i + 1, name, fertig: false, stand: '' }));
+
 export default function WizardKopf({ schritt, titel, icon: Icon, vorWechsel }: Props) {
   const router = useRouter();
   const projectId = useSearchParams().get('id');
+  const [stand, setStand] = useState<Cockpit | null>(null);
+
+  // Stand der Schritte (Häkchen) und Projektname aus dem gespeicherten Aufmaß; ohne Speicherung bleibt die Leiste neutral.
+  useEffect(() => {
+    if (!projectId) return;
+    let aktiv = true;
+    fetch(`/api/projects?id=${encodeURIComponent(projectId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (aktiv && j?.success && j.project) setStand(cockpitAus(j.project)); }).catch(() => {});
+    return () => { aktiv = false; };
+  }, [projectId, schritt]);
 
   function gehe(nr: number) {
     if (nr === schritt) return;
@@ -34,32 +46,21 @@ export default function WizardKopf({ schritt, titel, icon: Icon, vorWechsel }: P
   }
 
   return (
-    <>
-      <h1 className="flex items-center gap-2 text-2xl font-semibold mb-1">
-        <Icon className="w-6 h-6 text-[#e8590c]" aria-hidden="true" /> {titel}
-      </h1>
-      <p className="text-[#86868b] text-sm mb-4">
-        Baustelle · Schritt {schritt} von {SCHRITTE.length} · Schritt anklicken zum Springen
-        {projectId && <> · <button type="button" onClick={() => { try { vorWechsel?.(); } catch { /* Sichern ist best-effort */ } router.push(`/aufmass/cockpit/${projectId}`); }} className="font-semibold text-[#e8590c] hover:underline" data-testid="wizard-zur-uebersicht">Übersicht</button></>}
-      </p>
-      <ol className="mb-6 grid grid-cols-6 gap-1.5" aria-label="Schritte im Aufmaß">
-        {SCHRITTE.map((name, i) => {
-          const nr = i + 1;
-          const aktiv = nr === schritt;
-          return (
-            <li key={name} aria-current={aktiv ? 'step' : undefined}>
-              <button type="button" onClick={() => gehe(nr)} disabled={aktiv} title={`Zu Schritt ${nr}: ${name}`}
-                className={`group w-full text-left rounded-md py-1 ${aktiv ? 'cursor-default' : 'cursor-pointer hover:bg-black/5'}`}>
-                <div className={`h-1.5 rounded-full ${nr < schritt ? 'bg-[#e8590c]' : aktiv ? 'bg-[#e8590c]/60' : 'bg-black/10 group-hover:bg-black/20'}`} />
-                <div className={`mt-1 truncate text-[11px] ${aktiv ? 'font-semibold text-[#1d1d1f]' : 'text-[#86868b] group-hover:text-[#1d1d1f]'}`}>
-                  <span className="sm:hidden">{aktiv ? `${nr}. ${name}` : nr}</span>
-                  <span className="hidden sm:inline">{nr}. {name}</span>
-                </div>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-    </>
+    <div className="mb-4 space-y-3" data-testid="wizard-kopf">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3 text-white">
+        <div className="min-w-0">
+          <h1 className="flex items-center gap-2 truncate text-lg font-semibold" style={{ color: '#ffffff' }}>
+            <Icon className="h-5 w-5 shrink-0 text-[#e8590c]" aria-hidden="true" /> {titel}
+          </h1>
+          <p className="truncate text-sm" style={{ color: '#cbd5e1' }}>
+            {projectId && stand?.projekt ? `${stand.projekt}${stand.adresse ? ` · ${stand.adresse}` : ''} · ` : ''}Schritt {schritt} von {COCKPIT_SCHRITTE.length}
+          </p>
+        </div>
+        {projectId && (
+          <button type="button" onClick={() => { try { vorWechsel?.(); } catch { /* Sichern ist best-effort */ } router.push(`/aufmass/cockpit/${projectId}`); }} className="h-10 rounded-lg border border-white/25 px-4 text-sm font-medium hover:bg-white/10" data-testid="wizard-zur-uebersicht">Zur Übersicht</button>
+        )}
+      </header>
+      <Schrittleiste schritte={projectId && stand ? stand.schritte : LEER} hervor={schritt} onWahl={gehe} kompakt />
+    </div>
   );
 }
