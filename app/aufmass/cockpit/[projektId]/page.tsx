@@ -29,7 +29,7 @@ import { baueScaffoldInput, eingabeFingerabdruck, kalkulationVeraltet } from '@/
 import { blattAus } from '@/lib/aufmass-blatt'
 import { uebergabeStand, uebernimmUebergabe, type UebergabeWahl } from '@/lib/aufmass-uebergabe'
 import Uebergabeprotokoll from '@/components/Uebergabeprotokoll'
-import { mitAbmeldung, FREIMELDUNG_STATUS, type Freimeldung } from '@/lib/freimeldung'
+import { mitAbmeldung, abbauAufgabeText, FREIMELDUNG_STATUS, type Freimeldung } from '@/lib/freimeldung'
 import { lesePins, setzePin, entfernePin, zaehlePins, PIN_NOTIZ_MAX, type FotoPin } from '@/lib/aufmass-pins'
 import { uploadProjectMediaClient } from '@/lib/media-client'
 import { STAENDE, standVon, leseAbschnitt, setzeAbschnitt, gruppiereAbschnitte, vorhandeneBauabschnitte, type StandId } from '@/lib/aufmass-bauabschnitte'
@@ -311,6 +311,11 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
         await jsonPost('/api/baustellenmappe', 'POST', { action: 'meldung', project_id: projektId, art: 'freigemeldet', am, zum: f.frei_ab, zusatz: f.bereich ? `Bereich: ${f.bereich}` : '' })
         teile.push('Meldung am Gerüst (QR-Seite) gesetzt.')
       } catch (e: unknown) { teile.push(`Meldung am Gerüst nicht gesetzt: ${e instanceof Error ? e.message : 'Fehler'}`) }
+      // Aufgabe für die Disposition: dort wird der Abbau-Einsatz geplant (kein Einsatz wird von selbst angelegt)
+      try {
+        await jsonPost('/api/disposition/aufgaben', 'POST', { project_id: projektId, art: 'meldung', text: abbauAufgabeText(f) })
+        teile.push('Aufgabe „Abbau planen“ liegt in der Disposition.')
+      } catch (e: unknown) { teile.push(`Aufgabe für die Disposition nicht angelegt: ${e instanceof Error ? e.message : 'Fehler'}`) }
       setFreiMeldung({ ok: true, text: teile.join(' ') })
     } catch (e: unknown) { setFreiMeldung({ ok: false, text: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' }) }
     finally { setLaeuft(false) }
@@ -1011,7 +1016,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                   ))}
                 </ul>
                 {freiMeldung && <p role={freiMeldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${freiMeldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid='cockpit-freimeldung-meldung'>{freiMeldung.text}</p>}
-                <p className='text-[11px] text-slate-500'>Bestätigen trägt die Abmeldung in die Vorhaltung ein und setzt die Meldung am Gerüst. Abbau und Abrechnung laufen weiter nach eurer Vereinbarung.</p>
+                {freimeldungen.some((f) => f.status === 'bestaetigt') && <Link href='/disposition?bereich=aufgaben' className='block text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-freimeldung-dispo'>Abbau in der Disposition planen</Link>}
+                <p className='text-[11px] text-slate-500'>Bestätigen trägt die Abmeldung in die Vorhaltung ein, setzt die Meldung am Gerüst und legt in der Disposition die Aufgabe „Abbau planen“ an. Der Abbau-Einsatz selbst wird dort geplant.</p>
               </div>
             </section>
           )}

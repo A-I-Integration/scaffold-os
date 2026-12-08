@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pruefeFreimeldung, statusWechsel, mitAbmeldung } from '../freimeldung'
+import { pruefeFreimeldung, statusWechsel, mitAbmeldung, abbauAufgabeText } from '../freimeldung'
 
 const v = { aktiv: true, beginn: '2026-11-01', freiTage: 28, intervall: 'woche', preis: 120, abrechnung: 'im_voraus', teilabbauten: [] }
 
@@ -28,5 +28,9 @@ describe('Freimeldung über den QR-Code', () => {
     expect('hinweis' in mitAbmeldung({ vorhaltung: v }, { bereich: 'Nordseite', frei_ab: '2026-12-20' })).toBe(true)
     expect('hinweis' in mitAbmeldung({}, { bereich: null, frei_ab: '2026-12-20' })).toBe(true)
     expect('hinweis' in mitAbmeldung({ vorhaltung: { ...v, abbauAbmeldung: '2026-12-15' } }, { bereich: null, frei_ab: '2026-12-20' })).toBe(true)
+  })
+  it('Aufgabe für die Disposition: gesamtes Gerüst oder Bereich, mit Bemerkung', () => {
+    expect(abbauAufgabeText({ name: 'T. Müller', bereich: null, frei_ab: '2026-12-20', bemerkung: null })).toBe('Abbau planen: gesamtes Gerüst frei ab 20.12.2026 (Freimeldung von T. Müller).')
+    expect(abbauAufgabeText({ name: 'T. Müller', bereich: 'Nordseite', frei_ab: '2026-12-20', bemerkung: 'Bitte vormittags' })).toBe('Abbau planen: Bereich „Nordseite“ frei ab 20.12.2026 (Freimeldung von T. Müller). Bemerkung: Bitte vormittags')
   })
 })
