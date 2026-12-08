@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import SignaturePad from '@/components/aufmaß/SignaturePad';
 import {
   REGIE_STATUS_LABEL, MAX_FOTOS, betragGesamt, summeStunden, regieHinweise, regieAlsPositionen, istAbgerechnet,
@@ -92,7 +94,7 @@ export default function RegieberichtBlock({ projectId, kundeEmail = '' }: { proj
   }
   async function versenden() {
     if (!mailAn) return;
-    const j = await senden('/api/regieberichte/versand', 'POST', { id: mailAn.b.id, to: mailAn.to });
+    const j = await senden('/api/regieberichte/versand', 'POST', { id: mailAn.b.id, to: mailAn.to, ...absenderFeld('sonstiges') });
     if (j) { setMailAn(null); setMeldung(`Regiebericht an ${mailAn.to} gesendet.`); await lade(); }
   }
   async function aktion(b: Bericht, a: 'zurueck' | 'zuruecksetzen') { const j = await senden('/api/regieberichte', 'PATCH', { id: b.id, aktion: a }); if (j) await lade(); }
@@ -188,6 +190,7 @@ export default function RegieberichtBlock({ projectId, kundeEmail = '' }: { proj
         <div data-testid="regie-mail" className="rounded-lg border border-black/10 p-3 space-y-2">
           <p className="text-sm font-semibold">{mailAn.b.nummer} per Mail zum Ausdrucken senden</p>
           <label className="block text-xs">E-Mail-Adresse<input type="email" className={eingabe} value={mailAn.to} onChange={(e) => setMailAn({ ...mailAn, to: e.target.value })} /></label>
+          <AbsenderWahl zweck="sonstiges" />
           <div className="flex gap-2"><button className={knopfHaupt} disabled={laeuft || !mailAn.to} onClick={versenden}>Senden</button><button className={knopf} onClick={() => setMailAn(null)}>Abbrechen</button></div>
         </div>
       )}

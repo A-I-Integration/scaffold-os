@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { X, Send, Paperclip } from 'lucide-react';
 import { holePdfBase64FuerVersand, type Invoice } from '@/lib/invoice-pdf';
 import { istGueltigeEmail } from '@/lib/email-verlauf';
@@ -60,6 +62,8 @@ export default function NeueMailDialog({ kunde, rechnungen, bisherigeAdressen, f
 
   const empfaenger = (auswahl === FREI ? frei : auswahl).trim();
   const inv = rechnungen.find((r) => r.invoice_number === rechnungNr) || null;
+  // derselbe Zweck, nach dem der Server das Postfach zuordnet: Rechnung im Anhang, früheres Angebot im Anhang, sonst allgemein
+  const absenderZweck = inv ? 'rechnung' : angebotMailId ? 'angebot' : 'sonstiges';
 
   function waehleAngebot(mailId: string) {
     setAngebotMailId(mailId);
@@ -100,7 +104,7 @@ export default function NeueMailDialog({ kunde, rechnungen, bisherigeAdressen, f
       }
       const res = await fetch(`/api/kunden/${kunde.id}/mail`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: empfaenger, subject: betreff.trim(), text, invoiceNumber: inv?.invoice_number, pdfBase64, pdfName, projektnummer: projektnummer || undefined, anhangMailId: angebotMailId || undefined }),
+        body: JSON.stringify({ ...absenderFeld(absenderZweck), to: empfaenger, subject: betreff.trim(), text, invoiceNumber: inv?.invoice_number, pdfBase64, pdfName, projektnummer: projektnummer || undefined, anhangMailId: angebotMailId || undefined }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Senden fehlgeschlagen');
@@ -172,6 +176,7 @@ export default function NeueMailDialog({ kunde, rechnungen, bisherigeAdressen, f
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} className={INPUT} />
         </div>
 
+        {!gesendet && <AbsenderWahl key={absenderZweck} zweck={absenderZweck} />}
         {meldung && <p className={`text-sm ${meldung.ok ? 'text-green-700' : 'text-red-600'}`}>{meldung.text}</p>}
 
         <div className="flex gap-2 justify-end">

@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { Plus, Trash2, CalendarRange } from 'lucide-react';
 import { parseBetrag } from '@/lib/nachtrag';
 import { abschnitteAusSchritt2, berechneAufmass } from '@/lib/aufmassblatt-pdf';
@@ -129,7 +131,7 @@ export default function BauphasenBlock({ kunde, onRechnungStellen, project, star
       if (!an) throw new Error('Beim Kunden ist keine E-Mail-Adresse hinterlegt.');
       if (!window.confirm(`Angebot ${nummer} (${art} am ${datumDe(p.datum)}) jetzt an ${an} senden?`)) return;
       const pdfBase64 = doc.output('datauristring').split(',')[1];
-      const res = await fetch(`/api/kunden/${kunde.id}/mail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: an, subject: `Angebot ${nummer}: ${art} am ${datumDe(p.datum)}`, text: `Guten Tag,\n\nanbei erhalten Sie unser Angebot ${nummer} für ${art} am ${datumDe(p.datum)}.\n\nBei Fragen melden Sie sich gerne.\n\nMit freundlichen Grüßen`, pdfBase64, pdfName: name }) });
+      const res = await fetch(`/api/kunden/${kunde.id}/mail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zweck: 'angebot', ...absenderFeld('angebot'), to: an, subject: `Angebot ${nummer}: ${art} am ${datumDe(p.datum)}`, text: `Guten Tag,\n\nanbei erhalten Sie unser Angebot ${nummer} für ${art} am ${datumDe(p.datum)}.\n\nBei Fragen melden Sie sich gerne.\n\nMit freundlichen Grüßen`, pdfBase64, pdfName: name }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.success) throw new Error(j.error || 'Senden fehlgeschlagen');
       const neu = markiereBauphaseAngebotGesendet(phasen, p.id, an, heute());
@@ -211,6 +213,7 @@ export default function BauphasenBlock({ kunde, onRechnungStellen, project, star
                   {r && r.betrag > 0 && (
                     <div className='flex flex-wrap items-center gap-2 text-[11px]'>
                       <span className='font-semibold text-[#424245]'>Angebot {bauphasenAngebotNr(phasen, p.id)}:</span>
+                      <AbsenderWahl zweck='angebot' kompakt className='w-56' />
                       <button type='button' disabled={laeuft} onClick={() => angebot(p, false)} className='px-2 py-1 rounded border border-black/10 font-semibold hover:bg-black/5 disabled:opacity-50'>PDF</button>
                       <button type='button' disabled={laeuft || !kunde} onClick={() => angebot(p, true)} className='px-2 py-1 rounded bg-[#1d1d1f] text-white font-semibold disabled:opacity-50'>Per E-Mail senden</button>
                       {onRechnungStellen && !p.rechnungId && <button type='button' disabled={laeuft} onClick={() => rechnungErstellen(p)} className='px-2 py-1 rounded bg-[#e8590c] text-white font-semibold disabled:opacity-50'>Rechnung erstellen</button>}

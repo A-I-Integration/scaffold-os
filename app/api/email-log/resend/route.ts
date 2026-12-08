@@ -23,7 +23,7 @@ export async function POST(req: Request) {
     if (!apiKey && !(await mailVersandMoeglich())) {
       return NextResponse.json({ success: false, error: 'E-Mail-Versand nicht eingerichtet (weder Microsoft-Postfach noch RESEND_API_KEY).' }, { status: 503 });
     }
-    const { id, to } = await req.json();
+    const { id, to, absender_id } = await req.json();
     if (!id || typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) {
       return NextResponse.json({ success: false, error: 'Ungültige ID.' }, { status: 400 });
     }
@@ -58,7 +58,7 @@ export async function POST(req: Request) {
       attachments = [{ filename: row.attachment_name || 'Anhang.pdf', content: buf.toString('base64') }];
     }
 
-    const resend = await mailClient(apiKey, row.type === 'rechnung' || row.type === 'mahnung' ? 'rechnung' : row.type === 'angebot' ? 'angebot' : 'sonstiges');
+    const resend = await mailClient(apiKey, row.type === 'rechnung' || row.type === 'mahnung' ? 'rechnung' : row.type === 'angebot' ? 'angebot' : 'sonstiges', absender_id);
     const { data, error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
       to: [empfaenger],

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { X, Paperclip, Send } from 'lucide-react';
 import { entferneTrackingPixel, istGueltigeEmail } from '@/lib/email-verlauf';
 
@@ -22,6 +24,8 @@ export interface EmailVerlaufEintrag {
 }
 
 export default function EmailVerlaufDialog({ mail, onClose, onResent }: { mail: EmailVerlaufEintrag; onClose: () => void; onResent?: () => void }) {
+  // derselbe Zweck wie beim ersten Versand: Rechnung/Mahnung, Angebot oder allgemein
+  const absenderZweck = mail.type === 'rechnung' || mail.type === 'mahnung' ? 'rechnung' : mail.type === 'angebot' ? 'angebot' : 'sonstiges';
   const [to, setTo] = useState(mail.to_email);
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
@@ -37,7 +41,7 @@ export default function EmailVerlaufDialog({ mail, onClose, onResent }: { mail: 
     try {
       const res = await fetch('/api/email-log/resend', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: mail.id, to: to.trim() }),
+        body: JSON.stringify({ id: mail.id, to: to.trim(), ...absenderFeld(absenderZweck) }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) throw new Error(json.error || 'Senden fehlgeschlagen');
@@ -77,6 +81,7 @@ export default function EmailVerlaufDialog({ mail, onClose, onResent }: { mail: 
 
         {hatInhalt && (
           <div className="space-y-2 border-t border-black/5 pt-3">
+            <AbsenderWahl zweck={absenderZweck} />
             <label className="block text-xs text-[#86868b]">Empfänger für erneuten Versand</label>
             <div className="flex gap-2">
               <input type="email" value={to} onChange={(e) => setTo(e.target.value)} className="flex-1 rounded-lg border border-black/10 px-3 py-2 text-sm" />

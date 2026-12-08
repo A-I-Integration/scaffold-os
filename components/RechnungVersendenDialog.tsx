@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, type ReactNode } from 'react';
+import AbsenderWahl from '@/components/AbsenderWahl';
 import { X, Send, Eye, Paperclip, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { WIN } from '@/components/win/Win';
 import { generateInvoicePDF, fmtDate, fmtEur, type Invoice } from '@/lib/invoice-pdf';
@@ -77,6 +78,7 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
                 className="w-full px-3 py-2 bg-white border rounded-lg text-sm focus:outline-none" style={{ borderColor: an && !gueltig ? '#b42318' : WIN.rand }} />
               {an && !gueltig && <p className="mt-1 text-[12px]" style={{ color: '#b42318' }}>Bitte eine gültige E-Mail-Adresse eingeben.</p>}
             </div>
+            <AbsenderWahl zweck="rechnung" />
 
             <fieldset className="rounded-lg border p-3 text-[13px] space-y-2" style={{ borderColor: WIN.randHell }}>
               <legend className="flex items-center gap-1.5 px-1 font-medium"><Paperclip className="h-3.5 w-3.5" /> Anhang und Format</legend>

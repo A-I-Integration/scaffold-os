@@ -10,7 +10,7 @@
 // ============================================================
 
 import { firmenKontoLesen, sendeUeberMicrosoft, type MailNachricht, type MsKonto } from './microsoft-mail'
-import { leseZuordnung, waehleKonto, type AbsenderKonto, type Zweck } from './mail-absender'
+import { leseZuordnung, waehleKonto, leseWunsch, sendefaehig, type AbsenderKonto, type Zweck } from './mail-absender'
 import { entschluesseln } from './email-crypto'
 
 type SendeErgebnis = { data: any; error: { message: string } | null }
@@ -52,21 +52,38 @@ export async function sendeUeberSmtp(konto: Konto, n: MailNachricht): Promise<Se
 export async function mailVersandMoeglich(): Promise<boolean> {
   if (process.env.RESEND_API_KEY) return true
   if (await firmenKontoLesen()) return true
-  // nur zugeordnete IMAP/SMTP-Postfächer verbunden: auch das ist ein Versandweg
-  return !!((await zugeordnetesKonto('rechnung')) || (await zugeordnetesKonto('angebot')) || (await zugeordnetesKonto('sonstiges')))
+  // nur IMAP/SMTP-Postfächer verbunden: auch das ist ein Versandweg (zugeordnet oder im Senden-Dialog gewählt)
+  try {
+    const res = await fetch(`${sbUrl()}/rest/v1/email_accounts?employee_id=is.null&select=*&limit=50`, { headers: sbHeaders() })
+    return res.ok && ((await res.json()) as Konto[]).some(sendefaehig)
+  } catch { return false }
+}
+
+/** Ein gemeinsames Postfach nach ID (für die Auswahl beim einzelnen Versand); null, wenn es das nicht (mehr) gibt oder nicht senden kann. */
+export async function gemeinsamesKonto(id: string): Promise<Konto | null> {
+  try {
+    const res = await fetch(`${sbUrl()}/rest/v1/email_accounts?id=eq.${encodeURIComponent(id)}&employee_id=is.null&select=*`, { headers: sbHeaders() })
+    if (!res.ok) return null
+    const k = ((await res.json()) as Konto[])[0]
+    return k && sendefaehig(k) ? k : null
+  } catch { return null }
 }
 
 /**
  * Drop-in für `new Resend(apiKey)`. Mit `zweck` sendet das dafür zugeordnete Postfach (E-Mail → Versand);
  * ohne Zuordnung gilt wie bisher: das zuerst verbundene Microsoft-Postfach, sonst Resend.
- * Schlägt der Versand über das zugeordnete Postfach fehl, wird NICHT heimlich über einen anderen Absender gesendet.
+ * `wahl` ist die Auswahl im Senden-Dialog: nichts = Zuordnung, 'auto' = Automatisch, sonst die ID eines gemeinsamen Postfachs.
+ * Schlägt der Versand über das gewählte Postfach fehl oder gibt es das Postfach nicht mehr, wird NICHT heimlich über einen anderen Absender gesendet.
  */
-export async function mailClient(apiKey?: string, zweck?: Zweck): Promise<{ emails: { send: (n: any) => Promise<SendeErgebnis> } }> {
-  const gewaehlt = await zugeordnetesKonto(zweck)
-  const konto = gewaehlt ? null : await firmenKontoLesen()
+export async function mailClient(apiKey?: string, zweck?: Zweck, wahl?: unknown): Promise<{ emails: { send: (n: any) => Promise<SendeErgebnis> } }> {
+  const wunsch = leseWunsch(wahl)
+  const gewaehlt = wunsch.art === 'konto' ? await gemeinsamesKonto(wunsch.id) : wunsch.art === 'zuordnung' ? await zugeordnetesKonto(zweck) : null
+  const wahlFehlt = wunsch.art === 'ungueltig' || (wunsch.art === 'konto' && !gewaehlt)
+  const konto = gewaehlt || wahlFehlt ? null : await firmenKontoLesen()
   return {
     emails: {
       async send(n: any): Promise<SendeErgebnis> {
+        if (wahlFehlt) return { data: null, error: { message: 'Das gewählte Postfach ist nicht mehr verbunden oder kann nicht senden. Bitte ein anderes Postfach wählen.' } }
         if (gewaehlt) return (gewaehlt.provider || 'imap') === 'microsoft' ? sendeUeberMicrosoft(gewaehlt as MsKonto, n as MailNachricht) : sendeUeberSmtp(gewaehlt, n as MailNachricht)
         if (konto) return sendeUeberMicrosoft(konto, n as MailNachricht)
         if (!apiKey) return { data: null, error: { message: 'Kein E-Mail-Versand eingerichtet (weder Microsoft-Postfach noch RESEND_API_KEY).' } }

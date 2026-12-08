@@ -19,6 +19,8 @@ import dynamic from 'next/dynamic';
 import { jsPDF } from 'jspdf';
 import { bereinigeLvPositionen, hatLvPreise, lvUebersicht } from '@/lib/lv-preise';
 import { erzeugeAngebotPdf, gewerkeAnzeige, systemUebersicht } from '@/lib/angebot-pdf';
+import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFeld } from '@/lib/mail-absender-wahl';
 import WizardKopf from '@/components/aufmaß/WizardKopf';
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad';
 import type { PlanImport } from '@/lib/cad/plan-import';
@@ -928,6 +930,7 @@ function Schritt6Content() {
           to: customerEmail,
           projectName: s1.name || 'Projekt',
           projectId: savedProjectId,
+          ...absenderFeld('angebot'),
           customerName: s1.name || 'Kunde',
           pdfBase64: base64,
           projektnummer: projektnummer || undefined,
@@ -1277,6 +1280,7 @@ function Schritt6Content() {
               )}
               {savedProjectId && showEmailForm && ( // 82-Fix: dto.
                 <div className="space-y-2 pt-2 border-t border-black/10">
+                  <AbsenderWahl zweck="angebot" />
                   <label className="block text-xs text-[#86868b]">E-Mail Kunde</label>
                   <input
                     type="email"
@@ -1421,6 +1425,7 @@ function Schritt6Content() {
                     {!rechnungVersendet ? (
                       <>
                         <div>
+                          <AbsenderWahl zweck="rechnung" className="mb-2" />
                           <label className="block text-xs text-[#86868b] mb-1">An welche E-Mail-Adresse senden?</label>
                           <input
                             value={rechnungEmail}
