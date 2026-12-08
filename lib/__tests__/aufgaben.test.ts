@@ -101,3 +101,52 @@ describe('Mail „Neue Aufgabe zugewiesen“', () => {
     expect(m.html).toContain('Aufgabe öffnen')
   })
 })
+
+import { abrechnungsAufgaben, erinnerungText } from '../aufgaben'
+describe('Erinnerung, wenn eine Aufgabe nach drei Tagen noch offen ist', () => {
+  const a = { erledigt: false, faellig: null, zugewiesen_an: 'u1', created_at: '2026-12-08T13:00:00Z' }
+  it('genau einmal ab dem dritten Tag, auch ohne Fälligkeitsdatum', () => {
+    expect(faelligeErinnerung(a, '2026-12-10')).toBeNull()
+    expect(faelligeErinnerung(a, '2026-12-11')).toBe('offen3')
+    expect(faelligeErinnerung(a, '2026-12-20')).toBe('offen3')
+    expect(faelligeErinnerung({ ...a, erinnerungen: markiereErinnerung(null, 'offen3', '2026-12-11') }, '2026-12-12')).toBeNull()
+  })
+  it('nicht für erledigte oder nicht zugewiesene Aufgaben', () => {
+    expect(faelligeErinnerung({ ...a, erledigt: true }, '2026-12-11')).toBeNull()
+    expect(faelligeErinnerung({ ...a, zugewiesen_an: null }, '2026-12-11')).toBeNull()
+  })
+  it('Fälligkeit geht vor; am selben Tag gibt es keine zweite Mail, am nächsten Tag folgt „noch offen“', () => {
+    const f = { ...a, faellig: '2026-12-11' }
+    expect(faelligeErinnerung(f, '2026-12-11')).toBe('heute')
+    const nach = { ...f, erinnerungen: markiereErinnerung(null, 'heute', '2026-12-11') }
+    expect(faelligeErinnerung(nach, '2026-12-11')).toBeNull()
+    expect(faelligeErinnerung(nach, '2026-12-12')).toBe('ueberfaellig')
+  })
+  it('Texte für die Mail', () => {
+    expect(erinnerungText('offen3', a)).toBe('noch offen, angelegt am 08.12.2026')
+    expect(erinnerungText('heute', { faellig: '2026-12-11' })).toBe('heute fällig')
+    expect(erinnerungText('ueberfaellig', { faellig: '2026-12-04' })).toBe('überfällig seit 04.12.2026')
+  })
+})
+
+describe('Noch abzurechnen als Aufgaben', () => {
+  const punkte = [
+    { projectId: 'p1', name: 'Halle Nord', kunde: 'Musterbau', fehlt: [] },
+    { projectId: 'p2', name: 'Wohnhaus', kunde: 'Beispiel GmbH', fehlt: ['Aufmaß', '2 offene Regieberichte'] },
+    { projectId: 'p3', name: 'Kirche', kunde: '', fehlt: [] },
+  ]
+  const offene = [
+    { id: 'a1', titel: 'Rechnung schreiben', bezug_id: 'p1', erledigt: false, zugewiesen_name: 'Erika Beispiel' },
+    { id: 'a2', titel: 'Alt', bezug_id: 'p3', erledigt: true, zugewiesen_name: 'Max Muster' },
+  ]
+  const l = abrechnungsAufgaben(punkte, offene)
+  it('unverteilte Punkte stehen oben, verteilte nennen die Person', () => {
+    expect(l.map((x) => [x.projectId, x.aufgabe?.zugewiesenName ?? null])).toEqual([['p2', null], ['p3', null], ['p1', 'Erika Beispiel']])
+  })
+  it('Titel und Bezug für die neue Aufgabe', () => {
+    expect(l[0]).toMatchObject({ titel: 'Rechnung vorbereiten, es fehlt: Aufmaß, 2 offene Regieberichte', bezugLabel: 'Wohnhaus · Beispiel GmbH' })
+    expect(l[1]).toMatchObject({ titel: 'Rechnung schreiben', bezugLabel: 'Kirche' })
+  })
+  it('eine erledigte Aufgabe zählt nicht als verteilt', () => { expect(l.find((x) => x.projectId === 'p3')?.aufgabe).toBeNull() })
+  it('ohne Punkte bleibt die Liste leer', () => { expect(abrechnungsAufgaben([], offene)).toEqual([]) })
+})

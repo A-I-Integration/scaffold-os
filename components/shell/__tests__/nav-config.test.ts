@@ -9,7 +9,8 @@ const gruppe = (k: string) => NAV_GRUPPEN.find((g) => g.key === k)!.eintraege.ma
 // Stand vor der Neuordnung nach Arbeitsablauf: jede dieser Seiten muss für dieselben Rollen im Menü bleiben.
 const BUERO = ['admin', 'disponent'], BAU = ['admin', 'disponent', 'bauleiter'], ALLE = [...ROLLEN]
 const VORHER: Record<string, string[]> = {
-  '/aufgaben': ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], '/externe-anfragen': BUERO, '/kunden': BUERO, '/meine-email': ALLE,
+  // /aufgaben: Lager seit „Aufgaben zuweisen“ dabei (kann Aufgaben bekommen)
+  '/aufgaben': ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'], '/externe-anfragen': BUERO, '/kunden': BUERO, '/meine-email': ALLE,
   '/aufmass/schritt1': ['admin', 'bauleiter', 'mitarbeiter'], '/aufmass/massenermittlung': ['admin', 'disponent', 'bauleiter'], '/aufmass/ki-angebot': BUERO,
   '/cad': BAU, '/cad/maker': BAU, '/cad/bruecke': BAU, '/cad/traggeruest': BAU, '/cad/pylon': BAU,
   '/mj-katalog': ['admin', 'disponent', 'bauleiter', 'lager'], '/gaeb': ['admin', 'disponent', 'mitarbeiter'],
@@ -85,7 +86,7 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
       expect(alleLinks(r)).toContain('/meine-email')
       for (const g of sichtbareGruppen(r)) expect(g.eintraege.length).toBeGreaterThan(0)
     }
-    expect(sichtbareGruppen('lager').map((g) => g.key)).toEqual(['kunden', 'baustellen', 'lager', 'personal', 'verwaltung'])
+    expect(sichtbareGruppen('lager').map((g) => g.key)).toEqual(['arbeitsplatz', 'kunden', 'baustellen', 'lager', 'personal', 'verwaltung'])
     expect(sichtbareGruppen('mitarbeiter').map((g) => g.key)).toEqual(['arbeitsplatz', 'kunden', 'planung', 'baustellen', 'personal', 'verwaltung'])
   })
 })

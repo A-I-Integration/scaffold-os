@@ -40,7 +40,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
   {
     key: 'arbeitsplatz', label: 'Arbeitsplatz',
     eintraege: [
-      { href: '/aufgaben', label: 'Meine Aufgaben', icon: ListChecks, roles: ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], stichwoerter: 'aufgabe to-do todo zuweisen erledigen abhaken liste' },
+      { href: '/aufgaben', label: 'Meine Aufgaben', icon: ListChecks, roles: ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'], stichwoerter: 'aufgabe to-do todo zuweisen erledigen abhaken liste' },
       { href: '/disposition?bereich=plan', label: 'Tagesplanung', icon: CalendarDays, roles: BAU, stichwoerter: 'tagesplan heute wochenplan einsatz plan kolonne fährt wohin' },
     ],
   },

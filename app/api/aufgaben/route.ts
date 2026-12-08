@@ -10,7 +10,7 @@ import { mailClient } from '@/lib/mail-versand';
 //        ?faellig=1 → meine offenen Aufgaben, die heute/in den nächsten 3 Tagen fällig oder überfällig sind (Dashboard)
 //        liefert für Verantwortliche außerdem die Personenliste zum Zuweisen
 // POST   {titel, beschreibung?, zugewiesen_an?, faellig?, bezug_art?, bezug_id?, bezug_label?}
-//        Mitarbeiter dürfen nur Aufgaben für sich selbst anlegen.
+//        Mitarbeiter und Lager dürfen nur Aufgaben für sich selbst anlegen; zugewiesen werden kann ihnen jede Aufgabe.
 // PATCH  {id, aktion:'erledigt'|'wieder_offen'}  – die zugewiesene Person oder Verantwortliche
 //        {id, …Felder}                           – nur Verantwortliche (Admin/Disposition/Bauleitung)
 // DELETE ?id=…                                   – nur Verantwortliche
@@ -20,7 +20,7 @@ const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` };
 const VERANTWORTLICH = ['admin', 'disponent', 'bauleiter'];
-const ALLE_ROLLEN = [...VERANTWORTLICH, 'mitarbeiter'];
+const ALLE_ROLLEN = [...VERANTWORTLICH, 'mitarbeiter', 'lager'];
 const FELDER = 'id,titel,beschreibung,zugewiesen_an,faellig,bezug_art,bezug_id,bezug_label,erledigt,erledigt_am,erledigt_von,created_by,created_at';
 const MIGRATION = 'Die Tabelle für Aufgaben fehlt: bitte phase-aufgaben.sql in Supabase ausführen.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
