@@ -1,0 +1,74 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import AnfrageBaustelleFelder from '@/components/AnfrageBaustelleFelder'
+import { LEERE_BAUSTELLE, legeAnfrageBaustelleAn } from '@/lib/anfrage-neu'
+
+interface KundeKurz { id: string; name: string }
+const inputCls = 'w-full px-3 py-2 bg-white border border-black/10 rounded-lg text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]'
+
+/** Neue Anfrage anlegen: bestehenden Kunden wählen ODER neuen Kunden anlegen, plus Baustelle, alles in einem Schritt. */
+export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
+  const router = useRouter()
+  const [art, setArt] = useState<'neu' | 'bestehend'>('neu')
+  const [kunden, setKunden] = useState<KundeKurz[]>([])
+  const [kundeId, setKundeId] = useState('')
+  const [k, setK] = useState({ name: '', contact_person: '', email: '', phone: '' })
+  const [b, setB] = useState(LEERE_BAUSTELLE())
+  const [busy, setBusy] = useState(false)
+  const [fehler, setFehler] = useState<string | null>(null)
+
+  useEffect(() => { fetch('/api/kunden').then(r => r.json()).then(j => setKunden((j.kunden || j.customers || []).filter((x: { is_active?: boolean }) => x.is_active !== false).map((x: KundeKurz) => ({ id: x.id, name: x.name })))).catch(() => {}) }, [])
+
+  async function anlegen() {
+    setFehler(null)
+    if (art === 'bestehend' && !kundeId) { setFehler('Bitte einen Kunden auswählen.'); return }
+    if (art === 'neu' && !k.name.trim()) { setFehler('Bitte Name oder Firma des Kunden eintragen.'); return }
+    if (!b.name.trim() && !b.adresse.trim()) { setFehler('Bitte Bezeichnung oder Adresse der Baustelle eintragen.'); return }
+    setBusy(true)
+    try {
+      let kunde = { id: kundeId, name: kunden.find(x => x.id === kundeId)?.name || '' }
+      if (art === 'neu') {
+        const r = await fetch('/api/kunden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: k.name.trim(), contact_person: k.contact_person.trim() || null, email: k.email.trim() || null, phone: k.phone.trim() || null }) })
+        const j = await r.json().catch(() => null)
+        if (!j?.success || !j.kunde?.id) throw new Error(j?.error || 'Der Kunde konnte nicht angelegt werden.')
+        kunde = { id: j.kunde.id, name: j.kunde.name || k.name.trim() }
+      }
+      const projektId = await legeAnfrageBaustelleAn(b, kunde)
+      router.push(`/kunden/${kunde.id}?baustelle=${projektId}`)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler beim Anlegen.'); setBusy(false) }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label="Neue Anfrage" data-testid="neue-anfrage-dialog">
+      <div className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
+        <h2 className="text-lg font-semibold text-[#1d1d1f]">Neue Anfrage</h2>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => setArt('neu')} className={`rounded-lg border px-3 py-1.5 text-sm ${art === 'neu' ? 'border-[#e8590c] font-semibold' : 'border-black/10'}`} data-testid="anfrage-art-neu">Neuer Kunde</button>
+          <button type="button" onClick={() => setArt('bestehend')} className={`rounded-lg border px-3 py-1.5 text-sm ${art === 'bestehend' ? 'border-[#e8590c] font-semibold' : 'border-black/10'}`} data-testid="anfrage-art-bestehend">Bestehender Kunde</button>
+        </div>
+        {art === 'neu' ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <input value={k.name} onChange={e => setK({ ...k, name: e.target.value })} placeholder="Name / Firma *" className={inputCls + ' md:col-span-2'} data-testid="anfrage-kunde-name" />
+            <input value={k.contact_person} onChange={e => setK({ ...k, contact_person: e.target.value })} placeholder="Ansprechpartner" className={inputCls} />
+            <input value={k.phone} onChange={e => setK({ ...k, phone: e.target.value })} placeholder="Telefon" className={inputCls} />
+            <input value={k.email} onChange={e => setK({ ...k, email: e.target.value })} placeholder="E-Mail" className={inputCls + ' md:col-span-2'} />
+            <p className="md:col-span-2 text-xs text-[#86868b]">Weitere Ansprechpartner und alle übrigen Kundendaten lassen sich danach im Kunden ergänzen.</p>
+          </div>
+        ) : (
+          <select value={kundeId} onChange={e => setKundeId(e.target.value)} className={inputCls} data-testid="anfrage-kunde-wahl"><option value="">Kunde wählen …</option>{kunden.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        )}
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-[#424245]">Baustelle / Anfrage</h3>
+          <AnfrageBaustelleFelder wert={b} onChange={setB} />
+        </div>
+        {fehler && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-800">{fehler}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onZu} className="rounded-lg border border-black/10 px-4 py-2 text-sm" disabled={busy}>Abbrechen</button>
+          <button type="button" onClick={anlegen} disabled={busy} className="rounded-lg bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" data-testid="anfrage-anlegen">{busy ? 'Legt an …' : 'Anfrage anlegen'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -14,6 +14,8 @@ import { generateInvoicePDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice
 import KundeAuftrag from '@/components/KundeAuftrag';
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog';
 import KundenKontakteEntwurf from '@/components/KundenKontakteEntwurf';
+import AnfrageBaustelleFelder from '@/components/AnfrageBaustelleFelder';
+import { LEERE_BAUSTELLE, baustelleAusgefuellt, legeAnfrageBaustelleAn, type AnfrageBaustelle } from '@/lib/anfrage-neu';
 import { bereinigeKontakte, LEERER_KONTAKT, type KontaktEntwurf } from '@/lib/kunden-kontakte';
 import { lokalesDatumIso } from '@/lib/datum'
 import { WIN } from '@/components/win/Win'
@@ -109,6 +111,8 @@ export default function KundenPage() {
   const [neu, setNeu] = useState(false);
   const [form, setForm] = useState({ ...LEER_FORM });
   const [kontakte, setKontakte] = useState<KontaktEntwurf[]>([]);
+  const [mitAnfrage, setMitAnfrage] = useState(false);
+  const [anfrage, setAnfrage] = useState<AnfrageBaustelle>(LEERE_BAUSTELLE());
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -157,12 +161,16 @@ export default function KundenPage() {
     setNeu(true);
     setForm({ ...LEER_FORM, kundenart: reiter });
     setKontakte([LEERER_KONTAKT()]);
+    setMitAnfrage(false);
+    setAnfrage(LEERE_BAUSTELLE());
   }
 
   async function speichern() {
     if (!form.name.trim()) { alert('Bitte Name eingeben!'); return; }
     const pruefung = neu ? bereinigeKontakte(kontakte) : { kontakte: [] as KontaktEntwurf[], fehler: null };
     if (pruefung.fehler) { alert(pruefung.fehler); return; }
+    const mitBaustelle = neu && mitAnfrage && baustelleAusgefuellt(anfrage);
+    if (neu && mitAnfrage && !mitBaustelle) { alert('Bitte Bezeichnung, Adresse oder Beschreibung der Anfrage eintragen oder die Anfrage abwählen.'); return; }
     setSaving(true);
     try {
       const payload = Object.fromEntries(
@@ -196,11 +204,24 @@ export default function KundenPage() {
           } catch { nichtGespeichert.push(k.name); }
         }
       }
+      // Anfrage (Baustelle) gleich mit anlegen
+      let anfrageProjektId: string | null = null;
+      let anfrageFehler: string | null = null;
+      if (mitBaustelle && json.kunde?.id) {
+        try { anfrageProjektId = await legeAnfrageBaustelleAn(anfrage, { id: json.kunde.id, name: json.kunde.name || form.name.trim() }); }
+        catch (e) { anfrageFehler = e instanceof Error ? e.message : 'Fehler'; }
+      }
       await load();
       if (json.kunde?.id) setSelectedId(json.kunde.id);
       setNeu(false);
       setKontakte([]);
-      alert(nichtGespeichert.length
+      setMitAnfrage(false);
+      setAnfrage(LEERE_BAUSTELLE());
+      if (anfrageFehler) alert(`Kunde angelegt. Die Anfrage konnte nicht angelegt werden: ${anfrageFehler}`);
+      else if (anfrageProjektId) {
+        if (nichtGespeichert.length) alert(`Nicht gespeichert: ${nichtGespeichert.join(', ')}. Bitte im Kunden unter „Weitere Ansprechpartner“ nachtragen.`);
+        router.push(`/kunden/${json.kunde.id}?baustelle=${anfrageProjektId}`);
+      } else alert(nichtGespeichert.length
         ? `Kunde angelegt. Nicht gespeichert: ${nichtGespeichert.join(', ')}. Bitte im Kunden unter „Weitere Ansprechpartner“ nachtragen.`
         : neu ? 'Kunde angelegt.' : 'Kunde gespeichert.');
     } catch (err: any) {
@@ -567,6 +588,13 @@ export default function KundenPage() {
                   </div>
 
                   {neu && <KundenKontakteEntwurf liste={kontakte} onChange={setKontakte} />}
+
+                  {neu && (
+                    <div className="space-y-2" data-testid="kunde-anfrage-block">
+                      <label className="flex items-center gap-2 text-sm font-semibold text-[#1d1d1f]"><input type="checkbox" checked={mitAnfrage} onChange={(e) => setMitAnfrage(e.target.checked)} data-testid="kunde-anfrage-checkbox" /> Gleich eine Anfrage (Baustelle) für diesen Kunden anlegen</label>
+                      {mitAnfrage && <AnfrageBaustelleFelder wert={anfrage} onChange={setAnfrage} />}
+                    </div>
+                  )}
 
                   <div className="flex gap-2">
                     <button

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { STATUS, STATUS_LABEL, OFFEN } from '@/lib/anfragen'
 import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
+import NeueAnfrageDialog from '@/components/NeueAnfrageDialog'
 
 // ============================================================
 // SCAFFOLD OS – Externe Anfragen (intern, Admin + Disposition)
@@ -41,6 +42,7 @@ function ExterneAnfragenInhalt() {
   const [nachAbgabe, setNachAbgabe] = useState(false)
   const [meldung, setMeldung] = useState<{ art: 'ok' | 'fehler'; text: string } | null>(null)
   const [warnung, setWarnung] = useState<string | null>(null)
+  const [neueAnfrage, setNeueAnfrage] = useState(false)
 
   const laden = useCallback(async () => {
     const q = new URLSearchParams(); if (filter) q.set('status', filter); if (suche) q.set('suche', suche)
@@ -51,7 +53,11 @@ function ExterneAnfragenInhalt() {
 
   return (
     <div className="mx-auto max-w-6xl p-4">
-      <h1 className="text-xl font-semibold">Anfragen</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">Anfragen</h1>
+        <button onClick={() => setNeueAnfrage(true)} className={primaer} data-testid="neue-anfrage-oeffnen">+ Neue Anfrage</button>
+      </div>
+      {neueAnfrage && <NeueAnfrageDialog onZu={() => setNeueAnfrage(false)} />}
       <div className="mt-3 flex gap-2">
         {(['anfragen', 'links'] as const).map((r) => <button key={r} onClick={() => setReiter(r)} className={`${knopf} ${reiter === r ? 'border-amber-500 font-semibold' : ''}`}>{r === 'anfragen' ? 'Anfragen' : 'Zugangslinks'}</button>)}
       </div>
