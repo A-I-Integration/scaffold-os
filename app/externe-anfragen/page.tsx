@@ -1,5 +1,6 @@
 'use client'
 
+import NachweiseSendenDialog from '@/components/NachweiseSendenDialog'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -90,6 +91,7 @@ function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () =>
   const [abgUhr, setAbgUhr] = useState('')
   const [vorschau, setVorschau] = useState<Datei | null>(null)
   const [uebernahme, setUebernahme] = useState(false)
+  const [nachweiseOffen, setNachweiseOffen] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const laden = useCallback(async () => {
@@ -129,6 +131,9 @@ function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () =>
       {a.beschreibung && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm">{a.beschreibung}</p>}
 
       <div><Link className={knopf} href={`/aufgaben?bezug_art=anfrage&bezug_id=${a.id}&bezug_label=${encodeURIComponent([a.nummer, a.absender_firma || a.absender_name].filter(Boolean).join(' · ').slice(0, 120))}`} data-testid="aufgabe-zur-anfrage">+ Aufgabe zu dieser Anfrage</Link></div>
+
+      <div><button className={knopf} onClick={() => setNachweiseOffen(true)} data-testid="nachweise-oeffnen">Nachweise senden</button></div>
+      {nachweiseOffen && <NachweiseSendenDialog anfrage={a} onClose={() => setNachweiseOffen(false)} onGesendet={(t) => { onMeldung({ art: 'ok', text: t }); laden() }} />}
 
       <div className="rounded-lg border border-slate-200 p-3" data-testid="abgabe-feld">
         <h3 className="mb-1 text-sm font-semibold">Abgabetermin (Submission) <AbgabeMarke datum={a.abgabedatum} uhr={a.abgabe_uhrzeit} offen={offen} /></h3>
