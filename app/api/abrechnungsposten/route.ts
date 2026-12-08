@@ -8,7 +8,7 @@ import { pruefePosten } from '@/lib/abrechnungsposten'
 // SCAFFOLD OS – „Noch abzurechnen“ je Baustelle (nur Admin/Disposition)
 //
 // GET    ?project_id=…                       → Posten der Baustelle (offen, abgerechnet, verworfen)
-// POST   { project_id, bezeichnung, … }      → Posten anlegen
+// POST   { project_id, bezeichnung, … }      → Posten anlegen (optional mit genehmigung_id oder eingangsrechnung_id)
 // PATCH  { id, …Felder }                     → offenen Posten ändern
 // PATCH  { id, status: 'verworfen'|'offen' } → verwerfen / wieder öffnen
 // PATCH  { ids[], abgerechnet_invoice_id }   → Posten als mit dieser Rechnung abgerechnet markieren
@@ -76,10 +76,18 @@ export async function POST(req: NextRequest) {
       if (!gRes.ok) throw new Error(await gRes.text())
       if (!(await gRes.json())?.length) return fehler('Die gewählte Genehmigung gehört nicht zu dieser Baustelle.')
     }
+    if (p.werte.eingangsrechnung_id) {
+      // Die externe Rechnung muss zu dieser Baustelle gehören
+      const eRes = await fetch(`${url}/rest/v1/eingangsrechnungen?id=eq.${p.werte.eingangsrechnung_id}&project_id=eq.${projectId}&select=id`, { headers })
+      if (!eRes.ok) throw new Error(await eRes.text())
+      if (!(await eRes.json())?.length) return fehler('Die gewählte externe Rechnung gehört nicht zu dieser Baustelle.')
+    }
     const ins = await fetch(`${url}/rest/v1/abrechnungsposten`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ project_id: projectId, ...p.werte, created_by: r.userId }) })
     if (!ins.ok) {
       const t = await ins.text()
       if (/genehmigung_id/.test(t) && /(column|schema cache)/i.test(t)) return fehler('Bitte zuerst die SQL phase-151-genehmigung-abrechnung.sql in Supabase ausführen.', 409)
+      if ((/eingangsrechnung_id/.test(t) && /(column|schema cache)/i.test(t)) || (/abrechnungsposten_kategorie_check/.test(t) && p.werte.kategorie === 'fremdleistung')) return fehler('Bitte zuerst die SQL phase-153-lieferantenrechnung-weiterberechnen.sql in Supabase ausführen.', 409)
+      if (/uq_abrechnungsposten_eingangsrechnung/i.test(t)) return fehler('Diese externe Rechnung ist schon zur Weiterberechnung vorgemerkt (siehe „Noch abzurechnen“).', 409)
       if (/uq_abrechnungsposten_genehmigung|duplicate key/i.test(t)) return fehler('Für diese Genehmigung ist die Gebühr schon vorgemerkt (siehe „Noch abzurechnen“).', 409)
       if (tabelleFehlt(t)) return fehler(TABELLE_FEHLT, 409)
       throw new Error(t)
@@ -135,7 +143,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (e.status !== 'offen') return fehler('Nur offene Posten lassen sich ändern.', 409)
-    const p = pruefePosten({ ...e, ...body, genehmigung_id: e.genehmigung_id })
+    const p = pruefePosten({ ...e, ...body, genehmigung_id: e.genehmigung_id, eingangsrechnung_id: e.eingangsrechnung_id })
     if (!p.ok) return fehler(p.fehler)
     if (p.werte.bezug_invoice_id) {
       const iRes = await fetch(`${url}/rest/v1/invoices?id=eq.${p.werte.bezug_invoice_id}&project_id=eq.${e.project_id}&select=id`, { headers })

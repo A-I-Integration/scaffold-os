@@ -80,3 +80,26 @@ describe('Weg bis zum Zahlungseingang', () => {
     expect(a).toMatchObject({ zahlung: 'bezahlt', rechnung_nr: 'R-7' })
   })
 })
+
+import { weiterVorschlag, weiterAufschlag, KATEGORIE_LABEL as KL } from '@/lib/abrechnungsposten'
+describe('Externe Rechnung an den Kunden weiterberechnen', () => {
+  const EID = '11111111-2222-3333-4444-555555555555'
+  it('Posten merkt sich die externe Rechnung; ohne Bezug bleibt der Schlüssel weg (alte Datenbank bleibt lauffähig)', () => {
+    const mit = pruefePosten({ bezeichnung: 'Bauaufzug, Miete', einzelpreis: '1.250,00', kategorie: 'fremdleistung', eingangsrechnung_id: EID })
+    expect(mit.ok && mit.werte).toMatchObject({ eingangsrechnung_id: EID, kategorie: 'fremdleistung', einzelpreis: 1250, menge: 1 })
+    const ohne = pruefePosten({ bezeichnung: 'Zusatz', einzelpreis: '10' })
+    expect(ohne.ok && 'eingangsrechnung_id' in ohne.werte).toBe(false)
+    expect(pruefePosten({ bezeichnung: 'x', einzelpreis: '1', eingangsrechnung_id: 'abc' })).toEqual({ ok: false, fehler: 'Ungültiger Bezug zur externen Rechnung.' })
+    expect(KL.fremdleistung).toBe('Weiterberechnung Fremdleistung')
+  })
+  it('Vorschlag: Nettobetrag der Rechnung, Bezeichnung ohne Namen des Lieferanten', () => {
+    expect(weiterVorschlag({ netto: 1250, art: 'sonstiges' })).toEqual({ betrag: '1250,00', bezeichnung: 'Fremdleistung laut Aufwand' })
+    expect(weiterVorschlag({ netto: 80.5, art: 'material' })).toEqual({ betrag: '80,50', bezeichnung: 'Material laut Aufwand' })
+  })
+  it('Aufschlag in Prozent', () => {
+    expect(weiterAufschlag(1000, 1150)).toBe(15)
+    expect(weiterAufschlag(1000, 1000)).toBe(0)
+    expect(weiterAufschlag(1000, 900)).toBe(-10)
+    expect(weiterAufschlag(0, 100)).toBeNull()
+  })
+})
