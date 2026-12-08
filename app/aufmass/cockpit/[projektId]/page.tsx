@@ -22,6 +22,7 @@ import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } fro
 import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { standzeitWochen, setzeTermine, mietVorschau } from '@/lib/aufmass-standzeit'
 import type { MieteFelder } from '@/lib/mietregel'
+import { kalkulationAus } from '@/lib/aufmass-kalkulation'
 import { BESONDERHEITEN, leseExtra, setzeExtra, zaehleBesonderheiten } from '@/lib/aufmass-besonderheiten'
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme'
 import { ALLE_GERUESTTYPEN } from '@/lib/geruesttypen'
@@ -84,6 +85,10 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [cadMeldung, setCadMeldung] = useState('')
   useEffect(() => { fetch('/api/me', { cache: 'no-store' }).then((r) => r.json()).then((j) => setRolle(typeof j?.role === 'string' ? j.role : '')).catch(() => {}) }, [])
   const darfCad = rolle === 'admin' || rolle === 'disponent' || rolle === 'bauleiter'
+  // Preise sehen dieselben Rollen wie in Schritt 6 (Angebot): Chef und Bauleitung
+  const darfPreise = rolle === 'admin' || rolle === 'bauleiter'
+  const [kranSatz, setKranSatz] = useState(850)
+  useEffect(() => { if (darfPreise) fetch('/api/company').then((r) => r.json()).then((j) => { if (j?.success) setKranSatz(Number(j.company?.calc_crane_day) || 850) }).catch(() => { /* Standardwert */ }) }, [darfPreise])
 
   useEffect(() => {
     fetch(`/api/projects?id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
@@ -206,6 +211,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const geruestFlaeche = Number((daten.kiResult as { totalAreaM2?: number } | null | undefined)?.totalAreaM2) || 0
   const mietregel = (daten.angebotAnpassungen as { miete?: Partial<MieteFelder> } | null | undefined)?.miete
   const miete = mietVorschau(mietregel, wochen, geruestFlaeche)
+  const kalk = useMemo(() => kalkulationAus(projekt?.data, kranSatz), [projekt, kranSatz])
   // ── Gerüst (aus Schritt 3) und Besonderheiten ──
   const s3 = (mitAbgeleitetenSchritten(projekt?.data).step3 ?? {}) as Record<string, unknown>
   const geruest = {
@@ -377,7 +383,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
           )}
         </div>
 
-        {/* ── Mitte: Ansicht der gewählten Fassade ── */}
+        {/* ── Mitte: Ansicht der gewählten Fassade, darunter die Kalkulation ── */}
+        <div className='min-w-0 space-y-3'>
         {bereichEdit ? (
         <section className={`${tafel} min-w-0`} aria-label='Bereich bearbeiten' data-testid='cockpit-bereich-editor'>
           <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
@@ -457,6 +464,49 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
           </div>
         </section>
         )}
+
+        {darfPreise && (
+          <section className={tafel} data-testid='cockpit-kalkulation'>
+            <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
+              <h2 className='text-[15px] font-semibold text-slate-900'>Kalkulation</h2>
+              <Link href={schrittLink(6)} className='text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-kalk-oeffnen'>{kalk.vorhanden ? 'Preise und Angebot anpassen' : 'Jetzt berechnen'}</Link>
+            </div>
+            <div className='p-4'>
+              {kalk.vorhanden ? (
+                <>
+                  <div className='overflow-x-auto'>
+                    <table className='w-full min-w-[520px] text-sm'>
+                      <thead>
+                        <tr className='border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500'>
+                          <th className='w-10 py-1.5 font-medium'>Pos.</th><th className='py-1.5 font-medium'>Leistung</th><th className='py-1.5 text-right font-medium'>Menge</th><th className='py-1.5 text-right font-medium'>Einzelpreis</th><th className='py-1.5 text-right font-medium'>Gesamt</th>
+                        </tr>
+                      </thead>
+                      <tbody className='divide-y divide-slate-100'>
+                        {kalk.zeilen.map((z, i) => (
+                          <tr key={i} data-testid='cockpit-kalk-zeile'>
+                            <td className='py-2 tabular-nums text-slate-500'>{i + 1}</td>
+                            <td className='py-2 pr-3 font-medium text-slate-900'>{z.bezeichnung}</td>
+                            <td className='whitespace-nowrap py-2 text-right tabular-nums text-slate-700'>{zahl(z.menge)} {z.einheit}</td>
+                            <td className='whitespace-nowrap py-2 text-right tabular-nums text-slate-700'>{euro(z.einzelpreis)}</td>
+                            <td className='whitespace-nowrap py-2 text-right font-semibold tabular-nums text-slate-900'>{euro(z.gesamt)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className='border-t border-slate-300'>
+                          <td colSpan={4} className='py-2 font-semibold text-slate-900'>Zwischensumme Angebot (netto)</td>
+                          <td className='whitespace-nowrap py-2 text-right text-base font-semibold tabular-nums text-slate-900' data-testid='cockpit-kalk-netto'>{euro(kalk.netto)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                  <p className='mt-2 text-[11px] text-slate-500'>Stand der letzten Berechnung. Nach geänderten Maßen in Schritt 6 neu berechnen.</p>
+                </>
+              ) : <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-kalk-offen'>Noch keine Preise. Sie entstehen mit der Berechnung in Schritt 6.</p>}
+            </div>
+          </section>
+        )}
+        </div>
 
         {/* ── Rechts: Daten der Fassade, Dach, Standzeit und Miete ── */}
         <div className='space-y-3'>
@@ -605,6 +655,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             {c.art !== 'bruecke' && kennzahl('Besonderheiten', String(besonderheitenZahl), undefined, 'cockpit-besonderheiten-zahl')}
             {kennzahl('Standzeit', wochen !== null ? `${wochen} Wo.` : 'offen')}
             {miete.betrag !== null && kennzahl('Miete (netto)', euro(miete.betrag))}
+            {darfPreise && kalk.vorhanden && kennzahl('Angebot (netto)', euro(kalk.netto), undefined, 'cockpit-kalk-fuss')}
           </div>
           {c.naechster && c.naechster.nr >= 3 && c.naechster.nr <= 5 && c.art !== 'bruecke' ? (
             <button type='button' onClick={() => bereichOeffnen(c.naechster!.nr as 3 | 4 | 5)} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
