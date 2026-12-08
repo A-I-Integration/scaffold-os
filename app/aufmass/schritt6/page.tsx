@@ -45,6 +45,7 @@ import { dataUriMitAgb, speichereDokument } from '@/lib/dokument-layout-pdf';
 import { generateInvoicePDF, zeichneProjektnummer, fmtDate as fmtRechnungsDatum, type Invoice } from '@/lib/invoice-pdf';
 import { versendeRechnung } from '@/lib/rechnung-versand-dienst';
 import { balkoneFuerAbschnitt } from '@/lib/balkon';
+import { baueScaffoldInput, mapGefahren } from '@/lib/aufmass-scaffold-input';
 import { abschnitteAusSchritt2, berechneAufmass, erzeugeAufmassblattPdf, type AufmassFoto, type AufmassZulage } from '@/lib/aufmassblatt-pdf';
 import { Save, FileText, Pencil, Check, Ruler, PenLine, ClipboardList, Sparkles, Mail } from 'lucide-react';
 import { ladeAufmassFotos } from '@/lib/aufmassblatt-fotos';
@@ -443,120 +444,8 @@ function Schritt6Content() {
   // ═══════════════════════════════════════════════════════════
   // BESTEHENDE HELPER (unverändert)
   // ═══════════════════════════════════════════════════════════
-  function mapDachform(d: string): string {
-    const map: Record<string, string> = { Satteldach: 'satteldach', Flachdach: 'flachdach', Pultdach: 'pultdach', Walmdach: 'walmdach', Mansarddach: 'mansardendach', Zeltdach: 'satteldach' };
-    return map[d] || 'flachdach';
-  }
-  function mapFassade(f: string): string {
-    const map: Record<string, string> = { Klinker: 'mauerwerk', WDVS: 'wdvs', Beton: 'beton', Naturstein: 'mauerwerk', Glas: 'glas', Holz: 'holz', Putz: 'mauerwerk', Denkmalschutz: 'denkmal' };
-    return map[f] || 'mauerwerk';
-  }
-  function mapHindernisse(step2: any): any[] {
-    const list = step2.hindernisse || [];
-    const map: Record<string, string> = { Erker: 'erker', Balkon: 'balkon', Wintergarten: 'sonstiges', Kamin: 'schornstein', Gaube: 'gaube', Markise: 'sonstiges' };
-    const obstacles = list.map((h: string) => ({ type: map[h] || 'sonstiges', count: 1, notes: h }));
-    if (step2.werbeanlagen) obstacles.push({ type: 'werbeanlage', count: 1, notes: 'Werbeanlage' });
-    if (step2.garagen) obstacles.push({ type: 'sonstiges', count: 1, notes: 'Garage/Nebengebäude' });
-    return obstacles;
-  }
-  // FIX (Bug-Report: "Gewerke wird auch nicht gespeichert"): Schritt 1
-  // speichert seit der Umstellung auf Mehrfachauswahl unter s1.gewerke
-  // (string[]) – hier wurde aber noch überall das alte, seit dieser
-  // Migration nie mehr befüllte Einzelfeld s1.gewerk gelesen (immer
-  // undefined). Dadurch zeigten Zusammenfassung und Angebots-PDF trotz
-  // Auswahl in Schritt 1 immer "–" bzw. rechneten mit dem Trade-Default
-  // "allgemein". Für die Anzeige werden jetzt alle ausgewählten Gewerke
-  // aufgelistet; für das strukturelle "trade"-Feld der Kalkulation wird
-  // – bei mehreren Gewerken – dasselbe Prioritäts-Mapping verwendet, das
-  // schon in Schritt 1 (getLastklasse) für die dortige Lastklassen-
-  // Einschätzung gilt, keine neue Regel.
-  function mapGewerkeZuTrade(gewerke: string[]): string {
-    const g = gewerke || [];
-    if (g.includes('WDVS/Fassade') || g.includes('Putz')) return 'fassade';
-    if (g.includes('Dach')) return 'dach';
-    if (g.includes('Fenster')) return 'fenster';
-    return 'allgemein';
-  }
-  // NEU: Gerüstsystem-Anzeige inkl. gemischter Systeme (unterschiedliche
-  // Hersteller je Abschnitt, siehe Schritt 3 "Gerüstsystem je Abschnitt").
-  // Liefert den Hauptsystem-Namen für Abschnitt 1 sowie – falls mindestens
-  // ein zusätzlicher Abschnitt bewusst ein abweichendes System gewählt hat
-  // (a.system gesetzt und ungleich Hauptsystem) – eine Aufschlüsselung je
-  // Abschnitt. Rein informativ: Material-/Feldlängen-Berechnung bleibt wie
-  // bisher an die Standard-Feldlänge in Schritt 3 gekoppelt.
-  function mapGefahren(step4: any): string[] {
-    const hazards: string[] = [];
-    if (step4.hochspannung) hazards.push('hochspannung');
-    if (step4.bahnstrecke) hazards.push('bahnstrecke');
-    if (step4.oeffentlicher_weg) hazards.push('oeffentlicher_weg');
-    if (step4.glasfassade) hazards.push('glasfassade');
-    if (step4.denkmalschutz) hazards.push('denkmalschutz');
-    if (step4.nachbargrundstueck) hazards.push('nachbargrundstueck');
-    return hazards;
-  }
-  function buildScaffoldInput() {
-    // NEU: Brücken-Aufmaß – Spannweiten werden wie Abschnitte behandelt
-    // (jede Spannweite = eine Sektion für die Mengenberechnung), aber mit
-    // eigener Breite je Feld statt einer einzigen Gebäudebreite.
-    if (s1.projektart === 'bruecke' && s2.bruecke) {
-      const spannweiten = (s2.bruecke.spannweiten || []).filter((sp: any) => parseFloat(sp.spannweiteM) > 0)
-      const hoehe = parseFloat(s2.bruecke.hoeheUeberGrundM) || 0
-      const breite = parseFloat(spannweiten[0]?.breiteM) || parseFloat(s2.breite) || 2
-      const sections = spannweiten.map((sp: any, i: number) => ({ bezeichnung: sp.bezeichnung || `Feld ${i + 1}`, lengthM: parseFloat(sp.spannweiteM), heightM: hoehe }))
-      return {
-        customer: s1.name || '', address: s1.adresse || '', trade: 'bruecke',
-        projectDurationDays: dauerTage(s1) ?? 30, lengthM: sections.reduce((s: number, x: any) => s + x.lengthM, 0), heightM: hoehe,
-        widthM: breite, eavesHeightM: hoehe, roofForm: 'kein' as const,
-        roofOverhangM: 0, facadeType: 'putz' as const, obstacles: [],
-        sections,
-        scaffoldType: geruesttypZuScaffoldType(s3.geruesttyp), deckingType: (s3.belag || 'stahl').toLowerCase(),
-        fieldLengthM: parseFloat(s3.feldlänge || s3.feldlange) || 2.07, groundType: (s3.untergrund || s3.boden || 'beton').toLowerCase(),
-        manufacturer: systemAnzeigename(s3.system, s3.customSystem) || undefined,
-        anchorType: (s4.anker || 'fassadenanker').toLowerCase(), groundCondition: (s4.untergrund || 'beton').toLowerCase(),
-        hasSlope: false, hasLightShafts: false, hasBasement: false, needsLoadDistribution: s2.bruecke.untergrundArt === 'gewaesser' || s2.bruecke.untergrundArt === 'gelaende',
-        environment: { hasPowerLines: false, hasVegetation: false, hasNeighborProperty: false, hasPublicTraffic: s2.bruecke.untergrundArt === 'strasse', needsNoParkingZone: s2.bruecke.verkehrEinschraenkungNoetig, needsSpecialUse: s2.bruecke.verkehrEinschraenkungNoetig, hasStorageArea: false, hasTruckAccess: false, needsCrane: false, needsProtectionRoof: false, needsSafetyNet: s2.bruecke.untergrundArt === 'strasse' || s2.bruecke.untergrundArt === 'schiene' || s2.bruecke.untergrundArt === 'gewaesser' },
-        windZone: (parseInt(s4.windzone) as 1 | 2 | 3 | 4) || 2, hazards: s2.bruecke.untergrundArt === 'strasse' ? ['oeffentlicher_weg'] : s2.bruecke.untergrundArt === 'schiene' ? ['bahnstrecke'] : [], additionalNotes: s4.zusaetzliche_hinweise || '',
-        bruecke: { aufhaengung: s2.bruecke.aufhaengung, untergrundArt: s2.bruecke.untergrundArt, verkehrEinschraenkungNoetig: s2.bruecke.verkehrEinschraenkungNoetig },
-      }
-    }
-    // NEU: Mehrere Abschnitte (unterschiedliche Höhen/ums Eck) aus Schritt 2,
-    // falls vorhanden. Abschnitt 1 = die Haupt-Länge/Höhe oben im Formular.
-    const zusatzAbschnitte = Array.isArray(s2.abschnitte) ? s2.abschnitte : [];
-    const rohZusatz: { bezeichnung?: string; laenge?: string; hoehe?: string; geruesttyp?: string }[] = zusatzAbschnitte;
-    const gueltigeZusatzAbschnitte = rohZusatz
-      .map((a, originalIndex) => ({ a, originalIndex }))
-      .filter(({ a }) => parseFloat(a.laenge ?? '') > 0 && parseFloat(a.hoehe ?? '') > 0)
-      .map(({ a, originalIndex }, i: number) => {
-        const balkone = balkoneFuerAbschnitt(s2.balkone, originalIndex + 1);
-        return { bezeichnung: a.bezeichnung || `Abschnitt ${i + 2}`, lengthM: parseFloat(a.laenge ?? ''), heightM: parseFloat(a.hoehe ?? ''), scaffoldType: a.geruesttyp ? geruesttypZuScaffoldType(a.geruesttyp) : undefined, ...(balkone.length > 0 ? { balkone } : {}) };
-      });
-    // Balkone an der Hauptfassade (Abschnitt 1): erzwingen "sections", auch ohne weitere Abschnitte.
-    const hauptBalkone = balkoneFuerAbschnitt(s2.balkone, 0);
-    const hauptLaenge = parseFloat(s2.laenge) || 0;
-    const hauptHoehe = parseFloat(s2.hoehe) || 0;
-    const sections = gueltigeZusatzAbschnitte.length > 0 || (hauptBalkone.length > 0 && hauptLaenge > 0 && hauptHoehe > 0)
-      ? [{ bezeichnung: gueltigeZusatzAbschnitte.length > 0 ? 'Abschnitt 1' : 'Fassade', lengthM: hauptLaenge, heightM: hauptHoehe, ...(hauptBalkone.length > 0 ? { balkone: hauptBalkone } : {}) }, ...gueltigeZusatzAbschnitte]
-      : undefined;
-
-    return {
-      customer: s1.name || '', address: s1.adresse || '', trade: mapGewerkeZuTrade(gewerkeVonStep1(s1)),
-      projectDurationDays: dauerTage(s1) ?? 30, lengthM: parseFloat(s2.laenge) || 0, heightM: parseFloat(s2.hoehe) || 0,
-      widthM: parseFloat(s2.breite) || 0, eavesHeightM: parseFloat(s2.traufhoehe) || 0, roofForm: mapDachform(s2.dachform),
-      roofOverhangM: parseFloat(s2.dachueberstand) || 0, facadeType: mapFassade(s2.fassade), obstacles: mapHindernisse(s2),
-      sections,
-      scaffoldType: geruesttypZuScaffoldType(s3.geruesttyp), deckingType: (s3.belag || 'stahl').toLowerCase(),
-      fieldLengthM: parseFloat(s3.feldlänge || s3.feldlange) || 2.07, groundType: (s3.untergrund || s3.boden || 'beton').toLowerCase(),
-      manufacturer: systemAnzeigename(s3.system, s3.customSystem) || undefined,
-      anchorType: (s4.anker || 'fassadenanker').toLowerCase(), groundCondition: (s4.untergrund || 'beton').toLowerCase(),
-      hasSlope: s4.gefaelle || false, hasLightShafts: s4.lichtschaechte || false, hasBasement: s4.keller || false,
-      needsLoadDistribution: s4.lastverteilplatten || false,
-      // Phase 88: falscher Key behoben - Schritt 4 speichert 'kranErforderlich'
-      // (Hinweis bewusst in eigener Zeile: ein Zeilenkommentar mitten in
-      // dem Object-Literal würde den Rest der Zeile auskommentieren).
-      environment: { hasPowerLines: s4.freileitungen || false, hasVegetation: s4.vegetation || false, hasNeighborProperty: s4.nachbargrundstueck || false, hasPublicTraffic: s2.durchfahrt || false, needsNoParkingZone: s4.halteverbotszone || false, needsSpecialUse: s4.sondernutzung || false, hasStorageArea: s4.lagerflaeche || false, hasTruckAccess: s4.lkw_zufahrt || false, needsCrane: s4.kranErforderlich || false, needsProtectionRoof: s4.schutzdach || false, needsSafetyNet: s4.fangnetz || false },
-      windZone: (parseInt(s4.windzone) as 1|2|3|4) || 1, hazards: mapGefahren(s4), additionalNotes: s4.zusaetzliche_hinweise || '',
-    };
-  }
+  // Eingabe der Materialberechnung: lib/aufmass-scaffold-input.ts (dieselbe Funktion nutzt das Cockpit)
+  function buildScaffoldInput() { return baueScaffoldInput(s1, s2, s3, s4); }
 
   // ═══════════════════════════════════════════════════════════
   // BESTEHENDE HANDLER (unverändert)
@@ -1166,13 +1055,13 @@ function Schritt6Content() {
   );
 
   return (
-    <div className="min-h-screen bg-white text-[#1d1d1f] p-6">
-      <div className="max-w-6xl mx-auto">
-        <button onClick={handleZurueck} className="text-[#86868b] hover:text-[#1d1d1f] text-sm mb-2">← Zurück</button>
-        <WizardKopf schritt={6} titel="Zusammenfassung & KI-Planung" icon={ClipboardList} />
+    <div className="min-h-screen p-3 text-[#1d1d1f] sm:p-4">
+      <div className="mx-auto max-w-[1560px]" data-testid="aufmass-planung">
+        <WizardKopf schritt={6} titel="Planung und Angebot" icon={ClipboardList} breit />
+        {!searchParams.get('id') && <button onClick={handleZurueck} className="mb-3 h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">Zurück zu Schritt 5</button>}
 
         {/* Vorgangskopf: Kunde, Zustand und Kennzahlen auf einen Blick */}
-        <div className="mb-6 rounded-xl border border-black/10 bg-white">
+        <div className="mb-3 rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-t-xl border-b border-black/10 bg-[#f5f5f7] px-4 py-3 text-sm">
             <span className="font-semibold">{s1.name || 'Ohne Kundenname'}</span>
             {s1.baustelle && <span className="font-medium text-[#424245]">{s1.baustelle}</span>}
@@ -1229,7 +1118,7 @@ function Schritt6Content() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           <div className="lg:col-span-1 space-y-6">
             <div className="bg-[#f5f5f7] rounded-xl p-6">
               <h2 className="text-lg font-bold text-[#1d1d1f] mb-4">Projektdaten</h2>
