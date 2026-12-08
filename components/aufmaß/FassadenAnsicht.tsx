@@ -12,12 +12,19 @@ const RAND_L = 30, RAND_R = 128, RAND_O = 24, RAND_U = 92
 const MAX_HOEHE_PX = 440
 const m2 = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export default function FassadenAnsicht({ laengeM, hoeheM, oeffnungen, gewaehlt, onWaehlen, onVerschieben, onLaenge, onHoehe }: {
+export default function FassadenAnsicht({ laengeM, hoeheM, oeffnungen, gewaehlt, onWaehlen, onVerschieben, onLaenge, onHoehe, pins = [], gewaehlterPin = null, onPin, pinSetzen = false, onPinSetzen }: {
   laengeM: number; hoeheM: number; oeffnungen: Oeffnung[]; gewaehlt: string | null
   onWaehlen: (id: string | null) => void
   /** Öffnung wurde in der Zeichnung an einen neuen Abstand gezogen (schon eingerastet) */
   onVerschieben: (id: string, abstandM: number) => void
   onLaenge: () => void; onHoehe: () => void
+  /** Foto-Pins der Fassade (Lage in Metern: von links, über Gelände) */
+  pins?: { id: string; xM: number; yM: number; foto: boolean }[]
+  gewaehlterPin?: string | null
+  onPin?: (id: string) => void
+  /** true: der nächste Tipp auf die Wand setzt einen Pin */
+  pinSetzen?: boolean
+  onPinSetzen?: (xM: number, yM: number) => void
 }) {
   const svg = useRef<SVGSVGElement>(null)
   const [zieh, setZieh] = useState<{ id: string; startX: number; startAbstand: number; abstand: number; bewegt: boolean; mProPx: number } | null>(null)
@@ -67,6 +74,30 @@ export default function FassadenAnsicht({ laengeM, hoeheM, oeffnungen, gewaehlt,
           </g>
         )
       })}
+      {/* Foto-Pins: nummerierte Marken; mit Foto ein weißer Ring */}
+      {pins.map((p, i) => {
+        const cx = x0 + p.xM * s, cy = yBoden - p.yM * s, aktiv = gewaehlterPin === p.id
+        return (
+          <g key={p.id} role='button' tabIndex={0} aria-label={`Pin ${i + 1}`} style={{ cursor: 'pointer' }} data-testid='ansicht-pin'
+            onPointerDown={(e) => { e.stopPropagation(); onPin?.(p.id) }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onPin?.(p.id) }}>
+            <circle cx={cx} cy={cy} r={aktiv ? 19 : 15} fill='#0f172a' stroke={aktiv ? '#e8590c' : '#ffffff'} strokeWidth={aktiv ? 5 : 2.5} />
+            {p.foto && <circle cx={cx + 12} cy={cy - 12} r={6} fill='#16a34a' stroke='#ffffff' strokeWidth={2} />}
+            <text x={cx} y={cy + 5.5} textAnchor='middle' fontSize={15} fontWeight={700} fill='#ffffff'>{i + 1}</text>
+          </g>
+        )
+      })}
+      {/* Pin setzen: die ganze Wand nimmt den nächsten Tipp an */}
+      {pinSetzen && (
+        <rect x={x0} y={RAND_O} width={wandB} height={wandH} fill='#e8590c' fillOpacity={0.08} stroke='#e8590c' strokeWidth={3} strokeDasharray='10 8' style={{ cursor: 'crosshair' }} data-testid='ansicht-pin-flaeche'
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            const el = svg.current, m = el?.getScreenCTM()
+            if (!el || !m) return
+            const pt = el.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY
+            const u = pt.matrixTransform(m.inverse())
+            onPinSetzen?.(Math.min(laengeM, Math.max(0, (u.x - x0) / s)), Math.min(hoeheM, Math.max(0, (yBoden - u.y) / s)))
+          }} />
+      )}
       {/* Maßkette unten: Wandstücke und Öffnungen */}
       {kette.map((k, i) => {
         const xa = x0 + k.vonM * s, xb = x0 + k.bisM * s, y = yBoden + 26

@@ -6,7 +6,7 @@
 import { Fragment, use, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, Check, CircleDashed, Home, Plus } from 'lucide-react'
+import { ArrowRight, Camera, Check, CircleDashed, Home, MapPin, Plus } from 'lucide-react'
 import { cockpitAus, mitAbgeleitetenSchritten } from '@/lib/aufmass-cockpit'
 import { setzeFassade, neueFassade, entferneFassade, setzeDach, DACHFORMEN, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
 import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
@@ -27,6 +27,8 @@ import { blattAus } from '@/lib/aufmass-blatt'
 import { uebergabeStand, uebernimmUebergabe, type UebergabeWahl } from '@/lib/aufmass-uebergabe'
 import Uebergabeprotokoll from '@/components/Uebergabeprotokoll'
 import { mitAbmeldung, FREIMELDUNG_STATUS, type Freimeldung } from '@/lib/freimeldung'
+import { lesePins, setzePin, entfernePin, zaehlePins, PIN_NOTIZ_MAX, type FotoPin } from '@/lib/aufmass-pins'
+import { uploadProjectMediaClient } from '@/lib/media-client'
 import { STAENDE, standVon, leseAbschnitt, setzeAbschnitt, gruppiereAbschnitte, vorhandeneBauabschnitte, type StandId } from '@/lib/aufmass-bauabschnitte'
 import { BESONDERHEITEN, leseExtra, setzeExtra, zaehleBesonderheiten } from '@/lib/aufmass-besonderheiten'
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme'
@@ -125,7 +127,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     const f = cockpit?.fassaden[i]
     if (!f || cockpit?.art === 'bruecke') return
     ladeFassade(step2, i)
-    setOffen(i); setMeldung(''); setEntfernenFrage(false); setOeffnungId(null)
+    setOffen(i); setMeldung(''); setEntfernenFrage(false); setOeffnungId(null); setPinId(null); setPinModus(false)
   }
   // ── Fenster und Türen der geöffneten Fassade ──
   const offeneFassade = offen !== null ? cockpit?.fassaden[offen] : undefined
@@ -308,6 +310,39 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     } catch (e: unknown) { setFreiMeldung({ ok: false, text: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' }) }
     finally { setLaeuft(false) }
   }
+  // ── Foto-Pins an der Fassade ──
+  const [pinModus, setPinModus] = useState(false)
+  const [pinId, setPinId] = useState<string | null>(null)
+  const [pinNotiz, setPinNotiz] = useState('')
+  const [pinFotoLaeuft, setPinFotoLaeuft] = useState(false)
+  const fotoUrl = (pfad: string) => `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/project-media/${pfad}`
+  const pinWaehlen = (p: FotoPin | null) => { setPinId(p?.id ?? null); setPinNotiz(p?.notiz ?? ''); setPinModus(false); if (p) setOeffnungId(null) }
+  async function pinSichern(p: FotoPin) {
+    const f = offen !== null ? cockpit?.fassaden[offen] : null
+    if (offen === null || !f?.erfasst) return false
+    const r = setzePin(step2, offen, p, f.laengeM as number, f.hoeheM as number)
+    if ('fehler' in r) { setMeldung(r.fehler); return false }
+    const ok = await speichere(r.step2, offen)
+    if (ok) { setPinId(p.id); setPinNotiz(p.notiz) }
+    return ok
+  }
+  async function pinEntfernen(id: string) {
+    if (offen === null) return
+    const r = entfernePin(step2, offen, id)
+    if ('fehler' in r) { setMeldung(r.fehler); return }
+    if (await speichere(r.step2, offen)) pinWaehlen(null)
+  }
+  async function pinFoto(p: FotoPin, datei: File | undefined) {
+    if (!datei) return
+    setPinFotoLaeuft(true); setMeldung('')
+    try {
+      let sitzung = ''
+      try { sitzung = localStorage.getItem('scaffold_session_id') || '' } catch { /* ohne Sitzung: das Foto hängt am Projekt */ }
+      const m = await uploadProjectMediaClient(datei, sitzung || 'cockpit', projektId)
+      await pinSichern({ ...p, notiz: pinNotiz, fotoPfad: m.storage_path, fotoName: m.file_name })
+    } catch (e: unknown) { setMeldung(e instanceof Error ? e.message : 'Das Foto konnte nicht hochgeladen werden.') }
+    finally { setPinFotoLaeuft(false) }
+  }
   function bereichOeffnen(nr: 3 | 4 | 5) {
     const d = mitAbgeleitetenSchritten(projekt?.data)
     if (nr === 3) {
@@ -369,6 +404,10 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const mitAmpel = c.art !== 'bruecke'
   const punkt = (id: StandId, gross?: boolean) => <span title={standVon(id).name} className={`inline-block shrink-0 rounded-full ring-2 ring-white ${gross ? 'h-3 w-3' : 'h-2.5 w-2.5'}`} style={{ background: standVon(id).farbe }} data-testid='cockpit-ampel' data-stand={id}><span className='sr-only'>{standVon(id).name}</span></span>
   const blatt = blattAus(step2, c.fassaden.map((f) => f.name))
+  const pins = offen !== null ? lesePins(step2, offen) : []
+  const pinAktiv = pins.find((p) => p.id === pinId) ?? null
+  const pinNr = pinAktiv ? pins.indexOf(pinAktiv) + 1 : 0
+  const pinsGesamt = zaehlePins(step2, c.fassaden.length)
   const ueStand = uebergabeStand(projekt?.data)
   const freiNeu = freimeldungen.filter((f) => f.status === 'neu').length
   const datumText = (iso: string) => (iso ? iso.split('-').reverse().join('.') : '')
@@ -504,6 +543,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
               <div className='flex flex-wrap gap-1.5'>
                 <button type='button' disabled={laeuft} onClick={() => neu('fenster')} className={`${knopf} h-9`} data-testid='cockpit-fenster-neu'><Plus className='h-3.5 w-3.5' aria-hidden='true' />Fenster</button>
                 <button type='button' disabled={laeuft} onClick={() => neu('tuer')} className={`${knopf} h-9`} data-testid='cockpit-tuer-neu'><Plus className='h-3.5 w-3.5' aria-hidden='true' />Tür</button>
+                <button type='button' disabled={laeuft} aria-pressed={pinModus} onClick={() => { setPinModus(!pinModus); setPinId(null); setOeffnungId(null) }} className={`${knopf} h-9 ${pinModus ? 'border-[#e8590c] bg-orange-50 text-[#e8590c]' : ''}`} data-testid='cockpit-pin-neu'><MapPin className='h-3.5 w-3.5' aria-hidden='true' />{pinModus ? 'In die Zeichnung tippen' : 'Foto-Pin'}</button>
               </div>
             )}
           </div>
@@ -514,10 +554,40 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
               <div className='space-y-3' data-testid='cockpit-ansicht'>
                 <div className='rounded-xl bg-slate-50 p-2'>
                   <FassadenAnsicht laengeM={aktiv.laengeM as number} hoeheM={aktiv.hoeheM as number} oeffnungen={oeffnungen} gewaehlt={oeffnungId}
-                    onWaehlen={waehleOeffnung} onVerschieben={(id, abstandM) => { const o = oeffnungen.find((x) => x.id === id); if (o) void sichereOeffnung({ ...o, abstandM }) }}
+                    pins={pins.map((p) => ({ id: p.id, xM: p.xM, yM: p.yM, foto: !!p.fotoPfad }))} gewaehlterPin={pinId} onPin={(id) => pinWaehlen(pins.find((p) => p.id === id) ?? null)}
+                    pinSetzen={pinModus} onPinSetzen={(xM, yM) => { setPinModus(false); void pinSichern({ id: crypto.randomUUID(), xM, yM, notiz: '' }) }}
+                    onWaehlen={(id) => { if (id) setPinId(null); waehleOeffnung(id) }} onVerschieben={(id, abstandM) => { const o = oeffnungen.find((x) => x.id === id); if (o) void sichereOeffnung({ ...o, abstandM }) }}
                     onLaenge={() => { feldLaenge.current?.focus(); feldLaenge.current?.select() }} onHoehe={() => { feldHoehe.current?.focus(); feldHoehe.current?.select() }} />
                 </div>
                 <p className='text-xs text-slate-500'>Öffnung antippen zum Ändern, ziehen zum Verschieben. Maß in Rot antippen, um Länge oder Höhe zu ändern.</p>
+                {pinAktiv && (
+                  <div className='space-y-3 rounded-xl bg-slate-50 p-3' data-testid='cockpit-pin'>
+                    <p className='text-sm font-semibold text-slate-900'>Pin {pinNr} <span className='font-normal text-slate-600'>· {zahl(pinAktiv.xM)} m von links, {zahl(pinAktiv.yM)} m über Gelände</span></p>
+                    <div className='flex flex-wrap items-start gap-3'>
+                      {pinAktiv.fotoPfad && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <a href={fotoUrl(pinAktiv.fotoPfad)} target='_blank' rel='noreferrer'><img src={fotoUrl(pinAktiv.fotoPfad)} alt={`Foto zu Pin ${pinNr}`} className='h-24 w-32 rounded-lg border border-slate-300 object-cover' data-testid='cockpit-pin-foto' /></a>
+                      )}
+                      <div className='min-w-[220px] flex-1 space-y-2'>
+                        <label className='block text-xs font-medium text-slate-600'>Notiz<input className={feld} maxLength={PIN_NOTIZ_MAX} placeholder='z. B. Glasvordach, Leitung, weicher Untergrund' value={pinNotiz} onChange={(e) => setPinNotiz(e.target.value)} data-testid='cockpit-pin-notiz' /></label>
+                        <label className={`${knopf} h-10 cursor-pointer ${pinFotoLaeuft || laeuft ? 'pointer-events-none opacity-50' : ''}`}>
+                          <Camera className='h-4 w-4' aria-hidden='true' />{pinFotoLaeuft ? 'Foto wird hochgeladen …' : pinAktiv.fotoPfad ? 'Foto ersetzen' : 'Foto aufnehmen oder wählen'}
+                          <input type='file' accept='image/*' capture='environment' className='sr-only' disabled={pinFotoLaeuft || laeuft} onChange={(e) => { const d = e.target.files?.[0]; e.target.value = ''; void pinFoto(pinAktiv, d) }} data-testid='cockpit-pin-datei' />
+                        </label>
+                      </div>
+                    </div>
+                    <div className='flex gap-2'>
+                      <button type='button' disabled={laeuft || pinFotoLaeuft} onClick={() => void pinSichern({ ...pinAktiv, notiz: pinNotiz })} className='h-11 rounded-lg px-5 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-pin-speichern'>Speichern</button>
+                      <button type='button' disabled={laeuft || pinFotoLaeuft} onClick={() => void pinEntfernen(pinAktiv.id)} className='h-11 rounded-lg border border-red-200 px-3 text-sm font-medium text-red-700' data-testid='cockpit-pin-entfernen'>Pin entfernen</button>
+                    </div>
+                    <p className='text-[11px] text-slate-500'>Das Foto liegt bei den Fotos der Baustelle. Beim Entfernen des Pins bleibt es dort erhalten.</p>
+                  </div>
+                )}
+                {pins.length > 0 && !pinAktiv && (
+                  <ul className='flex flex-wrap gap-1.5' aria-label='Foto-Pins' data-testid='cockpit-pin-liste'>
+                    {pins.map((p, i) => <li key={p.id}><button type='button' onClick={() => pinWaehlen(p)} className={`${knopf} h-8 px-2.5 text-xs`}><span className='flex h-4 w-4 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white'>{i + 1}</span>{p.notiz || 'ohne Notiz'}{p.fotoPfad && <Camera className='h-3 w-3 text-emerald-700' aria-label='mit Foto' />}</button></li>)}
+                  </ul>
+                )}
                 {oeffnungId && oeffnungen.some((x) => x.id === oeffnungId) && (
                   <div className='grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 xl:grid-cols-4' data-testid='cockpit-oeffnung'>
                     {([['breite', 'Breite (m)'], ['hoehe', 'Höhe (m)'], ['abstand', 'Abstand von links (m)'], ['bruestung', 'Brüstung (m)']] as const).map(([k, name]) => (
@@ -873,6 +943,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             {kennzahl(c.art === 'bruecke' ? 'Fläche der Felder' : 'Fassadenfläche', c.flaecheM2 !== null ? `${zahl(c.flaecheM2)} m²` : 'offen', undefined, 'cockpit-flaeche')}
             {kennzahl('Gerüstfläche', geruestFlaeche > 0 ? `${zahl(geruestFlaeche)} m²` : 'offen', geruestFlaeche > 0 ? 'berechnet' : 'nach Schritt 6')}
             {c.art !== 'bruecke' && kennzahl('Besonderheiten', String(besonderheitenZahl), undefined, 'cockpit-besonderheiten-zahl')}
+            {c.art !== 'bruecke' && pinsGesamt > 0 && kennzahl('Foto-Pins', String(pinsGesamt), undefined, 'cockpit-pins-zahl')}
             {kennzahl('Standzeit', wochen !== null ? `${wochen} Wo.` : 'offen')}
             {miete.betrag !== null && kennzahl('Miete (netto)', euro(miete.betrag))}
             {darfPreise && kalk.vorhanden && kennzahl('Angebot (netto)', euro(kalk.netto), undefined, 'cockpit-kalk-fuss')}
