@@ -46,9 +46,9 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
     expect(NAV_UEBERSICHT.roles).toEqual(['admin', 'disponent'])
   })
 
-  it('neu im Menü sind nur die Rechnungsliste und die Genehmigungen; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
+  it('neu im Menü sind nur die Rechnungsliste, die Genehmigungen und die Unternehmensdokumente; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
     const neu = NAV_GRUPPEN.flatMap((g) => g.eintraege).filter((e) => !(e.href in VORHER))
-    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/genehmigungen', '/rechnungen'])
+    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/genehmigungen', '/rechnungen', '/unternehmensdokumente'])
     expect(neu.filter((e) => e.href.includes('?')).map((e) => e.href).sort()).toEqual(
       ['/disposition?bereich=baustellen', '/disposition?bereich=plan', '/disposition?bereich=ressourcen', '/einstellungen?bereich=kalkulation#kalkulation', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
   })
@@ -104,7 +104,7 @@ describe('Zuordnung der Bereiche', () => {
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
     expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/buchhaltung'])
-    expect(gruppe('verwaltung')).toEqual(['/fahrzeuge', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/hilfe'])
+    expect(gruppe('verwaltung')).toEqual(['/fahrzeuge', '/unternehmensdokumente', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/hilfe'])
   })
   it('Personal je Rolle wie bisher', () => {
     const personal = (r: Rolle) => sichtbareGruppen(r).find((g) => g.key === 'personal')?.eintraege.map((e) => e.href) ?? []

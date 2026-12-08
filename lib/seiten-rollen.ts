@@ -24,6 +24,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/routenoptimierung': ['admin', 'disponent'],  // NEU: KI-Tourenplan (Nr. 7)
   '/mitarbeiter':  ['admin', 'disponent'],
   '/fahrzeuge':    ['admin', 'disponent'],
+  '/unternehmensdokumente': ['admin', 'disponent'],
   '/datenpflege':  ['admin'],
   '/meine-touren': ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'],
   '/fahrer':       ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'],
