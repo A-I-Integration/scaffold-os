@@ -7,6 +7,9 @@ import { holePdfZeilen } from '@/lib/fremdangebot-pdftext'
 import { erzeugeFremdAngebotPdf } from '@/lib/fremdangebot-pdf'
 import { speichereDokument } from '@/lib/dokument-layout-pdf'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
+import AbsenderWahl from '@/components/AbsenderWahl'
+import { absenderFeld } from '@/lib/mail-absender-wahl'
+import { mailEntwurf, naechsterStatus, STATUS_TEXT, type FremdStatus, type StatusAktion } from '@/lib/fremdangebot-status'
 
 // ============================================================
 // SCAFFOLD OS – Angebote von Nachunternehmern (Reiter „Sub-Angebote“ der Baustelle)
@@ -14,8 +17,8 @@ import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 // Name, Nummern und Kopfdaten des Nachunternehmers werden nicht übernommen und nie gedruckt.
 // ============================================================
 
-interface Gespeichert { id: string; bezeichnung: string; positionen: FremdPosition[]; hinweise: FremdHinweis[]; aufschlag_prozent: number | string; angebotsnummer: string | null; zahlungsbedingung: string | null; gueltig_bis: string | null; file_name: string | null; created_at: string }
-interface Entwurf { id: string | null; bezeichnung: string; positionen: FremdPosition[]; hinweise: FremdHinweis[]; aufschlag: string; angebotsnummer: string; zahlungsbedingung: string; gueltigBis: string; datei: File | null; hatOriginal: boolean; anbieterName: string | null; warnungen: string[] }
+interface Gespeichert { id: string; bezeichnung: string; positionen: FremdPosition[]; hinweise: FremdHinweis[]; aufschlag_prozent: number | string; angebotsnummer: string | null; zahlungsbedingung: string | null; gueltig_bis: string | null; file_name: string | null; created_at: string; status?: FremdStatus; beauftragt_am?: string | null; freigemeldet_am?: string | null }
+interface Entwurf { id: string | null; bezeichnung: string; positionen: FremdPosition[]; hinweise: FremdHinweis[]; aufschlag: string; angebotsnummer: string; zahlungsbedingung: string; gueltigBis: string; datei: File | null; hatOriginal: boolean; status: FremdStatus; beauftragtAm: string | null; freigemeldetAm: string | null; anbieterName: string | null; warnungen: string[] }
 
 const heuteIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
 const eur = (cent: number) => (cent / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
@@ -29,6 +32,31 @@ export default function FremdAngebotBlock({ projectId, kundeName, kundeAdresse, 
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const dateiRef = useRef<HTMLInputElement>(null)
+  const [aktion, setAktion] = useState<{ art: 'beauftragen' | 'freimelden'; to: string; betreff: string; nachricht: string } | null>(null)
+  const datum = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' }) : '')
+
+  function aktionOeffnen(art: 'beauftragen' | 'freimelden') {
+    if (!e?.id) return
+    setMeldung(null)
+    const m = mailEntwurf(art, { bezeichnung: e.bezeichnung, baustelle: [baustelleName, baustelleAdresse].filter(Boolean).join(', ') || null, angebotsnummer: null })
+    setAktion({ art, to: '', betreff: m.betreff, nachricht: m.nachricht })
+  }
+
+  async function statusSetzen(art: StatusAktion, mitMail: boolean) {
+    if (!e?.id) return
+    if (mitMail && aktion && !aktion.to.trim()) { setMeldung({ ok: false, text: 'Bitte die E-Mail-Adresse des Empfängers eintragen.' }); return }
+    if (art === 'zuruecksetzen' && !window.confirm('Status wirklich auf „Entwurf“ zurücksetzen?')) return
+    setBusy(true); setMeldung(null)
+    try {
+      const body = { id: e.id, aktion: art, ...(mitMail && aktion ? { to: aktion.to.trim(), betreff: aktion.betreff, nachricht: aktion.nachricht, ...absenderFeld('sonstiges') } : {}) }
+      const j = await fetch('/api/fremdangebote/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null)
+      if (!j?.success) { setMeldung({ ok: false, text: j?.error || 'Der Status konnte nicht gesetzt werden.' }); return }
+      setE((x) => (x ? { ...x, status: j.angebot.status, beauftragtAm: j.angebot.beauftragt_am, freigemeldetAm: j.angebot.freigemeldet_am } : x))
+      setAktion(null)
+      setMeldung({ ok: true, text: `${j.mailGesendet ? 'Mail gesendet. ' : ''}Status: ${STATUS_TEXT[j.angebot.status as FremdStatus]}.` })
+      await laden()
+    } finally { setBusy(false) }
+  }
 
   const laden = useCallback(async () => {
     const j = await fetch(`/api/fremdangebote?project_id=${projectId}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null)
@@ -43,7 +71,7 @@ export default function FremdAngebotBlock({ projectId, kundeName, kundeAdresse, 
       if (datei.size > 10 * 1024 * 1024) throw new Error('Die Datei ist größer als 10 MB.')
       const r = leseFremdangebot(await holePdfZeilen(datei))
       setE({
-        id: null, bezeichnung: '', positionen: r.positionen, hinweise: r.hinweise, aufschlag: '10', angebotsnummer: '', zahlungsbedingung: '', gueltigBis: '', datei, hatOriginal: false,
+        id: null, bezeichnung: '', positionen: r.positionen, hinweise: r.hinweise, aufschlag: '10', angebotsnummer: '', zahlungsbedingung: '', gueltigBis: '', datei, hatOriginal: false, status: 'entwurf', beauftragtAm: null, freigemeldetAm: null,
         anbieterName: r.anbieterName, warnungen: [...r.warnungen, ...(r.nichtUebernommen.some((t) => /^(Zahlungsbedingung|Bindungsfrist)/i.test(t)) ? ['Zahlungsbedingung und Bindungsfrist des Anbieters werden nicht übernommen. Trage deine eigene Zahlungsbedingung unten ein.'] : [])],
       })
     } catch (err) { setMeldung({ ok: false, text: err instanceof Error ? err.message : 'Die PDF konnte nicht gelesen werden.' }) }
@@ -52,7 +80,7 @@ export default function FremdAngebotBlock({ projectId, kundeName, kundeAdresse, 
 
   function oeffne(g: Gespeichert) {
     setMeldung(null)
-    setE({ id: g.id, bezeichnung: g.bezeichnung, positionen: g.positionen, hinweise: g.hinweise, aufschlag: String(Number(g.aufschlag_prozent)), angebotsnummer: g.angebotsnummer || '', zahlungsbedingung: g.zahlungsbedingung || '', gueltigBis: g.gueltig_bis || '', datei: null, hatOriginal: !!g.file_name, anbieterName: null, warnungen: [] })
+    setE({ id: g.id, bezeichnung: g.bezeichnung, positionen: g.positionen, hinweise: g.hinweise, aufschlag: String(Number(g.aufschlag_prozent)), angebotsnummer: g.angebotsnummer || '', zahlungsbedingung: g.zahlungsbedingung || '', gueltigBis: g.gueltig_bis || '', datei: null, hatOriginal: !!g.file_name, status: g.status || 'entwurf', beauftragtAm: g.beauftragt_am || null, freigemeldetAm: g.freigemeldet_am || null, anbieterName: null, warnungen: [] })
   }
 
   const summen = useMemo(() => (e ? berechneAngebot(e.positionen, aufschlagWert(e.aufschlag)) : null), [e])
@@ -141,7 +169,7 @@ export default function FremdAngebotBlock({ projectId, kundeName, kundeAdresse, 
           <ul className="mt-3 space-y-1.5" data-testid="fremd-liste">
             {liste.map((g) => (
               <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                <span><b>{g.bezeichnung}</b> · {g.positionen.length} Positionen · Aufschlag {Number(g.aufschlag_prozent)} %</span>
+                <span><b>{g.bezeichnung}</b> · {g.positionen.length} Positionen · Aufschlag {Number(g.aufschlag_prozent)} % · <span data-testid="fremd-status-liste">{STATUS_TEXT[g.status || 'entwurf']}</span></span>
                 <span className="flex gap-3 text-xs font-medium">
                   <button onClick={() => oeffne(g)} className="underline" data-testid="fremd-oeffnen">Öffnen</button>
                   {g.file_name && <button onClick={() => original(g.id)} className="underline">Original ansehen</button>}
@@ -226,6 +254,34 @@ export default function FremdAngebotBlock({ projectId, kundeName, kundeAdresse, 
             </ul>
             <button className={`${knopf} mt-2`} onClick={() => setE({ ...e, hinweise: [...e.hinweise, { art: 'punkt', text: '' }] })}>+ Hinweis</button>
           </div>
+
+          {e.id ? (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3" data-testid="fremd-status">
+              <p className="text-sm"><b>Status: <span data-testid="fremd-status-text">{STATUS_TEXT[e.status]}</span></b>
+                {e.beauftragtAm && <span className="text-slate-600"> · beauftragt am {datum(e.beauftragtAm)}</span>}
+                {e.freigemeldetAm && <span className="text-slate-600"> · freigemeldet am {datum(e.freigemeldetAm)}</span>}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {naechsterStatus(e.status, 'beauftragen').ok && <button className={knopf} disabled={busy} onClick={() => aktionOeffnen('beauftragen')} data-testid="fremd-beauftragen">Jetzt beauftragen</button>}
+                {naechsterStatus(e.status, 'freimelden').ok && <button className={knopf} disabled={busy} onClick={() => aktionOeffnen('freimelden')} data-testid="fremd-freimelden">Jetzt freimelden</button>}
+                {naechsterStatus(e.status, 'zuruecksetzen').ok && <button className="text-xs underline" disabled={busy} onClick={() => statusSetzen('zuruecksetzen', false)}>Status zurücksetzen</button>}
+              </div>
+              {aktion && (
+                <div className="mt-3 space-y-2 rounded-lg border border-slate-300 bg-white p-3" data-testid="fremd-aktion">
+                  <p className="text-sm font-semibold">{aktion.art === 'beauftragen' ? 'Beauftragung an den Nachunternehmer' : 'Freimeldung an den Nachunternehmer'}</p>
+                  <p className="text-xs text-slate-500">Die Mail wird erst nach deinem Klick gesendet. Das Original-Angebot hängt als PDF an. Ohne E-Mail-Adresse kannst du nur den Status setzen.</p>
+                  <label className="block text-xs text-slate-500">E-Mail des Nachunternehmers<input className={feld} type="email" value={aktion.to} onChange={(ev) => setAktion({ ...aktion, to: ev.target.value })} data-testid="fremd-aktion-to" /></label>
+                  <label className="block text-xs text-slate-500">Betreff<input className={feld} value={aktion.betreff} onChange={(ev) => setAktion({ ...aktion, betreff: ev.target.value })} /></label>
+                  <label className="block text-xs text-slate-500">Text<textarea rows={7} className={feld} value={aktion.nachricht} onChange={(ev) => setAktion({ ...aktion, nachricht: ev.target.value })} /></label>
+                  <AbsenderWahl zweck="sonstiges" />
+                  <div className="flex flex-wrap gap-2">
+                    <button className="rounded-xl bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => statusSetzen(aktion.art, true)} data-testid="fremd-aktion-senden">Mail senden und {aktion.art === 'beauftragen' ? 'beauftragen' : 'freimelden'}</button>
+                    <button className={knopf} disabled={busy} onClick={() => statusSetzen(aktion.art, false)} data-testid="fremd-aktion-nur-status">Nur Status setzen, ohne Mail</button>
+                    <button className="text-xs underline" onClick={() => setAktion(null)}>Abbrechen</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : <p className="text-xs text-slate-500">Beauftragen und Freimelden gehen, sobald das Angebot gespeichert ist.</p>}
 
           <div className="flex flex-wrap items-center gap-3">
             <button className="rounded-xl bg-[#e8590c] px-5 py-2 font-semibold text-white disabled:opacity-50" onClick={speichern} disabled={busy} data-testid="fremd-speichern">{busy ? 'Bitte warten …' : 'Speichern'}</button>
