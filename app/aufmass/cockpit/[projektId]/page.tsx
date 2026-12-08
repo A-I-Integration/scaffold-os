@@ -11,6 +11,7 @@ import { cockpitAus, mitAbgeleitetenSchritten } from '@/lib/aufmass-cockpit'
 import { setzeFassade, neueFassade, entferneFassade, setzeDach, DACHFORMEN, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
 import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
 import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oeffnung, type OeffnungArt } from '@/lib/aufmass-oeffnungen'
+import Schrittleiste from '@/components/aufmaß/Schrittleiste'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
 import { leseDxfUmriss, type DxfLeseErgebnis } from '@/lib/cad/dxf-umriss'
 import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } from '@/lib/aufmass-planerkennung'
@@ -264,19 +265,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       </header>
 
       {/* Die sechs Schritte */}
-      <nav aria-label='Schritte' className={`${tafel} overflow-x-auto px-3 py-2`}>
-        <ol className='flex min-w-[720px] items-center'>
-          {c.schritte.map((sch, i) => (
-            <li key={sch.nr} className='flex flex-1 items-center'>
-              <Link href={schrittLink(sch.nr)} title={sch.stand} className='flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50' data-testid='cockpit-schritt'>
-                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${sch.fertig ? 'bg-emerald-500 text-white' : c.naechster?.nr === sch.nr ? 'text-white' : 'bg-slate-200 text-slate-600'}`} style={!sch.fertig && c.naechster?.nr === sch.nr ? { background: AKZENT } : undefined}>{sch.fertig ? <Check className='h-4 w-4' aria-label='erledigt' /> : sch.nr}</span>
-                <span className={`whitespace-nowrap text-sm ${c.naechster?.nr === sch.nr ? 'font-semibold text-slate-900' : 'text-slate-600'}`}>{sch.name}</span>
-              </Link>
-              {i < c.schritte.length - 1 && <span className={`mx-1 h-px flex-1 ${sch.fertig ? 'bg-emerald-400' : 'bg-slate-200'}`} aria-hidden='true' />}
-            </li>
-          ))}
-        </ol>
-      </nav>
+      <Schrittleiste schritte={c.schritte} hervor={c.naechster?.nr ?? null} href={schrittLink} />
       {cadMeldung && <p role='alert' className='rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-cad-meldung'>{cadMeldung}</p>}
 
       <div className='grid items-start gap-3 lg:grid-cols-[270px_minmax(0,1fr)_330px]'>
