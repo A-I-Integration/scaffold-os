@@ -3,7 +3,7 @@
 // Aufmaß-Cockpit: Übersicht eines Aufmaßes. Fortschritt, Fassaden, Fläche und der nächste offene Schritt.
 // Alle Zahlen kommen aus den gespeicherten Schritten (lib/aufmass-cockpit.ts). Fassaden (Länge, Höhe, Bezeichnung) lassen sich
 // hier direkt erfassen; gespeichert wird im Format von Schritt 2 (lib/aufmass-fassaden.ts), alles andere bleibt in den Schritten.
-import { use, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, use, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, Check, CircleDashed, Home, Plus } from 'lucide-react'
@@ -23,6 +23,7 @@ import { aufmassZuCad, CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { standzeitWochen, setzeTermine, mietVorschau } from '@/lib/aufmass-standzeit'
 import type { MieteFelder } from '@/lib/mietregel'
 import { kalkulationAus } from '@/lib/aufmass-kalkulation'
+import { STAENDE, standVon, leseAbschnitt, setzeAbschnitt, gruppiereAbschnitte, vorhandeneBauabschnitte, type StandId } from '@/lib/aufmass-bauabschnitte'
 import { BESONDERHEITEN, leseExtra, setzeExtra, zaehleBesonderheiten } from '@/lib/aufmass-besonderheiten'
 import { systemAnzeigename } from '@/lib/calculations/geruest-systeme'
 import { ALLE_GERUESTTYPEN } from '@/lib/geruesttypen'
@@ -56,7 +57,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [meldung, setMeldung] = useState('')
   // Besonderheiten und Notiz der geöffneten Fassade (werden mit „Speichern“ gesichert)
   const [extra, setExtra] = useState<{ besonderheiten: string[]; notiz: string }>({ besonderheiten: [], notiz: '' })
-  const ladeFassade = (s2: unknown, i: number) => { setEingabe(eingabeAus(s2, i)); const x = leseExtra(s2, i); setExtra({ besonderheiten: x.besonderheiten, notiz: x.notiz }) }
+  const [ba, setBa] = useState<{ bauabschnitt: string; stand: StandId }>({ bauabschnitt: '', stand: 'rot' })
+  const ladeFassade = (s2: unknown, i: number) => { setEingabe(eingabeAus(s2, i)); const x = leseExtra(s2, i); setExtra({ besonderheiten: x.besonderheiten, notiz: x.notiz }); setBa(leseAbschnitt(s2, i)) }
   const [laeuft, setLaeuft] = useState(false)
   const [entfernenFrage, setEntfernenFrage] = useState(false)
   // Fassadenansicht: gewählte Öffnung und ihre Eingabe (Texte wie im Formular)
@@ -162,7 +164,9 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     if ('fehler' in r) { setMeldung(r.fehler); return }
     const x = setzeExtra(r.step2, offen, extra)
     if ('fehler' in x) { setMeldung(x.fehler); return }
-    void speichere(x.step2, offen)   // offen lassen: nach dem Speichern erscheint die Ansicht der Fassade
+    const y = setzeAbschnitt(x.step2, offen, ba)
+    if ('fehler' in y) { setMeldung(y.fehler); return }
+    void speichere(y.step2, offen)   // offen lassen: nach dem Speichern erscheint die Ansicht der Fassade
   }
   async function anlegen(name: string) {
     const r = neueFassade(step2, name)
@@ -293,6 +297,11 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const fehlendeSeiten = SEITEN_NAMEN.filter((n) => !c.fassaden.some((f) => f.name.trim().toLowerCase() === n.toLowerCase()))
   const aktiv = offen !== null ? c.fassaden[offen] : undefined
   const aktivName = offen === 0 ? 'Hauptfassade' : aktiv?.name || 'Fassade'
+  // Gliederung nach Bauabschnitten mit Stand (Ampel) je Fassade
+  const gruppen = gruppiereAbschnitte(step2, c.fassaden.length)
+  const baNamen = vorhandeneBauabschnitte(step2, c.fassaden.length)
+  const mitAmpel = c.art !== 'bruecke'
+  const punkt = (id: StandId, gross?: boolean) => <span title={standVon(id).name} className={`inline-block shrink-0 rounded-full ring-2 ring-white ${gross ? 'h-3 w-3' : 'h-2.5 w-2.5'}`} style={{ background: standVon(id).farbe }} data-testid='cockpit-ampel' data-stand={id}><span className='sr-only'>{standVon(id).name}</span></span>
   const fassadeStatus = (f: (typeof c.fassaden)[number]) => (f.ausPlan ? 'Aus Plan – prüfen' : f.erfasst ? 'Erfasst' : 'Offen')
   const kennzahl = (name: string, wert: React.ReactNode, zusatz?: string, testid?: string) => (
     <div className='min-w-[120px] border-l border-slate-200 pl-4 first:border-l-0 first:pl-0'>
@@ -327,10 +336,14 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
           <section className={tafel} aria-label={teile}>
             <h2 className={tafelKopf}>Gebäudestruktur</h2>
             <ul className='p-2'>
-              {c.fassaden.map((f, i) => (
+              {gruppen.map((g) => (
+                <Fragment key={g.name || '–'}>
+                  {mitAmpel && baNamen.length > 0 && <li className='flex items-center gap-2 px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500' data-testid='cockpit-bauabschnitt'>{punkt(g.stand, true)}<span className='truncate'>{g.name || 'Ohne Bauabschnitt'}</span></li>}
+                  {g.indizes.map((i) => { const f = c.fassaden[i]; return (
                 <li key={i}>
                   <button type='button' onClick={() => (c.art === 'bruecke' ? undefined : oeffne(i))} aria-pressed={offen === i} data-testid='cockpit-fassade'
                     className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${offen === i ? 'text-white' : 'text-slate-800 hover:bg-slate-50'}`} style={offen === i ? { background: AKZENT } : undefined}>
+                    {mitAmpel && punkt(leseAbschnitt(step2, i).stand)}
                     <span className='min-w-0 flex-1'>
                       <span className='block truncate font-medium'>{f.name}{i === 0 && c.art !== 'bruecke' ? ' · Vorderseite' : ''}</span>
                       <span className={`block text-[11px] ${offen === i ? 'text-white/85' : 'text-slate-500'}`}>{f.erfasst ? `${zahl(f.laengeM as number)} × ${zahl(f.hoeheM as number)} m · ${zahl(f.flaecheM2 as number)} m²` : f.fehlt}</span>
@@ -340,8 +353,15 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                     </span>
                   </button>
                 </li>
+                  ) })}
+                </Fragment>
               ))}
             </ul>
+            {mitAmpel && (
+              <p className='flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500' data-testid='cockpit-ampel-legende'>
+                {STAENDE.map((st) => <span key={st.id} className='inline-flex items-center gap-1'><span className='inline-block h-2 w-2 rounded-full' style={{ background: st.farbe }} aria-hidden='true' />{st.id === 'rot' ? 'Angebot' : st.id === 'gelb' ? 'In Aufbau' : 'Abgenommen'}</span>)}
+              </p>
+            )}
             {c.art !== 'bruecke' ? (
               <div className='flex flex-wrap gap-1.5 border-t border-slate-100 p-3' data-testid='cockpit-fassade-neu'>
                 {fehlendeSeiten.map((n) => <button key={n} type='button' disabled={laeuft} onClick={() => void anlegen(n)} className={`${knopf} h-9 px-2.5 text-[13px]`}><Plus className='h-3.5 w-3.5' aria-hidden='true' />{n}</button>)}
@@ -533,6 +553,21 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                   <p className={`${zeileFeld} mt-3`}><span>Balkone (in Schritt 2 mit Maßen)</span><span className='font-semibold text-slate-900'>{extraGespeichert?.balkone ?? 0}</span></p>
                   <label className='mt-3 block text-xs font-medium text-slate-600'>Notiz<textarea className='mt-1 block min-h-[72px] w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none' maxLength={1000} value={extra.notiz} onChange={(e) => setExtra({ ...extra, notiz: e.target.value })} placeholder='z. B. Balkon rechts, Ausladung 1,20 m' data-testid='cockpit-notiz' /></label>
                   <p className='mt-1 text-[11px] text-slate-500'>Hinweise für Planung und Kalkulation. Sie ändern keine Menge und stehen nicht im Angebot.</p>
+                </fieldset>
+                <fieldset className='border-t border-slate-100 pt-3'>
+                  <legend className='text-xs font-semibold text-slate-900'>Bauabschnitt und Stand</legend>
+                  <label className='mt-2 block text-xs font-medium text-slate-600'>Bauabschnitt
+                    <input className={feld} list='cockpit-ba-liste' maxLength={40} placeholder='z. B. BA 1' value={ba.bauabschnitt} onChange={(e) => setBa({ ...ba, bauabschnitt: e.target.value })} data-testid='cockpit-ba-name' />
+                    <datalist id='cockpit-ba-liste'>{baNamen.map((n) => <option key={n} value={n} />)}</datalist>
+                  </label>
+                  <div className='mt-2 space-y-1.5' role='radiogroup' aria-label='Stand'>
+                    {STAENDE.map((st) => (
+                      <button key={st.id} type='button' role='radio' aria-checked={ba.stand === st.id} onClick={() => setBa({ ...ba, stand: st.id })} data-testid={`cockpit-stand-${st.id}`}
+                        className={`flex h-10 w-full items-center gap-2 rounded-lg border px-3 text-left text-sm ${ba.stand === st.id ? 'border-slate-900 bg-slate-50 font-semibold text-slate-900' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
+                        <span className='inline-block h-3 w-3 shrink-0 rounded-full' style={{ background: st.farbe }} aria-hidden='true' />{st.name}
+                      </button>
+                    ))}
+                  </div>
                 </fieldset>
                 {meldung && <p role='alert' className='rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{meldung}</p>}
                 <button type='submit' disabled={laeuft} className='h-11 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-eingabe-speichern'>{laeuft ? 'Speichert …' : aktiv.ausPlan ? 'Geprüft – speichern' : 'Speichern'}</button>
