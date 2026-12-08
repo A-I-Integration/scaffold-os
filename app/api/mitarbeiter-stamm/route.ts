@@ -29,7 +29,7 @@ const mitKonto = async (pfad: (felder: string) => string) => {
   const r2 = await fetch(pfad(`${MA_FELDER},zeitkonto_ab`), { headers });
   return r2.ok ? r2 : fetch(pfad(MA_FELDER), { headers });
 };
-const ROLLEN = ['monteur', 'fahrer', 'teamleiter', 'bauleiter'];
+const ROLLEN = ['monteur', 'fahrer', 'teamleiter', 'bauleiter', 'helfer', 'lagerist', 'buero'];
 const STATUS = ['active', 'inactive', 'on_leave'];
 
 export async function GET(req: NextRequest) {
