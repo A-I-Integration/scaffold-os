@@ -9,6 +9,7 @@ import { gebuehrAnzeige } from '@/lib/abrechnungsposten';
 // SCAFFOLD OS – Genehmigungen der Straßenbehörde je Baustelle
 // GET    ?project_id=…   → Genehmigungen der Baustelle
 //        ?faellig=1      → alle, die in den nächsten 28 Tagen ablaufen oder abgelaufen sind (Dashboard)
+//        ?alle=1         → alle Genehmigungen laufender Baustellen mit Stand der Abrechnung (Gesamtliste)
 // POST   {project_id, art, behoerde?, aktenzeichen?, gueltig_von?, gueltig_bis, notiz?}
 // PATCH  {id, …Felder}  |  {id, aktion:'erledigt'|'wieder_offen'}  |  {id, aktion:'datei', storage_path, file_name, file_type}
 //        {id, aktion:'verlaengern', gueltig_von?, gueltig_bis, aktenzeichen?} → neue Genehmigung, die alte gilt als erledigt
@@ -22,6 +23,7 @@ const headers = { 'Content-Type': 'application/json', apikey: key, Authorization
 const ROLLEN = ['admin', 'disponent', 'bauleiter'];
 const BUCKET_URL = `${url}/storage/v1/object/public/project-media/`;
 const FELDER = 'id,project_id,art,behoerde,aktenzeichen,gueltig_von,gueltig_bis,notiz,storage_path,file_name,file_type,erledigt,vorgaenger_id,created_at';
+const ALLE_GRENZE = 500;
 const MIGRATION = 'Die Tabelle für Genehmigungen fehlt: bitte phase-genehmigungen.sql in Supabase ausführen.';
 
 async function wer(): Promise<{ rolle: string; userId: string } | null> {
@@ -37,6 +39,31 @@ const nein = (m: string, status = 400) => NextResponse.json({ success: false, er
 const heuteIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
 const tabelleFehlt = (t: string) => /project_genehmigungen/.test(t) && /(does not exist|schema cache|relation|42P01|PGRST2)/i.test(t);
 const mitUrl = (g: Record<string, any>) => ({ ...g, url: g.storage_path ? BUCKET_URL + g.storage_path : null });
+
+interface PostenZeile { id: string; genehmigung_id: string; menge: number; einzelpreis: number; status: 'offen' | 'abgerechnet' | 'verworfen'; abgerechnet_invoice_id: string | null; abgerechnet_invoice_number: string | null; created_at: string; rechnung_status?: string | null }
+interface ProjektZeile { id: string; name: string | null; adresse: string | null; customer_id: string | null }
+type Gebuehr = ReturnType<typeof gebuehrAnzeige>;
+
+/** Gebühr mit Abrechnungs- und Zahlungsstand je Genehmigung (aktuellster Posten). */
+async function gebuehrenJe(ids: string[]): Promise<Map<string, Gebuehr>> {
+  const gebuehren = new Map<string, Gebuehr>();
+  if (!ids.length) return gebuehren;
+  try {
+    const plist: PostenZeile[] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const pr = await fetch(`${url}/rest/v1/abrechnungsposten?genehmigung_id=in.(${ids.slice(i, i + 100).join(',')})&select=id,genehmigung_id,menge,einzelpreis,status,abgerechnet_invoice_id,abgerechnet_invoice_number,created_at`, { headers });
+      if (!pr.ok) return gebuehren;
+      plist.push(...((await pr.json()) as PostenZeile[]));
+    }
+    const rids = [...new Set(plist.map((x) => x.abgerechnet_invoice_id).filter((x): x is string => !!x))];
+    const stat = new Map<string, string>();
+    for (let i = 0; i < rids.length; i += 100) { const ir = await fetch(`${url}/rest/v1/invoices?id=in.(${rids.slice(i, i + 100).join(',')})&select=id,status`, { headers }); if (ir.ok) for (const x of (await ir.json()) as { id: string; status: string }[]) stat.set(x.id, x.status); }
+    const je = new Map<string, PostenZeile[]>();
+    for (const x of plist) je.set(x.genehmigung_id, [...(je.get(x.genehmigung_id) || []), { ...x, rechnung_status: x.abgerechnet_invoice_id ? stat.get(x.abgerechnet_invoice_id) ?? null : null }]);
+    for (const [gid, l] of je) gebuehren.set(gid, gebuehrAnzeige(l));
+  } catch { /* Spalte noch nicht vorhanden: ohne Gebühren-Anzeige weiter */ }
+  return gebuehren;
+}
 
 export async function GET(req: NextRequest) {
   const u = await wer();
@@ -58,6 +85,26 @@ export async function GET(req: NextRequest) {
       }).filter((g) => g.status === 'bald' || g.status === 'abgelaufen');
       return NextResponse.json({ success: true, genehmigungen: liste });
     }
+    if (p.get('alle') === '1') {
+      // Gesamtliste: alle Genehmigungen laufender Baustellen mit Stand der Abrechnung
+      const heute = heuteIso();
+      const r = await fetch(`${url}/rest/v1/project_genehmigungen?select=${FELDER}&order=gueltig_bis.desc&limit=${ALLE_GRENZE}`, { headers });
+      if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return NextResponse.json({ success: true, genehmigungen: [], tabelleFehlt: true }); throw new Error(t); }
+      const rows = (await r.json()) as Record<string, any>[];
+      const pids = [...new Set(rows.map((g) => g.project_id))];
+      const projekte = new Map<string, ProjektZeile>();
+      for (let i = 0; i < pids.length; i += 100) {
+        const pr = await fetch(`${url}/rest/v1/projects?id=in.(${pids.slice(i, i + 100).join(',')})&status=eq.active&select=id,name,adresse,customer_id`, { headers });
+        if (pr.ok) for (const x of (await pr.json()) as ProjektZeile[]) projekte.set(x.id, x);
+      }
+      const sichtbar = rows.filter((g) => projekte.has(g.project_id));
+      const darfAbrechnen = u.rolle === 'admin' || u.rolle === 'disponent';
+      const gebuehren = darfAbrechnen ? await gebuehrenJe(sichtbar.map((g) => g.id)) : new Map<string, Gebuehr>();
+      return NextResponse.json({ success: true, darfAbrechnen, gekuerzt: rows.length >= ALLE_GRENZE, genehmigungen: sichtbar.map((g) => {
+        const pj = projekte.get(g.project_id)!;
+        return { ...mitUrl(g), ...genehmigungStatus({ gueltig_von: g.gueltig_von, gueltig_bis: g.gueltig_bis, erledigt: g.erledigt }, heute), baustelle: pj.name || '–', adresse: pj.adresse || null, customer_id: pj.customer_id || null, gebuehr: gebuehren.get(g.id) || null };
+      }) });
+    }
     const projectId = p.get('project_id') || '';
     if (!UUID_MUSTER.test(projectId)) return nein('project_id fehlt oder ist ungültig.');
     const r = await fetch(`${url}/rest/v1/project_genehmigungen?project_id=eq.${projectId}&select=${FELDER}&order=gueltig_bis.desc`, { headers });
@@ -66,21 +113,7 @@ export async function GET(req: NextRequest) {
     const rows = (await r.json()) as any[];
     // Gebühr/Abrechnungsstatus (Beträge nur für Admin und Disposition)
     const darfAbrechnen = u.rolle === 'admin' || u.rolle === 'disponent';
-    const gebuehren = new Map<string, any>();
-    if (darfAbrechnen && rows.length) {
-      try {
-        const pr = await fetch(`${url}/rest/v1/abrechnungsposten?genehmigung_id=in.(${rows.map((g) => g.id).join(',')})&select=id,genehmigung_id,menge,einzelpreis,status,abgerechnet_invoice_id,abgerechnet_invoice_number,created_at`, { headers });
-        if (pr.ok) {
-          const je = new Map<string, any[]>();
-          const plist = (await pr.json()) as any[];
-          const rids = [...new Set(plist.map((x) => x.abgerechnet_invoice_id).filter(Boolean))];
-          const stat = new Map<string, string>();
-          if (rids.length) { const ir = await fetch(`${url}/rest/v1/invoices?id=in.(${rids.join(',')})&select=id,status`, { headers }); if (ir.ok) for (const i of (await ir.json()) as any[]) stat.set(i.id, i.status); }
-          for (const x of plist) je.set(x.genehmigung_id, [...(je.get(x.genehmigung_id) || []), { ...x, rechnung_status: x.abgerechnet_invoice_id ? stat.get(x.abgerechnet_invoice_id) ?? null : null }]);
-          for (const [gid, l] of je) gebuehren.set(gid, gebuehrAnzeige(l));
-        }
-      } catch { /* Spalte noch nicht vorhanden: ohne Gebühren-Anzeige weiter */ }
-    }
+    const gebuehren = darfAbrechnen ? await gebuehrenJe(rows.map((g) => g.id)) : new Map<string, Gebuehr>();
     return NextResponse.json({ success: true, darfAbrechnen, genehmigungen: rows.map((g) => ({ ...mitUrl(g), ...genehmigungStatus(g, heute), gebuehr: gebuehren.get(g.id) || null })) });
   } catch (err) { return serverErrorResponse(err, 'genehmigungen GET'); }
 }
