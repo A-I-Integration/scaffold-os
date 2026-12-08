@@ -11,7 +11,7 @@ import { merkeBefehl } from '@/lib/offline/nachsenden';
 import type { AngebotStatus } from '@/lib/angebot-rueckmeldung';
 import { normalisiereKatalog, type LeistungKatalogEintrag } from '@/lib/leistungskatalog';
 import AngebotRueckmeldungHinweis from '@/components/AngebotRueckmeldungHinweis';
-import { geruestPositionen } from '@/lib/aufmass-rechnung';
+import { geruestZeilen, kundenAufstellung, angebotAnsicht, ANSICHT_NAME, type AngebotAnsicht } from '@/lib/aufmass-kundenaufstellung';
 import type { StrukturPosition } from '@/lib/rechnung-position';
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -136,6 +136,8 @@ function Schritt6Content() {
   // ═══════════════════════════════════════════════════════════
   const [anpassungen, setAnpassungen] = useState({
     skonto: false,
+    // Darstellung im Angebot: Gerüstleistung nach Fassaden (Vorgabe) oder Materialliste (lib/aufmass-kundenaufstellung.ts)
+    angebotAnsicht: 'fassaden' as AngebotAnsicht,
     // Mietregel: enthaltene Standzeit, danach Satz je Woche oder je m² und Woche (lib/mietregel.ts); wochen/preisProWoche bleiben die maßgeblichen Werte
     miete: { aktiv: false, wochen: '', preisProWoche: '', inklWochen: '', standzeit: '', satz: '', basis: 'woche' } as MieteFelder,
     nachtrag: { aktiv: false, text: '', betrag: '' },
@@ -866,7 +868,7 @@ function Schritt6Content() {
     return roh ? dataUriMitAgb(roh, 'angebot') : null;
   }
   function generatePDFBase64(): string | null {
-    return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, kundennummer: kundenPreis?.kundennummer ?? null, companyProfile, preisModus, lvPositionen, anpassungen, ang: calcAngebot(), cadAnsicht });
+    return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, kundennummer: kundenPreis?.kundennummer ?? null, companyProfile, preisModus, festpreisProM2, lvPositionen, anpassungen, ang: calcAngebot(), cadAnsicht });
   }
 
   // Angebot vor dem Versand ansehen: PDF frisch aus dem aktuellen Stand erzeugen und im Dialog zeigen
@@ -987,17 +989,7 @@ function Schritt6Content() {
     const ang = calcAngebot();
     const flaeche = kiResult.totalAreaM2;
     // Gerüst nach Abschnitten/m² aufgeschlüsselt (Summe = Angebotspreis); ohne Aufteilung eine Sammelposition
-    const positions: StrukturPosition[] = geruestPositionen({
-      basis: ang.basis,
-      flaecheM2: flaeche ?? 0,
-      festpreisProM2: preisModus === 'festpreis' ? parseFloat(festpreisProM2.replace(',', '.')) || undefined : undefined,
-      abschnitte: kiResult.sectionBreakdown,
-      pauschaleText: preisModus === 'pauschale'
-        ? 'Gerüstbau gemäß Angebot (Pauschale)'
-        : preisModus === 'festpreis'
-          ? `Gerüstbau gemäß Angebot (${flaeche ?? '–'} m² × ${festpreisProM2.replace('.', ',')} €/m²)`
-          : 'Gerüstbau gemäß Angebot (Material, Arbeit, Transport)',
-    });
+    const positions: StrukturPosition[] = geruestZeilen({ basis: ang.basis, flaecheM2: flaeche, preisModus, festpreisProM2, abschnitte: kiResult.sectionBreakdown });
 
     if (ang.kranBetrag > 0) {
       positions.push({ bezeichnung: `Kran (${ang.kranTage} Tage à ${ang.kranTagessatz} €)`, menge: 1, einheit: 'Pauschale', einzelpreis: ang.kranBetrag });
@@ -1673,6 +1665,40 @@ function Schritt6Content() {
                     )}
                     <p className="text-[10px] text-[#86868b] mt-1.5">Material-/Kostenaufstellung unten zeigt weiterhin die KI-Kalkulation (für die eigene Kalkulation) – der Angebotspreis an den Kunden folgt der hier gewählten Basis.</p>
                   </div>
+
+                  {preisModus !== 'lv' && (() => {
+                    const ansicht = angebotAnsicht(anpassungen);
+                    const auf = kundenAufstellung({ basis: a.basis, flaecheM2: kiResult.totalAreaM2, preisModus, festpreisProM2, abschnitte: kiResult.sectionBreakdown });
+                    return (
+                      <div className="bg-black/10/40 rounded-xl p-3 mb-3" data-testid="angebot-ansicht">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-semibold text-[#1d1d1f]">Darstellung im Angebot</p>
+                            <p className="text-xs text-[#86868b]">Was der Kunde sieht: die Gerüstleistung je Fassade oder jedes einzelne Bauteil. Die Rechnung führt immer die Positionen je Fassade.</p>
+                          </div>
+                          <div className="flex gap-1.5">
+                            {(['fassaden', 'material'] as const).map((x) => (
+                              <button key={x} type="button" onClick={() => setAnpassungen((p) => ({ ...p, angebotAnsicht: x }))} className={toggleCls(ansicht === x)} aria-pressed={ansicht === x} data-testid={`angebot-ansicht-${x}`}>{ANSICHT_NAME[x]}</button>
+                            ))}
+                          </div>
+                        </div>
+                        {ansicht === 'fassaden' && (
+                          <div className="mt-3 overflow-x-auto rounded-lg bg-white/70" data-testid="angebot-aufstellung">
+                            <table className="w-full text-xs">
+                              <thead><tr className="text-left text-[#86868b]"><th className="px-2 py-1.5 font-medium">Pos.</th><th className="px-2 py-1.5 font-medium">Leistung</th><th className="px-2 py-1.5 text-right font-medium">Menge</th><th className="px-2 py-1.5 font-medium">Einh.</th><th className="px-2 py-1.5 text-right font-medium">Einzelpreis</th><th className="px-2 py-1.5 text-right font-medium">Gesamt</th></tr></thead>
+                              <tbody>
+                                {auf.zeilen.map((z) => (
+                                  <tr key={z.pos} className="border-t border-black/5 text-[#1d1d1f]"><td className="px-2 py-1.5">{z.pos}</td><td className="px-2 py-1.5">{z.leistung}</td><td className="px-2 py-1.5 text-right tabular-nums">{z.menge.toLocaleString('de-DE', { maximumFractionDigits: 2 })}</td><td className="px-2 py-1.5">{z.einheit}</td><td className="px-2 py-1.5 text-right tabular-nums">{eur(z.einzelpreis)}</td><td className="px-2 py-1.5 text-right tabular-nums">{eur(z.gesamt)}</td></tr>
+                                ))}
+                              </tbody>
+                              {auf.aufgeteilt && <tfoot><tr className="border-t border-black/10 font-semibold text-[#1d1d1f]"><td className="px-2 py-1.5" colSpan={5}>Gerüst gesamt (netto)</td><td className="px-2 py-1.5 text-right tabular-nums" data-testid="angebot-aufstellung-summe">{eur(auf.summe)}</td></tr></tfoot>}
+                            </table>
+                            {!auf.aufgeteilt && <p className="px-2 pb-2 text-[11px] text-[#86868b]">Eine Aufteilung je Fassade gibt es, sobald im Aufmaß mehr als eine Fassade mit Maßen erfasst und neu berechnet ist.</p>}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="bg-black/10/40 rounded-xl p-3 mb-3">
                     <div className="flex items-center justify-between">
