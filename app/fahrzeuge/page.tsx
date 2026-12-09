@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Clock, FileText, Paperclip, Plus, Trash2, Truck, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import AlleFristen from '@/components/fristen/AlleFristen'
 import { ANHANG_BUCKET, groesseText, pruefeAnhang } from '@/lib/rechnung-anhang'
 import {
   FAHRZEUG_ARTEN, FAHRZEUG_ART_LABEL, FRIST_ART_LABEL, KATEGORIEN, KATEGORIE_FRISTEN, KATEGORIE_LABEL, KATEGORIE_OBJEKT, OBJEKT_VORSCHLAEGE, fristStatus, fristText, plusMonate, richtwertIntervall,
@@ -13,7 +14,7 @@ import {
 // SCAFFOLD OS – Prüfungen & Fristen (Admin + Disposition)
 // Bereiche: Fahrzeuge, Geräte & Maschinen, Mitarbeiter, Betrieb & Verträge, Gerüstmaterial.
 // Je Eintrag: Fristen (TÜV, SP, UVV, Unterweisung, Versicherung, Wartung …) mit Datum der letzten Prüfung,
-// nächster Fälligkeit und Dokumenten. 14 und 7 Tage vorher kommt eine E-Mail an die Firmen-Adresse.
+// nächster Fälligkeit und Dokumenten. 30, 14 und 7 Tage vorher kommt eine E-Mail an die Firmen-Adresse.
 // Die Intervalle sind Vorschläge; maßgeblich ist das Datum auf Plakette bzw. Prüfbericht.
 // ============================================================
 
@@ -41,6 +42,7 @@ export default function FahrzeugePage() {
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [neuesFahrzeug, setNeuesFahrzeug] = useState(false)
   const [kategorie, setKategorie] = useState<Kategorie>('fahrzeug')
+  const [alleAnsicht, setAlleAnsicht] = useState(false)
   const katVon = (f: Fahrzeug): Kategorie => f.kategorie ?? 'fahrzeug'
 
   const laden = useCallback(async () => {
@@ -77,20 +79,22 @@ export default function FahrzeugePage() {
             <Truck className="h-8 w-8 text-[#e8590c]" />
             <div>
               <h1 className="text-2xl font-bold text-[#1d1d1f]">Prüfungen & Fristen</h1>
-              <p className="text-sm text-[#86868b]">Fahrzeuge, Geräte, Mitarbeiter, Betrieb und Gerüstmaterial mit Fristen und Dokumenten. Erinnerung per E-Mail 14 und 7 Tage vorher.</p>
+              <p className="text-sm text-[#86868b]">Fahrzeuge, Geräte, Mitarbeiter, Betrieb und Gerüstmaterial mit Fristen und Dokumenten. Erinnerung per E-Mail 30, 14 und 7 Tage vorher.</p>
             </div>
           </div>
-          <button onClick={() => setNeuesFahrzeug(true)} className={`${KNOPF} bg-[#e8590c] text-white flex items-center gap-1.5`}><Plus className="h-4 w-4" /> {objekt.einzahl} anlegen</button>
+          {!alleAnsicht && <button onClick={() => setNeuesFahrzeug(true)} className={`${KNOPF} bg-[#e8590c] text-white flex items-center gap-1.5`}><Plus className="h-4 w-4" /> {objekt.einzahl} anlegen</button>}
         </div>
 
         <div className="flex flex-wrap gap-1.5" role="tablist">
           {KATEGORIEN.map((k) => (
-            <button key={k} role="tab" aria-selected={k === kategorie} onClick={() => { setKategorie(k); setNeuesFahrzeug(false) }} className={`px-3 py-1.5 rounded-full text-sm font-semibold border ${k === kategorie ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]' : 'bg-white border-black/10 text-[#424245] hover:bg-black/5'}`}>
+            <button key={k} role="tab" aria-selected={!alleAnsicht && k === kategorie} onClick={() => { setKategorie(k); setAlleAnsicht(false); setNeuesFahrzeug(false) }} className={`px-3 py-1.5 rounded-full text-sm font-semibold border ${!alleAnsicht && k === kategorie ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]' : 'bg-white border-black/10 text-[#424245] hover:bg-black/5'}`}>
               {KATEGORIE_LABEL[k]} <span className="opacity-60">{uebersicht.je[k].eintraege}</span>{uebersicht.je[k].ueberfaellig > 0 && <span className="ml-1 inline-block rounded-full bg-red-600 text-white text-[10px] px-1.5">{uebersicht.je[k].ueberfaellig}</span>}
             </button>
           ))}
+          <button role="tab" aria-selected={alleAnsicht} data-testid="tab-alle-fristen" onClick={() => { setAlleAnsicht(true); setNeuesFahrzeug(false) }} className={`px-3 py-1.5 rounded-full text-sm font-semibold border ${alleAnsicht ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]' : 'bg-white text-[#1d1d1f] border-black/10'}`}>Alle Fristen</button>
         </div>
 
+        {alleAnsicht ? <AlleFristen objekte={fahrzeuge} fristen={fristen} heute={h} /> : (<>
         {(uebersicht.ueberfaellig > 0 || uebersicht.bald > 0) && (
           <div className="flex flex-wrap gap-3 text-sm">
             {uebersicht.ueberfaellig > 0 && <span className="rounded-full bg-red-100 text-red-800 px-3 py-1 font-semibold">{uebersicht.ueberfaellig} überfällig</span>}
@@ -107,6 +111,7 @@ export default function FahrzeugePage() {
         ) : sichtbar.map((f) => (
           <FahrzeugKarte key={f.id} fahrzeug={f} fristen={fristen.filter((x) => x.fahrzeug_id === f.id)} dokumente={dokumente.filter((d) => d.fahrzeug_id === f.id)} neuLaden={laden} setMeldung={setMeldung} />
         ))}
+        </>)}
       </div>
     </div>
   )
@@ -189,7 +194,7 @@ function FahrzeugFormular({ kategorie, onClose, onGespeichert, setMeldung }: { k
           <label>Intervall (Monate)<input aria-label="Intervall in Monaten" className={feld} inputMode="numeric" value={pIntervall} onChange={(e) => setPIntervall(e.target.value.replace(/\D/g, ''))} /></label>
           <label className="col-span-2">Nächster Termin / fällig am<input type="date" aria-label="Nächster Termin" className={`${feld} font-semibold`} value={pFaellig} onChange={(e) => { setPFaellig(e.target.value); setPVonHand(true) }} /></label>
         </div>
-        <p className="text-[11px] text-[#86868b]">{richt.hinweis} Der nächste Termin wird aus „zuletzt geprüft“ + Intervall vorgeschlagen; bitte mit der Plakette bzw. dem Prüfbericht abgleichen. 14 und 7 Tage vorher kommt die E-Mail-Erinnerung.</p>
+        <p className="text-[11px] text-[#86868b]">{richt.hinweis} Der nächste Termin wird aus „zuletzt geprüft“ + Intervall vorgeschlagen; bitte mit der Plakette bzw. dem Prüfbericht abgleichen. 30, 14 und 7 Tage vorher kommt die E-Mail-Erinnerung.</p>
       </div>
       <div className="flex justify-end gap-2"><button onClick={onClose} className={`${KNOPF} border border-black/10`}>Abbrechen</button><button disabled={laeuft} onClick={speichern} className={`${KNOPF} bg-[#1d1d1f] text-white disabled:opacity-50`}>{laeuft ? 'Speichert …' : 'Speichern'}</button></div>
     </div>

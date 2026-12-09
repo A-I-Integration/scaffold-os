@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { DOKUMENT_KATEGORIEN, faelligkeit, faelligkeitText, sortiereNachFaelligkeit } from '@/lib/personal-dokumente';
+import { DOKUMENT_KATEGORIEN, DOKUMENT_VORSCHLAEGE, faelligkeit, faelligkeitText, sortiereNachFaelligkeit } from '@/lib/personal-dokumente';
 
 // ============================================================
 // SCAFFOLD OS – Reiter „Dokumente“
@@ -117,7 +117,8 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
               {DOKUMENT_KATEGORIEN.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
             </select></div>
           <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung *</label>
-            <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" /></div>
+            <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" list="dok-vorschlaege" />
+            <datalist id="dok-vorschlaege">{(DOKUMENT_VORSCHLAEGE[kategorie as keyof typeof DOKUMENT_VORSCHLAEGE] || []).map(v => <option key={v} value={v} />)}</datalist></div>
           <div><label className="block text-xs text-[#86868b] mb-1">Ausgestellt am</label>
             <input type="date" value={ausgestellt} onChange={e => setAusgestellt(e.target.value)} className={inputCls} /></div>
           <div><label className="block text-xs text-[#86868b] mb-1">Gültig bis (leer = unbefristet)</label>

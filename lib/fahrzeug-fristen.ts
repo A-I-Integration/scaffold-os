@@ -1,4 +1,4 @@
-import { faelligeErinnerung, tageBis, type ErinnerungsStufe } from '@/lib/miete'
+import { tageBis } from '@/lib/miete'
 
 // ============================================================
 // SCAFFOLD OS – Fahrzeug-Fristen (TÜV/HU, Sicherheitsprüfung, UVV, Fahrtenschreiber, Kran, Wartung …)
@@ -6,7 +6,7 @@ import { faelligeErinnerung, tageBis, type ErinnerungsStufe } from '@/lib/miete'
 // Maßgeblich ist immer das Fälligkeitsdatum, das auf der Prüfplakette / im Prüfbericht steht.
 // Die Intervalle hier sind nur VORSCHLÄGE (Richtwerte), die man ändern kann: Die gesetzlichen Fristen
 // hängen von Fahrzeugart, Gewicht und Erstzulassung ab und werden hier NICHT rechtsverbindlich geprüft.
-// Erinnerung: 14 und 7 Tage vor Fälligkeit je eine interne E-Mail an die Firmen-Adresse.
+// Erinnerung: 30 (ein Monat), 14 und 7 Tage vor Fälligkeit je eine interne E-Mail an die Firmen-Adresse.
 // ============================================================
 
 export const FAHRZEUG_ARTEN = ['lkw', 'transporter', 'pkw', 'anhaenger', 'kran', 'sonstiges'] as const
@@ -139,15 +139,23 @@ export function fristText(faelligAm: string, heuteIso: string): string {
   return `in ${tage} Tag${tage === 1 ? '' : 'en'}`
 }
 
-export interface FristErinnerungStand { faelligAm: string; erinnerungFuer?: string | null; erinnerungT14?: string | null; erinnerungT7?: string | null }
+export type FristStufe = 30 | 14 | 7
+export interface FristErinnerungStand { faelligAm: string; erinnerungFuer?: string | null; erinnerungT30?: string | null; erinnerungT14?: string | null; erinnerungT7?: string | null }
 
 /**
- * Welche Erinnerung ist jetzt fällig (14 oder 7 Tage vorher)? Gemerkt wird sie für genau ein Fälligkeitsdatum:
+ * Welche Erinnerung ist jetzt fällig (30, 14 oder 7 Tage vorher)? Gemerkt wird sie für genau ein Fälligkeitsdatum:
  * Wird nach der Prüfung ein neues Datum eingetragen, zählt es automatisch wieder von vorn.
+ * mitStufe30 = false: Datenbank ohne Spalte erinnerung_t30 (SQL noch nicht ausgeführt), dann nur 14 und 7 Tage wie bisher.
  */
-export function erinnerungFuerFrist(f: FristErinnerungStand, heuteIso: string): ErinnerungsStufe | null {
-  const gleich = f.erinnerungFuer === f.faelligAm
-  return faelligeErinnerung(f.faelligAm, heuteIso, gleich ? { t14: f.erinnerungT14 ?? undefined, t7: f.erinnerungT7 ?? undefined } : undefined)
+export function erinnerungFuerFrist(f: FristErinnerungStand, heuteIso: string, mitStufe30 = true): FristStufe | null {
+  const tage = tageBis(f.faelligAm, heuteIso)
+  if (tage < 0 || tage > 30) return null
+  const gesendet = f.erinnerungFuer === f.faelligAm ? f : {}
+  const g = gesendet as FristErinnerungStand
+  if (tage <= 7) return g.erinnerungT7 ? null : 7
+  if (tage <= 14) return g.erinnerungT14 ? null : 14
+  if (!mitStufe30) return null
+  return g.erinnerungT30 ? null : 30
 }
 
 export function pruefeFristEingabe(b: { art?: unknown; faellig_am?: unknown; letzte_pruefung?: unknown; intervall_monate?: unknown }): string | null {

@@ -13,6 +13,15 @@ export const DOKUMENT_KATEGORIEN = [
 
 export type DokumentKategorie = typeof DOKUMENT_KATEGORIEN[number]['value'];
 
+/** Vorschläge für die Bezeichnung je Kategorie (frei überschreibbar). */
+export const DOKUMENT_VORSCHLAEGE: Record<DokumentKategorie, string[]> = {
+  personalien: ['Personalausweis', 'Reisepass', 'Bankkarte', 'Krankenversicherungskarte', 'Sozialversicherungsnachweis', 'Steuer-ID-Bescheid'],
+  lehrgang: ['Erste-Hilfe-Kurs', 'Gerüstbauer-Qualifikation', 'Absturzsicherung (PSAgA)', 'Unterweisung', 'Brandschutzhelfer'],
+  g_untersuchung: ['AMD – Arbeitsmedizinische Vorsorge', 'G 41 Arbeiten mit Absturzgefahr', 'G 25 Fahr-, Steuer- und Überwachungstätigkeiten'],
+  fuehrerschein: ['Führerschein', 'Staplerschein', 'Kranschein', 'Fahrerqualifikation (Code 95)'],
+  sonstiges: [],
+};
+
 export const VORWARN_TAGE = 30;
 
 export type Faelligkeit = 'abgelaufen' | 'bald' | 'gueltig' | 'unbefristet';
