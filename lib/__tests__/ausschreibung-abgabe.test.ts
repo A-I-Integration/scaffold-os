@@ -112,12 +112,29 @@ describe('Paket 5: strenge Abgabe', () => {
   })
 })
 
+describe('PDF-Formular am Bildschirm ausgefüllt', () => {
+  const frist = { angebotsfrist: '2027-01-19T10:00' }, jetzt = '2026-12-09T10:00'
+  it('mit Werten in Ordnung, ohne Werte Warnung', () => {
+    expect(pruefeAbgabe(frist, [d({ id: '1', name: '214.pdf', felder: 0, werte: { 0: 'X' } })], jetzt).warnungen).toBe(0)
+    expect(pruefeAbgabe(frist, [d({ id: '1', name: '214.pdf', felder: 0, werte: null })], jetzt).warnungen).toBe(1)
+  })
+  it('Paket enthält das ausgefüllte PDF', async () => {
+    const { PDFDocument } = await import('pdf-lib')
+    const pdf = await PDFDocument.create(); const s = pdf.addPage(); pdf.getForm().createTextField('Firma').addToPage(s, { x: 10, y: 10, width: 100, height: 20 })
+    const orig = await pdf.save()
+    const p = await bauePaket({ titel: 'X' }, [d({ id: 'p', name: '214.pdf', felder: 0, werte: { 0: 'Müller GmbH' } })], async () => orig)
+    const { lesePdfFelder } = await import('../pdf-formular')
+    const aus = unzipSync(p.zip!.daten)['214.pdf']
+    expect((await lesePdfFelder(aus))[0].wert).toBe('Müller GmbH')
+  })
+})
+
 describe('Ausgefüllte Fassung hochgeladen', () => {
   const frist = { angebotsfrist: '2027-01-19T10:00' }, jetzt = '2026-12-09T10:00'
   it('PDF-Formblatt ohne ausgefüllte Fassung: Warnung, mit ihr: in Ordnung', () => {
     const ohne = pruefeAbgabe(frist, [d({ id: '1', name: '214.pdf', felder: 0, werte: null })], jetzt)
     expect(ohne.fehler).toBe(0)
-    expect(ohne.punkte.some((x) => x.schwere === 'warnung' && /keine ausgefüllte Fassung/.test(x.text))).toBe(true)
+    expect(ohne.punkte.some((x) => x.schwere === 'warnung' && /Weder am Bildschirm ausgefüllt/.test(x.text))).toBe(true)
     const mit = pruefeAbgabe(frist, [d({ id: '1', name: '214.pdf', felder: 0, werte: null, ausgefuellt_name: '214 ausgefüllt.pdf' })], jetzt)
     expect(mit.warnungen).toBe(0)
     expect(mit.punkte.map((x) => x.text)).toContain('214.pdf: fertig (ausgefüllte Fassung: 214 ausgefüllt.pdf).')

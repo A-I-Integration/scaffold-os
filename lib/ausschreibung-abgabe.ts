@@ -28,6 +28,7 @@ export interface Pruefpunkt { schwere: Schwere; text: string; dateiId?: string }
 export interface Pruefung { punkte: Pruefpunkt[]; fehler: number; warnungen: number }
 
 const istWord = (d: AbgabeDatei) => endung(d.name) === 'docx'
+const istPdf = (d: AbgabeDatei) => endung(d.name) === 'pdf'
 const istGaebXml = (d: AbgabeDatei) => /^(x8\d|xml)$/.test(endung(d.name))
 const hatWerte = (d: AbgabeDatei) => !!d.werte && Object.values(d.werte).some((v) => v === true || (typeof v === 'string' && v.trim() !== ''))
 
@@ -64,8 +65,10 @@ export function pruefeAbgabe(a: { angebotsfrist: string | null; bindefrist?: str
       if (istGaebXml(d) && !(summe > 0)) { punkte.push({ schwere: 'fehler', text: `${d.name}: Das Leistungsverzeichnis ist noch nicht kalkuliert.`, dateiId: d.id }); continue }
     } else if (d.ausgefuellt_name) {
       // ausgefüllte Fassung hochgeladen: sie wird statt des Originals abgegeben
+    } else if (istPdf(d) && d.behandlung === 'ausfuellen' && hatWerte(d)) {
+      // am Bildschirm ausgefülltes PDF-Formular: die Werte werden beim Erstellen des Pakets ins Original geschrieben
     } else if (d.behandlung === 'ausfuellen' && !istWord(d)) {
-      punkte.push({ schwere: 'warnung', text: `${d.name}: Es ist keine ausgefüllte Fassung hochgeladen. Das Original würde unverändert beigelegt.`, dateiId: d.id })
+      punkte.push({ schwere: 'warnung', text: `${d.name}: Weder am Bildschirm ausgefüllt noch eine ausgefüllte Fassung hochgeladen. Das Original würde unverändert beigelegt.`, dateiId: d.id })
     } else if (istWord(d) && d.felder > 0 && !hatWerte(d)) { punkte.push({ schwere: 'fehler', text: `${d.name}: Das Formular ist noch nicht ausgefüllt.`, dateiId: d.id }); continue }
     if (d.status !== 'fertig') { punkte.push({ schwere: 'fehler', text: `${d.name}: noch nicht als fertig markiert.`, dateiId: d.id }); continue }
     punkte.push({ schwere: 'ok', text: `${d.name}: fertig${d.ausgefuellt_name ? ` (ausgefüllte Fassung: ${d.ausgefuellt_name})` : ''}.`, dateiId: d.id })
@@ -146,6 +149,13 @@ export async function bauePaket(a: { vergabenummer?: string | null; titel?: stri
   const baue = async (d: AbgabeDatei): Promise<FertigeDatei> => {
     // eine hochgeladene ausgefüllte Fassung ersetzt das Original unverändert
     if (d.ausgefuellt_name) return { name: d.ausgefuellt_name, daten: await lade(d.id, true) }
+    // am Bildschirm ausgefülltes PDF-Formular: Werte ins Original schreiben
+    if (d.behandlung === 'ausfuellen' && istPdf(d) && hatWerte(d)) {
+      const { fuellePdf } = await import('@/lib/pdf-formular')
+      const { daten, fehlgeschlagen } = await fuellePdf(await lade(d.id), d.werte as Record<string, string | boolean>)
+      if (fehlgeschlagen.length) hinweise.push(`${d.name}: ${fehlgeschlagen.length} Feld(er) ließen sich nicht schreiben (${fehlgeschlagen.slice(0, 3).join(', ')}).`)
+      return { name: d.name, daten }
+    }
     const f = fertigeFassung(d, await lade(d.id)); if (f.hinweis) hinweise.push(`${f.name}: ${f.hinweis}.`); return f }
   const einzelDateien: FertigeDatei[] = []
   for (const d of einzeln) einzelDateien.push(await baue(d))
