@@ -2,6 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { fristLage, kennzahlen, leseEckdaten, ordneEin, titelAus, zaehleFormularFelder } from '../ausschreibung'
 
 describe('Ausschreibung: Dateien einordnen', () => {
+  it('ordnet Laserscans (E57 u. a.) den Plänen zu', () => {
+    for (const n of ['147345.e57', 'Scan.LAS', 'halle.laz', 'a.ptx']) expect(ordneEin(n)).toMatchObject({ kategorie: 'plan', behandlung: 'lesen', abgabe: 'keine' })
+    expect(ordneEin('147345.e57').hinweis).toMatch(/Laserscan/)
+  })
   it('GAEB-Datei: kalkulieren und zurückgeben', () => {
     expect(ordneEin('GAEB-Datei Los 02.X83')).toMatchObject({ kategorie: 'gaeb', behandlung: 'gaeb', abgabe: 'pflicht' })
     expect(ordneEin('lv.d83').kategorie).toBe('gaeb')
