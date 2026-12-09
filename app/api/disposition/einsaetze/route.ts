@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
+import { naechsteNummerServer } from '@/lib/nummernkreise-server';
 import { pruefeEinsatz, hatKonflikt, wirksamesEnde, type AndererEinsatz, type RessourceZeile } from '@/lib/disposition/konflikte';
 
 // ============================================================
@@ -147,9 +148,11 @@ export async function POST(req: NextRequest) {
   try {
     const pr = await pruefeVorSpeichern(datum, start, ende, projectId, null, ressourcen, begruendung);
     if (pr.antwort) return pr.antwort;
+    const arNr = await naechsteNummerServer('work_order')
     const neu = await rest('dispo_einsaetze', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
       project_id: projectId, art, datum, start_zeit: start, ende_zeit: ende, notiz: text(b.notiz, 1000) || null,
       kolonne_id: UUID.test(text(b.kolonne_id, 60)) ? text(b.kolonne_id, 60) : null, tour_id: UUID.test(text(b.tour_id, 60)) ? text(b.tour_id, 60) : null, created_by: auth.userId,
+      ...(arNr ? { arbeitsauftrags_nr: arNr } : {}),
     }) }).then((r) => r.json());
     const id = neu[0].id as string;
     await setzeRessourcen(id, ressourcen);

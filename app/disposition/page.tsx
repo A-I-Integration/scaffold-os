@@ -14,7 +14,7 @@ import { PHASEN, PHASEN_LABEL, SONDERZUSTAENDE, EINSATZ_ARTEN, ART_LABEL, STATUS
 // ============================================================
 
 interface Res { id: string; typ: 'mitarbeiter' | 'fahrzeug' | 'geraet'; employee_id: string | null; vehicle_id: string | null; geraet: string | null; rolle: string | null }
-interface Einsatz { id: string; project_id: string; kolonne_id?: string | null; art: string; datum: string; start_zeit: string | null; ende_zeit: string | null; status: string; hindernis: string | null; notiz: string | null; projects?: { name: string; adresse: string | null } | null; dispo_einsatz_ressourcen: Res[]; dispo_materialbewegungen?: { id: string; menge: number; richtung: string; status: string; inventory?: { name: string } | null }[] }
+interface Einsatz { id: string; project_id: string; kolonne_id?: string | null; art: string; datum: string; start_zeit: string | null; ende_zeit: string | null; status: string; hindernis: string | null; arbeitsauftrags_nr?: string | null; notiz: string | null; projects?: { name: string; adresse: string | null } | null; dispo_einsatz_ressourcen: Res[]; dispo_materialbewegungen?: { id: string; menge: number; richtung: string; status: string; inventory?: { name: string } | null }[] }
 interface Mitarbeiter { id: string; first_name: string; last_name: string; kolonne_id?: string | null }
 interface Kolonne { id: string; name: string }
 interface Fahrzeug { id: string; name: string; license_plate: string | null; is_active: boolean | null; zulaessiges_gesamtgewicht_kg?: number | null; hoehe_m?: number | null; breite_m?: number | null; laenge_m?: number | null; achslast_kg?: number | null; achsen?: number | null; maut_pro_km_cent?: number | null }
@@ -118,7 +118,7 @@ export default function DispositionPage() {
                   <div className="space-y-2">
                     {liste.map((e) => (
                       <div key={e.id} className={`rounded-lg border p-2 text-xs ${e.hindernis ? 'border-red-300 bg-red-50' : 'border-black/10 bg-[#fafafa]'}`}>
-                        <div className="flex justify-between gap-1"><b>{ART_LABEL[e.art] ?? e.art}</b><span className="text-[#6e6e73]">{uhr(e)}</span></div>
+                        <div className="flex justify-between gap-1"><b>{ART_LABEL[e.art] ?? e.art}{e.arbeitsauftrags_nr ? ` · ${e.arbeitsauftrags_nr}` : ''}</b><span className="text-[#6e6e73]">{uhr(e)}</span></div>
                         <div className="text-[#1d1d1f]">{e.projects?.name || 'Baustelle'}</div>
                         {e.hindernis && <div className="text-red-700 mt-1">Hindernis: {e.hindernis}</div>}
                         <div className="mt-1 flex flex-wrap gap-1">
