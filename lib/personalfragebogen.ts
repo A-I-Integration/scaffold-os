@@ -1,4 +1,4 @@
-import { istGueltigeIban, istIsoDatum } from './personalstamm'
+import { istGueltigeIban, istIsoDatum, KONFESSIONEN } from './personalstamm'
 
 // ============================================================
 // SCAFFOLD OS – Personalfragebogen (Vorerfassung der Personaldaten für die Lohnabrechnung)
@@ -57,7 +57,7 @@ export const FELDER: Feld[] = [
   { key: 'steuer_id', label: 'Steuer-Identifikationsnummer', typ: 'text', wer: 'ma', abschnitt: S },
   { key: 'kinderfreibetraege', label: 'Kinderfreibeträge', typ: 'text', wer: 'ma', abschnitt: S },
   { key: 'steuerklasse', label: 'Steuerklasse / Faktor', typ: 'text', wer: 'ma', abschnitt: S },
-  { key: 'konfession', label: 'Konfession', typ: 'text', wer: 'ma', abschnitt: S },
+  { key: 'konfession', label: 'Konfession', typ: 'wahl', wer: 'ma', abschnitt: S, optionen: KONFESSIONEN },
   { key: 'finanzamt_nr', label: 'Finanzamt-Nummer', typ: 'text', wer: 'buero', abschnitt: S },
   { key: 'pauschalierung', label: 'Pauschalierung', typ: 'wahl', wer: 'buero', abschnitt: S, optionen: [{ value: '2', label: '2 %' }, { value: '20', label: '20 %' }] },
   { key: 'abwaelzung', label: 'Abwälzung an Arbeitnehmer', typ: 'wahl', wer: 'buero', abschnitt: S, optionen: JA_NEIN },
@@ -139,14 +139,14 @@ export function fehlendePflicht(daten: FragebogenDaten): string[] {
 export const kanonisch = (daten: FragebogenDaten) => JSON.stringify(Object.keys(daten).sort().map((k) => [k, daten[k]]))
 
 type Stamm = { first_name?: string | null; last_name?: string | null; personalnummer?: string | null }
-type Pers = Partial<Record<'geburtsname' | 'geburtsdatum' | 'staatsangehoerigkeit' | 'strasse' | 'plz' | 'ort' | 'sv_nummer' | 'steuer_id' | 'iban' | 'bic' | 'krankenkasse' | 'eintrittsdatum' | 'taetigkeit', string | null>> & { steuerklasse?: number | string | null; kinderfreibetraege?: number | string | null }
+type Pers = Partial<Record<'geburtsname' | 'geburtsdatum' | 'staatsangehoerigkeit' | 'strasse' | 'plz' | 'ort' | 'sv_nummer' | 'steuer_id' | 'iban' | 'bic' | 'krankenkasse' | 'konfession' | 'eintrittsdatum' | 'taetigkeit', string | null>> & { steuerklasse?: number | string | null; kinderfreibetraege?: number | string | null }
 const s = (v: unknown) => (v === null || v === undefined || String(v).trim() === '' ? undefined : String(v).trim())
 
 /** Vorbelegung aus dem Personalstamm; Mitarbeiter und Büro korrigieren selbst. */
 export function vorbelegung(ma: Stamm, p: Pers | null): { ma: FragebogenDaten; buero: FragebogenDaten } {
   const nur = (o: Record<string, string | undefined>): FragebogenDaten => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as FragebogenDaten
   return {
-    ma: nur({ familienname: s(ma.last_name), vorname: s(ma.first_name), geburtsname: s(p?.geburtsname), strasse: s(p?.strasse), plz: s(p?.plz), ort: s(p?.ort), geburtsdatum: s(p?.geburtsdatum), staatsangehoerigkeit: s(p?.staatsangehoerigkeit), sv_nummer: s(p?.sv_nummer), iban: s(p?.iban), bic: s(p?.bic), steuer_id: s(p?.steuer_id), steuerklasse: s(p?.steuerklasse), kinderfreibetraege: s(p?.kinderfreibetraege), krankenkasse: s(p?.krankenkasse) }),
+    ma: nur({ familienname: s(ma.last_name), vorname: s(ma.first_name), geburtsname: s(p?.geburtsname), strasse: s(p?.strasse), plz: s(p?.plz), ort: s(p?.ort), geburtsdatum: s(p?.geburtsdatum), staatsangehoerigkeit: s(p?.staatsangehoerigkeit), sv_nummer: s(p?.sv_nummer), iban: s(p?.iban), bic: s(p?.bic), steuer_id: s(p?.steuer_id), steuerklasse: s(p?.steuerklasse), kinderfreibetraege: s(p?.kinderfreibetraege), krankenkasse: s(p?.krankenkasse), konfession: s(p?.konfession) }),
     buero: nur({ personalnummer: s(ma.personalnummer), eintrittsdatum: s(p?.eintrittsdatum), taetigkeit: s(p?.taetigkeit) }),
   }
 }

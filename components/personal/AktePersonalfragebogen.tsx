@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import FragebogenFelder from '@/components/personal/FragebogenFelder'
 import { fragebogenDruckHtml, type FragebogenDaten } from '@/lib/personalfragebogen'
+import type { Aenderung } from '@/lib/personalfragebogen-uebernahme'
 
 // ============================================================
 // SCAFFOLD OS – Mitarbeiterakte, Reiter „Personalfragebogen“ (nur Chef)
@@ -20,6 +21,8 @@ export default function AktePersonalfragebogen({ employeeId }: { employeeId: str
   const [buero, setBuero] = useState<FragebogenDaten>({})
   const [mail, setMail] = useState(true)
   const [geladen, setGeladen] = useState(false)
+  const [uebernahme, setUebernahme] = useState<Aenderung[]>([])
+  const [gewaehlt, setGewaehlt] = useState<Record<string, boolean>>({})
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
 
   const lade = useCallback(async () => {
@@ -27,6 +30,7 @@ export default function AktePersonalfragebogen({ employeeId }: { employeeId: str
       const r = await fetch(`/api/personalfragebogen?employee_id=${employeeId}&t=${Date.now()}`, { cache: 'no-store' })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Laden fehlgeschlagen.' }); return }
+      setUebernahme(j.uebernahme || []); setGewaehlt(Object.fromEntries((j.uebernahme || []).filter((a: Aenderung) => !a.fehler).map((a: Aenderung) => [a.key, true])))
       setStand(j.stand); setName(j.name); setVorschlag(j.vorschlag?.buero || {})
       setBuero(j.stand ? (Object.keys(j.stand.buero || {}).length ? j.stand.buero : j.vorschlag?.buero || {}) : {})
       setGeladen(true)
@@ -34,7 +38,7 @@ export default function AktePersonalfragebogen({ employeeId }: { employeeId: str
   }, [employeeId])
   useEffect(() => { void lade() }, [lade])
 
-  async function aktion(body: Record<string, unknown>, okText: (j: { mail?: string }) => string) {
+  async function aktion(body: Record<string, unknown>, okText: (j: { mail?: string; anzahl?: number }) => string) {
     setMeldung(null)
     const r = await fetch('/api/personalfragebogen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ employee_id: employeeId, ...body }) })
     const j = await r.json().catch(() => ({}))
@@ -77,6 +81,27 @@ export default function AktePersonalfragebogen({ employeeId }: { employeeId: str
               <p className="text-xs text-[#86868b]">Zum Ansehen und für den Ausdruck. Ändern kann sie nur der Mitarbeiter: mit „Zur Korrektur zurückgeben“ geht der Fragebogen wieder an ihn, die Unterschrift entfällt dann.</p>
               <FragebogenFelder wer="ma" werte={stand.daten} aendern={() => undefined} gesperrt />
               <button type="button" onClick={() => { if (window.confirm('Den Fragebogen zur Korrektur an den Mitarbeiter zurückgeben? Die Unterschrift entfällt, er muss neu unterschreiben.')) void aktion({ aktion: 'zurueckgeben' }, () => 'Zur Korrektur zurückgegeben.') }} className="text-sm underline text-[#6e6e73]" data-testid="akf-zurueck">Zur Korrektur zurückgeben</button>
+            </section>
+          )}
+          {stand.status === 'eingereicht' && (
+            <section className="space-y-2" data-testid="akf-uebernahme">
+              <h3 className="text-sm font-semibold text-[#424245]">In den Personalstamm übernehmen</h3>
+              {uebernahme.length === 0 ? <p className="text-sm text-[#86868b]">Der Personalstamm enthält bereits alle Angaben aus dem Fragebogen.</p> : (
+                <>
+                  <p className="text-xs text-[#86868b]">Abweichende Angaben (Arbeitgeber-Felder gelten ab dem letzten Speichern). Wähle aus, was übernommen werden soll; vorhandene Werte werden dabei ersetzt.</p>
+                  <ul className="divide-y divide-black/5 rounded-xl border border-black/10 bg-white overflow-hidden text-sm">
+                    {uebernahme.map((a) => (
+                      <li key={a.key} className="px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="akf-uebernahme-zeile">
+                        <input type="checkbox" disabled={!!a.fehler} checked={!!gewaehlt[a.key]} onChange={(e) => setGewaehlt((g) => ({ ...g, [a.key]: e.target.checked }))} data-testid={`akf-uebernehmen-${a.key}`} />
+                        <span className="font-medium min-w-[10rem]">{a.label}</span>
+                        <span className="text-[#6e6e73]">{a.alt || 'leer'} →</span><span className="font-semibold">{a.neu}</span>
+                        {a.fehler && <span className="text-red-700 text-xs">Nicht übernehmbar: {a.fehler}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  <button type="button" disabled={!Object.values(gewaehlt).some(Boolean)} onClick={() => aktion({ aktion: 'uebernehmen', felder: Object.keys(gewaehlt).filter((k) => gewaehlt[k]) }, (j: { anzahl?: number }) => `${j.anzahl ?? ''} Angaben in den Personalstamm übernommen.`.trim())} className={`${btn} bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-40 text-white`} data-testid="akf-uebernehmen">Ausgewählte übernehmen</button>
+                </>
+              )}
             </section>
           )}
           <section className="space-y-3">
