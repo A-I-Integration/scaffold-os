@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
+import AbgabeBereich from '@/components/ausschreibung/Abgabe'
 import { useRouter } from 'next/navigation'
 import {
   ABGABE_LABEL, ABGABEN, AUSSCHREIBUNG_STATUS, AUSSCHREIBUNG_STATUS_LABEL, BEHANDLUNG_LABEL, BEHANDLUNGEN, DATEI_STATUS, DATEI_STATUS_LABEL, KATEGORIE_LABEL,
@@ -11,11 +12,12 @@ import {
 
 // ============================================================
 // SCAFFOLD OS – Ausschreibung bearbeiten (Paket 1): Eckdaten, Fristen, Kennzahlen und die Dateien nach Arbeitsbereich.
-// Je Datei: ansehen, herunterladen, Einordnung und Stand ändern; Word-Formblätter lassen sich am Bildschirm ausfüllen (Paket 2).
+// Je Datei: ansehen, herunterladen, Einordnung und Stand ändern; Word-Formblätter lassen sich am Bildschirm ausfüllen (Paket 2),
+// das Leistungsverzeichnis kalkulieren (Paket 3); unten die Vollständigkeitsprüfung und das Abgabepaket (Paket 4).
 // ============================================================
 
 interface Ausschreibung { id: string; titel: string; vergabenummer: string | null; auftraggeber: string | null; massnahme: string | null; leistung: string | null; angebotsfrist: string | null; bindefrist: string | null; status: AusschreibungStatus; notiz: string | null; paket_name: string | null; created_at: string }
-interface Datei { id: string; name: string; ordner: string; groesse: number; hochgeladen: boolean; kategorie: Kategorie; behandlung: Behandlung; abgabe: Abgabe; separat: boolean; formblatt: string | null; felder: number; hinweis: string | null; status: DateiStatus; summe_netto?: number | null }
+interface Datei { id: string; name: string; ordner: string; groesse: number; hochgeladen: boolean; kategorie: Kategorie; behandlung: Behandlung; abgabe: Abgabe; separat: boolean; formblatt: string | null; felder: number; hinweis: string | null; status: DateiStatus; summe_netto?: number | null; werte: Record<string, string | boolean> | null }
 
 const jetztLokal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
 const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
@@ -173,6 +175,7 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
           )}
         </section>
       ))}
+      <AbgabeBereich ausschreibung={a} dateien={dateien} abgegeben={a.status === 'abgegeben'} onAbgegeben={() => void aendereKopf({ status: 'abgegeben' })} />
       <p className="text-xs text-slate-500">Paket: {a.paket_name || '—'} · importiert am {a.created_at.slice(0, 10).split('-').reverse().join('.')}</p>
     </main>
   )
