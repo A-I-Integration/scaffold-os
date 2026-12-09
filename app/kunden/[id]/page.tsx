@@ -15,7 +15,7 @@
 import { bedingungenDerFirma, bedingungKurz, type Zahlungsbedingung } from '@/lib/zahlungsbedingungen'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import FremdAngebotBlock from '@/components/FremdAngebotBlock'
-import FreieAngeboteBlock from '@/components/FreieAngeboteBlock'
+import FreieAngeboteBlock, { nochAbzurechnen, useFreieAngebote } from '@/components/FreieAngeboteBlock'
 import GenehmigungenBlock from '@/components/GenehmigungenBlock'
 import LieferantenBestellungen from '@/components/baustelle/LieferantenBestellungen'
 import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab'
@@ -956,11 +956,20 @@ export default function KundenDetailPage() {
   const forderungSicht = baustelle || imVerkauf ? berechneForderung(sichtBelege as never[]) : forderungKunde
   const sichtOffene = sichtInvoices.filter((i) => i.invoice_type !== 'gutschrift' && (forderungSicht.je.get(String(i.id)) ?? 0) > 0)
   // Faktura: aufklappbare Themenbereiche (mehrere gleichzeitig offen). Besuchte Bereiche bleiben im Hintergrund erhalten, damit z. B. ein angefangenes Formular beim Zuklappen nicht verloren geht.
-  const [offeneThemen, setOffeneThemen] = useState<string[]>(['uebersicht'])
-  const [besuchteThemen, setBesuchteThemen] = useState<string[]>(['uebersicht'])
+  const [offeneThemen, setOffeneThemen] = useState<string[]>(['uebersicht', 'freieangebote'])
+  const [besuchteThemen, setBesuchteThemen] = useState<string[]>(['uebersicht', 'freieangebote'])
   const [neuSignal, setNeuSignal] = useState(0)
   const [entwurfOffen, setEntwurfOffen] = useState<string | null>(null)
   const fakturaDaten = useFakturaDaten({ kundeId: id, projektId: baustelle?.id ?? null, rechnungen: kundenInvoices, rechnungenBereit: rechnungsLadung === 'ok', nachladen: mailTick })
+  const freieAngebote = useFreieAngebote(baustelle ? undefined : id, baustelle?.id)
+  const freieOffen = freieAngebote.filter(nochAbzurechnen).length
+  // Aufträge abrechnen: Liste der Aufträge, daraus wird einer einzeln geöffnet
+  const [abrechnenProjekt, setAbrechnenProjekt] = useState<string | null>(null)
+  const [nurOhneRechnung, setNurOhneRechnung] = useState(false)
+  const listenModus = !baustelle && projects.length > 1
+  const abrechnenAuswahl = projects.filter((p) => p.id === abrechnenProjekt)
+  /** Rechnungen je Auftrag für die Liste: ohne Stornos und Gutschriften */
+  const rechnungenJeAuftrag = (pid: string) => kundenInvoices.filter((i) => i.project_id === pid && i.status !== 'storniert' && i.invoice_type !== 'gutschrift')
   const themaOffen = (k: string) => offeneThemen.includes(k)
   const themaBesucht = (k: string) => besuchteThemen.includes(k)
   const themaUmschalten = (k: string) => {
@@ -1055,7 +1064,6 @@ export default function KundenDetailPage() {
         {/* Freie Angebote (ohne Aufmaß): in der Kundenübersicht alle des Kunden; in den Reitern Angebote und Faktura die der gewählten Baustelle (Faktura mit „Rechnung vorbereiten“) */}
         {tabAktiv === 'baustellen' && !baustelle && <FreieAngeboteBlock customerId={kunde.id} />}
         {tabAktiv === 'angebote' && !imVerkauf && (baustelle ? <FreieAngeboteBlock key={baustelle.id} projectId={baustelle.id} /> : <FreieAngeboteBlock customerId={kunde.id} />)}
-        {tabAktiv === 'rechnungen' && !imVerkauf && (baustelle ? <FreieAngeboteBlock key={`f-${baustelle.id}`} projectId={baustelle.id} abrechnen /> : <FreieAngeboteBlock customerId={kunde.id} abrechnen />)}
 
         {/* ═══════════ TAB: KUNDE ═══════════ */}
         {tabAktiv === 'baustellen' && (() => {
@@ -1781,29 +1789,67 @@ export default function KundenDetailPage() {
             <FakturaThema offen={themaOffen('uebersicht')} onToggle={() => themaUmschalten('uebersicht')} besucht={themaBesucht('uebersicht')} id="faktura-uebersicht" titel="Übersicht" untertitel={'Kennzahlen, was dringend ist, schnell erstellen'} icon={<LayoutDashboard className="h-4 w-4" />}>
               <FakturaUebersicht daten={fakturaDaten} onBereich={springeInFaktura} imKundenordner onSchnell={starteSchnell} />
             </FakturaThema>
+            {freieAngebote.length > 0 && (
+              <FakturaThema offen={themaOffen('freieangebote')} onToggle={() => themaUmschalten('freieangebote')} besucht={themaBesucht('freieangebote')} id="faktura-freieangebote" titel="Freie Angebote abrechnen" badge={freieOffen || null} untertitel={freieOffen ? `${freieOffen} angenommen, Rechnung fehlt noch` : 'Angebote ohne Aufmaß'} icon={<FileText className="h-4 w-4" />}>
+                <FreieAngeboteBlock liste={freieAngebote} abrechnen />
+              </FakturaThema>
+            )}
             <FakturaThema offen={themaOffen('abrechnen')} onToggle={() => themaUmschalten('abrechnen')} besucht={themaBesucht('abrechnen')} id="faktura-abrechnen" titel="Aufträge abrechnen" untertitel={'Auftragsstand, Abschlag, Schlussrechnung, Gutschrift'} icon={<Layers className="h-4 w-4" />}>
               <div className="space-y-6">
-            {!baustelle && projects.map((p) => <Auftragsstand key={p.id} project={p} invoices={mitBezugsGutschriften(kundenInvoices.filter((i) => i.project_id === p.id), kundenInvoices) as unknown as ComponentProps<typeof Auftragsstand>['invoices']} rechnungenBereit={rechnungsLadung === 'ok'} onRechnungStellen={(art, prozent) => { setSchlussStart({ art, prozent }); setSchlussProjectId(p.id) }} onGeaendert={() => ladeDaten()} />)}
+            {listenModus && !abrechnenProjekt && (
+              <div data-testid="faktura-auftragsliste">
+                <div className="mb-2 flex flex-wrap items-center gap-3">
+                  <p className="min-w-0 flex-1 text-sm text-[#1d1d1f]">Wähle einen Auftrag, um Auftragsstand, Teilrechnung, Schlussrechnung, Zusatzrechnung oder Gutschrift zu öffnen.</p>
+                  <label className="flex items-center gap-2 text-xs text-[#1d1d1f]"><input type="checkbox" checked={nurOhneRechnung} onChange={(e) => setNurOhneRechnung(e.target.checked)} />nur Aufträge ohne Rechnung ({projects.filter((p) => rechnungenJeAuftrag(p.id).length === 0).length})</label>
+                </div>
+                <div className="overflow-x-auto border border-black/10 bg-white">
+                  <table className="w-full text-[13px] text-[#1d1d1f]">
+                    <thead><tr className="border-b border-black/10 text-left text-xs text-[#86868b]"><th className="px-3 py-1.5">Auftrag / Baustelle</th><th className="px-2 py-1.5">Rechnungen</th><th className="px-2 py-1.5 text-right">Offen (brutto)</th><th className="px-3 py-1.5"></th></tr></thead>
+                    <tbody>
+                      {projects.filter((p) => !nurOhneRechnung || rechnungenJeAuftrag(p.id).length === 0).map((p) => {
+                        const rs = rechnungenJeAuftrag(p.id)
+                        const offen = rs.reduce((a, i) => a + (forderungKunde.je.get(String(i.id)) ?? 0), 0)
+                        return (
+                          <tr key={p.id} className="cursor-pointer border-t border-black/5 hover:bg-black/[0.03]" onClick={() => setAbrechnenProjekt(p.id)} data-testid="faktura-auftrag-zeile">
+                            <td className="px-3 py-1.5 font-medium">{p.name || 'Unbenanntes Projekt'}</td>
+                            <td className="px-2 py-1.5">{rs.length ? `${rs.length} Rechnung${rs.length === 1 ? '' : 'en'}` : <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Rechnung fehlt</span>}</td>
+                            <td className="px-2 py-1.5 text-right whitespace-nowrap">{offen > 0 ? `${fmtEur(offen)} €` : '–'}</td>
+                            <td className="px-3 py-1.5 text-right"><button type="button" className="rounded border border-black/15 bg-white px-2 py-1 text-xs hover:bg-black/5" onClick={(e) => { e.stopPropagation(); setAbrechnenProjekt(p.id) }}>Öffnen</button></td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+            {listenModus && abrechnenProjekt && (
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" className="rounded border border-black/15 bg-white px-2 py-1 text-xs hover:bg-black/5" onClick={() => setAbrechnenProjekt(null)} data-testid="faktura-auftrag-zurueck">← Alle Aufträge</button>
+                <p className="text-sm font-semibold text-[#1d1d1f]">{abrechnenAuswahl[0]?.name || 'Unbenanntes Projekt'}</p>
+              </div>
+            )}
+            {!baustelle && (listenModus ? abrechnenAuswahl : projects).map((p) => <Auftragsstand key={p.id} project={p} invoices={mitBezugsGutschriften(kundenInvoices.filter((i) => i.project_id === p.id), kundenInvoices) as unknown as ComponentProps<typeof Auftragsstand>['invoices']} rechnungenBereit={rechnungsLadung === 'ok'} onRechnungStellen={(art, prozent) => { setSchlussStart({ art, prozent }); setSchlussProjectId(p.id) }} onGeaendert={() => ladeDaten()} />)}
             {baustelle && <Auftragsstand project={baustelle} invoices={sichtBelege as any} rechnungenBereit={rechnungsLadung === 'ok'} onRechnungStellen={(art, prozent) => { setSchlussStart({ art, prozent }); setSchlussProjectId(baustelle.id) }} onGeaendert={() => ladeDaten()} />}
 
             {/* Je Auftrag: Rechnungen + Zusatzrechnung + Gutschrift */}
             {projektSicht.length === 0 && sichtInvoices.length === 0 && <p className="text-sm text-[#86868b]">Noch keine Aufträge oder Rechnungen.</p>}
 
-            {(projektSicht.length > 0 ? projektSicht : [{ id: '__ohne__', name: null } as Project]).map((project) => {
+            {(listenModus ? abrechnenAuswahl : projektSicht.length > 0 ? projektSicht : [{ id: '__ohne__', name: null } as Project]).map((project) => {
               const projInvoices = project.id === '__ohne__'
                 ? sichtInvoices.filter((i) => !i.project_id)
                 : sichtInvoices.filter((i) => i.project_id === project.id)
               if (project.id === '__ohne__' && projInvoices.length === 0) return null
               return (
-                <div key={project.id} className={projektSicht.length > 1 ? 'bg-white border border-black/10 overflow-hidden' : ''}>
-                  {projektSicht.length > 1 && (
+                <div key={project.id} className={(projektSicht.length > 1 && !listenModus) ? 'bg-white border border-black/10 overflow-hidden' : ''}>
+                  {(projektSicht.length > 1 && !listenModus) && (
                     <div className="px-5 py-3 border-b border-black/5">
                       <p className="text-sm font-semibold text-[#1d1d1f]">{project.name || (project.id === '__ohne__' ? 'Ohne Auftrag' : 'Unbenanntes Projekt')}</p>
                     </div>
                   )}
 
 
-                  <div className={projektSicht.length > 1 ? 'px-5 py-3' : ''}>
+                  <div className={(projektSicht.length > 1 && !listenModus) ? 'px-5 py-3' : ''}>
                     {projInvoices.length === 0 && project.data?.kiResult && (
                       <div className="mb-2">
                         <button
