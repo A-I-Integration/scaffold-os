@@ -1,0 +1,212 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { bereinigePositionen, centZuEuro, mietTage, PREISMODELL_LABEL, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
+
+// ============================================================
+// SCAFFOLD OS – Kundenakte, Reiter „Materialvermietung“ (Bundle 1 von 5)
+//
+// Bundle 1: Liste und Entwurf anlegen/bearbeiten. Lager-Reservierung, Mietangebot (PDF), Rechnung und Nachberechnung
+// kommen in den folgenden Bundles.
+// ============================================================
+
+interface Artikel { id: string; sku: string; name: string; unit: string; quantity: number; unit_price?: number | null }
+interface Ort { id: string; schluessel: string; name: string; typ: string }
+interface Vermietung {
+  id: string; nummer: string; status: VermietungStatus; customer_id: string | null; customer_name: string; customer_address: string | null; ansprechpartner: string | null
+  mietbeginn: string; mietende_vorgesehen: string | null; mietende_tatsaechlich: string | null
+  lagerort_id: string | null; uebergabe: string; zahlungsziel_tage: number; bemerkung: string | null; tax_rate: number
+  positions: VermietungPosition[]; netto_vorschau: number; invoice_number: string | null
+}
+
+const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
+const datum = (d: string | null) => (d ? d.split('-').reverse().join('.') : '—')
+const feld = 'rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm'
+const heute = () => new Date().toISOString().slice(0, 10)
+
+export interface Einbettung {
+  vermietungId: string | null
+  kunde: { id: string; name: string; adresse: string; ansprech?: string | null }
+  onGeaendert?: (vermietungId: string | null) => void
+}
+
+export default function MaterialvermietungTab({ einbettung }: { einbettung: Einbettung }) {
+  const [liste, setListe] = useState<Vermietung[]>([])
+  const [artikel, setArtikel] = useState<Artikel[]>([])
+  const [orte, setOrte] = useState<Ort[]>([])
+  const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  const [offen, setOffen] = useState<string | 'neu' | null>(einbettung.vermietungId)
+  const [laedt, setLaedt] = useState(false)
+  const [bereit, setBereit] = useState(false)
+  const [migration, setMigration] = useState<string | null>(null)
+
+  // Formular
+  const [id, setId] = useState<string | null>(null)
+  const [status, setStatus] = useState<VermietungStatus>('entwurf')
+  const [nummer, setNummer] = useState('')
+  const [beginn, setBeginn] = useState(heute())
+  const [ende, setEnde] = useState('')
+  const [ortId, setOrtId] = useState('')
+  const [uebergabe, setUebergabe] = useState('abholung')
+  const [ziel, setZiel] = useState('14')
+  const [bemerkung, setBemerkung] = useState('')
+  const [ustSatz, setUstSatz] = useState(19)
+  const [zeilen, setZeilen] = useState<(VermietungPosition & { preisText: string; mengeText: string })[]>([])
+
+  const lade = useCallback(async () => {
+    setLaedt(true)
+    try {
+      const r = await fetch(`/api/materialvermietung?kunde=${einbettung.kunde.id}`, { cache: 'no-store' }).then((x) => x.json())
+      if (!r.success) { if (r.error && r.error.includes('phase-164')) setMigration(r.error); throw new Error(r.error) }
+      setMigration(null); setListe(r.vermietungen)
+    } catch { /* Liste bleibt leer */ } finally { setLaedt(false); setBereit(true) }
+  }, [einbettung.kunde.id])
+
+  useEffect(() => { void lade() }, [lade])
+  useEffect(() => {
+    // Stammdaten einmal laden (Lagerorte, Artikel) – stört die Liste nicht, wenn sie fehlen
+    fetch('/api/lagerorte').then((r) => r.ok ? r.json() : null).then((j) => { if (j?.success && Array.isArray(j.orte)) setOrte(j.orte) }).catch(() => {})
+    fetch('/api/inventory').then((r) => r.ok ? r.json() : null).then((j) => { if (j && Array.isArray(j.items)) setArtikel(j.items) }).catch(() => {})
+  }, [])
+
+  // Formular öffnen
+  useEffect(() => {
+    if (!offen || offen === 'neu') {
+      setId(null); setStatus('entwurf'); setNummer('')
+      setBeginn(heute()); setEnde(''); setOrtId(''); setUebergabe('abholung'); setZiel('14'); setBemerkung(''); setUstSatz(19); setZeilen([])
+      return
+    }
+    const v = liste.find((x) => x.id === offen)
+    if (!v) return
+    setId(v.id); setStatus(v.status); setNummer(v.nummer)
+    setBeginn(v.mietbeginn); setEnde(v.mietende_vorgesehen ?? ''); setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setBemerkung(v.bemerkung ?? ''); setUstSatz(v.tax_rate)
+    setZeilen(v.positions.map((p) => ({ ...p, preisText: String(p.einzelpreis).replace('.', ','), mengeText: String(p.menge).replace('.', ',') })))
+  }, [offen, liste])
+
+  const tage = useMemo(() => mietTage(beginn, ende || null), [beginn, ende])
+  const positionen: VermietungPosition[] = useMemo(() => zeilen.map((z) => ({ ...z, menge: Number(z.mengeText.replace(',', '.')) || 0, einzelpreis: Number(z.preisText.replace(',', '.')) || 0 })), [zeilen])
+  const summen = useMemo(() => vermietungSummen(positionen, tage, ustSatz), [positionen, tage, ustSatz])
+
+  const bearbeitbar = status === 'entwurf'
+
+  function zeileHinzu(kategorie: 'lager' | 'fremd') {
+    setZeilen((z) => [...z, { kategorie, inventory_id: '', sku: '', bezeichnung: '', einheit: kategorie === 'lager' ? 'Stk.' : '', menge: 0, preismodell: 'woche', einzelpreis: 0, preisText: '', mengeText: '' }])
+  }
+  function zeileAendern(i: number, patch: Partial<typeof zeilen[number]>) {
+    setZeilen((z) => z.map((x, k) => k === i ? { ...x, ...patch } : x))
+  }
+  function zeileWeg(i: number) { setZeilen((z) => z.filter((_, k) => k !== i)) }
+
+  async function speichern() {
+    const body = {
+      aktion: 'speichern', id,
+      customer_id: einbettung.kunde.id, customer_name: einbettung.kunde.name, customer_address: einbettung.kunde.adresse, ansprechpartner: einbettung.kunde.ansprech ?? '',
+      mietbeginn: beginn, mietende_vorgesehen: ende || null, lagerort_id: ortId || null, uebergabe,
+      zahlungsziel_tage: Number(ziel), bemerkung, tax_rate: ustSatz,
+      positions: bereinigePositionen(positionen),
+    }
+    const fehler = pruefeVermietung({ customer_name: einbettung.kunde.name, mietbeginn: beginn, mietende_vorgesehen: ende || null, tax_rate: ustSatz, positions: bereinigePositionen(positionen) }, false)
+    if (fehler.length) { setMeldung({ ok: false, text: fehler[0] }); return }
+    const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json())
+    if (!r.success) { setMeldung({ ok: false, text: r.error || 'Speichern fehlgeschlagen.' }); return }
+    setMeldung({ ok: true, text: `Entwurf gespeichert als ${r.vermietung.nummer}.` })
+    setOffen(r.vermietung.id); einbettung.onGeaendert?.(r.vermietung.id); void lade()
+  }
+
+  async function verwerfen() {
+    if (!id || !confirm('Diesen Entwurf verwerfen?')) return
+    const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'verwerfen', id }) }).then((x) => x.json())
+    if (!r.success) { setMeldung({ ok: false, text: r.error || 'Verwerfen fehlgeschlagen.' }); return }
+    setMeldung({ ok: true, text: 'Entwurf verworfen.' })
+    setOffen(null); einbettung.onGeaendert?.(null); void lade()
+  }
+
+  if (migration) return <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="vermietung-migration">{migration}</div>
+
+  return (
+    <div className="space-y-3" data-testid="materialvermietung">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-900">Materialvermietung an {einbettung.kunde.name}</h2>
+        {offen !== 'neu' && <button type="button" onClick={() => setOffen('neu')} className="h-9 rounded-lg px-3 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-neu">+ Neue Vermietung</button>}
+      </div>
+      {meldung && <p role={meldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${meldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid="vermietung-meldung">{meldung.text}</p>}
+
+      {/* Liste */}
+      {!offen && (bereit && liste.length === 0 ? <p className="text-sm text-slate-600" data-testid="vermietung-leer">Noch keine Vermietung für diesen Kunden.</p> : (
+        <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white" data-testid="vermietung-liste">
+          {liste.map((v) => (
+            <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 cursor-pointer" onClick={() => setOffen(v.id)} data-testid="vermietung-zeile">
+              <div className="min-w-0"><p className="text-sm font-semibold text-slate-900">{v.nummer} <span className="font-normal text-slate-500">· {STATUS_LABEL[v.status]}</span></p><p className="text-xs text-slate-500">Mietbeginn {datum(v.mietbeginn)}{v.mietende_vorgesehen ? ` · vorgesehen bis ${datum(v.mietende_vorgesehen)}` : ''}</p></div>
+              <p className="text-sm font-semibold tabular-nums text-slate-900">{eur(v.netto_vorschau || 0)}</p>
+            </li>
+          ))}
+        </ul>
+      ))}
+
+      {/* Formular */}
+      {offen && (
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3" data-testid="vermietung-formular">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-slate-900">{nummer || 'Neue Vermietung'} <span className="font-normal text-slate-500">· {STATUS_LABEL[status]}</span></p>
+            <button type="button" onClick={() => setOffen(null)} className="text-xs font-semibold text-slate-600 hover:underline">← Zurück zur Liste</button>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-4">
+            <label className="block text-xs font-medium text-slate-600">Mietbeginn<input type="date" className={feld + ' w-full'} value={beginn} onChange={(e) => setBeginn(e.target.value)} disabled={!bearbeitbar} data-testid="vermietung-beginn" /></label>
+            <label className="block text-xs font-medium text-slate-600">Mietende (vorgesehen)<input type="date" className={feld + ' w-full'} value={ende} onChange={(e) => setEnde(e.target.value)} disabled={!bearbeitbar} data-testid="vermietung-ende" /></label>
+            <label className="block text-xs font-medium text-slate-600">Lagerort<select className={feld + ' w-full'} value={ortId} onChange={(e) => setOrtId(e.target.value)} disabled={!bearbeitbar}><option value="">—</option>{orte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+            <label className="block text-xs font-medium text-slate-600">Übergabe<select className={feld + ' w-full'} value={uebergabe} onChange={(e) => setUebergabe(e.target.value)} disabled={!bearbeitbar}><option value="abholung">Abholung durch Kunden</option><option value="lieferung">Lieferung durch uns</option></select></label>
+            <label className="block text-xs font-medium text-slate-600">Zahlungsziel (Tage)<input type="number" min={0} max={120} className={feld + ' w-full'} value={ziel} onChange={(e) => setZiel(e.target.value)} disabled={!bearbeitbar} /></label>
+            <label className="block text-xs font-medium text-slate-600">USt<select className={feld + ' w-full'} value={ustSatz} onChange={(e) => setUstSatz(Number(e.target.value))} disabled={!bearbeitbar}>{UST_SAETZE.map((s) => <option key={s} value={s}>{s} %</option>)}</select></label>
+            <label className="block text-xs font-medium text-slate-600 sm:col-span-2">Bemerkung<input className={feld + ' w-full'} value={bemerkung} onChange={(e) => setBemerkung(e.target.value)} disabled={!bearbeitbar} /></label>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-900">Positionen</p>
+              {bearbeitbar && <div className="flex gap-2"><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('lager')} data-testid="vermietung-pos-lager">+ Aus Lager</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('fremd')} data-testid="vermietung-pos-fremd">+ Fremdmaterial</button></div>}
+            </div>
+            {zeilen.length === 0 ? <p className="mt-2 text-xs text-slate-600">Noch keine Positionen. In diesem Bundle reicht der Entwurf; das Mietangebot (PDF) kommt im nächsten Bundle.</p> : (
+              <table className="mt-2 w-full text-sm">
+                <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-1 font-medium">Art</th><th className="py-1 font-medium">Artikel / Bezeichnung</th><th className="py-1 font-medium">Menge</th><th className="py-1 font-medium">Modell</th><th className="py-1 font-medium">Preis (€)</th><th className="py-1 text-right font-medium">Netto Vorschau</th><th></th></tr></thead>
+                <tbody className="divide-y divide-slate-200">
+                  {zeilen.map((z, i) => (
+                    <tr key={i} data-testid="vermietung-zeile-pos">
+                      <td className="py-1.5 pr-2 text-xs text-slate-600">{z.kategorie === 'lager' ? 'Lager' : 'Fremd'}</td>
+                      <td className="py-1.5 pr-2">
+                        {z.kategorie === 'lager' ? (
+                          <select className={feld + ' w-full'} value={z.inventory_id} disabled={!bearbeitbar} onChange={(e) => { const a = artikel.find((x) => x.id === e.target.value); zeileAendern(i, { inventory_id: e.target.value, sku: a?.sku ?? '', bezeichnung: a?.name ?? '', einheit: a?.unit ?? 'Stk.', einzelpreis: a?.unit_price ?? z.einzelpreis, preisText: String(a?.unit_price ?? z.einzelpreis).replace('.', ',') }) }}>
+                            <option value="">—</option>
+                            {artikel.map((a) => <option key={a.id} value={a.id}>{a.sku} – {a.name} (Bestand {a.quantity})</option>)}
+                          </select>
+                        ) : (
+                          <input className={feld + ' w-full'} value={z.bezeichnung} placeholder="z. B. Bauzaun" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { bezeichnung: e.target.value })} />
+                        )}
+                      </td>
+                      <td className="py-1.5 pr-2"><input className={feld + ' w-20 text-right'} value={z.mengeText} inputMode="decimal" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { mengeText: e.target.value })} /></td>
+                      <td className="py-1.5 pr-2"><select className={feld} value={z.preismodell} disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { preismodell: e.target.value as Preismodell })}>{(['woche', 'monat', 'tag', 'pauschale'] as const).map((m) => <option key={m} value={m}>{PREISMODELL_LABEL[m]}</option>)}</select></td>
+                      <td className="py-1.5 pr-2"><input className={feld + ' w-24 text-right'} value={z.preisText} inputMode="decimal" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { preisText: e.target.value })} /></td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums text-slate-700">{(() => { const n = positionen[i] ? (tage !== null || z.preismodell === 'pauschale' ? (positionen[i].menge * (z.preismodell === 'pauschale' ? 1 : z.preismodell === 'tag' ? (tage ?? 0) : z.preismodell === 'woche' ? Math.ceil((tage ?? 0) / 7) : Math.ceil((tage ?? 0) / 30)) * positionen[i].einzelpreis) : null) : 0; return n === null ? <span className="text-amber-700">offen</span> : eur(n || 0) })()}</td>
+                      <td className="py-1.5 text-right">{bearbeitbar && <button type="button" onClick={() => zeileWeg(i)} className="text-xs text-red-700">entfernen</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900 px-3 py-2 text-white">
+            <p className="text-xs" style={{ color: '#cbd5e1' }}>Mietzeit {tage !== null ? `${tage} Tage` : 'offen'}{summen.offenePositionen > 0 ? ` · ${summen.offenePositionen} Positionen ohne Zeit` : ''}</p>
+            <p className="text-sm font-semibold tabular-nums" data-testid="vermietung-netto">Netto Vorschau: {eur(centZuEuro(summen.nettoCent))}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {bearbeitbar && <button type="button" disabled={laedt} onClick={() => void speichern()} className="h-10 rounded-lg px-4 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-speichern">Entwurf speichern</button>}
+            {bearbeitbar && id && <button type="button" disabled={laedt} onClick={() => void verwerfen()} className="h-10 rounded-lg border border-red-200 px-3 text-sm text-red-700" data-testid="vermietung-verwerfen">Entwurf verwerfen</button>}
+            <p className="text-xs text-slate-500">Mietangebot (PDF), Lager-Reservierung und Rechnung folgen in den nächsten Bundles.</p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
