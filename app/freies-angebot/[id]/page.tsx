@@ -9,9 +9,10 @@ import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { dataUriMitAgb, dokumentBlob, speichereDokument } from '@/lib/dokument-layout-pdf'
 import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
 import { bedingungenDerFirma, waehleBedingung, bedingungKurz } from '@/lib/zahlungsbedingungen'
-import { setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
+import { abArt, setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
+import { generateAbPdf } from '@/lib/ab-pdf'
 import {
-  EVENTUAL_TEXT, MAIL_PRUEFUNG, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechne, zahlungSatz as satzAus,
+  EVENTUAL_TEXT, MAIL_PRUEFUNG, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechne, zahlungSatz as satzAus, abPositionen, rechnungsPositionen,
   type AngebotStatus, type FreiePosition,
 } from '@/lib/freies-angebot'
 
@@ -23,7 +24,9 @@ import {
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null }
 interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean }
-interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null }
+interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null }
+/** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
+const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null })
 
 const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
 const knopf = 'rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50'
@@ -52,6 +55,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [neuerKunde, setNeuerKunde] = useState<null | { name: string; kundentyp: string; contact_person: string; street: string; zip: string; city: string; email: string }>(null)
   const [mail, setMail] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
   const [vorschau, setVorschau] = useState<string | null>(null)
+  const [bestellnummer, setBestellnummer] = useState('')
   // Adresse der Vorschau wieder freigeben
   useEffect(() => () => { if (vorschau) URL.revokeObjectURL(vorschau) }, [vorschau])
 
@@ -91,7 +95,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         } else {
           if (!aj?.success) throw new Error(aj?.error || 'Das Angebot konnte nicht geladen werden.')
           const a = aj.angebot
-          setGespeichert({ id: a.id, nummer: a.nummer, status: a.status, versendet_am: a.versendet_am, versendet_an: a.versendet_an })
+          setGespeichert(alsGespeichert(a)); setBestellnummer(a.bestellnummer || '')
           setKopf({ nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis || '', kundeId: a.customer_id || '', projektId: a.project_id || '', objekt: a.objekt || '', sachbearbeiter: a.sachbearbeiter || '', einleitung: a.einleitung || '', schlusstext: a.schlusstext || '', zahlungsbedingung: a.zahlungsbedingung || '', ust: String(a.ust_satz).replace('.', ',') })
           const pos = (a.positionen || []) as FreiePosition[]
           setZeilen(pos.length ? pos.map((p) => ({ text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), eventual: p.eventual })) : [leereZeile()])
@@ -166,7 +170,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || 'Speichern fehlgeschlagen.')
       const a = j.angebot
-      const g: Gespeichert = { id: a.id, nummer: a.nummer, status: a.status, versendet_am: a.versendet_am, versendet_an: a.versendet_an }
+      const g = alsGespeichert(a)
       setGespeichert(g); setKopf((k) => ({ ...k, nummer: a.nummer })); setGeaendert(false)
       setMeldung({ ok: true, text: `Angebot ${a.nummer} gespeichert.` })
       if (neu) router.replace(`/freies-angebot/${a.id}`)
@@ -212,10 +216,45 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       const r = await fetch('/api/freie-angebote/senden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: gespeichert.id, to: mail.to.trim(), betreff: mail.betreff, nachricht: mail.nachricht, pdfBase64, ...absenderFeld('angebot') }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || 'Das Angebot konnte nicht versendet werden.')
-      if (j.angebot) setGespeichert({ id: j.angebot.id, nummer: j.angebot.nummer, status: j.angebot.status, versendet_am: j.angebot.versendet_am, versendet_an: j.angebot.versendet_an })
+      if (j.angebot) setGespeichert(alsGespeichert(j.angebot))
       setMeldung({ ok: true, text: `Angebot ${gespeichert.nummer} an ${mail.to.trim()} versendet.` }); setMail(null)
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
   }
+  /** Auftragsbestätigung zum angenommenen Angebot: Vorlage mit/ohne Bestellnummer, Nummer aus dem Nummernkreis. */
+  async function erstelleAb() {
+    if (!gespeichert || !kunde || !positionen.ok) return
+    // „angenommen“ mitsenden: Fehlt die Nummer der Auftragsbestätigung noch, vergibt der Server sie dabei
+    const g = await speichere({ bestellnummer, ab_erstellt: true, status: 'angenommen' })
+    if (!g) return
+    if (!g.ab_nummer) { setMeldung({ ok: false, text: 'Für die Auftragsbestätigung ist keine Nummer vergeben. Bitte den Nummernkreis für Auftragsbestätigungen in den Einstellungen prüfen und den Stand noch einmal auf „angenommen“ setzen.' }); return }
+    setArbeit('Auftragsbestätigung wird erstellt …')
+    try {
+      await stelleLayoutSicher()
+      const f = firma || {}
+      const doc = generateAbPdf({
+        abNummer: g.ab_nummer, bestellnummer: bestellnummer.trim() || null, kundenNr: kunde.kundennummer || null, objekt: kopf.objekt.trim() || null, datum: heuteIso(), kundenname: kunde.name, ansprechpartner: kunde.contact_person || null,
+        kundenadresse: [kunde.street || '', [kunde.zip, kunde.city].filter(Boolean).join(' '), kunde.land && kunde.land !== 'Deutschland' ? kunde.land : ''].filter(Boolean),
+        ...abPositionen(positionen.positionen, ustSatz), zahlungsziel: kopf.zahlungsbedingung.trim() || null, rechnungen: [], firma: f, vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), f), f),
+      })
+      await speichereDokument(doc, 'auftragsbestaetigung', `Auftragsbestaetigung_${g.ab_nummer.replace(/[^\p{L}\p{N}._-]+/gu, '_')}.pdf`)
+      setMeldung({ ok: true, text: `Auftragsbestätigung ${g.ab_nummer} erstellt.` })
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die Auftragsbestätigung konnte nicht erstellt werden.' }) } finally { setArbeit('') }
+  }
+  /** Übergibt die festen Positionen an das Rechnungsformular. Dort werden Steuerfall, Datum und Zahlungsziel geprüft und die Rechnung angelegt. */
+  function bereiteRechnungVor() {
+    if (!gespeichert || !kunde || !positionen.ok) return
+    const pos = rechnungsPositionen(positionen.positionen)
+    if (!pos.length) { setMeldung({ ok: false, text: 'Das Angebot hat keine feste Position, die berechnet werden kann.' }); return }
+    try {
+      sessionStorage.setItem('scaffold_invoice_draft', JSON.stringify({
+        customer_name: kunde.name, customer_address: [kunde.street || '', [kunde.zip, kunde.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+        notes: `Zu Angebot ${gespeichert.nummer}${gespeichert.ab_nummer ? `, Auftragsbestätigung ${gespeichert.ab_nummer}` : ''}${bestellnummer.trim() ? `, Ihre Bestellnummer ${bestellnummer.trim()}` : ''}${kopf.objekt.trim() ? `\nObjekt: ${kopf.objekt.trim()}` : ''}`,
+        positions: pos, project_id: kopf.projektId || null,
+      }))
+    } catch { setMeldung({ ok: false, text: 'Der Rechnungsentwurf konnte nicht zwischengespeichert werden.' }); return }
+    router.push('/rechnungen?neu=1')
+  }
+  const annahmeLink = gespeichert?.annahme_token && typeof window !== 'undefined' ? `${window.location.origin}/angebot/frei/${gespeichert.annahme_token}` : ''
   async function loesche() {
     if (!gespeichert || !window.confirm(`Das Angebot ${gespeichert.nummer} endgültig löschen?`)) return
     const j = await fetch(`/api/freie-angebote?id=${gespeichert.id}`, { method: 'DELETE' }).then((r) => r.json()).catch(() => null)
@@ -355,6 +394,31 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         <button type="button" className="mt-2 text-xs text-blue-700 underline" onClick={() => setze(vorlagenTexte(kunde, firma, kopf.nummer, kopf.objekt))}>Einleitung, Schlusstext und Sachbearbeiter neu aus der Belegvorlage übernehmen</button>
       </section>
 
+      {gespeichert && (
+        <section className="mb-4 rounded-lg border border-slate-200 bg-white p-4" data-testid="fa-auftrag">
+          <h2 className="mb-2 text-base font-semibold">5. Annahme, Auftragsbestätigung und Rechnung</h2>
+          {gespeichert.status === 'angenommen' ? <p className="mb-2 text-sm text-green-800">✓ Angenommen{gespeichert.angenommen_am ? ` am ${new Date(gespeichert.angenommen_am).toLocaleDateString('de-DE')}` : ''}{gespeichert.angenommen_von ? ` · ${gespeichert.angenommen_von}` : ''}</p>
+            : gespeichert.status === 'abgelehnt' ? <p className="mb-2 text-sm text-red-700">Abgelehnt.</p>
+            : <p className="mb-2 text-sm text-slate-600">Noch nicht angenommen. Der Kunde kann über den Link in der Angebots-Mail annehmen; oder du setzt den Stand oben von Hand auf „angenommen“.</p>}
+          {gespeichert.antwort_notiz && <p className="mb-2 rounded bg-slate-50 px-3 py-2 text-sm">Bemerkung des Kunden: {gespeichert.antwort_notiz}</p>}
+          {annahmeLink && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-slate-600">Link für den Kunden:</span>
+              <input readOnly className="min-w-0 flex-1 rounded-md border border-slate-300 bg-slate-50 px-2 py-1 text-xs" value={annahmeLink} onFocus={(e) => e.target.select()} aria-label="Link zur Annahme" />
+              <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50" onClick={() => { void navigator.clipboard?.writeText(annahmeLink); setMeldung({ ok: true, text: 'Link kopiert.' }) }}>Kopieren</button>
+            </div>
+          )}
+          {gespeichert.status === 'angenommen' && (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <label className="text-sm">Bestellnummer des Kunden (falls vorhanden)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => setBestellnummer(e.target.value)} /></label>
+              <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde} onClick={() => void erstelleAb()} className={knopf + ' w-full'} data-testid="fa-ab">Auftragsbestätigung erstellen{gespeichert.ab_nummer ? ` (${gespeichert.ab_nummer})` : ''}</button></div>
+              <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde || geaendert} onClick={bereiteRechnungVor} className={knopf + ' w-full'} data-testid="fa-rechnung">Rechnung vorbereiten</button></div>
+              <p className="text-xs text-slate-500 md:col-span-3">{gespeichert.ab_erstellt_am ? `Auftragsbestätigung zuletzt erstellt am ${new Date(gespeichert.ab_erstellt_am).toLocaleDateString('de-DE')}. ` : ''}„Rechnung vorbereiten“ öffnet das Rechnungsformular mit den festen Positionen dieses Angebots. Steuersatz und Steuerfall (z. B. Luxemburg) wählst und prüfst du dort; Eventualpositionen werden nicht übernommen.{geaendert ? ' Bitte zuerst speichern.' : ''}</p>
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-slate-200 bg-white px-4 py-3">
         <button type="button" disabled={!!arbeit} onClick={() => void speichere()} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50" data-testid="fa-speichern">{arbeit || 'Speichern'}</button>
         <button type="button" disabled={!!arbeit} onClick={() => void zeigeVorschau()} className={knopf} data-testid="fa-vorschau">Vorschau</button>
@@ -384,7 +448,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <label className="mb-2 block text-sm">An<input type="email" className={feld} value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Betreff<input className={feld} maxLength={200} value={mail.betreff} onChange={(e) => setMail({ ...mail, betreff: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Nachricht<textarea rows={9} className={feld} maxLength={6000} value={mail.nachricht} onChange={(e) => setMail({ ...mail, nachricht: e.target.value })} /></label>
-            <p className="mb-3 text-xs text-slate-500">Anhang: {pdfName(gespeichert?.nummer || '')}. Gesendet wird erst mit dem Klick auf „Jetzt senden“.</p>
+            <p className="mb-3 text-xs text-slate-500">Anhang: {pdfName(gespeichert?.nummer || '')}. Die Mail enthält zusätzlich einen Knopf, über den der Kunde das Angebot online ansehen und annehmen kann (gilt 60 Tage). Gesendet wird erst mit dem Klick auf „Jetzt senden“.</p>
             <div className="flex gap-3">
               <button type="button" disabled={!!arbeit} onClick={() => void sende()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-senden">{arbeit || 'Jetzt senden'}</button>
               <button type="button" disabled={!!arbeit} className={knopf} onClick={() => setMail(null)}>Abbrechen</button>

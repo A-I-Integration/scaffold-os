@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand'
-import { MAIL_PRUEFUNG, pdfName } from '@/lib/freies-angebot'
+import { LINK_TAGE, MAIL_PRUEFUNG, pdfName } from '@/lib/freies-angebot'
 
 // ============================================================
 // SCAFFOLD OS – Freies Angebot per E-Mail versenden (Admin + Disposition)
-// POST JSON: id, to, betreff, nachricht, pdfBase64 (im Browser mit dem Dokumenten-Layout erzeugt), absender_id?
+// POST JSON: id, to, betreff, nachricht, pdfBase64 (im Browser mit dem Dokumenten-Layout erzeugt), absender_id?, mitLink?
+// mitLink (Standard an): Die Mail enthält einen Link, über den der Kunde das Angebot ohne Login ansehen, annehmen oder ablehnen kann.
+// Der Link gilt 60 Tage; ein erneuter Versand verlängert ihn.
 // Gesendet wird nur auf ausdrücklichen Klick. Erst nach erfolgreichem Versand wird das Angebot als „versendet“ markiert
 // und der Versand im E-Mail-Protokoll abgelegt.
 // ============================================================
@@ -43,7 +45,21 @@ export async function POST(req: NextRequest) {
     const apiKey = process.env.RESEND_API_KEY
     if (!apiKey && !(await mailVersandMoeglich())) return fehler('E-Mail-Versand ist nicht eingerichtet.', 503)
     const dateiname = pdfName(a.nummer)
-    const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><p>${esc(nachricht).replace(/\n/g, '<br>')}</p></div>`
+    // Annahme-Link: vorhandenen weiterverwenden, Frist neu setzen. Vor Phase 176 gibt es die Spalten nicht: dann ohne Link senden.
+    let link = ''
+    if (b.mitLink !== false) {
+      try {
+        const t = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=annahme_token`, { headers, cache: 'no-store' })
+        if (t.ok) {
+          const token = (await t.json())[0]?.annahme_token || (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '')
+          const ablauf = new Date(Date.now() + LINK_TAGE * 86400000).toISOString()
+          const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ annahme_token: token, annahme_ablauf: ablauf }) })
+          if (p.ok) link = `${(process.env.NEXT_PUBLIC_APP_URL || new URL(req.url).origin).replace(/\/$/, '')}/angebot/frei/${token}`
+        }
+      } catch { link = '' }
+    }
+    const knopf = link ? `<p style="margin:24px 0"><a href="${link}" style="display:inline-block;background:#e8590c;color:#ffffff;padding:12px 22px;text-decoration:none;border-radius:6px;font-weight:bold">Angebot online ansehen und annehmen</a></p><p style="color:#64748b;font-size:12px">Der Link gilt ${LINK_TAGE} Tage.</p>` : ''
+    const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><p>${esc(nachricht).replace(/\n/g, '<br>')}</p>${knopf}</div>`
     const resend = await mailClient(apiKey, 'angebot', b.absender_id)
     const { data, error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
@@ -68,6 +84,6 @@ export async function POST(req: NextRequest) {
       if (!log.ok) await fetch(`${url}/rest/v1/email_log`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(voll) })
     } catch { /* Protokoll optional */ }
 
-    return NextResponse.json({ success: true, angebot })
+    return NextResponse.json({ success: true, angebot, link: link || null })
   } catch (err) { return serverErrorResponse(err, 'freie-angebote/senden') }
 }

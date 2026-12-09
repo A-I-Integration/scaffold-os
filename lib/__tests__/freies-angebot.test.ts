@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
+import { abPositionen, linkLage, rechnungsPositionen, bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
 import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
 
 describe('Freies Angebot', () => {
@@ -57,5 +57,19 @@ describe('Freies Angebot', () => {
     const n = doc.getNumberOfPages()
     for (const t of [`Seite 1 von ${n}`, `Seite ${n} von ${n}`, '2. Seite zum Angebot AN26/0285 vom 21.04.2026']) expect(roh).toContain(t)
     for (const t of ['AN26/0285', '4.960,80', '297,65', 'nur EP', '843,34', '5.804,14', 'USt. 17 % EUR']) expect(roh).toContain(t)
+  })
+  it('Link: offen, bis angenommen, abgelehnt oder abgelaufen', () => {
+    const jetzt = new Date('2026-12-09T12:00:00Z')
+    expect(linkLage({ status: 'versendet', annahme_ablauf: '2027-01-01T00:00:00Z' }, jetzt)).toBe('offen')
+    expect(linkLage({ status: 'entwurf', annahme_ablauf: null }, jetzt)).toBe('offen')
+    expect(linkLage({ status: 'versendet', annahme_ablauf: '2026-12-01T00:00:00Z' }, jetzt)).toBe('abgelaufen')
+    expect(linkLage({ status: 'angenommen', annahme_ablauf: '2026-12-01T00:00:00Z' }, jetzt)).toBe('angenommen')
+    expect(linkLage({ status: 'abgelehnt' }, jetzt)).toBe('abgelehnt')
+  })
+  it('Rechnung bekommt nur feste Positionen, die Auftragsbestätigung alle mit den Summen des Angebots', () => {
+    expect(rechnungsPositionen(pos)).toEqual([{ bezeichnung: pos[0].text, menge: 1, einheit: 'Stk', einzelpreis: 4960.8 }])
+    const ab = abPositionen(pos, 17)
+    expect([ab.nettoEur, ab.ustEur, ab.bruttoEur, ab.ustSatz]).toEqual([4960.8, 843.34, 5804.14, 17])
+    expect(ab.positionen[1]).toEqual({ beschreibung: 'Eventuell kommt zur Ausführung: Miete nach der Grundstandzeit', menge: 1, einheit: 'Stk/Wo.', einzelpreisEur: 297.65, gesamtpreisEur: 0 })
   })
 })

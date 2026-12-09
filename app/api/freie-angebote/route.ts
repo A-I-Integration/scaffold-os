@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { LIMITS, STATUS, bereinigePositionen, naechsteNummer, rechne } from '@/lib/freies-angebot'
+import { naechsteNummerServer } from '@/lib/nummernkreise-server'
 
 // ============================================================
 // SCAFFOLD OS – Freie Angebote (Admin + Disposition): Angebot ohne Aufmaß mit frei geschriebenen Positionen
@@ -11,6 +12,8 @@ import { LIMITS, STATUS, bereinigePositionen, naechsteNummer, rechne } from '@/l
 // POST { … }          → anlegen; ohne Nummer wird die nächste freie des Jahres vergeben (Muster AN26/0001)
 // PATCH { id, … }     → ändern
 // DELETE ?id=…        → löschen
+// Die Angebotsnummer kommt aus dem Nummernkreis für Angebote (Einstellungen); ist keiner eingerichtet, zählt die Software je Jahr selbst.
+// Wird ein Angebot angenommen, bekommt es Datum und – falls noch keine da ist – die Nummer der Auftragsbestätigung aus dem Nummernkreis.
 // ============================================================
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -20,6 +23,8 @@ const ROLLEN = ['admin', 'disponent']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const fehler = (text: string, status = 400) => NextResponse.json({ success: false, error: text }, { status })
 const MIGRATION = 'Die Datenbank-Erweiterung für freie Angebote fehlt noch (SQL phase-175-freie-angebote.sql im Supabase SQL Editor ausführen).'
+const MIGRATION_176 = 'Die Datenbank-Erweiterung für Annahme und Auftragsbestätigung fehlt noch (SQL phase-176-freie-angebote-auftrag.sql im Supabase SQL Editor ausführen).'
+const spalteFehlt = (t: string) => /PGRST204|42703|column .* does not exist|Could not find the '/i.test(t)
 const tabelleFehlt = (t: string) => /PGRST205|schema cache|relation "?(public\.)?freie_angebote"? does not exist/i.test(t)
 const istDatum = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s
 const text = (v: unknown, max: number) => String(v ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, max)
@@ -30,7 +35,7 @@ async function rest(pfad: string, init?: RequestInit): Promise<any> {
   if (!r.ok) throw new Error(await r.text())
   return r.status === 204 ? null : r.json().catch(() => null)
 }
-const antwortFehler = (err: unknown, wo: string) => (tabelleFehlt(String((err as Error)?.message ?? err)) ? fehler(MIGRATION, 503) : serverErrorResponse(err, wo))
+const antwortFehler = (err: unknown, wo: string) => { const t = String((err as Error)?.message ?? err); return tabelleFehlt(t) ? fehler(MIGRATION, 503) : spalteFehlt(t) ? fehler(MIGRATION_176, 503) : serverErrorResponse(err, wo) }
 
 /** Liest die änderbaren Felder aus der Anfrage. */
 function felder(b: Record<string, unknown>): { werte: Record<string, unknown>; fehler?: string } {
@@ -46,6 +51,8 @@ function felder(b: Record<string, unknown>): { werte: Record<string, unknown>; f
   if ('gueltig_bis' in b) { const d = text(b.gueltig_bis, 10); if (d && !istDatum(d)) return { werte: w, fehler: '„Gültig bis“ ist kein gültiges Datum.' }; w.gueltig_bis = d || null }
   if ('ust_satz' in b) { const n = Number(String(b.ust_satz).replace(',', '.')); if (!Number.isFinite(n) || n < 0 || n > 30) return { werte: w, fehler: 'Der Umsatzsteuersatz muss zwischen 0 und 30 % liegen.' }; w.ust_satz = Math.round(n * 100) / 100 }
   if ('status' in b) { if (!(STATUS as readonly string[]).includes(String(b.status))) return { werte: w, fehler: 'Status ungültig.' }; w.status = b.status }
+  if ('bestellnummer' in b) w.bestellnummer = text(b.bestellnummer, 80) || null
+  if (b.ab_erstellt === true) w.ab_erstellt_am = new Date().toISOString()
   if ('positionen' in b) { const p = bereinigePositionen(b.positionen); if (!p.ok) return { werte: w, fehler: p.fehler }; w.positionen = p.positionen; w.netto = rechne(p.positionen, 0).nettoCent / 100 }
   return { werte: w }
 }
@@ -90,8 +97,13 @@ export async function POST(req: NextRequest) {
     delete f.werte.status
     const jahr = Number(String(f.werte.datum || new Date().toISOString()).slice(0, 4))
     if (!f.werte.nummer) {
-      const alle: { nummer: string }[] = await rest('freie_angebote?select=nummer&order=created_at.desc&limit=5000')
-      f.werte.nummer = naechsteNummer(alle.map((x) => x.nummer), jahr)
+      // zuerst der Nummernkreis für Angebote; ohne ihn (oder bei einer schon belegten Nummer) zählt die Software je Jahr selbst
+      const ausKreis = await naechsteNummerServer('offer')
+      if (ausKreis && !(await nummerVergeben(ausKreis))) f.werte.nummer = ausKreis
+      else {
+        const alle: { nummer: string }[] = await rest('freie_angebote?select=nummer&order=created_at.desc&limit=5000')
+        f.werte.nummer = naechsteNummer(alle.map((x) => x.nummer), jahr)
+      }
     } else if (await nummerVergeben(String(f.werte.nummer))) return fehler(`Die Angebotsnummer ${f.werte.nummer} ist schon vergeben.`, 409)
     const z = await rest(`freie_angebote?select=${MIT}`, { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...f.werte, created_by: rolle.userId }) })
     return NextResponse.json({ success: true, angebot: z[0] })
@@ -111,6 +123,14 @@ export async function PATCH(req: NextRequest) {
     if ('nummer' in f.werte) {
       if (!f.werte.nummer) return fehler('Die Angebotsnummer darf nicht leer sein.')
       if (await nummerVergeben(String(f.werte.nummer), id)) return fehler(`Die Angebotsnummer ${f.werte.nummer} ist schon vergeben.`, 409)
+    }
+    if (f.werte.status === 'angenommen') {
+      // Annahme im Büro gesetzt: Zeitpunkt festhalten und die Nummer der Auftragsbestätigung vergeben (vor Phase 176 ohne beides)
+      const alt = (await rest(`freie_angebote?id=eq.${id}&select=*`))[0]
+      if (alt && 'angenommen_am' in alt) {
+        if (!alt.angenommen_am) { f.werte.angenommen_am = new Date().toISOString(); f.werte.angenommen_von = 'von Hand gesetzt' }
+        if (!alt.ab_nummer) { const nr = await naechsteNummerServer('order_confirm'); if (nr) f.werte.ab_nummer = nr }
+      }
     }
     const z = await rest(`freie_angebote?id=eq.${id}&select=${MIT}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...f.werte, updated_at: new Date().toISOString() }) })
     if (!z?.[0]) return fehler('Angebot nicht gefunden.', 404)
