@@ -18,7 +18,7 @@ import { zeichnePositionsTabelle } from './rechnung-tabelle';
 import { zeichneKopf, schliesseDokumentAb, akzent, dataUriMitAgb } from './dokument-layout-pdf';
 import { stelleLayoutSicher } from './dokument-layout-client';
 import { leistungsdatumFuer, steuerFall, aufbewahrungsHinweis, kundenUstIdZeile } from './rechnung-steuer';
-import { erstelleZahlungstext } from './zahlungsbedingungen';
+import { erstelleZahlungstext, skontoAngabe } from './zahlungsbedingungen';
 
 export interface Position {
   bezeichnung: string;
@@ -373,7 +373,10 @@ export function generateInvoicePDF(inv: Invoice) {
         skontoTage: String((cs as any).default_skonto_tage ?? ''),
       }) + (bankLine ? `\nZahlungsempfänger:${bankLine}` : '')
     : standardText;
-  doc.text(zahlungText, 14, Math.min(cy + 8, 262), { maxWidth: 120 });
+  // Skonto der Zahlungsbedingung ausgerechnet dazuschreiben (nicht bei Gutschrift/Storno)
+  const sk = inv.invoice_type === 'gutschrift' || inv.status === 'storniert' ? null : skontoAngabe(Number(inv.gross_amount), inv.invoice_date, (cs as any).default_skonto_prozent, (cs as any).default_skonto_tage);
+  const skontoZeile = sk ? `\nBei Zahlung bis ${fmtDate(sk.bisIso)}: ${String(sk.prozent).replace('.', ',')} % Skonto = ${fmtEur(sk.skontoEur)} €, Zahlbetrag ${fmtEur(sk.zahlbetragEur)} €.` : '';
+  doc.text(zahlungText + skontoZeile, 14, Math.min(cy + 8, 262), { maxWidth: 120 });
   const bemerkungText = [inv.notes, aufbewahrungsHinweis(inv)].filter(Boolean).join('\n\n');
   if (bemerkungText) {
     // Bemerkungen als eigener Block über volle Breite; bei Platzmangel auf neuer Seite
