@@ -94,6 +94,35 @@ export default function KundeAuftrag({
   // Gutschriften gehören zu ihrer Bezugsrechnung, auch wenn sie keiner Baustelle zugeordnet sind
   const offen = berechneForderung(mitBezugsGutschriften(rechnungen, invoices) as never[]).offen;
   const angebotsStatus = project.data?.angebotsStatus || null;
+  const abNummer = project.data?.auftragsbestaetigungNr || null;
+  const [bestellnummer, setBestellnummer] = useState<string>((project as any).bestellnummer || '');
+  const [bestellnrMeldung, setBestellnrMeldung] = useState('');
+  const [abLaeuft, setAbLaeuft] = useState(false);
+  const [abFehler, setAbFehler] = useState<string | null>(null);
+
+  async function speichereBestellnummer(b: string) {
+    setBestellnummer(b); setBestellnrMeldung('');
+    try {
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: project.id, bestellnummer: b }) });
+      const j = await r.json().catch(() => ({}));
+      setBestellnrMeldung(r.ok && j.success ? 'Gespeichert.' : (j.error || 'Fehler beim Speichern.'));
+      setTimeout(() => setBestellnrMeldung(''), 2500);
+    } catch { setBestellnrMeldung('Speichern fehlgeschlagen.'); }
+  }
+
+  async function erstelleAuftragsbestaetigung() {
+    setAbLaeuft(true); setAbFehler(null);
+    try {
+      const r = await fetch(`/api/auftragsbestaetigung/${project.id}`);
+      const j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.error || 'AB konnte nicht erstellt werden.');
+      const link = document.createElement('a');
+      link.href = j.pdfBase64;
+      link.download = `Auftragsbestaetigung_${j.abNummer}.pdf`;
+      link.click();
+    } catch (e: any) { setAbFehler(e.message); }
+    finally { setAbLaeuft(false); }
+  }
 
   const ladeMedienUndDoku = useCallback(async () => {
     setLadeMedien(true);
@@ -208,6 +237,43 @@ export default function KundeAuftrag({
 
       {/* ─── Lager und Fahrt nach Angebots-Annahme (Ergebnis der Automatik) ─── */}
       <LagerAutomatikHinweis ergebnis={project.data?.lagerAutomatikErgebnis} />
+
+      {/* ─── Auftragsbestätigung + Bestellnummer (sichtbar, sobald Angebot angenommen) ─── */}
+      {angebotsStatus === 'angenommen' && (
+        <div className="px-5 py-3 border-t border-black/5 bg-black/[0.015]">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-[12rem]">
+              <label className="block text-xs font-medium text-[#1d1d1f] mb-1">Bestellnummer des Kunden (optional)</label>
+              <input
+                type="text"
+                value={bestellnummer}
+                onChange={(e) => setBestellnummer(e.target.value)}
+                onBlur={(e) => { if (e.target.value !== ((project as any).bestellnummer || '')) void speichereBestellnummer(e.target.value); }}
+                placeholder="z. B. B-2026/0042"
+                className={inputCls}
+                data-testid="ab-bestellnummer"
+              />
+              {bestellnrMeldung && <p className="text-[11px] text-[#86868b] mt-0.5">{bestellnrMeldung}</p>}
+            </div>
+            <div className="flex items-center gap-2">
+              {abNummer && <span className="text-xs text-[#86868b]">AB-Nr. {abNummer}</span>}
+              <button
+                type="button"
+                onClick={erstelleAuftragsbestaetigung}
+                disabled={abLaeuft}
+                className="text-xs px-3 py-2 rounded-lg bg-[#1d1d1f] hover:bg-black text-white font-medium disabled:opacity-60"
+                data-testid="ab-erstellen"
+              >
+                {abLaeuft ? 'Erstelle …' : 'Auftragsbestätigung erstellen'}
+              </button>
+            </div>
+          </div>
+          {abFehler && <p className="text-xs text-red-600 mt-2">{abFehler}</p>}
+          <p className="text-[11px] text-[#86868b] mt-1">
+            Mit Bestellnummer wird die Vorlage „AB mit Bestellnummer" verwendet, ohne die Vorlage „AB". Die Textbausteine kommen aus Einstellungen → Belegvorlagen.
+          </p>
+        </div>
+      )}
 
       {/* ─── Rechnungen dieses Auftrags ─── */}
       <div className="px-5 py-3">

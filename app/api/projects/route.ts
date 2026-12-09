@@ -173,6 +173,8 @@ export async function PATCH(req: NextRequest) {
     const name = autosave ? undefined : body.name;
     const adresse = autosave ? undefined : body.adresse;
     const customer_id = autosave ? undefined : body.customer_id;
+    // Bestellnummer des Kunden (Phase 168) – darf in beiden Modi mitkommen
+    const bestellnummer = typeof body.bestellnummer === 'string' ? body.bestellnummer.trim().slice(0, 100) : undefined;
     // Mitarbeiter/Lager: nie Angebot, Stückliste oder Preise schreiben – nur die Aufmaß-Schritte 1–5
     const data = autosave ? filtereAutosaveData(body.data) : schreibdatenFuerRolle(body.data, role) as Record<string, any>;
     // Nachträge werden nur über /api/nachtraege geschrieben (Versionsprüfung). Ein veralteter Browser-Stand darf sie hier nie überschreiben.
@@ -208,6 +210,7 @@ export async function PATCH(req: NextRequest) {
     if (name !== undefined) patch.name = name;
     if (adresse !== undefined) patch.adresse = adresse;
     if (customer_id !== undefined) patch.customer_id = customer_id;
+    if (bestellnummer !== undefined) patch.bestellnummer = bestellnummer || null;
 
     // NEU (Prio-2-Sprint): data-Merge – z. B. KI-Ergebnis/Angebotsstatus nachträglich sichern.
     // Bestehende Projektdaten werden gelesen und mit den neuen Feldern gemergt (nichts geht verloren).
