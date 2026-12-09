@@ -117,7 +117,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     eintraege: [
       { href: '/fahrzeuge', label: 'Prüfungen & Fristen', icon: CalendarCheck, roles: BUERO, stichwoerter: 'fahrzeuge tüv uvv frist prüfung' },
       { href: '/datenimport', label: 'Datenimport', icon: Upload, roles: BUERO },
-      { href: '/einstellungen/dokumente', label: 'Dokumente', icon: FileText, roles: ['admin'], stichwoerter: 'dokumenten-maker briefpapier logo fußzeile agb rechnung angebot layout vorlage briefkopf rückseite' },
+      { href: '/einstellungen/dokumente', label: 'Dokumente', icon: FileText, roles: ['admin'], stichwoerter: 'dokumenten-maker briefpapier logo fußzeile agb rechnung angebot layout vorlage briefkopf rückseite belegvorlage auftragsbestätigung pdf hochladen' },
       { href: '/datenpflege', label: 'Datenpflege', icon: Database, roles: ['admin'] },
       { href: '/einstellungen', label: 'Einstellungen', icon: Settings, roles: ['admin'] },
       { href: '/hilfe', label: 'Hilfe', icon: HelpCircle },

@@ -2,7 +2,6 @@
 
 import NummernkreiseEinstellungen from '@/components/NummernkreiseEinstellungen';
 import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
-import BelegvorlagenEinstellungen from '@/components/BelegvorlagenEinstellungen';
 
 import { useState, useEffect } from 'react';
 import { Settings, Save } from 'lucide-react';
@@ -280,7 +279,6 @@ export default function EinstellungenPage() {
 
         {/* ─── Nummernkreise ─── */}
         {!loading && !error && <ZahlungsbedingungenEinstellungen />}
-        {!loading && !error && <BelegvorlagenEinstellungen />}
         {!loading && !error && <NummernkreiseEinstellungen />}
 
         {/* ─── Kalkulations-Grundlagen (Angebots-Kalkulation) ─── */}
