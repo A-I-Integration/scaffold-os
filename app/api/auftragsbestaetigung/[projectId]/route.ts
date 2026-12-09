@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { baueRechnungsPositionen, eingabeAusProjektData, summeNetto } from '@/lib/schlussrechnung'
 import { bezahltAnteil } from '@/lib/forderung'
-import { abArt, vorlageFuer } from '@/lib/belegvorlage-maker'
+import { abArt, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
 import type { AbDaten } from '@/lib/ab-pdf'
 import { bedingungenDerFirma, bedingungKurz, waehleBedingung } from '@/lib/zahlungsbedingungen'
 
@@ -68,7 +68,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pro
         return { nummer: r.invoice_number, datum: r.invoice_date, netto: Number(r.net_amount) || 0, ust: Number(r.tax_amount) || 0, brutto, bezahlt, offen: runde(Math.max(0, brutto - bezahlt)) }
       }),
       firma,
-      vorlage: vorlageFuer(abArt(bestellnummer), firma),
+      vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), firma), firma),
     }
     return NextResponse.json({ success: true, daten }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) { return serverErrorResponse(err, 'auftragsbestaetigung GET') }

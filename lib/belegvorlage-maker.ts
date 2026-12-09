@@ -27,6 +27,21 @@ export const SCHALTER_LABEL: Record<SchalterName, string> = {
   unterschrift: 'Unterschriftszeile für den Auftraggeber (Ort, Datum, Unterschrift)',
 }
 
+export const EINSAETZE = ['regel', 'immer', 'nie'] as const
+export type Einsatz = (typeof EINSAETZE)[number]
+/** Regel je Dokumentart in Worten (steht neben der Auswahl) */
+export const REGEL_TEXT: Record<VorlageArt, string> = {
+  angebot_gewerblich: 'wenn der Kunde als Unternehmen / Gewerbe angelegt ist',
+  angebot_privat: 'wenn der Kunde als Privatperson angelegt ist',
+  ab_mit_bestellnr: 'wenn am Auftrag eine Bestellnummer des Kunden steht',
+  ab_ohne_bestellnr: 'wenn am Auftrag keine Bestellnummer steht',
+  lieferschein: 'bei jedem Lieferschein',
+  rechnung: 'bei jeder Rechnung',
+}
+/** Dokumentarten, die sich einen Beleg teilen: pro Beleg kommt genau eine Vorlage der Gruppe zum Zug */
+export const GRUPPEN: readonly (readonly VorlageArt[])[] = [['angebot_gewerblich', 'angebot_privat'], ['ab_mit_bestellnr', 'ab_ohne_bestellnr'], ['lieferschein'], ['rechnung']]
+export const gruppeVon = (art: VorlageArt): readonly VorlageArt[] => GRUPPEN.find((g) => g.includes(art)) ?? [art]
+
 export interface HinweisBlock { titel: string; text: string }
 export interface Belegvorlage {
   einleitung: string
@@ -39,6 +54,8 @@ export interface Belegvorlage {
   /** Zeilen rechts oben unter dem Datum, je Zeile ein Eintrag */
   sachbearbeiter: string
   schalter: Record<SchalterName, boolean>
+  /** Wann die Vorlage verwendet wird: nach der Regel der Dokumentart, immer (für alle Belege dieser Gruppe) oder nie */
+  einsatz: Einsatz
 }
 export type BelegvorlagenSatz = Partial<Record<VorlageArt, Belegvorlage>>
 
@@ -48,6 +65,7 @@ export const PLATZHALTER = ['kunde', 'anrede', 'bestellnummer', 'ab_nummer', 'an
 export const LEERE_VORLAGE: Belegvorlage = {
   einleitung: '', hinweise: [], schluss: '', hervorgehoben: '', fusshinweis: '', sachbearbeiter: '',
   schalter: { aufAbschlaege: false, abzueglichRechnungen: false, zahlungsaufstellung: false, unterschrift: false },
+  einsatz: 'regel',
 }
 
 const txt = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/\r\n?/g, '\n').slice(0, max) : '')
@@ -68,6 +86,7 @@ export function normalisiereVorlage(roh: unknown): Belegvorlage {
     fusshinweis: txt(r.fusshinweis, LIMITS.kurz).trim(),
     sachbearbeiter: txt(r.sachbearbeiter, LIMITS.kurz).trim(),
     schalter: { aufAbschlaege: s.aufAbschlaege === true, abzueglichRechnungen: s.abzueglichRechnungen === true, zahlungsaufstellung: s.zahlungsaufstellung === true, unterschrift: s.unterschrift === true },
+    einsatz: (EINSAETZE as readonly string[]).includes(r.einsatz) ? (r.einsatz as Einsatz) : 'regel',
   }
 }
 
@@ -101,6 +120,19 @@ export function vorlageAusAltfeldern(art: VorlageArt, cs: Record<string, any> | 
 export function vorlageFuer(art: VorlageArt, cs: Record<string, any> | null | undefined): Belegvorlage {
   const satz = normalisiereSatz(cs?.belegvorlagen)
   return satz[art] ?? vorlageAusAltfeldern(art, cs)
+}
+
+/**
+ * Welche Vorlage der Gruppe gilt für einen Beleg? `nachRegel` ist die Art, die die Regel ergibt (z. B. mit/ohne Bestellnummer).
+ * „immer“ an einer Vorlage der Gruppe gewinnt; steht die Regel-Vorlage auf „nie“, gilt die andere der Gruppe.
+ */
+export function waehleArt(nachRegel: VorlageArt, cs: Record<string, any> | null | undefined): VorlageArt {
+  const satz = normalisiereSatz(cs?.belegvorlagen)
+  const gruppe = gruppeVon(nachRegel)
+  const immer = gruppe.find((a) => satz[a]?.einsatz === 'immer')
+  if (immer) return immer
+  if (satz[nachRegel]?.einsatz === 'nie') return gruppe.find((a) => a !== nachRegel && satz[a]?.einsatz !== 'nie') ?? nachRegel
+  return nachRegel
 }
 
 export const abArt = (bestellnummer: string | null | undefined): VorlageArt => ((bestellnummer ?? '').trim() ? 'ab_mit_bestellnr' : 'ab_ohne_bestellnr')
