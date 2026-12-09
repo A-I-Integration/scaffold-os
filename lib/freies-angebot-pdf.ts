@@ -1,0 +1,109 @@
+import { jsPDF } from 'jspdf'
+import autoTable from 'jspdf-autotable'
+import { EVENTUAL_TEXT, eur, rechne, type FreiePosition } from '@/lib/freies-angebot'
+import { zeichneKopf, schliesseDokumentAb, akzent } from '@/lib/dokument-layout-pdf'
+import { zeichneKopfName } from '@/lib/invoice-pdf'
+
+// ============================================================
+// SCAFFOLD OS – Freies Angebot als PDF auf eigenem Papier (Firmenprofil und Dokumenten-Layout, im Browser erzeugt).
+// Aufbau: Anschrift, Angebotsdaten, Objekt, Einleitung, Positionen, Summen, Zahlungsbedingung, Schlusstext.
+// ============================================================
+
+export interface FreiesAngebotPdfEingabe {
+  nummer: string
+  datum: string // JJJJ-MM-TT
+  gueltigBis: string | null
+  kundeName: string
+  kundeAnschrift: string[]
+  kundennummer: string | null
+  objekt: string | null
+  sachbearbeiter: string | null
+  einleitung: string | null
+  positionen: FreiePosition[]
+  ustSatz: number
+  zahlungsbedingung: string | null
+  schlusstext: string | null
+  firma: Record<string, unknown> | null
+}
+const tag = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`
+const mengeText = (m: number) => m.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+
+export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
+  const doc = new jsPDF()
+  const B = doc.internal.pageSize.getWidth()
+  const cs = (e.firma || {}) as Record<string, string | null | undefined>
+  if (!zeichneKopf(doc, 'ANGEBOT', cs, 'angebot')) {
+    doc.setFillColor(30, 58, 138); doc.rect(0, 0, B, 35, 'F')
+    doc.setTextColor(255, 255, 255)
+    zeichneKopfName(doc, cs.company_name, 'ANGEBOT', 22)
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.text('ANGEBOT', B - 14, 18, { align: 'right' })
+    doc.setFont('helvetica', 'normal')
+  }
+  const absender = [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • ')
+  if (absender) { doc.setTextColor(100, 116, 139); doc.setFontSize(7); doc.text(absender, 14, 40) }
+
+  let y = 45
+  doc.setFontSize(9)
+  const links = [e.kundeName, ...e.kundeAnschrift].flatMap((l) => doc.splitTextToSize(l, 82) as string[]).slice(0, 8)
+  const rechts = [
+    `Angebots-Nr.: ${e.nummer}`, `Datum: ${tag(e.datum)}`, ...(e.gueltigBis ? [`Gültig bis: ${tag(e.gueltigBis)}`] : []), ...(e.kundennummer ? [`Kundennummer: ${e.kundennummer}`] : []),
+    ...(e.sachbearbeiter || '').split('\n').map((s) => s.trim()).filter(Boolean),
+  ].flatMap((l) => doc.splitTextToSize(l, 80) as string[]).slice(0, 10)
+  // beide Kästen gleich hoch, so hoch wie der längere Inhalt
+  const hoehe = Math.max(32, 14 + Math.max(links.length, rechts.length) * 4.6)
+  const box = (x: number, w: number, titel: string, zeilen: string[]) => {
+    doc.setFillColor(248, 250, 252); doc.rect(x, y, w, hoehe, 'F')
+    doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text(titel, x + 4, y + 6)
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9)
+    zeilen.forEach((t, i) => doc.text(t, x + 4, y + 12 + i * 4.6))
+  }
+  box(14, 90, 'ANGEBOT FÜR', links)
+  box(108, 88, 'ANGEBOTSDATEN', rechts)
+  y += hoehe + 8
+  doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(11)
+  doc.text(`Angebot: ${e.nummer}`, 14, y); y += 6
+  doc.setFontSize(9.5)
+  if (e.objekt) { const z = doc.splitTextToSize(`Objekt: ${e.objekt}`, B - 28) as string[]; doc.text(z, 14, y); y += z.length * 4.6 + 2 }
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5)
+  if (e.einleitung) { const z = doc.splitTextToSize(e.einleitung, B - 28) as string[]; y += 2; doc.text(z, 14, y); y += z.length * 4.6 }
+
+  const s = rechne(e.positionen, e.ustSatz)
+  const body = e.positionen.map((p, i) => {
+    const z = s.zeilen[i]
+    return [z.nr, mengeText(p.menge), p.einheit, p.eventual ? `${EVENTUAL_TEXT}\n${p.text}` : p.text, eur(z.epCent), z.gesamtCent === null ? 'nur EP' : eur(z.gesamtCent)]
+  })
+  autoTable(doc, {
+    startY: y + 3,
+    head: [['Pos.', 'Menge', 'EH', 'Beschreibung', 'Einzelpreis €', 'Gesamtpreis €']],
+    body,
+    headStyles: { fillColor: akzent() },
+    styles: { fontSize: 9, cellPadding: 2, overflow: 'linebreak', valign: 'top' },
+    columnStyles: { 0: { cellWidth: 12 }, 1: { halign: 'right', cellWidth: 18 }, 2: { cellWidth: 17 }, 3: { cellWidth: 'auto' }, 4: { halign: 'right', cellWidth: 26 }, 5: { halign: 'right', cellWidth: 27 } },
+    margin: { bottom: 28 },
+  })
+  let z = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) + 8
+  const platz = (h: number) => { if (z + h > 268) { doc.addPage(); z = 22 } }
+
+  platz(30)
+  doc.setTextColor(15, 23, 42); doc.setFontSize(9.5); doc.setFont('helvetica', 'normal')
+  doc.text('Nettosumme EUR', B - 84, z); doc.text(eur(s.nettoCent), B - 14, z, { align: 'right' }); z += 6
+  doc.text(`USt. ${s.ustSatz.toLocaleString('de-DE')} % EUR`, B - 84, z); doc.text(eur(s.ustCent), B - 14, z, { align: 'right' }); z += 6
+  doc.setFont('helvetica', 'bold'); doc.text('Bruttosumme EUR', B - 84, z); doc.text(eur(s.bruttoCent), B - 14, z, { align: 'right' }); z += 8
+  doc.setFont('helvetica', 'normal')
+  if (e.positionen.some((p) => p.eventual)) {
+    platz(8); doc.setFontSize(8); doc.setTextColor(100, 116, 139)
+    doc.text('Positionen „nur EP“ kommen nur bei Bedarf zur Ausführung und sind in der Angebotssumme nicht enthalten.', 14, z); z += 7
+  }
+  doc.setTextColor(15, 23, 42); doc.setFontSize(9.5)
+  for (const text of [e.zahlungsbedingung, e.schlusstext]) {
+    if (!text?.trim()) continue
+    for (const absatz of text.trim().split(/\n{2,}/)) {
+      const zeilen = doc.splitTextToSize(absatz, B - 28) as string[]
+      // lange Texte (AGB) laufen zeilenweise über die Seiten
+      for (const zeile of zeilen) { platz(5); doc.text(zeile, 14, z); z += 4.6 }
+      z += 2.5
+    }
+  }
+  schliesseDokumentAb(doc, 'angebot', cs)
+  return doc
+}

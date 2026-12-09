@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest'
+import { bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
+import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
+
+describe('Freies Angebot', () => {
+  // Beispiel aus der Praxis: Pauschale für Auf- und Abbau, Miete nach der Grundstandzeit als Eventualposition, 17 % Umsatzsteuer
+  const pos = [
+    { text: 'Auf-/Abbau eines Arbeits- und Schutzgerüsts\nGrundstandzeit: 4 Wochen', menge: 1, einheit: 'Stk', ep: 4960.8, eventual: false },
+    { text: 'Miete nach der Grundstandzeit', menge: 1, einheit: 'Stk/Wo.', ep: 297.65, eventual: true },
+  ]
+  it('rechnet Pauschale plus Eventualposition: nur die Pauschale zählt', () => {
+    const s = rechne(pos, 17)
+    expect([s.nettoCent, s.ustCent, s.bruttoCent]).toEqual([496080, 84334, 580414])
+    expect(s.zeilen).toEqual([{ nr: '1.', gesamtCent: 496080, epCent: 496080 }, { nr: '', gesamtCent: null, epCent: 29765 }])
+    expect(eur(s.bruttoCent)).toBe('5.804,14')
+  })
+  it('rechnet Mengen mal Einzelpreis centgenau und nummeriert nur feste Positionen', () => {
+    const s = rechne([{ text: 'a', menge: 3, einheit: 'm²', ep: 0.1, eventual: false }, { text: 'e', menge: 1, einheit: '', ep: 5, eventual: true }, { text: 'b', menge: 2.5, einheit: 'Std', ep: 65, eventual: false }, { text: 'Nachlass', menge: 1, einheit: 'psch', ep: -10, eventual: false }], 19)
+    expect(s.zeilen.map((z) => z.nr)).toEqual(['1.', '', '2.', '3.'])
+    expect(s.nettoCent).toBe(30 + 16250 - 1000)
+    expect(s.ustCent).toBe(Math.round(15280 * 0.19))
+    expect(rechne([], 19)).toMatchObject({ nettoCent: 0, ustCent: 0, bruttoCent: 0 })
+    expect(rechne(pos, 99).ustSatz).toBe(30)
+  })
+  it('liest Zahlen mit Komma, Punkt und Tausenderpunkt', () => {
+    expect(leseZahl('4.960,80')).toBe(4960.8); expect(leseZahl('297.65')).toBe(297.65); expect(leseZahl('1.500')).toBe(1500); expect(leseZahl(' 12 € ')).toBe(12)
+    expect(leseZahl('')).toBeNull(); expect(leseZahl('abc')).toBeNull()
+  })
+  it('bereinigt Positionen: leere Zeilen fallen weg, Ungültiges wird gemeldet', () => {
+    const r = bereinigePositionen([{ text: '  Gerüst  ', menge: '1,00', einheit: ' Stk ', ep: '4.960,80', eventual: false }, { text: '', menge: '1', ep: '' }, { text: 'Miete', menge: '1', einheit: 'Stk/Wo.', ep: '297,65', eventual: true }])
+    expect(r).toEqual({ ok: true, positionen: [{ text: 'Gerüst', menge: 1, einheit: 'Stk', ep: 4960.8, eventual: false }, { text: 'Miete', menge: 1, einheit: 'Stk/Wo.', ep: 297.65, eventual: true }] })
+    expect(bereinigePositionen([{ text: 'x', menge: 'viel', ep: '1' }])).toEqual({ ok: false, fehler: 'Position 1: Die Menge ist ungültig.' })
+    expect(bereinigePositionen([{ text: 'x', menge: '1', ep: '' }])).toEqual({ ok: false, fehler: 'Position 1: Der Einzelpreis ist ungültig.' })
+    expect(bereinigePositionen('x')).toEqual({ ok: false, fehler: 'Positionen ungültig.' })
+  })
+  it('vergibt die nächste Nummer des Jahres', () => {
+    expect(naechsteNummer([], 2026)).toBe('AN26/0001')
+    expect(naechsteNummer(['AN26/0285', 'AN26/0007', 'AN25/0900', 'frei-12', null], 2026)).toBe('AN26/0286')
+    expect(naechsteNummer(['AN26/0285'], 2027)).toBe('AN27/0001')
+  })
+  it('Mailentwurf, Dateiname und Zahlungssatz', () => {
+    const m = mailEntwurf({ nummer: 'AN26/0285', objekt: 'Musterweg 2', firmenname: 'Muster Gerüstbau GmbH' })
+    expect(m.betreff).toBe('Angebot AN26/0285 – Musterweg 2')
+    expect(m.nachricht).toContain('unser Angebot AN26/0285 für das Objekt Musterweg 2'); expect(m.nachricht.endsWith('Muster Gerüstbau GmbH')).toBe(true)
+    expect(pdfName('AN26/0285')).toBe('Angebot_AN26_0285.pdf')
+    expect(zahlungSatz({ zielTage: 14, skontoProzent: 0, skontoTage: 0 })).toBe('Zahlbar innerhalb von 14 Tagen ohne Abzug.')
+    expect(zahlungSatz({ zielTage: 30, skontoProzent: 2, skontoTage: 10 })).toBe('Zahlbar innerhalb von 10 Tagen mit 2 % Skonto, innerhalb von 30 Tagen ohne Abzug.')
+  })
+  it('erzeugt die PDF mit Summen, Eventualposition und langen Texten über mehrere Seiten', () => {
+    const doc = erzeugeFreiesAngebotPdf({
+      nummer: 'AN26/0285', datum: '2026-04-21', gueltigBis: null, kundeName: 'Muster Dach GmbH', kundeAnschrift: ['Weg 6', '12345 Ort'], kundennummer: '10023', objekt: 'Musterweg 2, 12345 Ort',
+      sachbearbeiter: 'kfm. Sachbearbeiter\nA. Muster', einleitung: 'Sehr geehrte Damen und Herren,\n\ngerne bieten wir an:', positionen: pos, ustSatz: 17,
+      zahlungsbedingung: 'Zahlbar innerhalb von 14 Tagen ohne Abzug.', schlusstext: Array.from({ length: 60 }, (_, i) => `Bedingung ${i + 1}: Text zur Bedingung mit einigen Worten, damit Zeilen entstehen.`).join('\n\n'), firma: { company_name: 'Muster Gerüstbau GmbH', street: 'Im Feld 1', zip: '54321', city: 'Stadt' },
+    })
+    expect(doc.getNumberOfPages()).toBeGreaterThan(1)
+    const roh = doc.output()
+    for (const t of ['AN26/0285', '4.960,80', '297,65', 'nur EP', '843,34', '5.804,14', 'USt. 17 % EUR']) expect(roh).toContain(t)
+  })
+})
