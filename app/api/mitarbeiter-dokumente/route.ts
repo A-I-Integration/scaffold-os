@@ -20,6 +20,8 @@ const fehler = (text: string, status = 400) => NextResponse.json({ success: fals
 const ERLAUBT: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
 const SPALTE_FEHLT = /PGRST204|42703|column .* does not exist|Could not find the '/i;
 const MIGRATION_SICHTBAR = 'Die Datenbank-Erweiterung für „im Zugang des Mitarbeiters sichtbar“ fehlt noch (SQL phase-mitarbeiter-dokumente-sichtbar.sql im Supabase SQL Editor ausführen).';
+const MELDUNG_BUCKET = 'Der Speicherbereich für Mitarbeiter-Dokumente fehlt in der Datenbank (SQL phase-133-personalstamm.sql im Supabase SQL Editor ausführen).';
+const MELDUNG_KATEGORIE = 'Diese Kategorie ist in der Datenbank noch nicht freigeschaltet (SQL phase-mitarbeiterakte.sql im Supabase SQL Editor ausführen).';
 const FELDER = 'id,employee_id,kategorie,bezeichnung,ausgestellt_am,gueltig_bis,file_name,notiz,created_at';
 
 export async function GET(req: NextRequest) {
@@ -76,7 +78,12 @@ export async function POST(req: NextRequest) {
         headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': file.type },
         body: Buffer.from(await file.arrayBuffer()),
       });
-      if (!up.ok) throw new Error(`Storage-Upload fehlgeschlagen: ${up.status} ${await up.text()}`);
+      if (!up.ok) {
+        const text = await up.text();
+        console.error('[mitarbeiter-dokumente/POST] Storage-Upload fehlgeschlagen', up.status, text);
+        if (/bucket not found/i.test(text) || up.status === 404) return fehler(MELDUNG_BUCKET, 503);
+        return fehler(`Die Datei konnte nicht im Speicher abgelegt werden (Fehler ${up.status}). Bitte erneut versuchen; wenn es bleibt, das Server-Protokoll prüfen.`, 502);
+      }
     }
     const ins = await fetch(`${url}/rest/v1/employee_documents`, {
       method: 'POST',
@@ -90,8 +97,12 @@ export async function POST(req: NextRequest) {
     });
     if (!ins.ok) {
       const t = await ins.text();
+      // Die Datei ist schon im Speicher: bei einem Fehler wieder entfernen, damit nichts liegen bleibt
+      if (filePath) await fetch(`${url}/storage/v1/object/employee-documents/${filePath}`, { method: 'DELETE', headers }).catch(() => undefined);
       if (sichtbar && SPALTE_FEHLT.test(t)) return fehler(MIGRATION_SICHTBAR, 503);
-      throw new Error(t);
+      if (/employee_documents_kategorie_check|23514/i.test(t)) return fehler(MELDUNG_KATEGORIE, 503);
+      console.error('[mitarbeiter-dokumente/POST] Eintrag fehlgeschlagen', ins.status, t);
+      return fehler(`Der Eintrag konnte nicht gespeichert werden (Datenbankfehler ${ins.status}). Bitte das Server-Protokoll prüfen.`, 502);
     }
     return NextResponse.json({ success: true, dokument: (await ins.json())[0] });
   } catch (err) {

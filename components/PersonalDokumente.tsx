@@ -30,7 +30,8 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
   const [gueltigBis, setGueltigBis] = useState('');
   const [notiz, setNotiz] = useState('');
   const [sichtbar, setSichtbar] = useState(false);
-  const [datei, setDatei] = useState<File | null>(null);
+  const [dateien, setDateien] = useState<File[]>([]);
+  const [dateiKey, setDateiKey] = useState(0); // setzt die Dateiauswahl zurück
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -68,19 +69,35 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
   async function speichern() {
     setLaeuft(true); setMeldung(null);
     try {
-      const fd = new FormData();
-      fd.set('employee_id', empId); fd.set('kategorie', kategorie); fd.set('bezeichnung', bezeichnung);
-      fd.set('ausgestellt_am', ausgestellt); fd.set('gueltig_bis', gueltigBis); fd.set('notiz', notiz);
-      if (datei) fd.set('file', datei);
-      if (sichtbar) fd.set('fuer_mitarbeiter', '1');
-      const res = await fetch('/api/mitarbeiter-dokumente', { method: 'POST', body: fd });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Speichern fehlgeschlagen' }); return; }
-      setBezeichnung(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setDatei(null); setSichtbar(false);
-      await laden();
-      setMeldung({ ok: true, text: 'Dokument gespeichert.' });
-    } catch (e: any) { setMeldung({ ok: false, text: e?.message || 'Fehler beim Speichern' }); }
-    finally { setLaeuft(false); }
+      // Mehrere Dateien: je Datei ein eigener Eintrag mit denselben Angaben (je Anfrage nur eine Datei, damit die Anfragen klein bleiben)
+      const jobs: (File | null)[] = dateien.length ? dateien : [null];
+      const offen: File[] = [];
+      let gespeichert = 0; let ersterFehler = '';
+      for (const datei of jobs) {
+        const fd = new FormData();
+        fd.set('employee_id', empId); fd.set('kategorie', kategorie); fd.set('bezeichnung', bezeichnung);
+        fd.set('ausgestellt_am', ausgestellt); fd.set('gueltig_bis', gueltigBis); fd.set('notiz', notiz);
+        if (datei) fd.set('file', datei);
+        if (sichtbar) fd.set('fuer_mitarbeiter', '1');
+        let fehlerText = '';
+        try {
+          const res = await fetch('/api/mitarbeiter-dokumente', { method: 'POST', body: fd });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok || !j.success) fehlerText = j.error || (res.status === 413 ? 'Die Datei ist zu groß für den Upload.' : 'Speichern fehlgeschlagen');
+        } catch (e: any) { fehlerText = e?.message || 'Fehler beim Speichern'; }
+        if (fehlerText) { if (!ersterFehler) ersterFehler = fehlerText; if (datei) offen.push(datei); } else gespeichert++;
+      }
+      if (gespeichert) await laden();
+      if (offen.length || (!dateien.length && ersterFehler)) {
+        // Nur die nicht gespeicherten Dateien bleiben ausgewählt (die Auswahl selbst muss neu getroffen werden)
+        setDateien(offen); setDateiKey(k => k + 1);
+        const teil = dateien.length > 1 ? `${gespeichert} von ${dateien.length} Dateien gespeichert. ` : '';
+        setMeldung({ ok: false, text: `${teil}${ersterFehler}${offen.length ? ' – bitte die nicht gespeicherten Dateien erneut auswählen: ' + offen.map(f => f.name).join(', ') : ''}` });
+        return;
+      }
+      setBezeichnung(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setDateien([]); setDateiKey(k => k + 1); setSichtbar(false);
+      setMeldung({ ok: true, text: gespeichert > 1 ? `${gespeichert} Dokumente gespeichert.` : 'Dokument gespeichert.' });
+    } finally { setLaeuft(false); }
   }
 
   async function oeffnen(id: string) {
@@ -197,8 +214,8 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
               <input type="date" value={ausgestellt} onChange={e => setAusgestellt(e.target.value)} className={inputCls} /></div>
             <div><label className="block text-xs text-[#86868b] mb-1">Gültig bis (leer = unbefristet)</label>
               <input type="date" value={gueltigBis} onChange={e => setGueltigBis(e.target.value)} className={inputCls} data-testid="dok-gueltig-bis" /></div>
-            <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Datei (PDF, JPG, PNG, max. 10 MB)</label>
-              <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e => setDatei(e.target.files?.[0] || null)}
+            <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Dateien (PDF, JPG, PNG, je max. 10 MB, mehrere möglich)</label>
+              <input key={dateiKey} type="file" multiple accept="application/pdf,image/jpeg,image/png" onChange={e => setDateien(Array.from(e.target.files || []))} data-testid="dok-dateien"
                 className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium" /></div>
           </div>
           <div><label className="block text-xs text-[#86868b] mb-1">Notiz</label>
