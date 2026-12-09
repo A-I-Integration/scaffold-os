@@ -47,7 +47,7 @@ export default function ZahlungsbedingungenEinstellungen() {
     if (!liste.length) { setMeldung({ ok: false, text: 'Mindestens eine Zahlungsbedingung muss bleiben.' }); return; }
     setSpeichert(true);
     try {
-      const r = await fetch('/api/company', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zahlungsbedingungen: normalisiereBedingungen(liste) }) });
+      const r = await fetch('/api/company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zahlungsbedingungen: normalisiereBedingungen(liste) }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.success === false) throw new Error(j.error || 'Speichern fehlgeschlagen (SQL phase-170 ausgeführt?).');
       setListe(bedingungenDerFirma(j.company)); setGeaendert(false); setMeldung({ ok: true, text: 'Zahlungsbedingungen gespeichert.' });

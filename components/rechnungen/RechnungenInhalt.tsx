@@ -31,6 +31,7 @@ import { RegieUebernahme } from '@/components/RegieberichtBlock';
 import AbzurechnenUebernahme, { type UebernommenerPosten } from '@/components/baustelle/AbzurechnenUebernahme';
 import { aufRechnungVorhanden } from '@/lib/abrechnungsposten';
 import { fetchMitSchluessel } from '@/lib/idempotenz-client'
+import { bedingungenDerFirma, bedingungKurz, waehleBedingung, type Zahlungsbedingung } from '@/lib/zahlungsbedingungen'
 
 // ============================================================
 // SCAFFOLD OS – Rechnungsmodul (Phase 13)
@@ -217,10 +218,13 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         const json = await res.json();
         if (json.success) {
           const map: Record<string, string> = {};
+          const zb: Record<string, string> = {};
           for (const k of json.kunden || []) {
+            if (k.zahlungsbedingung_id) zb[k.id] = String(k.zahlungsbedingung_id);
             if (k.datev_konto && String(k.datev_konto).trim()) map[k.id] = String(k.datev_konto).trim();
           }
           setKundenKonten(map);
+          setKundenBedingung(zb);
         }
       } catch { /* Export fällt sonst auf Sammelkonto zurück */ }
     })();
@@ -238,6 +242,12 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
   const [dueDate, setDueDate] = useState(
     datumPlusTage(14)
   );
+  // Zahlungsbedingung: '' = die des Kunden, sonst der Standard der Firma. Sie bestimmt „Zahlbar bis“, solange das Datum nicht von Hand geändert wurde.
+  const [bedingungen, setBedingungen] = useState<Zahlungsbedingung[]>([]);
+  const [kundenBedingung, setKundenBedingung] = useState<Record<string, string>>({});
+  const [bedingungId, setBedingungId] = useState('');
+  const [faelligManuell, setFaelligManuell] = useState(false);
+  useEffect(() => { fetch('/api/company').then((r) => r.json()).then((j) => setBedingungen(bedingungenDerFirma(j?.company))).catch(() => {}); }, []);
   const [notes, setNotes] = useState('');
   const [grundstuecksbezug, setGrundstuecksbezug] = useState(true);
   const [steuerbehandlung, setSteuerbehandlung] = useState<'regel' | '13b' | 'kleinunternehmer' | 'ig_lieferung'>('regel');
@@ -254,6 +264,13 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
   const [lvId, setLvId] = useState<string | null>(null); // Rechnung aus gespeichertem LV → danach „abgerechnet“
   const [entwurfId, setEntwurfId] = useState<string | null>(null); // geöffneter Rechnungsentwurf (Faktura), wird beim Festschreiben gelöscht
   const [kundeId, setKundeId] = useState<string | null>(null);
+  const wirksameBedingung = waehleBedingung(bedingungen, bedingungId || (kundeId ? kundenBedingung[kundeId] : null));
+  const wirksamId = wirksameBedingung?.id, wirksamTage = wirksameBedingung?.zielTage;
+  useEffect(() => {
+    if (faelligManuell || wirksamTage === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)) return;
+    const d = new Date(invoiceDate + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + wirksamTage);
+    setDueDate(d.toISOString().slice(0, 10));
+  }, [faelligManuell, wirksamId, wirksamTage, invoiceDate]);
   const [entwurfSpeichert, setEntwurfSpeichert] = useState(false);
 
   // Phase 18: E-Mail-Öffnungen (Tracking-Pixel)
@@ -492,6 +509,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
           tax_rate: taxRate,
           invoice_date: invoiceDate,
           due_date: dueDate,
+          zahlungsbedingung_id: bedingungId || undefined,
           notes: notes.trim() || null,
           steuerfall: taxRate === 17 ? 'lu_tva' : taxRate === 0 ? steuerbehandlung : 'regel',
           grundstuecksbezug,
@@ -536,6 +554,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         catch { entwurfRest = '\n\nHinweis: Der Entwurf konnte nicht gelöscht werden. Bitte unter Faktura → Entwürfe von Hand löschen, damit er nicht doppelt verwendet wird.'; }
         setEntwurfId(null);
       }
+      setBedingungId(''); setFaelligManuell(false);
       setKundeId(null);
       setShowForm(false);
       setCustomerName(''); setCustomerAddress(''); setNotes(''); setSteuerbehandlung('regel'); setProjectId(null); setGeruestNr(''); setLeistungsdatum(''); setDetailOffen({}); setRegieIds([]); setAbzPosten([]);
@@ -757,11 +776,23 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
                 />
               </div>
               <div>
+                <label className="block text-xs text-[#86868b] mb-1">Zahlungsbedingung</label>
+                <select
+                  value={bedingungId}
+                  onChange={(e) => { setBedingungId(e.target.value); setFaelligManuell(false); }}
+                  className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
+                  data-testid="rechnung-zahlungsbedingung"
+                >
+                  <option value="">Wie beim Kunden hinterlegt{wirksameBedingung && !bedingungId ? ` (${wirksameBedingung.name})` : ''}</option>
+                  {bedingungen.map((b) => <option key={b.id} value={b.id}>{b.name} ({bedingungKurz(b)})</option>)}
+                </select>
+              </div>
+              <div>
                 <label className="block text-xs text-[#86868b] mb-1">Zahlbar bis</label>
                 <input
                   type="date"
                   value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
+                  onChange={(e) => { setDueDate(e.target.value); setFaelligManuell(true); }}
                   className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
                 />
               </div>

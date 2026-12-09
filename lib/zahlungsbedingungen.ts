@@ -109,3 +109,12 @@ export function bedingungKurz(b: Zahlungsbedingung): string {
   const ziel = b.zielTage === 0 ? 'sofort fällig' : `${b.zielTage} Tage`
   return b.skontoProzent > 0 && b.skontoTage > 0 ? `${ziel}, ${String(b.skontoProzent).replace('.', ',')} % Skonto bei Zahlung in ${b.skontoTage} Tagen` : `${ziel} netto`
 }
+
+/** Skonto-Angabe für eine Rechnung: Frist-Datum, Skontobetrag und Zahlbetrag; null ohne Skonto. */
+export function skontoAngabe(bruttoEur: number, rechnungsdatumIso: string, skontoProzent: unknown, skontoTage: unknown): { bisIso: string; skontoEur: number; zahlbetragEur: number; prozent: number } | null {
+  const p = Number(skontoProzent), t = Math.round(Number(skontoTage))
+  if (!(p > 0) || !(t > 0) || !(bruttoEur > 0) || !/^\d{4}-\d{2}-\d{2}/.test(rechnungsdatumIso)) return null
+  const d = new Date(rechnungsdatumIso.slice(0, 10) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + t)
+  const skontoEur = Math.round(bruttoEur * p) / 100
+  return { bisIso: d.toISOString().slice(0, 10), skontoEur, zahlbetragEur: Math.round((bruttoEur - skontoEur) * 100) / 100, prozent: p }
+}

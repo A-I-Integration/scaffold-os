@@ -67,7 +67,7 @@ export default function BelegvorlagenEinstellungen() {
   async function speichere(neuerSatz: BelegvorlagenSatz, erfolg: string) {
     setArbeitet('speichern'); setMeldung(null);
     try {
-      const r = await fetch('/api/company', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ belegvorlagen: neuerSatz }) });
+      const r = await fetch('/api/company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ belegvorlagen: neuerSatz }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.success === false) throw new Error(j.error || 'Speichern fehlgeschlagen (SQL phase-169 ausgeführt?).');
       setSatz(neuerSatz); setGeaendert(false); setMeldung({ ok: true, text: erfolg });

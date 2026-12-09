@@ -50,3 +50,14 @@ describe('Mehrere Zahlungsbedingungen', () => {
     expect(bedingungKurz(a)).toBe('14 Tage netto'); expect(bedingungKurz(b)).toBe('30 Tage, 2,5 % Skonto bei Zahlung in 10 Tagen'); expect(bedingungKurz(c)).toBe('sofort fällig netto')
   })
 })
+
+import { skontoAngabe } from '../zahlungsbedingungen'
+describe('Skonto-Angabe', () => {
+  it('rechnet Frist, Skonto und Zahlbetrag', () => {
+    expect(skontoAngabe(1190, '2026-12-09', 2, 10)).toEqual({ bisIso: '2026-12-19', skontoEur: 23.8, zahlbetragEur: 1166.2, prozent: 2 })
+    expect(skontoAngabe(1000, '2026-12-28', 3, 7)?.bisIso).toBe('2027-01-04')
+  })
+  it('ohne Skonto, ohne Frist oder bei Gutschrift: nichts', () => {
+    expect(skontoAngabe(1190, '2026-12-09', 0, 10)).toBeNull(); expect(skontoAngabe(1190, '2026-12-09', 2, 0)).toBeNull(); expect(skontoAngabe(-50, '2026-12-09', 2, 10)).toBeNull(); expect(skontoAngabe(100, '', 2, 10)).toBeNull()
+  })
+})

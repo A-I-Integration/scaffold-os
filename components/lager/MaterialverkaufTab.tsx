@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { bedingungenDerFirma, waehleBedingung, type Zahlungsbedingung } from '@/lib/zahlungsbedingungen';
 import { centZuEuro, verkaufSummen, type VerkaufPosition } from '@/lib/materialverkauf';
 
 // ============================================================
@@ -9,7 +10,7 @@ import { centZuEuro, verkaufSummen, type VerkaufPosition } from '@/lib/materialv
 // ============================================================
 
 interface Artikel { id: string; sku: string; name: string; unit: string; quantity: number; unit_price?: number | null }
-interface Kunde { id: string; name: string; contact_person: string | null; street: string | null; zip: string | null; city: string | null }
+interface Kunde { id: string; name: string; contact_person: string | null; street: string | null; zip: string | null; city: string | null; zahlungsbedingung_id?: string | null }
 interface Ort { id: string; schluessel: string; name: string; typ: string }
 interface Verkauf {
   id: string; nummer: string; status: 'entwurf' | 'abrechnung' | 'abgerechnet'; customer_id: string | null; customer_name: string; customer_address: string | null; ansprechpartner: string | null
@@ -38,6 +39,9 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
   const [liste, setListe] = useState<Verkauf[]>([]);
   const [artikel, setArtikel] = useState<Artikel[]>([]);
   const [kunden, setKunden] = useState<Kunde[]>([]);
+  // Zahlungsbedingungen der Firma: bei der Kundenwahl wird das Zahlungsziel der Bedingung des Kunden vorbelegt
+  const [bedingungen, setBedingungen] = useState<Zahlungsbedingung[]>([]);
+  useEffect(() => { fetch('/api/company').then((r) => r.json()).then((j) => setBedingungen(bedingungenDerFirma(j?.company))).catch(() => {}); }, []);
   const [orte, setOrte] = useState<Ort[]>([]);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [laedt, setLaedt] = useState(false);
@@ -109,7 +113,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
   const gewaehlt = (kid: string) => {
     setKundeId(kid);
     const k = kunden.find((x) => x.id === kid);
-    if (k) { setKundeName(k.name); setKundeAdresse([k.street, [k.zip, k.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')); if (k.contact_person && !ansprech) setAnsprech(k.contact_person); }
+    if (k) { const b = waehleBedingung(bedingungen, k.zahlungsbedingung_id); if (b) setZiel(String(b.zielTage)); setKundeName(k.name); setKundeAdresse([k.street, [k.zip, k.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')); if (k.contact_person && !ansprech) setAnsprech(k.contact_person); }
   };
   const kundeAnlegen = async () => {
     const r = await fetch('/api/kunden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...nk, kundenart: 'material' }) });
