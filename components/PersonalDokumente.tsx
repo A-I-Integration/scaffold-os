@@ -12,6 +12,7 @@ import { DOKUMENT_KATEGORIEN, DOKUMENT_VORSCHLAEGE, faelligkeit, faelligkeitText
 interface Dok { id: string; employee_id: string; kategorie: string; bezeichnung: string; ausgestellt_am: string | null; gueltig_bis: string | null; file_name: string | null; notiz: string | null; mitarbeiter?: string }
 interface Ma { id: string; first_name: string; last_name: string }
 
+const istBild = (n: string | null) => !!n && /\.(jpe?g|png)$/i.test(n);
 const heute = () => new Date().toLocaleDateString('sv-SE');
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#e8590c] focus:outline-none';
 const farbe = { abgelaufen: 'bg-red-50 text-red-700 border-red-200', bald: 'bg-amber-50 text-amber-700 border-amber-200', gueltig: 'bg-emerald-50 text-emerald-700 border-emerald-200', unbefristet: 'bg-black/5 text-[#424245] border-black/10' } as const;
@@ -47,7 +48,17 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
     const aus: Dok[] = stammFristen.map(f => ({ id: f.schluessel, employee_id: f.employee_id, kategorie: 'personalien', bezeichnung: f.was, ausgestellt_am: null, gueltig_bis: f.gueltig_bis, file_name: null, notiz: null, mitarbeiter: f.mitarbeiter }));
     return sortiereNachFaelligkeit([...alle, ...aus].filter(d => ['abgelaufen', 'bald'].includes(faelligkeit(d.gueltig_bis, tag))), tag);
   }, [alle, stammFristen, tag]);
-  const vomMa = useMemo(() => sortiereNachFaelligkeit(alle.filter(d => d.employee_id === empId), tag), [alle, empId, tag]);
+  const stammDokus = useMemo(() => stammFristen.filter(f => f.employee_id === empId).map(f => ({ id: f.schluessel, employee_id: f.employee_id, kategorie: 'personalien', bezeichnung: f.was, ausgestellt_am: null, gueltig_bis: f.gueltig_bis, file_name: null, notiz: 'aus dem Personalstamm', mitarbeiter: f.mitarbeiter } as Dok)), [stammFristen, empId]);
+  const vomMa = useMemo(() => sortiereNachFaelligkeit([...alle.filter(d => d.employee_id === empId), ...stammDokus], tag), [alle, stammDokus, empId, tag]);
+  // Vorschaubilder: für JPG/PNG des gewählten Mitarbeiters kurzlebige Links holen (60 s reichen zum Laden der Vorschau)
+  const [bilder, setBilder] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let ok = true;
+    for (const d of alle.filter(x => x.employee_id === empId && istBild(x.file_name))) {
+      fetch(`/api/mitarbeiter-dokumente/signed-url?id=${d.id}`).then(r => r.json()).then(j => { if (ok && j?.success) setBilder(b => ({ ...b, [d.id]: j.url })); }).catch(() => undefined);
+    }
+    return () => { ok = false; };
+  }, [alle, empId]);
   const name = (id: string) => { const e = employees.find(x => x.id === id); return e ? `${e.first_name} ${e.last_name}` : '–'; };
 
   async function speichern() {
@@ -96,6 +107,31 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
     );
   };
 
+  const karte = (d: Dok) => {
+    const f = faelligkeit(d.gueltig_bis, tag);
+    const hatDatei = !!d.file_name && !d.id.includes(':');
+    return (
+      <li key={d.id} data-testid="dok-karte" className={`rounded-xl border overflow-hidden flex flex-col ${farbe[f]}`}>
+        <div className="h-36 bg-white/60 flex items-center justify-center">
+          {istBild(d.file_name) && bilder[d.id]
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <button type="button" onClick={() => oeffnen(d.id)} className="h-full w-full"><img src={bilder[d.id]} alt={d.bezeichnung} className="h-full w-full object-contain" data-testid="dok-vorschau" /></button>
+            : hatDatei ? <button type="button" onClick={() => oeffnen(d.id)} className="text-center text-xs text-[#424245]"><span className="block text-3xl">{istBild(d.file_name) ? '🖼️' : '📄'}</span>{istBild(d.file_name) ? 'Vorschau lädt …' : 'PDF ansehen'}</button>
+            : <span className="text-xs text-[#86868b] px-3 text-center">{d.id.includes(':') ? 'Eintrag im Personalstamm' : 'Keine Datei hinterlegt'}</span>}
+        </div>
+        <div className="p-3 text-sm flex-1 space-y-0.5">
+          <p className="font-semibold">{d.bezeichnung}</p>
+          <p className="text-xs">{faelligkeitText(d.gueltig_bis, tag)}</p>
+          {d.notiz && <p className="text-xs opacity-80">{d.notiz}</p>}
+        </div>
+        <div className="px-3 pb-2 flex gap-3 text-xs font-medium">
+          {hatDatei && <button onClick={() => oeffnen(d.id)} className="underline">Ansehen</button>}
+          {!d.id.includes(':') && <button onClick={() => loeschen(d.id)} className="text-red-700 underline">Löschen</button>}
+        </div>
+      </li>
+    );
+  };
+
   return (
     <div className="space-y-6" data-testid="personal-dokumente">
       <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-3">
@@ -105,48 +141,58 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
           : <ul className="space-y-1.5" data-testid="dok-faellig">{faellig.map(d => zeile(d, true))}</ul>}
       </section>
 
-      <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-4">
-        <h2 className="text-lg font-semibold">📎 Dokument eintragen</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div><label className="block text-xs text-[#86868b] mb-1">Mitarbeiter *</label>
-            <select value={empId} onChange={e => setEmpId(e.target.value)} className={inputCls} data-testid="dok-mitarbeiter">
-              <option value="">– wählen –</option>{employees.map(e => <option key={e.id} value={e.id}>{e.last_name}, {e.first_name}</option>)}
-            </select></div>
-          <div><label className="block text-xs text-[#86868b] mb-1">Kategorie *</label>
-            <select value={kategorie} onChange={e => setKategorie(e.target.value)} className={inputCls} data-testid="dok-kategorie">
-              {DOKUMENT_KATEGORIEN.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
-            </select></div>
-          <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung *</label>
-            <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" list="dok-vorschlaege" />
-            <datalist id="dok-vorschlaege">{(DOKUMENT_VORSCHLAEGE[kategorie as keyof typeof DOKUMENT_VORSCHLAEGE] || []).map(v => <option key={v} value={v} />)}</datalist></div>
-          <div><label className="block text-xs text-[#86868b] mb-1">Ausgestellt am</label>
-            <input type="date" value={ausgestellt} onChange={e => setAusgestellt(e.target.value)} className={inputCls} /></div>
-          <div><label className="block text-xs text-[#86868b] mb-1">Gültig bis (leer = unbefristet)</label>
-            <input type="date" value={gueltigBis} onChange={e => setGueltigBis(e.target.value)} className={inputCls} data-testid="dok-gueltig-bis" /></div>
-          <div><label className="block text-xs text-[#86868b] mb-1">Datei (PDF, JPG, PNG, max. 10 MB)</label>
-            <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e => setDatei(e.target.files?.[0] || null)}
-              className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium" /></div>
-        </div>
-        <div><label className="block text-xs text-[#86868b] mb-1">Notiz</label>
-          <input value={notiz} onChange={e => setNotiz(e.target.value)} className={inputCls} /></div>
-        {kategorie === 'g_untersuchung' && <p className="text-xs text-[#86868b]">Bitte nur die Bescheinigung (Eignung, nächster Termin) ablegen, keine medizinischen Befunde.</p>}
-        <div className="flex items-center gap-3">
-          <button onClick={speichern} disabled={laeuft} data-testid="dok-speichern" className="rounded-xl bg-[#e8590c] hover:bg-[#d9480f] text-white disabled:opacity-50 px-5 py-2.5 font-semibold transition">{laeuft ? '⏳ Speichere…' : 'Speichern'}</button>
-          {meldung && <span data-testid="dok-meldung" className={`text-sm ${meldung.ok ? 'text-emerald-700' : 'text-red-700'}`}>{meldung.text}</span>}
-        </div>
+      <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-3">
+        <h2 className="text-lg font-semibold">👤 Mitarbeiter wählen</h2>
+        <select value={empId} onChange={e => { setEmpId(e.target.value); setBilder({}); setMeldung(null); }} className={inputCls + ' md:max-w-sm'} data-testid="dok-mitarbeiter">
+          <option value="">– wählen –</option>{employees.map(e => <option key={e.id} value={e.id}>{e.last_name}, {e.first_name}</option>)}
+        </select>
+        {!empId && <p className="text-sm text-[#86868b]">Nach der Auswahl siehst du, was für diesen Mitarbeiter hinterlegt ist, und kannst weitere Dokumente eintragen.</p>}
       </section>
 
-      <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-3">
-        <h2 className="text-lg font-semibold">🗂️ Dokumente je Mitarbeiter</h2>
-        {!empId ? <p className="text-sm text-[#86868b]">Oben einen Mitarbeiter wählen.</p>
-          : vomMa.length === 0 ? <p className="text-sm text-[#86868b]">Noch keine Dokumente für {name(empId)}.</p>
-          : DOKUMENT_KATEGORIEN.map(k => {
-              const dk = vomMa.filter(d => d.kategorie === k.value);
-              return dk.length === 0 ? null : (
-                <div key={k.value}><h3 className="text-sm font-semibold text-[#424245] mb-1">{k.label}</h3><ul className="space-y-1.5">{dk.map(d => zeile(d, false))}</ul></div>
-              );
-            })}
-      </section>
+      {empId && (
+        <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-4" data-testid="dok-hinterlegt">
+          <h2 className="text-lg font-semibold">🗂️ Hinterlegt bei {name(empId)}</h2>
+          {vomMa.length === 0 ? <p className="text-sm text-[#86868b]">Noch keine Dokumente für {name(empId)}.</p>
+            : DOKUMENT_KATEGORIEN.map(k => {
+                const dk = vomMa.filter(d => d.kategorie === k.value);
+                return dk.length === 0 ? null : (
+                  <div key={k.value}>
+                    <h3 className="text-sm font-semibold text-[#424245] mb-2">{k.label}</h3>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">{dk.map(d => karte(d))}</ul>
+                  </div>
+                );
+              })}
+        </section>
+      )}
+
+      {empId && (
+        <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-4" data-testid="dok-eintragen">
+          <h2 className="text-lg font-semibold">📎 Dokument eintragen für {name(empId)}</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div><label className="block text-xs text-[#86868b] mb-1">Kategorie *</label>
+              <select value={kategorie} onChange={e => setKategorie(e.target.value)} className={inputCls} data-testid="dok-kategorie">
+                {DOKUMENT_KATEGORIEN.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
+              </select></div>
+            <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung *</label>
+              <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" list="dok-vorschlaege" />
+              <datalist id="dok-vorschlaege">{(DOKUMENT_VORSCHLAEGE[kategorie as keyof typeof DOKUMENT_VORSCHLAEGE] || []).map(v => <option key={v} value={v} />)}</datalist></div>
+            <div><label className="block text-xs text-[#86868b] mb-1">Ausgestellt am</label>
+              <input type="date" value={ausgestellt} onChange={e => setAusgestellt(e.target.value)} className={inputCls} /></div>
+            <div><label className="block text-xs text-[#86868b] mb-1">Gültig bis (leer = unbefristet)</label>
+              <input type="date" value={gueltigBis} onChange={e => setGueltigBis(e.target.value)} className={inputCls} data-testid="dok-gueltig-bis" /></div>
+            <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Datei (PDF, JPG, PNG, max. 10 MB)</label>
+              <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e => setDatei(e.target.files?.[0] || null)}
+                className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium" /></div>
+          </div>
+          <div><label className="block text-xs text-[#86868b] mb-1">Notiz</label>
+            <input value={notiz} onChange={e => setNotiz(e.target.value)} className={inputCls} /></div>
+          {kategorie === 'g_untersuchung' && <p className="text-xs text-[#86868b]">Bitte nur die Bescheinigung (Eignung, nächster Termin) ablegen, keine medizinischen Befunde.</p>}
+          <div className="flex items-center gap-3">
+            <button onClick={speichern} disabled={laeuft} data-testid="dok-speichern" className="rounded-xl bg-[#e8590c] hover:bg-[#d9480f] text-white disabled:opacity-50 px-5 py-2.5 font-semibold transition">{laeuft ? '⏳ Speichere…' : 'Speichern'}</button>
+            {meldung && <span data-testid="dok-meldung" className={`text-sm ${meldung.ok ? 'text-emerald-700' : 'text-red-700'}`}>{meldung.text}</span>}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
