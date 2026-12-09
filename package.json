@@ -28,6 +28,7 @@
     "@types/papaparse": "^5.5.2",
     "buffer": "^6.0.3",
     "fast-xml-parser": "^5.11.1",
+    "fflate": "^0.8.4",
     "imapflow": "^2.0.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",

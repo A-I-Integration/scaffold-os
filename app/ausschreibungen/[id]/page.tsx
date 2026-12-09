@@ -1,0 +1,176 @@
+'use client'
+
+import { use, useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import {
+  ABGABE_LABEL, ABGABEN, AUSSCHREIBUNG_STATUS, AUSSCHREIBUNG_STATUS_LABEL, BEHANDLUNG_LABEL, BEHANDLUNGEN, DATEI_STATUS, DATEI_STATUS_LABEL, KATEGORIE_LABEL,
+  fristLage, fristText, groesseText, kennzahlen,
+  type Abgabe, type AusschreibungStatus, type Behandlung, type DateiStatus, type Kategorie,
+} from '@/lib/ausschreibung'
+
+// ============================================================
+// SCAFFOLD OS – Ausschreibung bearbeiten (Paket 1): Eckdaten, Fristen, Kennzahlen und die Dateien nach Arbeitsbereich.
+// Je Datei: ansehen, herunterladen, Einordnung und Stand ändern. Das Ausfüllen der Formulare und die Abgabe folgen in den nächsten Paketen.
+// ============================================================
+
+interface Ausschreibung { id: string; titel: string; vergabenummer: string | null; auftraggeber: string | null; massnahme: string | null; leistung: string | null; angebotsfrist: string | null; bindefrist: string | null; status: AusschreibungStatus; notiz: string | null; paket_name: string | null; created_at: string }
+interface Datei { id: string; name: string; ordner: string; groesse: number; hochgeladen: boolean; kategorie: Kategorie; behandlung: Behandlung; abgabe: Abgabe; separat: boolean; formblatt: string | null; felder: number; hinweis: string | null; status: DateiStatus }
+
+const jetztLokal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
+const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
+const klein = 'rounded border border-slate-300 bg-white px-2 py-1 text-xs'
+const STATUS_FARBE: Record<DateiStatus, string> = { offen: 'bg-slate-100 text-slate-700', in_arbeit: 'bg-amber-100 text-amber-800', fertig: 'bg-green-100 text-green-800', nicht_noetig: 'bg-slate-100 text-slate-500' }
+
+export default function AusschreibungSeite({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params)
+  const router = useRouter()
+  const [a, setA] = useState<Ausschreibung | null>(null)
+  const [dateien, setDateien] = useState<Datei[]>([])
+  const [fehler, setFehler] = useState('')
+  const [meldung, setMeldung] = useState('')
+  const [bearbeiten, setBearbeiten] = useState(false)
+  const [form, setForm] = useState({ titel: '', vergabenummer: '', auftraggeber: '', angebotsfrist: '', bindefrist: '', notiz: '' })
+
+  const lade = useCallback(() => {
+    fetch(`/api/ausschreibungen?id=${id}`, { cache: 'no-store' }).then((r) => r.json())
+      .then((j) => { if (j.success) { setA(j.ausschreibung); setDateien(j.dateien || []); setFehler('') } else setFehler(j.error || 'Die Ausschreibung konnte nicht geladen werden.') })
+      .catch(() => setFehler('Die Ausschreibung konnte nicht geladen werden.'))
+  }, [id])
+  useEffect(() => { lade() }, [lade])
+
+  async function aendereKopf(werte: Record<string, unknown>): Promise<boolean> {
+    setMeldung('')
+    const r = await fetch('/api/ausschreibungen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...werte }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) { setMeldung(j.error || 'Speichern fehlgeschlagen.'); return false }
+    setA(j.ausschreibung); return true
+  }
+  async function aendereDatei(dateiId: string, werte: Record<string, unknown>) {
+    setMeldung('')
+    const r = await fetch('/api/ausschreibungen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datei_id: dateiId, ...werte }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) { setMeldung(j.error || 'Speichern fehlgeschlagen.'); return }
+    setDateien((l) => l.map((d) => (d.id === dateiId ? j.datei : d)))
+  }
+  async function oeffne(d: Datei, laden: boolean) {
+    setMeldung('')
+    // Fenster sofort öffnen (sonst blockt der Browser es nach der Anfrage als Pop-up)
+    const fenster = laden ? null : window.open('', '_blank')
+    try {
+      const r = await fetch(`/api/ausschreibungen?datei=${d.id}${laden ? '&laden=1' : ''}`, { cache: 'no-store' })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Die Datei konnte nicht geöffnet werden.')
+      if (fenster) fenster.location.replace(j.url); else window.location.assign(j.url)
+    } catch (e) { fenster?.close(); setMeldung((e as Error).message) }
+  }
+  async function loesche() {
+    if (!a || !window.confirm(`Die Ausschreibung „${a.titel}“ mit allen ${dateien.length} Dateien endgültig löschen? Das kann nicht rückgängig gemacht werden.`)) return
+    const r = await fetch(`/api/ausschreibungen?id=${id}`, { method: 'DELETE' })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) { setMeldung(j.error || 'Löschen fehlgeschlagen.'); return }
+    router.push('/ausschreibungen')
+  }
+
+  if (fehler) return <main className="mx-auto max-w-6xl p-4"><div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{fehler}</div><Link href="/ausschreibungen" className="mt-3 inline-block text-sm text-blue-700 underline">Zur Übersicht</Link></main>
+  if (!a) return <main className="mx-auto max-w-6xl p-4 text-sm text-slate-500">Lade Ausschreibung …</main>
+
+  const k = kennzahlen(dateien)
+  const f = fristLage(a.angebotsfrist, jetztLokal())
+  const fehlend = dateien.filter((d) => !d.hochgeladen)
+  const bereiche: { titel: string; text: string; liste: Datei[]; arbeit: boolean }[] = [
+    { titel: 'Formulare ausfüllen', text: 'Eigenerklärungen, Angebotsschreiben und weitere Formblätter.', liste: dateien.filter((d) => d.behandlung === 'ausfuellen'), arbeit: true },
+    { titel: 'GAEB und Kalkulation', text: 'Leistungsverzeichnis: Preise eintragen und als Angebotsdatei (X84) zurückgeben.', liste: dateien.filter((d) => d.behandlung === 'gaeb'), arbeit: true },
+    { titel: 'Projektunterlagen', text: 'Vergabetexte, Pläne, Statik, Fotos und Bauzeitenplan: nur zur Information.', liste: dateien.filter((d) => d.behandlung === 'lesen'), arbeit: false },
+  ]
+  const kachel = (titel: string, wert: string | number, unter: string) => (
+    <div className="rounded-lg border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">{titel}</p><p className="text-2xl font-bold">{wert}</p><p className="text-xs text-slate-500">{unter}</p></div>
+  )
+
+  return (
+    <main className="mx-auto max-w-6xl p-4 text-slate-900">
+      <Link href="/ausschreibungen" className="text-sm text-blue-700 hover:underline">← Alle Ausschreibungen</Link>
+      <div className="mt-2 mb-4 flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-bold" data-testid="as-kopf-titel">{a.titel}</h1>
+          <p className="text-sm text-slate-600">{[a.vergabenummer ? `Vergabenummer ${a.vergabenummer}` : '', a.auftraggeber].filter(Boolean).join(' · ') || 'Vergabenummer und Auftraggeber fehlen noch'}</p>
+        </div>
+        <select className={feld + ' !w-auto'} value={a.status} onChange={(e) => void aendereKopf({ status: e.target.value })} aria-label="Stand der Ausschreibung">{AUSSCHREIBUNG_STATUS.map((s) => <option key={s} value={s}>{AUSSCHREIBUNG_STATUS_LABEL[s]}</option>)}</select>
+        <button type="button" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => { setForm({ titel: a.titel, vergabenummer: a.vergabenummer || '', auftraggeber: a.auftraggeber || '', angebotsfrist: (a.angebotsfrist || '').slice(0, 16), bindefrist: a.bindefrist || '', notiz: a.notiz || '' }); setBearbeiten(!bearbeiten) }}>{bearbeiten ? 'Schließen' : 'Eckdaten bearbeiten'}</button>
+      </div>
+
+      {meldung && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{meldung}</div>}
+      {fehlend.length > 0 && <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">{fehlend.length} Datei(en) wurden beim Import nicht vollständig hochgeladen: {fehlend.slice(0, 5).map((d) => d.name).join(', ')}{fehlend.length > 5 ? ' …' : ''}. Diese Ausschreibung bitte löschen und das Paket erneut importieren.</div>}
+
+      {bearbeiten && (
+        <section className="mb-4 rounded-lg border border-slate-300 bg-white p-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <label className="text-sm md:col-span-2">Titel<input className={feld} maxLength={200} value={form.titel} onChange={(e) => setForm({ ...form, titel: e.target.value })} /></label>
+            <label className="text-sm">Vergabenummer<input className={feld} value={form.vergabenummer} onChange={(e) => setForm({ ...form, vergabenummer: e.target.value })} /></label>
+            <label className="text-sm">Auftraggeber / Vergabestelle<input className={feld} value={form.auftraggeber} onChange={(e) => setForm({ ...form, auftraggeber: e.target.value })} /></label>
+            <label className="text-sm">Ablauf der Angebotsfrist<input type="datetime-local" className={feld} value={form.angebotsfrist} onChange={(e) => setForm({ ...form, angebotsfrist: e.target.value })} /></label>
+            <label className="text-sm">Bindefrist bis<input type="date" className={feld} value={form.bindefrist} onChange={(e) => setForm({ ...form, bindefrist: e.target.value })} /></label>
+            <label className="text-sm md:col-span-2">Notiz<textarea rows={3} className={feld} maxLength={4000} value={form.notiz} onChange={(e) => setForm({ ...form, notiz: e.target.value })} /></label>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <button type="button" className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700" onClick={async () => { if (await aendereKopf(form)) setBearbeiten(false) }}>Speichern</button>
+            <button type="button" className="ml-auto rounded-md border border-red-200 px-4 py-2 text-sm text-red-600 hover:bg-red-50" onClick={loesche}>Ausschreibung löschen</button>
+          </div>
+        </section>
+      )}
+
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5" data-testid="as-kennzahlen">
+        <div className={`rounded-lg border p-4 ${f.lage === 'abgelaufen' || f.lage === 'heute' ? 'border-red-300 bg-red-50' : f.lage === 'bald' ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white'}`}>
+          <p className="text-xs text-slate-500">Angebotsfrist</p><p className="text-base font-bold">{fristText(a.angebotsfrist)}</p>
+          <p className="text-xs text-slate-600">{f.lage === 'keine' ? 'nicht eingetragen' : f.lage === 'abgelaufen' ? 'abgelaufen' : f.lage === 'heute' ? 'läuft heute ab' : `noch ${f.tage} Tage`}{a.bindefrist ? ` · Bindefrist ${fristText(a.bindefrist)}` : ''}</p>
+        </div>
+        {kachel('Dateien', k.gesamt, 'importiert')}
+        {kachel('Zu bearbeiten', k.zuBearbeiten, 'Formulare und Leistungsverzeichnis')}
+        {kachel('Nur Information', k.nurInformation, 'lesen und ablegen')}
+        {kachel('Fertig', `${k.fertig} / ${k.zuBearbeiten}`, `${k.fortschritt} % bearbeitet`)}
+      </div>
+      <div className="mb-6 h-2 rounded bg-slate-200"><div className="h-2 rounded bg-green-600" style={{ width: `${k.fortschritt}%` }} /></div>
+      {a.notiz && !bearbeiten && <p className="mb-4 whitespace-pre-wrap rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700">{a.notiz}</p>}
+
+      {bereiche.map((b) => (
+        <section key={b.titel} className="mb-6 rounded-lg border border-slate-200 bg-white" data-testid="as-bereich">
+          <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3">
+            <div className="min-w-0 flex-1"><h2 className="text-base font-semibold">{b.titel} <span className="font-normal text-slate-500">({b.liste.length})</span></h2><p className="text-xs text-slate-500">{b.text}</p></div>
+            {b.titel.startsWith('GAEB') && <Link href="/gaeb" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">Leistungsverzeichnis öffnen</Link>}
+          </div>
+          {b.liste.length === 0 ? <p className="px-4 py-3 text-sm text-slate-500">Keine Dateien.</p> : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <tbody>
+                  {b.liste.map((d) => (
+                    <tr key={d.id} className="border-t border-slate-100 align-top first:border-t-0" data-testid="as-datei">
+                      <td className="px-4 py-2">
+                        <button type="button" className="text-left font-medium text-blue-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={!d.hochgeladen} onClick={() => void oeffne(d, !/\.pdf$/i.test(d.name))}>{d.name}</button>
+                        <span className="block text-xs text-slate-500">{[KATEGORIE_LABEL[d.kategorie], d.ordner, groesseText(d.groesse), d.felder > 0 ? `${d.felder} Felder` : '', d.separat ? 'getrennt hochladen' : ''].filter(Boolean).join(' · ')}</span>
+                        {d.hinweis && <span className="block text-xs text-slate-600">{d.hinweis}</span>}
+                      </td>
+                      <td className="px-2 py-2 whitespace-nowrap">
+                        <select className={klein} value={d.behandlung} onChange={(e) => void aendereDatei(d.id, { behandlung: e.target.value, ...(e.target.value !== 'lesen' && d.abgabe === 'keine' ? { abgabe: 'pflicht' } : {}) })} aria-label="Was ist zu tun">{BEHANDLUNGEN.map((x) => <option key={x} value={x}>{BEHANDLUNG_LABEL[x]}</option>)}</select>
+                      </td>
+                      {b.arbeit && <td className="px-2 py-2 whitespace-nowrap">
+                        <select className={klein} value={d.abgabe} onChange={(e) => void aendereDatei(d.id, { abgabe: e.target.value })} aria-label="Abgabe">{ABGABEN.filter((x) => x !== 'keine').map((x) => <option key={x} value={x}>Abgabe {ABGABE_LABEL[x]}</option>)}</select>
+                      </td>}
+                      {b.arbeit && <td className="px-2 py-2 whitespace-nowrap">
+                        <select className={`${klein} ${STATUS_FARBE[d.status]}`} value={d.status} onChange={(e) => void aendereDatei(d.id, { status: e.target.value })} aria-label="Stand">{DATEI_STATUS.map((x) => <option key={x} value={x}>{DATEI_STATUS_LABEL[x]}</option>)}</select>
+                      </td>}
+                      <td className="px-4 py-2 text-right whitespace-nowrap">
+                        {/\.pdf$/i.test(d.name) && <button type="button" className={klein + ' mr-2 hover:bg-slate-50 disabled:opacity-50'} disabled={!d.hochgeladen} onClick={() => void oeffne(d, false)}>Ansehen</button>}
+                        <button type="button" className={klein + ' hover:bg-slate-50 disabled:opacity-50'} disabled={!d.hochgeladen} onClick={() => void oeffne(d, true)}>Herunterladen</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ))}
+      <p className="text-xs text-slate-500">Paket: {a.paket_name || '—'} · importiert am {a.created_at.slice(0, 10).split('-').reverse().join('.')}</p>
+    </main>
+  )
+}

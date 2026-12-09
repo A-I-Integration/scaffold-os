@@ -62,7 +62,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/cad/bruecke', label: 'Brücke', icon: Box, roles: BAU },
       { href: '/cad/traggeruest', label: 'Traggerüst-Anfrage', icon: Box, roles: BAU },
       { href: '/cad/pylon', label: 'Geneigter Körper', icon: Triangle, roles: BAU, stichwoerter: 'pylon schräg' },
-      { href: '/gaeb', label: 'Leistungsverzeichnis', icon: FileText, roles: ['admin', 'disponent', 'mitarbeiter'], stichwoerter: 'gaeb lv ausschreibung angebot' },
+      { href: '/ausschreibungen', label: 'Ausschreibungsmanagement', icon: FileText, roles: ['admin', 'disponent'], stichwoerter: 'ausschreibung vergabe elvis öffentliche ausschreibung formblatt gaeb lv leistungsverzeichnis x83 x84 angebotsfrist submission' },
       { href: '/aufmass/massenermittlung', label: 'Massenermittlung', icon: Ruler, roles: BAU, stichwoerter: 'massenermittlung aufmass tabelle masse miete wochen vorhaltung kalkulation' },
       { href: '/aufmass/ki-angebot', label: 'KI-Angebot', icon: Sparkles, roles: BUERO, stichwoerter: 'ki angebot anfrage sprache chat kalkulation' },
       { href: '/einstellungen?bereich=kalkulation#kalkulation', label: 'Kalkulation', icon: Calculator, roles: ['admin'], stichwoerter: 'kalkulation grundlagen lohn transport fahrtkosten zuschlag festpreis stundensatz' },
