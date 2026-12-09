@@ -2301,8 +2301,31 @@ CREATE TABLE public.employee_documents (
     notiz text,
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT employee_documents_kategorie_check CHECK ((kategorie = ANY (ARRAY['personalien'::text, 'lehrgang'::text, 'g_untersuchung'::text, 'fuehrerschein'::text, 'sonstiges'::text])))
+    fuer_mitarbeiter boolean DEFAULT false NOT NULL,
+    CONSTRAINT employee_documents_kategorie_check CHECK ((kategorie = ANY (ARRAY['personalien'::text, 'lehrgang'::text, 'g_untersuchung'::text, 'fuehrerschein'::text, 'sonstiges'::text, 'vertrag'::text, 'unterweisung'::text])))
 );
+
+CREATE TABLE public.employee_notes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
+    employee_id uuid NOT NULL,
+    text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 4000),
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE public.employee_notes ENABLE ROW LEVEL SECURITY;
+CREATE INDEX idx_employee_notes_employee ON public.employee_notes (employee_id, created_at DESC);
+
+CREATE TABLE public.employee_akte_info (
+    employee_id uuid NOT NULL PRIMARY KEY,
+    probezeit_monate smallint CHECK (probezeit_monate BETWEEN 1 AND 12),
+    kuendigung_am date,
+    kuendigung_durch text CHECK (kuendigung_durch IN ('arbeitgeber', 'arbeitnehmer', 'aufhebung')),
+    beendigung_zum date,
+    kuendigung_notiz text,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE public.employee_akte_info ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: employee_konditionen; Type: TABLE; Schema: public; Owner: -
@@ -2582,6 +2605,7 @@ CREATE TABLE public.fahrzeug_fristen (
     faellig_am date NOT NULL,
     notiz text DEFAULT ''::text NOT NULL,
     erinnerung_fuer date,
+    erinnerung_t30 date,
     erinnerung_t14 date,
     erinnerung_t7 date,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -6921,6 +6945,12 @@ ALTER TABLE ONLY public.email_log
 --
 -- Name: employee_documents employee_documents_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
+
+ALTER TABLE ONLY public.employee_notes
+    ADD CONSTRAINT employee_notes_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.employee_akte_info
+    ADD CONSTRAINT employee_akte_info_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.employee_documents
     ADD CONSTRAINT employee_documents_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
