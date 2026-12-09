@@ -18,6 +18,7 @@ import { zeichnePositionsTabelle } from './rechnung-tabelle';
 import { zeichneKopf, schliesseDokumentAb, akzent, dataUriMitAgb } from './dokument-layout-pdf';
 import { stelleLayoutSicher } from './dokument-layout-client';
 import { leistungsdatumFuer, steuerFall, aufbewahrungsHinweis, kundenUstIdZeile } from './rechnung-steuer';
+import { erstelleZahlungstext } from './zahlungsbedingungen';
 
 export interface Position {
   bezeichnung: string;
@@ -355,15 +356,24 @@ export function generateInvoicePDF(inv: Invoice) {
     doc.text('STORNIERT', 14, cy);
   }
 
-  // Zahlungshinweis (mit Bankdaten, falls im Firmenprofil hinterlegt)
+  // Zahlungshinweis (mit Bankdaten, falls im Firmenprofil hinterlegt).
+  // Zentral konfigurierbar: Einstellungen → Zahlungsbedingungen (default_zahlungstext mit Platzhaltern).
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(71, 85, 105);
   const bankLine = cs.iban
     ? ` an ${cs.bank_name || 'unsere Bank'}, IBAN ${cs.iban}${cs.bic ? ', BIC ' + cs.bic : ''}`
     : '';
-  doc.text(
-    `Bitte überweisen Sie den Rechnungsbetrag bis zum ${fmtDate(inv.due_date)}${bankLine} unter Angabe der Rechnungsnummer ${inv.invoice_number}.`,
-    14, Math.min(cy + 8, 262), { maxWidth: 120 }
-  );
+  const standardText = `Bitte überweisen Sie den Rechnungsbetrag bis zum ${fmtDate(inv.due_date)}${bankLine} unter Angabe der Rechnungsnummer ${inv.invoice_number}.`;
+  const rohText = (cs as any).default_zahlungstext;
+  const zahlungText = rohText && String(rohText).trim()
+    ? erstelleZahlungstext(String(rohText), {
+        faelligkeit: fmtDate(inv.due_date),
+        rechnungsnummer: inv.invoice_number,
+        betrag: `${fmtEur(Number(inv.gross_amount))} €`,
+        skontoProzent: String((cs as any).default_skonto_prozent ?? ''),
+        skontoTage: String((cs as any).default_skonto_tage ?? ''),
+      }) + (bankLine ? `\nZahlungsempfänger:${bankLine}` : '')
+    : standardText;
+  doc.text(zahlungText, 14, Math.min(cy + 8, 262), { maxWidth: 120 });
   const bemerkungText = [inv.notes, aufbewahrungsHinweis(inv)].filter(Boolean).join('\n\n');
   if (bemerkungText) {
     // Bemerkungen als eigener Block über volle Breite; bei Platzmangel auf neuer Seite
