@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { abrechnungsZeilen, rechnungAusZeilen, rechneEingabe, abPositionen, linkLage, rechnungsPositionen, bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
+import { baueLayoutZeilen } from '@/lib/rechnung-layout'
+import { bereinigePosition } from '@/lib/rechnung-position'
 import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
 
 describe('Freies Angebot', () => {
@@ -122,9 +124,17 @@ describe('Freies Angebot', () => {
   })
   it('Titel: Rechnung, Abrechnung und Auftragsbestätigung bekommen keine Titelzeilen', () => {
     expect(rechnungsPositionen(titelPos).map((p) => p.bezeichnung)).toEqual(['Gerüst LK3', 'Dachdeckerfangnetz', 'Gerüst LK3'])
+    expect(rechnungsPositionen(titelPos).map((p) => p.titel)).toEqual(['Linke Haushälfte', 'Linke Haushälfte', 'Rechte Seite'])
+    expect(rechnungsPositionen(pos)[0]).not.toHaveProperty('titel')
     expect(abrechnungsZeilen(titelPos)).toHaveLength(5)
     const ab = abPositionen(titelPos, 19)
-    expect(ab.positionen).toHaveLength(5)
+    // Auftragsbestätigung: Titelzeilen und Titelsummen stehen dazwischen, die Positionen tragen ihre Nummer
+    expect(ab.positionen.map((p) => p.zeile ?? 'pos')).toEqual(['titel', 'pos', 'pos', 'pos', 'summe', 'titel', 'pos', 'pos', 'summe'])
+    expect(ab.positionen.filter((p) => p.zeile !== 'summe').map((p) => p.nr)).toEqual(['1.0', '1.1', '1.2', '1.3', '2.0', '2.1', '2.2'])
+    expect(ab.positionen.filter((p) => p.zeile === 'summe').map((p) => p.gesamtpreisEur)).toEqual([4817.91, 3728.93])
+    // ohne Titel unverändert: keine Nummern, keine Zusatzzeilen
+    expect(abPositionen(pos, 17).positionen).toHaveLength(2)
+    expect(abPositionen(pos, 17).positionen.some((p) => p.nr || p.zeile)).toBe(false)
     expect(ab.nettoEur).toBe((438591 + 43200 + 372893) / 100)
   })
   it('Titel: Editor-Summe zählt Titelzeilen nicht', () => {
@@ -139,5 +149,22 @@ describe('Freies Angebot', () => {
     })
     const roh = doc.output()
     for (const t of ['Linke Haush', 'Rechte Seite', 'Summe Linke Haush', 'Summe Rechte Seite', 'Titelzusammenstellung', '1.0', '2.0', '1.3', '4.817,91', '3.728,93']) expect(roh).toContain(t)
+  })
+  it('Rechnung: Titel kommen über die Abrechnung bis in die Gliederung mit Titelsummen', () => {
+    const z = abrechnungsZeilen(titelPos).map((x) => ({ ...x, aktiv: true, menge: x.menge || '1' }))
+    const r = rechnungAusZeilen(z)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.positionen.map((p) => p.titel)).toEqual(['Linke Haushälfte', 'Linke Haushälfte', 'Linke Haushälfte', 'Rechte Seite', 'Rechte Seite'])
+    const zeilen = baueLayoutZeilen(r.positionen)
+    expect(zeilen.map((x) => `${x.typ}:${x.oz}`)).toEqual(['titel:1.0', 'position:1.1', 'position:1.2', 'position:1.3', 'summe:', 'titel:2.0', 'position:2.1', 'position:2.2', 'summe:'])
+    expect(zeilen.filter((x) => x.typ === 'summe').map((x) => x.text)).toEqual(['Summe Linke Haushälfte', 'Summe Rechte Seite'])
+    // Summen und Seitenübertrag zählen die Titelzeilen nicht
+    expect(zeilen.reduce((a, x) => a + x.additiv, 0)).toBeCloseTo(r.positionen.reduce((a, p) => a + p.menge * p.einzelpreis, 0), 2)
+    // Rechnung ohne Titel bleibt bei der bisherigen Gliederung
+    expect(baueLayoutZeilen([{ bezeichnung: 'Gerüst', menge: 1, einheit: 'Stk', einzelpreis: 5 }]).map((x) => x.typ)).toEqual(['position'])
+    // Titel überlebt die Bereinigung der Rechnungsposition
+    expect(bereinigePosition({ bezeichnung: 'x', menge: 1, einzelpreis: 1, titel: ' Rechte Seite ' }).titel).toBe('Rechte Seite')
+    expect(bereinigePosition({ bezeichnung: 'x', menge: 1, einzelpreis: 1 })).not.toHaveProperty('titel')
   })
 })
