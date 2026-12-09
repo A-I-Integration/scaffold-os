@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import AbsenderWahl from '@/components/AbsenderWahl'
 import { absenderFeld } from '@/lib/mail-absender-wahl'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
-import { dataUriMitAgb, speichereDokument } from '@/lib/dokument-layout-pdf'
+import { dataUriMitAgb, dokumentBlob, speichereDokument } from '@/lib/dokument-layout-pdf'
 import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
 import { bedingungenDerFirma, waehleBedingung, bedingungKurz } from '@/lib/zahlungsbedingungen'
 import { setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
@@ -51,6 +51,9 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [kundenSuche, setKundenSuche] = useState('')
   const [neuerKunde, setNeuerKunde] = useState<null | { name: string; kundentyp: string; contact_person: string; street: string; zip: string; city: string; email: string }>(null)
   const [mail, setMail] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
+  const [vorschau, setVorschau] = useState<string | null>(null)
+  // Adresse der Vorschau wieder freigeben
+  useEffect(() => () => { if (vorschau) URL.revokeObjectURL(vorschau) }, [vorschau])
 
   const setze = (teil: Partial<typeof kopf>) => { setKopf((k) => ({ ...k, ...teil })); setGeaendert(true) }
   const setzeZeile = (i: number, teil: Partial<Zeile>) => { setZeilen((l) => l.map((z, j) => (j === i ? { ...z, ...teil } : z))); setGeaendert(true) }
@@ -177,6 +180,14 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       objekt: kopf.objekt.trim() || null, sachbearbeiter: kopf.sachbearbeiter.trim() || null, einleitung: kopf.einleitung.trim() || null, positionen: positionen.ok ? positionen.positionen : [],
       ustSatz, zahlungsbedingung: kopf.zahlungsbedingung.trim() || null, schlusstext: kopf.schlusstext.trim() || null, firma,
     })
+  }
+  /** Vorschau des aktuellen Stands, ohne zu speichern. Ohne Nummer steht „Entwurf“ im Dokument. */
+  async function zeigeVorschau() {
+    setMeldung(null)
+    if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); return }
+    setArbeit('Vorschau wird erstellt …')
+    try { setVorschau(URL.createObjectURL(await dokumentBlob(await bauePdf(kopf.nummer.trim() || gespeichert?.nummer || 'Entwurf'), 'angebot'))) }
+    catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die Vorschau konnte nicht erstellt werden.' }) } finally { setArbeit('') }
   }
   async function ladePdf() {
     const g = await speichere()
@@ -346,11 +357,24 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
 
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-slate-200 bg-white px-4 py-3">
         <button type="button" disabled={!!arbeit} onClick={() => void speichere()} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50" data-testid="fa-speichern">{arbeit || 'Speichern'}</button>
+        <button type="button" disabled={!!arbeit} onClick={() => void zeigeVorschau()} className={knopf} data-testid="fa-vorschau">Vorschau</button>
         <button type="button" disabled={!!arbeit} onClick={() => void ladePdf()} className={knopf} data-testid="fa-pdf">Speichern und PDF herunterladen</button>
         <button type="button" disabled={!!arbeit} onClick={() => void oeffneVersand()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-versand">Per E-Mail versenden …</button>
         {geaendert && <span className="text-xs text-amber-700">Ungespeicherte Änderungen</span>}
         {gespeichert && <button type="button" onClick={() => void loesche()} className="ml-auto rounded-md border border-red-200 px-3 py-2 text-sm text-red-600 hover:bg-red-50">Löschen</button>}
       </div>
+
+      {vorschau && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Vorschau des Angebots">
+          <div className="flex h-[92vh] w-full max-w-4xl flex-col rounded-lg bg-white shadow-xl" data-testid="fa-vorschau-dialog">
+            <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-2">
+              <h2 className="min-w-0 flex-1 text-base font-semibold">Vorschau{geaendert || !gespeichert ? ' (noch nicht gespeichert)' : ''}</h2>
+              <button type="button" className={knopf} onClick={() => setVorschau(null)}>Schließen</button>
+            </div>
+            <iframe src={vorschau} title="Vorschau des Angebots" className="min-h-0 w-full flex-1" />
+          </div>
+        </div>
+      )}
 
       {mail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Angebot versenden">

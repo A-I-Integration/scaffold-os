@@ -5,7 +5,7 @@ import { LIMITS, STATUS, bereinigePositionen, naechsteNummer, rechne } from '@/l
 // ============================================================
 // SCAFFOLD OS – Freie Angebote (Admin + Disposition): Angebot ohne Aufmaß mit frei geschriebenen Positionen
 //
-// GET                 → Liste (neueste zuerst) mit Kundenname und Baustelle
+// GET                 → Liste (neueste zuerst) mit Kundenname und Baustelle; ?customer_id=… bzw. ?project_id=… filtert
 // GET ?id=…           → ein Angebot mit Kunde und Baustelle
 // GET ?projekte_von=… → Baustellen eines Kunden (zum Zuordnen)
 // POST { … }          → anlegen; ohne Nummer wird die nächste freie des Jahres vergeben (Muster AN26/0001)
@@ -72,7 +72,10 @@ export async function GET(req: NextRequest) {
       if (!a) return fehler('Angebot nicht gefunden.', 404)
       return NextResponse.json({ success: true, angebot: a }, { headers: { 'Cache-Control': 'no-store' } })
     }
-    const liste = await rest('freie_angebote?select=id,nummer,objekt,datum,netto,ust_satz,status,versendet_am,customer_id,project_id,customers(name),projects(name)&order=created_at.desc&limit=1000')
+    // Liste, wahlweise nur für einen Kunden oder eine Baustelle (Kundenakte)
+    let filter = ''
+    for (const f of ['customer_id', 'project_id'] as const) { const v = p.get(f) || ''; if (v) { if (!UUID.test(v)) return fehler('Filter ungültig.'); filter += `&${f}=eq.${v}` } }
+    const liste = await rest(`freie_angebote?select=id,nummer,objekt,datum,netto,ust_satz,status,versendet_am,customer_id,project_id,customers(name),projects(name)${filter}&order=created_at.desc&limit=1000`)
     return NextResponse.json({ success: true, angebote: liste }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) { return antwortFehler(err, 'freie-angebote GET') }
 }

@@ -54,6 +54,8 @@ describe('Freies Angebot', () => {
     })
     expect(doc.getNumberOfPages()).toBeGreaterThan(1)
     const roh = doc.output()
+    const n = doc.getNumberOfPages()
+    for (const t of [`Seite 1 von ${n}`, `Seite ${n} von ${n}`, '2. Seite zum Angebot AN26/0285 vom 21.04.2026']) expect(roh).toContain(t)
     for (const t of ['AN26/0285', '4.960,80', '297,65', 'nur EP', '843,34', '5.804,14', 'USt. 17 % EUR']) expect(roh).toContain(t)
   })
 })

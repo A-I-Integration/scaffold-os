@@ -15,6 +15,7 @@
 import { bedingungenDerFirma, bedingungKurz, type Zahlungsbedingung } from '@/lib/zahlungsbedingungen'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import FremdAngebotBlock from '@/components/FremdAngebotBlock'
+import FreieAngeboteBlock from '@/components/FreieAngeboteBlock'
 import GenehmigungenBlock from '@/components/GenehmigungenBlock'
 import LieferantenBestellungen from '@/components/baustelle/LieferantenBestellungen'
 import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab'
@@ -1050,6 +1051,10 @@ export default function KundenDetailPage() {
       </div>
 
       <div className="flex-1 bg-white border-x border-b mx-0 px-4 sm:px-5 py-4" style={{ borderColor: WIN.rand }}>
+
+        {/* Freie Angebote (ohne Aufmaß): in der Kundenübersicht alle des Kunden, im Reiter Aufmaß die der gewählten Baustelle */}
+        {tabAktiv === 'baustellen' && !baustelle && <FreieAngeboteBlock customerId={kunde.id} />}
+        {tabAktiv === 'aufmass' && baustelle && <FreieAngeboteBlock key={baustelle.id} projectId={baustelle.id} />}
 
         {/* ═══════════ TAB: KUNDE ═══════════ */}
         {tabAktiv === 'baustellen' && (() => {

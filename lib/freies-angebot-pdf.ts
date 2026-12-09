@@ -1,12 +1,14 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { EVENTUAL_TEXT, eur, rechne, type FreiePosition } from '@/lib/freies-angebot'
-import { zeichneKopf, schliesseDokumentAb, akzent } from '@/lib/dokument-layout-pdf'
+import { zeichneKopf, schliesseDokumentAb, akzent, holeAktivesLayout } from '@/lib/dokument-layout-pdf'
 import { zeichneKopfName } from '@/lib/invoice-pdf'
 
 // ============================================================
 // SCAFFOLD OS – Freies Angebot als PDF auf eigenem Papier (Firmenprofil und Dokumenten-Layout, im Browser erzeugt).
 // Aufbau: Anschrift, Angebotsdaten, Objekt, Einleitung, Positionen, Summen, Zahlungsbedingung, Schlusstext.
+// Lange Texte (Bedingungen) laufen über mehrere Seiten. Jede Folgeseite beginnt mit „2. Seite zum Angebot … vom …“,
+// jede Seite trägt „Seite X von Y“.
 // ============================================================
 
 export interface FreiesAngebotPdfEingabe {
@@ -27,6 +29,9 @@ export interface FreiesAngebotPdfEingabe {
 }
 const tag = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`
 const mengeText = (m: number) => m.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+
+/** Beginn des Inhalts auf Folgeseiten (darüber steht die Kopfzeile der Folgeseite) */
+const OBEN = 28
 
 export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
   const doc = new jsPDF()
@@ -79,10 +84,10 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
     headStyles: { fillColor: akzent() },
     styles: { fontSize: 9, cellPadding: 2, overflow: 'linebreak', valign: 'top' },
     columnStyles: { 0: { cellWidth: 12 }, 1: { halign: 'right', cellWidth: 18 }, 2: { cellWidth: 17 }, 3: { cellWidth: 'auto' }, 4: { halign: 'right', cellWidth: 26 }, 5: { halign: 'right', cellWidth: 27 } },
-    margin: { bottom: 28 },
+    margin: { top: OBEN, bottom: 28 },
   })
   let z = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) + 8
-  const platz = (h: number) => { if (z + h > 268) { doc.addPage(); z = 22 } }
+  const platz = (h: number) => { if (z + h > 268) { doc.addPage(); z = OBEN } }
 
   platz(30)
   doc.setTextColor(15, 23, 42); doc.setFontSize(9.5); doc.setFont('helvetica', 'normal')
@@ -103,6 +108,15 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
       for (const zeile of zeilen) { platz(5); doc.text(zeile, 14, z); z += 4.6 }
       z += 2.5
     }
+  }
+  // Kopfzeile der Folgeseiten und Seitenzahl. Druckt das Dokumenten-Layout die Seitenzahl selbst (unten rechts), steht sie nur dort.
+  const seiten = doc.getNumberOfPages()
+  const layoutZaehlt = !!holeAktivesLayout()?.layout.fuss.seitenzahl && seiten > 1
+  for (let n = 1; n <= seiten; n++) {
+    doc.setPage(n)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100, 116, 139)
+    if (n > 1) { doc.text(`${n}. Seite zum Angebot ${e.nummer} vom ${tag(e.datum)}`, 14, 16); doc.setDrawColor(226, 232, 240); doc.line(14, 19, B - 14, 19) }
+    if (!layoutZaehlt) doc.text(`Seite ${n} von ${seiten}`, B - 14, n > 1 ? 16 : 40, { align: 'right' })
   }
   schliesseDokumentAb(doc, 'angebot', cs)
   return doc
