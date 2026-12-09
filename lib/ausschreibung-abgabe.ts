@@ -20,6 +20,8 @@ export interface AbgabeDatei {
   id: string; name: string; behandlung: Behandlung; abgabe: Abgabe; status: DateiStatus; separat: boolean; hochgeladen: boolean
   felder: number; werte: Record<string, string | boolean> | null; summe_netto?: number | string | null
   formblatt?: string | null; nicht_noetig_grund?: string | null
+  /** Name der hochgeladenen ausgefüllten Fassung (z. B. außerhalb ausgefülltes PDF); sie ersetzt das Original im Abgabepaket */
+  ausgefuellt_name?: string | null
 }
 export type Schwere = 'fehler' | 'warnung' | 'ok'
 export interface Pruefpunkt { schwere: Schwere; text: string; dateiId?: string }
@@ -60,9 +62,13 @@ export function pruefeAbgabe(a: { angebotsfrist: string | null; bindefrist?: str
     if (d.behandlung === 'gaeb') {
       const summe = Number(d.summe_netto)
       if (istGaebXml(d) && !(summe > 0)) { punkte.push({ schwere: 'fehler', text: `${d.name}: Das Leistungsverzeichnis ist noch nicht kalkuliert.`, dateiId: d.id }); continue }
+    } else if (d.ausgefuellt_name) {
+      // ausgefüllte Fassung hochgeladen: sie wird statt des Originals abgegeben
+    } else if (d.behandlung === 'ausfuellen' && !istWord(d)) {
+      punkte.push({ schwere: 'warnung', text: `${d.name}: Es ist keine ausgefüllte Fassung hochgeladen. Das Original würde unverändert beigelegt.`, dateiId: d.id })
     } else if (istWord(d) && d.felder > 0 && !hatWerte(d)) { punkte.push({ schwere: 'fehler', text: `${d.name}: Das Formular ist noch nicht ausgefüllt.`, dateiId: d.id }); continue }
     if (d.status !== 'fertig') { punkte.push({ schwere: 'fehler', text: `${d.name}: noch nicht als fertig markiert.`, dateiId: d.id }); continue }
-    punkte.push({ schwere: 'ok', text: `${d.name}: fertig.`, dateiId: d.id })
+    punkte.push({ schwere: 'ok', text: `${d.name}: fertig${d.ausgefuellt_name ? ` (ausgefüllte Fassung: ${d.ausgefuellt_name})` : ''}.`, dateiId: d.id })
   }
   // Unterlagen nur bei Bedarf oder auf Verlangen: begonnen, aber nicht fertig → wird nicht beigelegt
   for (const d of arbeit.filter((x) => x.abgabe !== 'pflicht')) {
@@ -134,10 +140,13 @@ export function fertigeFassung(d: AbgabeDatei, original: Uint8Array): FertigeDat
  * Baut das Abgabepaket. `lade` liefert die Originaldatei zu einer Datei-Kennung. `nachweise` sind zusätzliche Dateien (Unternehmensdokumente),
  * die in den Ordner „Nachweise“ der ZIP-Datei kommen. `entwurf`: Zwischenstand zur Ansicht, auch mit Begonnenem; die Namen beginnen mit „ENTWURF“.
  */
-export async function bauePaket(a: { vergabenummer?: string | null; titel?: string | null }, dateien: AbgabeDatei[], lade: (id: string) => Promise<Uint8Array>, nachweise: { name: string; daten: Uint8Array }[] = [], entwurf = false): Promise<Abgabepaket> {
+export async function bauePaket(a: { vergabenummer?: string | null; titel?: string | null }, dateien: AbgabeDatei[], lade: (id: string, ausgefuellt?: boolean) => Promise<Uint8Array>, nachweise: { name: string; daten: Uint8Array }[] = [], entwurf = false): Promise<Abgabepaket> {
   const { einzeln, paket } = waehleDateien(dateien, entwurf)
   const hinweise: string[] = []
-  const baue = async (d: AbgabeDatei): Promise<FertigeDatei> => { const f = fertigeFassung(d, await lade(d.id)); if (f.hinweis) hinweise.push(`${f.name}: ${f.hinweis}.`); return f }
+  const baue = async (d: AbgabeDatei): Promise<FertigeDatei> => {
+    // eine hochgeladene ausgefüllte Fassung ersetzt das Original unverändert
+    if (d.ausgefuellt_name) return { name: d.ausgefuellt_name, daten: await lade(d.id, true) }
+    const f = fertigeFassung(d, await lade(d.id)); if (f.hinweis) hinweise.push(`${f.name}: ${f.hinweis}.`); return f }
   const einzelDateien: FertigeDatei[] = []
   for (const d of einzeln) einzelDateien.push(await baue(d))
   const imPaket: FertigeDatei[] = []

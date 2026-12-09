@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
-import { ABGABEN, AUSSCHREIBUNG_STATUS, BEHANDLUNGEN, DATEI_STATUS, KATEGORIEN, LIMITS, endung, ordneEin } from '@/lib/ausschreibung'
+import { ABGABEN, AUSGEFUELLT_ENDUNGEN, AUSGEFUELLT_MAX, AUSSCHREIBUNG_STATUS, BEHANDLUNGEN, DATEI_STATUS, KATEGORIEN, LIMITS, endung, ordneEin } from '@/lib/ausschreibung'
 
 // ============================================================
 // SCAFFOLD OS – Ausschreibungsmanagement, Paket 1 (Admin + Disposition)
@@ -22,6 +22,11 @@ import { ABGABEN, AUSSCHREIBUNG_STATUS, BEHANDLUNGEN, DATEI_STATUS, KATEGORIEN, 
 // PATCH { id, freigabe: true|false }            → Angebot freigeben bzw. Freigabe zurücknehmen (nur Admin). Jede spätere Änderung
 //                                                  an einer Unterlage hebt die Freigabe wieder auf.
 // PATCH { datei_id, status: 'nicht_noetig', nicht_noetig_grund } → „nicht nötig“ nur mit Begründung
+// Ausgefüllte Fassung (SQL phase-178):
+// GET ?datei=…&fassung=ausgefuellt              → kurzlebige Adresse zur hochgeladenen ausgefüllten Fassung
+// POST { aktion: 'ausgefuellt', datei_id, name, groesse }      → Pfad und Token für den Upload
+// POST { aktion: 'ausgefuellt_fertig', datei_id, pfad, name, groesse } → ausgefüllte Fassung eintragen, Stand wird „fertig“, Freigabe entfällt
+// POST { aktion: 'ausgefuellt_entfernen', datei_id }           → ausgefüllte Fassung wieder entfernen (Original bleibt)
 // ============================================================
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -36,6 +41,7 @@ const MIGRATION_174 = 'Die Datenbank-Erweiterung für die Abgabe fehlt noch (SQL
 const spalteFehlt = (t: string) => /PGRST204|42703|column .* does not exist|Could not find the '/i.test(t)
 const BELEG_ENDUNGEN = ['pdf', 'png', 'jpg', 'jpeg']
 const BELEG_MAX = 20 * 1024 * 1024
+const MIGRATION_178 = 'Die Datenbank-Erweiterung für ausgefüllte Fassungen fehlt noch (SQL phase-178-ausschreibung-ausgefuellte-datei.sql im Supabase SQL Editor ausführen).'
 const tabelleFehlt = (t: string) => /PGRST205|schema cache|relation "?(public\.)?ausschreibung\w*"? does not exist/i.test(t)
 const kurz = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max)
 const wahl = <T extends string>(v: unknown, liste: readonly T[], d: T): T => ((liste as readonly string[]).includes(String(v)) ? (v as T) : d)
@@ -48,7 +54,7 @@ async function rest(pfad: string, init?: RequestInit): Promise<any> {
   if (!r.ok) throw new Error(await r.text())
   return r.status === 204 ? null : r.json().catch(() => null)
 }
-const migrationOder = (err: unknown, wo: string) => { const t = String((err as Error)?.message ?? err); return tabelleFehlt(t) ? fehler(MIGRATION, 503) : spalteFehlt(t) ? fehler(MIGRATION_174, 503) : serverErrorResponse(err, wo) }
+const migrationOder = (err: unknown, wo: string) => { const t = String((err as Error)?.message ?? err); return tabelleFehlt(t) ? fehler(MIGRATION, 503) : /ausgefuellt_/.test(t) && spalteFehlt(t) ? fehler(MIGRATION_178, 503) : spalteFehlt(t) ? fehler(MIGRATION_174, 503) : serverErrorResponse(err, wo) }
 /** Hebt eine erteilte Freigabe auf (nach Änderungen an den Unterlagen). Vor Phase 174 gibt es die Spalten nicht: dann nichts zu tun. */
 const hebeFreigabeAuf = (ausschreibungId: string) => rest(`ausschreibungen?id=eq.${ausschreibungId}&freigabe_am=not.is.null`, { method: 'PATCH', body: JSON.stringify({ freigabe_von: null, freigabe_am: null }) }).catch(() => undefined)
 async function signiere(pfad: string, download?: string): Promise<string> {
@@ -88,6 +94,11 @@ export async function GET(req: NextRequest) {
     const dateiId = p.get('datei') || ''
     if (dateiId) {
       if (!UUID.test(dateiId)) return fehler('Datei ungültig.')
+      if (p.get('fassung') === 'ausgefuellt') {
+        const f = (await rest(`ausschreibung_dateien?id=eq.${dateiId}&select=ausgefuellt_pfad,ausgefuellt_name`).catch(() => null))?.[0]
+        if (!f?.ausgefuellt_pfad) return fehler('Zu dieser Unterlage ist keine ausgefüllte Fassung hinterlegt.', 404)
+        return NextResponse.json({ success: true, url: await signiere(f.ausgefuellt_pfad, p.get('laden') ? f.ausgefuellt_name : undefined), name: f.ausgefuellt_name })
+      }
       const d = (await rest(`ausschreibung_dateien?id=eq.${dateiId}&select=pfad,name,hochgeladen`))[0]
       if (!d) return fehler('Datei nicht gefunden.', 404)
       if (!d.hochgeladen) return fehler('Diese Datei wurde beim Import nicht vollständig hochgeladen.', 409)
@@ -119,6 +130,43 @@ export async function POST(req: NextRequest) {
       if (!ids.length) return fehler('Keine Dateien angegeben.')
       await rest(`ausschreibung_dateien?id=in.(${ids.join(',')})`, { method: 'PATCH', body: JSON.stringify({ hochgeladen: true, updated_at: new Date().toISOString() }) })
       return NextResponse.json({ success: true })
+    }
+    if (body.aktion === 'ausgefuellt' || body.aktion === 'ausgefuellt_fertig' || body.aktion === 'ausgefuellt_entfernen') {
+      const dateiId = String(body.datei_id || '')
+      if (!UUID.test(dateiId)) return fehler('Datei ungültig.')
+      let d: any
+      try { d = (await rest(`ausschreibung_dateien?id=eq.${dateiId}&select=id,ausschreibung_id,ausgefuellt_pfad`))[0] } catch (err) { if (spalteFehlt(String((err as Error)?.message))) return fehler(MIGRATION_178, 503); throw err }
+      if (!d) return fehler('Datei nicht gefunden.', 404)
+      const loescheAlt = (pfad: string | null | undefined, neu?: string) => (pfad && pfad !== neu ? fetch(`${url}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers, body: JSON.stringify({ prefixes: [pfad] }) }).catch(() => undefined) : undefined)
+      const jetzt = new Date().toISOString()
+      if (body.aktion === 'ausgefuellt_entfernen') {
+        const z = await rest(`ausschreibung_dateien?id=eq.${dateiId}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ausgefuellt_pfad: null, ausgefuellt_name: null, ausgefuellt_groesse: null, ausgefuellt_am: null, status: 'in_arbeit', updated_at: jetzt }) })
+        await loescheAlt(d.ausgefuellt_pfad)
+        await hebeFreigabeAuf(d.ausschreibung_id)
+        return NextResponse.json({ success: true, datei: z[0] })
+      }
+      const name = kurz(body.name, LIMITS.name), e = endung(name)
+      if (!name || !(AUSGEFUELLT_ENDUNGEN as readonly string[]).includes(e)) return fehler('Die ausgefüllte Fassung muss eine PDF- oder Bilddatei sein (PDF, PNG, JPG).')
+      if (body.aktion === 'ausgefuellt') {
+        const groesse = Math.round(Number(body.groesse))
+        if (!Number.isFinite(groesse) || groesse <= 0) return fehler('Die Datei ist leer.')
+        if (groesse > AUSGEFUELLT_MAX) return fehler('Die Datei ist zu groß (höchstens 20 MB).')
+        const pfad = `${d.ausschreibung_id}/ausgefuellt-${crypto.randomUUID()}.${e}`
+        const r = await fetch(`${url}/storage/v1/object/upload/sign/${BUCKET}/${pfadTeil(pfad)}`, { method: 'POST', headers, body: '{}' })
+        if (!r.ok) throw new Error(await r.text())
+        const token = new URL((await r.json()).url, url).searchParams.get('token')
+        if (!token) throw new Error('Kein Upload-Token erhalten')
+        return NextResponse.json({ success: true, bucket: BUCKET, pfad, token })
+      }
+      const pfad = String(body.pfad || '')
+      if (!new RegExp(`^${d.ausschreibung_id}/ausgefuellt-[0-9a-f-]{36}\\.(${AUSGEFUELLT_ENDUNGEN.join('|')})$`).test(pfad)) return fehler('Datei ungültig.')
+      try { await signiere(pfad) } catch { return fehler('Die Datei wurde nicht vollständig hochgeladen. Bitte erneut versuchen.', 409) }
+      const groesse = Math.max(0, Math.round(Number(body.groesse)) || 0)
+      const z = await rest(`ausschreibung_dateien?id=eq.${dateiId}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ausgefuellt_pfad: pfad, ausgefuellt_name: name, ausgefuellt_groesse: groesse, ausgefuellt_am: jetzt, status: 'fertig', nicht_noetig_grund: null, updated_at: jetzt }) })
+      await loescheAlt(d.ausgefuellt_pfad, pfad)
+      // jede Änderung an einer Unterlage hebt eine erteilte Freigabe auf
+      await hebeFreigabeAuf(d.ausschreibung_id)
+      return NextResponse.json({ success: true, datei: z[0] })
     }
     if (body.aktion === 'datei_hinzu') {
       if (!UUID.test(String(body.id))) return fehler('Ausschreibung ungültig.')
