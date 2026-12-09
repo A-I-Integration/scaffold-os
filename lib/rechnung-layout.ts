@@ -162,15 +162,18 @@ export function leistungswert(leistung: LayoutPosition[], steuersatz: number): L
 }
 
 /** Seitenaufteilung nach Zeilenhöhen: je Seite die Zeilen, die in die verfügbare Höhe passen (mindestens eine). */
-export function teileInSeiten(hoehen: number[], erste: number, folge: number): number[][] {
+export function teileInSeiten(hoehen: number[], erste: number, folge: number, bleibtBeiNaechster: boolean[] = []): number[][] {
   const seiten: number[][] = []
   let aktuell: number[] = []
   let frei = erste
   hoehen.forEach((h, i) => {
     if (aktuell.length > 0 && h > frei) {
+      // eine Titelzeile bleibt mit ihrer ersten Position zusammen: sie wandert auf die nächste Seite
+      const mit: number[] = []
+      while (aktuell.length > 1 && bleibtBeiNaechster[aktuell[aktuell.length - 1]]) mit.unshift(aktuell.pop() as number)
       seiten.push(aktuell)
-      aktuell = []
-      frei = folge
+      aktuell = mit
+      frei = folge - mit.reduce((a, k) => a + hoehen[k], 0)
     }
     aktuell.push(i)
     frei -= h

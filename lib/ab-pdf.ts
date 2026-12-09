@@ -19,6 +19,8 @@ export interface AbPosition {
   nr?: string
   /** Titelzeile (nur Überschrift) oder Summenzeile am Titelende (Betrag in gesamtpreisEur) */
   zeile?: 'titel' | 'summe'
+  /** Eventualposition: nur der Einzelpreis steht im Dokument, der Gesamtpreis bleibt leer (zählt nicht in die Summe) */
+  eventual?: boolean
 }
 export interface AbRechnung { nummer: string; datum: string; netto: number; ust: number; brutto: number; bezahlt: number; offen: number }
 export interface AbDaten {
@@ -122,7 +124,7 @@ export function generateAbPdf(d: AbDaten): jsPDF {
     body: d.positionen.map((p, i) => {
       if (p.zeile === 'titel') return [{ content: p.nr || '', styles: { fontStyle: 'bold' } }, { content: p.beschreibung, colSpan: 5, styles: { fontStyle: 'bold', halign: 'left' } }]
       if (p.zeile === 'summe') return [{ content: p.beschreibung, colSpan: 5, styles: { fontStyle: 'bold', halign: 'right' } }, { content: eur(p.gesamtpreisEur), styles: { fontStyle: 'bold', halign: 'right' } }]
-      return [p.nr || `${i + 1}.0`, menge(p.menge), p.einheit, p.beschreibung, eur(p.einzelpreisEur), eur(p.gesamtpreisEur)]
+      return [p.nr || `${i + 1}.0`, menge(p.menge), p.einheit, p.beschreibung, eur(p.einzelpreisEur), p.eventual ? 'nur EP' : eur(p.gesamtpreisEur)]
     }),
     headStyles: { fontSize: 9, fontStyle: 'bold', textColor: [0, 0, 0], lineWidth: { bottom: 0.6 }, lineColor: [0, 0, 0] },
     bodyStyles: { fontSize: 9, textColor: [0, 0, 0] },

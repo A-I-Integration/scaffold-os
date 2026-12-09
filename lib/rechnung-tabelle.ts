@@ -67,7 +67,7 @@ export function zeichnePositionsTabelle(doc: jsPDF, zeilen: LayoutZeile[], opt: 
   // Nicht-letzte Seiten brauchen Platz für die Zwischensumme; letzte nicht. Zuerst mit Reserve planen.
   const erste = untenY - opt.startY - KOPF - ZEILE_SUMMEN
   const folge = untenY - folgeStart - KOPF - ZEILE_SUMMEN - ZEILE_UEBERTRAG
-  let seiten = teileInSeiten(hoehen, erste, folge)
+  let seiten = teileInSeiten(hoehen, erste, folge, zeilen.map((z) => z.typ === 'titel'))
   // Auf der letzten Seite entfällt die Zwischensumme-Reserve: ggf. passt dann mehr auf die vorletzte Seite nicht – das ist unkritisch.
 
   let lfd = 0
