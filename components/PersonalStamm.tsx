@@ -18,9 +18,10 @@ const FELDER = ['land', 'ausweisart', 'ausweis_gueltig_bis', 'reisepass_gueltig_
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#e8590c] focus:outline-none';
 const leereForm = (): Form => Object.fromEntries([['first_name', ''], ['last_name', ''], ['phone', ''], ['role', 'monteur'], ['status', 'active'], ['weekly_hours', ''], ['zeitkonto_ab', ''], ['personalnummer', ''], ['befaehigte_person', ''], ['license_expires', ''], ...FELDER.map(f => [f, ''])]) as Form;
 
-export default function PersonalStamm() {
+export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter?: string } = {}) {
   const [liste, setListe] = useState<MaListe[]>([]);
-  const [auswahl, setAuswahl] = useState<string>(''); // '' = nichts, 'neu' = neuer Mitarbeiter
+  const [auswahl, setAuswahl] = useState<string>(festerMitarbeiter || ''); // '' = nichts, 'neu' = neuer Mitarbeiter; in der Mitarbeiterakte steht der Mitarbeiter fest
+  useEffect(() => { if (festerMitarbeiter) setAuswahl(festerMitarbeiter); }, [festerMitarbeiter]);
   const [form, setForm] = useState<Form>(leereForm());
   const [klassen, setKlassen] = useState<string[]>([]);
   const [skills, setSkills] = useState<{ id: string; skill_name: string; level: string }[]>([]);
@@ -93,6 +94,7 @@ export default function PersonalStamm() {
 
   return (
     <div className="space-y-6" data-testid="personal-stamm">
+      {!festerMitarbeiter && (
       <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-3">
         <h2 className="text-lg font-semibold">👤 Mitarbeiter</h2>
         <div className="flex flex-wrap gap-2">
@@ -103,6 +105,7 @@ export default function PersonalStamm() {
           </select>
         </div>
       </section>
+      )}
 
       {auswahl && (
         <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-6" data-testid="stamm-formular">
