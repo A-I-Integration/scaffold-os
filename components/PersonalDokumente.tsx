@@ -9,7 +9,7 @@ import { DOKUMENT_KATEGORIEN, DOKUMENT_VORSCHLAEGE, faelligkeit, faelligkeitText
 // Chef und Disposition. Bei G-Untersuchungen nur die Bescheinigung ablegen, keine medizinischen Befunde.
 // ============================================================
 
-interface Dok { id: string; employee_id: string; kategorie: string; bezeichnung: string; ausgestellt_am: string | null; gueltig_bis: string | null; file_name: string | null; notiz: string | null; mitarbeiter?: string }
+interface Dok { id: string; employee_id: string; kategorie: string; bezeichnung: string; ausgestellt_am: string | null; gueltig_bis: string | null; file_name: string | null; notiz: string | null; mitarbeiter?: string; fuer_mitarbeiter?: boolean }
 interface Ma { id: string; first_name: string; last_name: string }
 
 const istBild = (n: string | null) => !!n && /\.(jpe?g|png)$/i.test(n);
@@ -26,6 +26,7 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
   const [ausgestellt, setAusgestellt] = useState('');
   const [gueltigBis, setGueltigBis] = useState('');
   const [notiz, setNotiz] = useState('');
+  const [sichtbar, setSichtbar] = useState(false);
   const [datei, setDatei] = useState<File | null>(null);
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
@@ -68,10 +69,11 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
       fd.set('employee_id', empId); fd.set('kategorie', kategorie); fd.set('bezeichnung', bezeichnung);
       fd.set('ausgestellt_am', ausgestellt); fd.set('gueltig_bis', gueltigBis); fd.set('notiz', notiz);
       if (datei) fd.set('file', datei);
+      if (sichtbar) fd.set('fuer_mitarbeiter', '1');
       const res = await fetch('/api/mitarbeiter-dokumente', { method: 'POST', body: fd });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Speichern fehlgeschlagen' }); return; }
-      setBezeichnung(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setDatei(null);
+      setBezeichnung(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setDatei(null); setSichtbar(false);
       await laden();
       setMeldung({ ok: true, text: 'Dokument gespeichert.' });
     } catch (e: any) { setMeldung({ ok: false, text: e?.message || 'Fehler beim Speichern' }); }
@@ -83,6 +85,13 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
     const j = await res.json().catch(() => ({}));
     if (j.success) window.open(j.url, '_blank', 'noopener');
     else setMeldung({ ok: false, text: j.error || 'Datei konnte nicht geöffnet werden.' });
+  }
+
+  async function sichtbarSetzen(id: string, wert: boolean) {
+    const res = await fetch('/api/mitarbeiter-dokumente', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, fuer_mitarbeiter: wert }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Speichern fehlgeschlagen' }); return; }
+    await laden();
   }
 
   async function loeschen(id: string) {
@@ -123,9 +132,11 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
           <p className="font-semibold">{d.bezeichnung}</p>
           <p className="text-xs">{faelligkeitText(d.gueltig_bis, tag)}</p>
           {d.notiz && <p className="text-xs opacity-80">{d.notiz}</p>}
+          {hatDatei && <p className="text-xs" data-testid="dok-sichtbar-status">{d.fuer_mitarbeiter ? '👁️ Für den Mitarbeiter sichtbar' : 'Nur im Büro sichtbar'}</p>}
         </div>
         <div className="px-3 pb-2 flex gap-3 text-xs font-medium">
           {hatDatei && <button onClick={() => oeffnen(d.id)} className="underline">Ansehen</button>}
+          {hatDatei && <button onClick={() => sichtbarSetzen(d.id, !d.fuer_mitarbeiter)} className="underline" data-testid="dok-sichtbar-toggle">{d.fuer_mitarbeiter ? 'Für Mitarbeiter verbergen' : 'Für Mitarbeiter freigeben'}</button>}
           {!d.id.includes(':') && <button onClick={() => loeschen(d.id)} className="text-red-700 underline">Löschen</button>}
         </div>
       </li>
@@ -186,6 +197,7 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
           </div>
           <div><label className="block text-xs text-[#86868b] mb-1">Notiz</label>
             <input value={notiz} onChange={e => setNotiz(e.target.value)} className={inputCls} /></div>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sichtbar} onChange={e => setSichtbar(e.target.checked)} className="mt-1" data-testid="dok-sichtbar" /><span>Im Zugang des Mitarbeiters sichtbar machen <span className="block text-xs text-[#86868b]">Der Mitarbeiter sieht die Datei unter „Meine Dokumente“ und kann sie herunterladen, z. B. das Badge Social für Luxemburg. Nur mit Datei möglich.</span></span></label>
           {kategorie === 'g_untersuchung' && <p className="text-xs text-[#86868b]">Bitte nur die Bescheinigung (Eignung, nächster Termin) ablegen, keine medizinischen Befunde.</p>}
           <div className="flex items-center gap-3">
             <button onClick={speichern} disabled={laeuft} data-testid="dok-speichern" className="rounded-xl bg-[#e8590c] hover:bg-[#d9480f] text-white disabled:opacity-50 px-5 py-2.5 font-semibold transition">{laeuft ? '⏳ Speichere…' : 'Speichern'}</button>

@@ -629,6 +629,9 @@ export default function MeineTourenPage() {
             {new Date().toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
           </p>
         </div>
+        <Link href="/meine-dokumente" data-testid="link-meine-dokumente" className="flex items-center gap-3 bg-[#f5f5f7] border border-black/10 rounded-xl px-4 py-3 text-sm hover:border-[#e8590c]/40 transition">
+          <span className="text-xl">📄</span><span><b>Meine Dokumente</b><span className="block text-[#86868b]">Bescheinigungen vom Büro, z. B. Badge Social Luxemburg</span></span>
+        </Link>
 
         {/* Wer bist du? – automatisch erkannt ODER Namenswahl. Bleibt über
             allen Reitern sichtbar, damit immer klar ist, wer gerade
