@@ -65,7 +65,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   useEffect(() => { void lade() }, [lade])
   useEffect(() => {
     // Stammdaten einmal laden (Lagerorte, Artikel) – stört die Liste nicht, wenn sie fehlen
-    fetch('/api/lagerorte').then((r) => r.ok ? r.json() : null).then((j) => { if (j?.success && Array.isArray(j.orte)) setOrte(j.orte) }).catch(() => {})
+    fetch('/api/lager/orte').then((r) => r.ok ? r.json() : null).then((j) => { if (j?.success && Array.isArray(j.orte)) setOrte(j.orte) }).catch(() => {})
     fetch('/api/inventory').then((r) => r.ok ? r.json() : null).then((j) => { if (j && Array.isArray(j.items)) setArtikel(j.items) }).catch(() => {})
   }, [])
 
