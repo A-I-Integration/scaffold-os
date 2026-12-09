@@ -62,7 +62,7 @@ describe('GAEB-Angebot: Leistungsverzeichnis lesen', () => {
     expect(lv.positionen[0].preis).toBeNull()
   })
   it('keine GAEB-Datei oder keine Positionen: verständliche Meldung', () => {
-    expect(() => leseLv('#begin[GAEB]')).toThrow(/keine GAEB-Datei/)
+    expect(() => leseLv('#begin[GAEB]')).toThrow(/keine lesbare GAEB-Datei/)
     expect(() => leseLv('<GAEB><Award><BoQ><BoQBody/></BoQ></Award></GAEB>')).toThrow(/keine Positionen/)
   })
 })

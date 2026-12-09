@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Upload, FileText, Download, ArrowRight } from 'lucide-react';
+import { dekodiereGaeb } from '@/lib/gaeb-angebot';
 
 // ============================================================
 // SCAFFOLD OS – GAEB-Ausschreibungen bepreisen (Phase 40, MVP)
@@ -56,7 +57,7 @@ export default function GaebPage() {
     setLadeFehler('');
     setLaedt(true);
     try {
-      const text = await file.text();
+      const text = dekodiereGaeb(new Uint8Array(await file.arrayBuffer())); // XML (X83) oder GAEB 90 (D83), dieses als XML
       const res = await fetch('/api/gaeb/parse', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ xml: text }),

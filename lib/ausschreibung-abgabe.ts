@@ -29,7 +29,7 @@ export interface Pruefung { punkte: Pruefpunkt[]; fehler: number; warnungen: num
 
 const istWord = (d: AbgabeDatei) => endung(d.name) === 'docx'
 const istPdf = (d: AbgabeDatei) => endung(d.name) === 'pdf'
-const istGaebXml = (d: AbgabeDatei) => /^(x8\d|xml)$/.test(endung(d.name))
+const istGaebXml = (d: AbgabeDatei) => /^(x8\d|d8\d|xml)$/.test(endung(d.name))
 const hatWerte = (d: AbgabeDatei) => !!d.werte && Object.values(d.werte).some((v) => v === true || (typeof v === 'string' && v.trim() !== ''))
 
 /** Was abgegeben wird: fertige Unterlagen, die auszufüllen oder zu kalkulieren waren. */
