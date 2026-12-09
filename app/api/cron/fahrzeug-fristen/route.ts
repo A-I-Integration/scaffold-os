@@ -4,7 +4,7 @@ import { tageBis } from '@/lib/miete'
 import { erinnerungFuerFrist, FRIST_ART_LABEL, type FristArt } from '@/lib/fahrzeug-fristen'
 
 // ============================================================
-// SCAFFOLD OS – Cron: Erinnerung an Fristen (Fahrzeuge, Geräte, Mitarbeiter, Betrieb, Material)  14 und 7 Tage vorher
+// SCAFFOLD OS – Cron: Erinnerung an Fristen (Fahrzeuge, Geräte, Mitarbeiter, Betrieb, Material)  30, 14 und 7 Tage vorher
 //
 // Läuft täglich (vercel.json). Schickt EINE interne E-Mail an die in den Firmeneinstellungen
 // hinterlegte Adresse (company_settings.email) – NICHT an Kunden. Je Frist und Fälligkeitsdatum wird
@@ -23,7 +23,7 @@ const heuteIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berl
 const deutsch = (iso: string) => { const [j, m, t] = iso.split('-'); return `${t}.${m}.${j}` }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string))
 
-interface FristZeile { id: string; fahrzeug_id: string; art: FristArt; bezeichnung: string; faellig_am: string; erinnerung_fuer: string | null; erinnerung_t14: string | null; erinnerung_t7: string | null }
+interface FristZeile { id: string; fahrzeug_id: string; art: FristArt; bezeichnung: string; faellig_am: string; erinnerung_fuer: string | null; erinnerung_t30?: string | null; erinnerung_t14: string | null; erinnerung_t7: string | null }
 
 export async function GET(req: NextRequest) {
   const cronFehler = pruefeCronAufruf(req)
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   try {
     const heute = heuteIso()
     const [fr, fz] = await Promise.all([
-      fetch(`${url}/rest/v1/fahrzeug_fristen?select=id,fahrzeug_id,art,bezeichnung,faellig_am,erinnerung_fuer,erinnerung_t14,erinnerung_t7`, { headers }),
+      fetch(`${url}/rest/v1/fahrzeug_fristen?select=*`, { headers }),
       fetch(`${url}/rest/v1/fahrzeuge?aktiv=eq.true&select=id,kennzeichen,bezeichnung`, { headers }),
     ])
     if (!fr.ok) throw new Error(await fr.text())
@@ -42,8 +42,8 @@ export async function GET(req: NextRequest) {
 
     const faellig = (await fr.json() as FristZeile[])
       .filter((f) => fahrzeuge.has(f.fahrzeug_id))
-      .map((f) => ({ f, stufe: erinnerungFuerFrist({ faelligAm: f.faellig_am, erinnerungFuer: f.erinnerung_fuer, erinnerungT14: f.erinnerung_t14, erinnerungT7: f.erinnerung_t7 }, heute) }))
-      .filter((x): x is { f: FristZeile; stufe: 14 | 7 } => x.stufe !== null)
+      .map((f) => ({ f, stufe: erinnerungFuerFrist({ faelligAm: f.faellig_am, erinnerungFuer: f.erinnerung_fuer, erinnerungT30: f.erinnerung_t30, erinnerungT14: f.erinnerung_t14, erinnerungT7: f.erinnerung_t7 }, heute, 'erinnerung_t30' in f) }))
+      .filter((x): x is { f: FristZeile; stufe: 30 | 14 | 7 } => x.stufe !== null)
     ergebnis.faellig = faellig.map((x) => `${fahrzeuge.get(x.f.fahrzeug_id)!.kennzeichen} ${x.f.art} (${x.stufe} Tage, ${x.f.faellig_am})`)
     if (faellig.length === 0) { ergebnis.grund = 'nichts fällig'; return NextResponse.json({ success: true, ...ergebnis }) }
 
@@ -70,12 +70,18 @@ export async function GET(req: NextRequest) {
     })
     if (mailFehler) { ergebnis.grund = `Versand fehlgeschlagen: ${mailFehler.message}`; return NextResponse.json({ success: false, ...ergebnis }, { status: 502 }) }
 
-    // Erst nach erfolgreichem Versand als gesendet markieren (7 Tage deckt 14 mit ab)
+    // Erst nach erfolgreichem Versand als gesendet markieren (eine nähere Stufe deckt die früheren mit ab)
     for (const { f, stufe } of faellig) {
       const gleich = f.erinnerung_fuer === f.faellig_am
+      const alt = { t30: gleich ? f.erinnerung_t30 ?? null : null, t14: gleich ? f.erinnerung_t14 : null, t7: gleich ? f.erinnerung_t7 : null }
       await fetch(`${url}/rest/v1/fahrzeug_fristen?id=eq.${f.id}`, {
         method: 'PATCH', headers,
-        body: JSON.stringify({ erinnerung_fuer: f.faellig_am, erinnerung_t14: (gleich && f.erinnerung_t14) || heute, ...(stufe === 7 ? { erinnerung_t7: heute } : { erinnerung_t7: gleich ? f.erinnerung_t7 : null }) }),
+        body: JSON.stringify({
+          erinnerung_fuer: f.faellig_am,
+          ...('erinnerung_t30' in f ? { erinnerung_t30: alt.t30 || heute } : {}),
+          erinnerung_t14: stufe <= 14 ? alt.t14 || heute : alt.t14,
+          erinnerung_t7: stufe <= 7 ? heute : alt.t7,
+        }),
       })
     }
     ergebnis.versendet = true

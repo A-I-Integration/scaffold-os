@@ -17,13 +17,22 @@ describe('Fahrzeug-Fristen', () => {
     expect(fristText('2026-11-15', '2026-11-18')).toBe('seit 3 Tagen überfällig')
     expect(fristText('2026-11-19', '2026-11-18')).toBe('in 1 Tag')
   })
-  it('Erinnerung: 14 Tage vorher, dann 7 Tage vorher, je nur einmal', () => {
+  it('Erinnerung: 30 Tage (ein Monat), dann 14, dann 7 Tage vorher, je nur einmal', () => {
     const f = { faelligAm: '2026-12-02' }
-    expect(erinnerungFuerFrist(f, '2026-11-17')).toBeNull()
-    expect(erinnerungFuerFrist(f, '2026-11-18')).toBe(14)
+    expect(erinnerungFuerFrist(f, '2026-10-31')).toBeNull() // 32 Tage
+    expect(erinnerungFuerFrist(f, '2026-11-02')).toBe(30)
+    expect(erinnerungFuerFrist(f, '2026-11-17')).toBe(30) // 15 Tage, noch nichts gesendet
+    expect(erinnerungFuerFrist({ ...f, erinnerungFuer: '2026-12-02', erinnerungT30: '2026-11-02' }, '2026-11-10')).toBeNull()
+    expect(erinnerungFuerFrist({ ...f, erinnerungFuer: '2026-12-02', erinnerungT30: '2026-11-02' }, '2026-11-18')).toBe(14)
     expect(erinnerungFuerFrist({ ...f, erinnerungFuer: '2026-12-02', erinnerungT14: '2026-11-18' }, '2026-11-19')).toBeNull()
     expect(erinnerungFuerFrist({ ...f, erinnerungFuer: '2026-12-02', erinnerungT14: '2026-11-18' }, '2026-11-25')).toBe(7)
     expect(erinnerungFuerFrist({ ...f, erinnerungFuer: '2026-12-02', erinnerungT14: '2026-11-18', erinnerungT7: '2026-11-25' }, '2026-11-30')).toBeNull()
+  })
+  it('Erinnerung ohne Spalte erinnerung_t30 (SQL fehlt noch): wie bisher nur 14 und 7 Tage', () => {
+    const f = { faelligAm: '2026-12-02' }
+    expect(erinnerungFuerFrist(f, '2026-11-02', false)).toBeNull()
+    expect(erinnerungFuerFrist(f, '2026-11-17', false)).toBeNull()
+    expect(erinnerungFuerFrist(f, '2026-11-18', false)).toBe(14)
   })
   it('Erinnerung: neues Fälligkeitsdatum zählt von vorn, überfällig = keine Erinnerung', () => {
     const alt = { erinnerungFuer: '2026-12-02', erinnerungT14: '2026-11-18', erinnerungT7: '2026-11-25' }
