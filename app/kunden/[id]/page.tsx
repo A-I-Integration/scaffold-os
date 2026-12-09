@@ -41,8 +41,10 @@ import {
 } from 'lucide-react'
 import RechnungAktionen from '@/components/RechnungAktionen'
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog'
-import { generateInvoicePDF, generateLieferscheinPDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice-pdf'
+import { generateInvoicePDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice-pdf'
 import { gewerkeVonStep1, starteNeuesAufmass } from '@/lib/aufmass-projekt-session'
+import { generateLieferscheinPDF } from '@/lib/lieferschein-pdf'
+import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import SignaturePad from '@/components/aufmaß/SignaturePad'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import VersionsHistorie from '@/components/VersionsHistorie'
@@ -804,6 +806,7 @@ export default function KundenDetailPage() {
       })
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
+      await stelleLayoutSicher()
       const doc = generateLieferscheinPDF(json.delivery_note)
       doc.save(`Lieferschein_${json.delivery_note.ls_number}.pdf`)
       alert(`Lieferschein ${json.delivery_note.ls_number} erstellt und heruntergeladen.`)
