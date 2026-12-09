@@ -94,7 +94,13 @@ export function gaeb90NachXml(text: string): string {
 
   const absatz = (zeilen: string[]) => zeilen.filter((x, i, a) => x !== '' || (i > 0 && a[i - 1] !== '')).map((x) => `<p>${esc(x)}</p>`).join('')
   // Der Teil der Ordnungszahl, der nicht schon beim übergeordneten Titel steht
-  const eigene = (oz: string[], eltern: string[]) => (eltern.length && oz.length > eltern.length && eltern.every((t, i) => oz[i] === t) ? oz.slice(eltern.length) : oz).join('.')
+  const eigene = (oz: string[], eltern: string[]) => {
+    if (eltern.length && oz.length > eltern.length && eltern.every((t, i) => oz[i] === t)) return oz.slice(eltern.length).join('.')
+    // Ausgeschriebene Nummern („02“ → „0201“ → „02010010“): der Elternteil steht als Anfang derselben Zahl
+    const kopf = eltern.join('')
+    if (kopf && oz.length === 1 && oz[0].length > kopf.length && oz[0].startsWith(kopf)) return oz[0].slice(kopf.length)
+    return oz.join('.')
+  }
   const schreibeKinder = (g: Gruppe): string => {
     let xml = '', pend = ''
     const leere = () => { if (pend) { xml += `<Itemlist>${pend}</Itemlist>`; pend = '' } }

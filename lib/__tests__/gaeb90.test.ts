@@ -43,6 +43,17 @@ describe('GAEB 90 lesen', () => {
     const lv = leseLv(dekodiereGaeb(bytes(roh)))
     expect(lv.positionen[0].langtext).toBe('Gerüst nach DIN EN 12811,\ninkl. Auf- und Abbau.')
   })
+  it('ausgeschriebene Ordnungszahlen werden nicht doppelt vorangestellt', () => {
+    const rec = (n: number, art: string, rest: string) => (art + rest).padEnd(74, ' ') + String(n).padStart(6, '0')
+    const z = [
+      ['00', '        83L                                                 1122PPPPI90 '],
+      ['11', '02       N'], ['12', 'Gerüstbauarbeiten'], ['11', '0201     N'], ['12', 'Untertitel'],
+      ['21', '02010010 NNN         00000300000m2'], ['25', 'Arbeitsgerüst erstellen'],
+      ['31', '0201'], ['31', '02'], ['99', '                   1900'],
+    ].map(([a, r], i) => rec(i + 1, a, r))
+    const lv = leseLv(dekodiereGaeb(bytes(z.join('\r\n') + '\r\n')))
+    expect(lv.positionen.map((p) => [p.oz, p.menge, p.einheit])).toEqual([['02.01.0010', 300, 'm2']])
+  })
   it('Kalkulation und Rückgabe als X84 funktionieren wie bei XML', () => {
     const xml = dekodiereGaeb(bytes(beispiel()))
     const lv = leseLv(xml)
