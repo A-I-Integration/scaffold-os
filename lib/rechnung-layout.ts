@@ -27,7 +27,7 @@ export interface AbzugInfo {
 export type LayoutPosition = StrukturPosition & { abzug?: AbzugInfo }
 
 export interface LayoutZeile {
-  typ: 'position' | 'summe'
+  typ: 'position' | 'summe' | 'titel'
   oz: string
   text: string
   menge: number | null
@@ -80,7 +80,36 @@ export function trenneAbzuege(positions: LayoutPosition[]): { leistung: LayoutPo
   return { leistung, abzuege }
 }
 
+/**
+ * Gliederung nach Titel-Angabe der Positionen (aus dem Angebot): Titelzeile 1.0, Positionen 1.1, 1.2 …, am Titelende die Summe.
+ * Die Summenzeile folgt derselben Regel wie die OZ-Gliederung: nur bei mindestens zwei Titeln.
+ */
+function baueTitelZeilen(positions: LayoutPosition[]): LayoutZeile[] {
+  const namen: string[] = []
+  const gruppen = new Map<string, LayoutPosition[]>()
+  for (const p of positions) {
+    const n = String(p.titel || '').trim()
+    if (!gruppen.has(n)) { gruppen.set(n, []); namen.push(n) }
+    gruppen.get(n)!.push(p)
+  }
+  const aus: LayoutZeile[] = []
+  namen.forEach((name, t) => {
+    const mitName = name !== ''
+    const nr = t + 1
+    if (mitName) aus.push({ typ: 'titel', oz: `${nr}.0`, text: name, menge: null, einheit: '', ep: null, gp: null, additiv: 0, detail: [] })
+    let summe = 0
+    gruppen.get(name)!.forEach((p, m) => {
+      const menge = Number(p.menge), ep = Number(p.einzelpreis), gp = runde(menge * ep)
+      summe += gp
+      aus.push({ typ: 'position', oz: mitName ? `${nr}.${m + 1}` : '', text: String(p.bezeichnung || ''), menge, einheit: p.einheit || 'Stk.', ep, gp, additiv: gp, detail: positionDetailZeilen(p) })
+    })
+    if (mitName && namen.filter((n) => n !== '').length >= 2) aus.push({ typ: 'summe', oz: '', text: `Summe ${name}`, menge: null, einheit: '', ep: null, gp: runde(summe), additiv: 0, detail: [] })
+  })
+  return aus
+}
+
 export function baueLayoutZeilen(positions: LayoutPosition[]): LayoutZeile[] {
+  if (positions.some((p) => String(p.titel || '').trim())) return baueTitelZeilen(positions)
   const eintraege = positions.map((p, i) => {
     const teile = ozAus(String(p.bezeichnung || ''))
     const menge = Number(p.menge)

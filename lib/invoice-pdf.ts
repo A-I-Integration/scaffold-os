@@ -36,6 +36,7 @@ export interface Position {
   taetigkeit?: string;
   geruestId?: string;
   bemerkung?: string;
+  titel?: string;
 }
 
 export interface Invoice {

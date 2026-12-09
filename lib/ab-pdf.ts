@@ -13,7 +13,13 @@ import { zeichneKopf, schliesseDokumentAb, akzent } from './dokument-layout-pdf'
 import { zeichneKopfName } from './invoice-pdf'
 import { setzeEin, type Belegvorlage } from './belegvorlage-maker'
 
-export interface AbPosition { beschreibung: string; menge: number; einheit: string; einzelpreisEur: number; gesamtpreisEur: number }
+export interface AbPosition {
+  beschreibung: string; menge: number; einheit: string; einzelpreisEur: number; gesamtpreisEur: number
+  /** Nummer im Dokument (bei Titeln „1.1“); ohne Angabe zählt die Zeile durch („1.0“, „2.0“ …) */
+  nr?: string
+  /** Titelzeile (nur Überschrift) oder Summenzeile am Titelende (Betrag in gesamtpreisEur) */
+  zeile?: 'titel' | 'summe'
+}
 export interface AbRechnung { nummer: string; datum: string; netto: number; ust: number; brutto: number; bezahlt: number; offen: number }
 export interface AbDaten {
   abNummer: string
@@ -113,7 +119,11 @@ export function generateAbPdf(d: AbDaten): jsPDF {
   autoTable(doc, {
     startY: y, margin: { left: L, right: 210 - R, bottom: 297 - UNTEN }, theme: 'plain',
     head: [['Position', 'Menge', 'EH', 'Beschreibung', 'Einzelpreis €', 'Gesamtpreis €']],
-    body: d.positionen.map((p, i) => [`${i + 1}.0`, menge(p.menge), p.einheit, p.beschreibung, eur(p.einzelpreisEur), eur(p.gesamtpreisEur)]),
+    body: d.positionen.map((p, i) => {
+      if (p.zeile === 'titel') return [{ content: p.nr || '', styles: { fontStyle: 'bold' } }, { content: p.beschreibung, colSpan: 5, styles: { fontStyle: 'bold', halign: 'left' } }]
+      if (p.zeile === 'summe') return [{ content: p.beschreibung, colSpan: 5, styles: { fontStyle: 'bold', halign: 'right' } }, { content: eur(p.gesamtpreisEur), styles: { fontStyle: 'bold', halign: 'right' } }]
+      return [p.nr || `${i + 1}.0`, menge(p.menge), p.einheit, p.beschreibung, eur(p.einzelpreisEur), eur(p.gesamtpreisEur)]
+    }),
     headStyles: { fontSize: 9, fontStyle: 'bold', textColor: [0, 0, 0], lineWidth: { bottom: 0.6 }, lineColor: [0, 0, 0] },
     bodyStyles: { fontSize: 9, textColor: [0, 0, 0] },
     columnStyles: { 0: { cellWidth: 17 }, 1: { cellWidth: 17, halign: 'right' }, 2: { cellWidth: 14 }, 4: { cellWidth: 27, halign: 'right' }, 5: { cellWidth: 28, halign: 'right' } },

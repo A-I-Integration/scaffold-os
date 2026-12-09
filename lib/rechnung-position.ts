@@ -36,6 +36,8 @@ export interface StrukturPosition {
   mitarbeiter?: string
   /** Stundenlohn: was wurde gemacht */
   taetigkeit?: string
+  /** Titel (Gliederung wie im Angebot, z. B. „Linke Haushälfte“): Positionen mit demselben Titel stehen zusammen, am Ende folgt die Titelsumme */
+  titel?: string
   /** Abzug einer früheren Abschlagsrechnung (steht im PDF im Block „vorangegangene Rechnungen“) */
   abzug?: { nummer: string; datum: string; netto: number; ust: number; brutto: number; teilweise?: boolean; gezahlt?: boolean }
 }
@@ -73,6 +75,7 @@ export function bereinigePosition(p: any): StrukturPosition {
   const bem = text(p?.bemerkung, 1000); if (bem) r.bemerkung = bem
   const m = text(p?.mitarbeiter, 120); if (m) r.mitarbeiter = m
   const t = text(p?.taetigkeit, 500); if (t) r.taetigkeit = t
+  const ti = text(p?.titel, 300); if (ti) r.titel = ti.replace(/\s*\n+\s*/g, ' ')
   const az = p?.abzug
   if (az && typeof az === 'object') {
     const nr = text(az.nummer, 60), dat = text(az.datum, 20)
