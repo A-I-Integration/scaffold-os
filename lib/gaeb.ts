@@ -180,9 +180,13 @@ export function parseGaebPositions(xml: string, costs?: CostSettings): GaebPosit
  * Passendes erkannt wird (dann ist manuelle Eingabe nötig).
  */
 function schaetzePreis(text: string, menge: number, einheit: string, costs?: CostSettings): number | null {
-  if (!menge || !/m2|m²|qm/i.test(einheit)) return null; // nur Flächenpositionen (m²)
+  // nur reine Flächenpositionen (m²) – NICHT m²Wo (Gebrauchsüberlassung je Woche) o. Ä.
+  if (!menge || !/^(m2|m²|qm)$/i.test(einheit.trim())) return null;
   const hatGeruestbegriff = /gerüst|einrüstung|einrüsten/i.test(text);
   if (!hatGeruestbegriff) return null;
+  // Der Rechenweg gilt für Auf-/Abbau eines Fassadengerüsts. Netze, Vorhaltung,
+  // Gebrauchsüberlassung, Zulagen und Ähnliches bleiben bewusst leer.
+  if (/netz|gebrauchsüberlassung|vorhalt|zulage|überbrückung|schutzdach|treppe|belagverbreiterung/i.test(text)) return null;
 
   const hoeheMatch = text.match(/(?:bis|höhe)[^\d]*(\d+[,.]?\d*)\s*m\b/i);
   const hoehe = hoeheMatch ? parseFloat(hoeheMatch[1].replace(',', '.')) : 8; // Annahme, falls keine Höhe im Text steht
@@ -201,8 +205,9 @@ function schaetzePreis(text: string, menge: number, einheit: string, costs?: Cos
     const ergebnis = calculateScaffoldMaterial(input, undefined, costs);
     const flaeche = ergebnis.totalAreaM2 || input.lengthM * input.heightM;
     if (!flaeche) return null;
+    // Einheitspreis je m² (die Seite multipliziert selbst mit der Menge)
     const proQm = ergebnis.suggestedPrice / flaeche;
-    return Math.round(proQm * menge * 100) / 100;
+    return Math.round(proQm * 100) / 100;
   } catch {
     return null;
   }
