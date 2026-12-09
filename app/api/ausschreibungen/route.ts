@@ -151,6 +151,7 @@ export async function PATCH(req: NextRequest) {
       if (body.status !== undefined) { if (!(DATEI_STATUS as readonly string[]).includes(body.status)) return fehler('Status ungültig.'); w.status = body.status }
       if (body.separat !== undefined) w.separat = body.separat === true
       if (body.hinweis !== undefined) w.hinweis = kurz(body.hinweis, 300) || null
+      if (body.summe_netto !== undefined) { const n = body.summe_netto === null ? null : Number(body.summe_netto); if (n !== null && (!Number.isFinite(n) || n < 0 || n > 1e11)) return fehler('Summe ungültig.'); w.summe_netto = n === null ? null : Math.round(n * 100) / 100 }
       if (body.werte !== undefined) {
         // Formularwerte: Feldnummer → Text bzw. angekreuzt
         const roh = body.werte && typeof body.werte === 'object' && !Array.isArray(body.werte) ? Object.entries(body.werte as Record<string, unknown>) : null

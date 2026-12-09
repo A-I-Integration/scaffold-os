@@ -26,6 +26,8 @@ export function normalisiereBieterprofil(roh: unknown): Bieterprofil {
 export interface VorbelegungDaten {
   firma: Record<string, any> | null | undefined
   ausschreibung: { vergabenummer?: string | null; massnahme?: string | null; leistung?: string | null } | null | undefined
+  /** Angebotssumme brutto aus dem kalkulierten Leistungsverzeichnis, fertig formatiert (z. B. 12.345,67); leer, solange nicht kalkuliert */
+  angebotssummeBrutto?: string
   /** heutiges Datum, TT.MM.JJJJ */
   heute: string
 }
@@ -46,6 +48,7 @@ export function schlageVor(felder: Feld[], d: VorbelegungDaten): Record<number, 
     fax: { wert: bp.fax ?? '', quelle: 'Bieterprofil' }, hrNr: { wert: bp.handelsregister ?? '', quelle: 'Bieterprofil' }, registergericht: { wert: bp.registergericht ?? '', quelle: 'Bieterprofil' },
     erklaerender: { wert: bp.geschaeftsfuehrer ?? '', quelle: 'Bieterprofil' },
     datum: { wert: d.heute, quelle: 'heutiges Datum' },
+    angebotssumme: { wert: t(d.angebotssummeBrutto), quelle: 'Leistungsverzeichnis (brutto)' },
     vergabenummer: { wert: t(a.vergabenummer), quelle: 'Ausschreibung' }, massnahme: { wert: t(a.massnahme), quelle: 'Ausschreibung' }, leistung: { wert: t(a.leistung), quelle: 'Ausschreibung' },
   }
   const NAME: [RegExp, string][] = [[/^bietername$/i, 'firma'], [/^bieterstra(ss|ß)e$/i, 'strasse'], [/^bieterort$/i, 'plzOrt'], [/^vnr$/i, 'vergabenummer']]
@@ -53,6 +56,7 @@ export function schlageVor(felder: Feld[], d: VorbelegungDaten): Record<number, 
     [/^ort$/, 'ort'], [/^datum$/, 'datum'], [/^(tel\.?|telefon|telefonnummer)$/, 'telefon'], [/^(fax|telefax)$/, 'fax'], [/^e-?mail(-adresse)?$/, 'email'],
     [/^(hr-?nr\.?|handelsregister(-?nr\.?|nummer)?)$/, 'hrNr'], [/^registergericht$/, 'registergericht'],
     [/^(ust\.?-?id\.?-?nr\.?|ust\.?-?id\.?|umsatzsteuer-?(id|identifikations)-?(nr\.?|nummer))$/, 'ustId'], [/^steuer-?(nr\.?|nummer)$/, 'steuerNr'],
+    [/angebots(end)?summe des hauptangebot(e)?s.*einschl\. umsatzsteuer beträgt$/, 'angebotssumme'],
     [/^(firma|firmenname|name des (bieters|unternehmens))$/, 'firma'], [/^(straße|strasse)(,? ?(haus-?nr\.?|hausnummer))?$/, 'strasse'], [/^plz,? ?ort$/, 'plzOrt'],
   ]
   const DARUEBER: [RegExp, string][] = [[/^vergabenummer$/, 'vergabenummer'], [/^(bau)?maßnahme$/, 'massnahme'], [/^leistung$/, 'leistung']]

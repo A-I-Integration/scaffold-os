@@ -15,7 +15,7 @@ import {
 // ============================================================
 
 interface Ausschreibung { id: string; titel: string; vergabenummer: string | null; auftraggeber: string | null; massnahme: string | null; leistung: string | null; angebotsfrist: string | null; bindefrist: string | null; status: AusschreibungStatus; notiz: string | null; paket_name: string | null; created_at: string }
-interface Datei { id: string; name: string; ordner: string; groesse: number; hochgeladen: boolean; kategorie: Kategorie; behandlung: Behandlung; abgabe: Abgabe; separat: boolean; formblatt: string | null; felder: number; hinweis: string | null; status: DateiStatus }
+interface Datei { id: string; name: string; ordner: string; groesse: number; hochgeladen: boolean; kategorie: Kategorie; behandlung: Behandlung; abgabe: Abgabe; separat: boolean; formblatt: string | null; felder: number; hinweis: string | null; status: DateiStatus; summe_netto?: number | null }
 
 const jetztLokal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
 const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
@@ -148,6 +148,7 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
                         <button type="button" className="text-left font-medium text-blue-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={!d.hochgeladen} onClick={() => void oeffne(d, !/\.pdf$/i.test(d.name))}>{d.name}</button>
                         <span className="block text-xs text-slate-500">{[KATEGORIE_LABEL[d.kategorie], d.ordner, groesseText(d.groesse), d.felder > 0 ? `${d.felder} Felder` : '', d.separat ? 'getrennt hochladen' : ''].filter(Boolean).join(' · ')}</span>
                         {d.hinweis && <span className="block text-xs text-slate-600">{d.hinweis}</span>}
+                        {d.summe_netto != null && <span className="block text-xs font-medium text-slate-800">Angebotssumme netto: {Number(d.summe_netto).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</span>}
                       </td>
                       <td className="px-2 py-2 whitespace-nowrap">
                         <select className={klein} value={d.behandlung} onChange={(e) => void aendereDatei(d.id, { behandlung: e.target.value, ...(e.target.value !== 'lesen' && d.abgabe === 'keine' ? { abgabe: 'pflicht' } : {}) })} aria-label="Was ist zu tun">{BEHANDLUNGEN.map((x) => <option key={x} value={x}>{BEHANDLUNG_LABEL[x]}</option>)}</select>
@@ -159,6 +160,7 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
                         <select className={`${klein} ${STATUS_FARBE[d.status]}`} value={d.status} onChange={(e) => void aendereDatei(d.id, { status: e.target.value })} aria-label="Stand">{DATEI_STATUS.map((x) => <option key={x} value={x}>{DATEI_STATUS_LABEL[x]}</option>)}</select>
                       </td>}
                       <td className="px-4 py-2 text-right whitespace-nowrap">
+                        {d.behandlung === 'gaeb' && /\.(x8\d|xml)$/i.test(d.name) && d.hochgeladen && <Link href={`/ausschreibungen/${id}/gaeb/${d.id}`} className="mr-2 inline-block rounded bg-blue-600 px-2 py-1 text-xs font-semibold text-white hover:bg-blue-700" data-testid="as-kalkulieren">Kalkulieren</Link>}
                         {d.behandlung === 'ausfuellen' && /\.docx$/i.test(d.name) && d.felder > 0 && d.hochgeladen && <Link href={`/ausschreibungen/${id}/formular/${d.id}`} className="mr-2 inline-block rounded bg-blue-600 px-2 py-1 text-xs font-semibold text-white hover:bg-blue-700" data-testid="as-ausfuellen">Ausfüllen</Link>}
                         {/\.pdf$/i.test(d.name) && <button type="button" className={klein + ' mr-2 hover:bg-slate-50 disabled:opacity-50'} disabled={!d.hochgeladen} onClick={() => void oeffne(d, false)}>Ansehen</button>}
                         <button type="button" className={klein + ' hover:bg-slate-50 disabled:opacity-50'} disabled={!d.hochgeladen} onClick={() => void oeffne(d, true)}>Herunterladen</button>
