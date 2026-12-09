@@ -1,6 +1,7 @@
 'use client';
 
 import NummernkreiseEinstellungen from '@/components/NummernkreiseEinstellungen';
+import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
 
 import { useState, useEffect } from 'react';
 import { Settings, Save } from 'lucide-react';
@@ -277,10 +278,11 @@ export default function EinstellungenPage() {
         </div>
 
         {/* ─── Nummernkreise ─── */}
+        {!loading && !error && <ZahlungsbedingungenEinstellungen />}
         {!loading && !error && (
           <div className="mt-8 bg-white rounded-lg shadow p-6" data-testid="verweis-dokumente">
-            <h2 className="text-lg font-semibold mb-1">Zahlungsbedingungen und Belegvorlagen</h2>
-            <p className="text-sm text-gray-600 mb-3">Zahlungsbedingungen, Belegvorlagen (Angebot, Auftragsbestätigung, Lieferschein, Rechnung), Logo und Briefpapier stehen zusammen unter „Dokumente“.</p>
+            <h2 className="text-lg font-semibold mb-1">Belegvorlagen</h2>
+            <p className="text-sm text-gray-600 mb-3">Belegvorlagen (Angebot, Auftragsbestätigung, Lieferschein, Rechnung), Logo und Briefpapier stehen unter „Dokumente“.</p>
             <a href="/einstellungen/dokumente" className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700">Zu den Dokumenten-Einstellungen</a>
           </div>
         )}
