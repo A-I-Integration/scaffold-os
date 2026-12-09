@@ -1,5 +1,7 @@
 'use client';
 
+import NummernkreiseEinstellungen from '@/components/NummernkreiseEinstellungen';
+
 import { useState, useEffect } from 'react';
 import { Settings, Save } from 'lucide-react';
 import { ALLE_GERUESTTYPEN, leseAngeboteneTypen } from '@/lib/geruesttypen';
@@ -273,6 +275,9 @@ export default function EinstellungenPage() {
             </>
           )}
         </div>
+
+        {/* ─── Nummernkreise ─── */}
+        {!loading && !error && <NummernkreiseEinstellungen />}
 
         {/* ─── Kalkulations-Grundlagen (Angebots-Kalkulation) ─── */}
         {!loading && !error && (
