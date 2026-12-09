@@ -26,6 +26,7 @@ import { ABGABEN, AUSGEFUELLT_ENDUNGEN, AUSGEFUELLT_MAX, AUSSCHREIBUNG_STATUS, B
 // GET ?datei=…&fassung=ausgefuellt              → kurzlebige Adresse zur hochgeladenen ausgefüllten Fassung
 // POST { aktion: 'ausgefuellt', datei_id, name, groesse }      → Pfad und Token für den Upload
 // POST { aktion: 'ausgefuellt_fertig', datei_id, pfad, name, groesse } → ausgefüllte Fassung eintragen, Stand wird „fertig“, Freigabe entfällt
+// POST { aktion: 'datei_entfernen', datei_id }                 → eine einzelne Datei der Ausschreibung samt Speicherobjekten löschen (Freigabe entfällt)
 // POST { aktion: 'ausgefuellt_entfernen', datei_id }           → ausgefüllte Fassung wieder entfernen (Original bleibt)
 // ============================================================
 
@@ -129,6 +130,21 @@ export async function POST(req: NextRequest) {
       const ids: string[] = (Array.isArray(body.ids) ? body.ids : []).filter((x: unknown) => typeof x === 'string' && UUID.test(x)).slice(0, LIMITS.dateien)
       if (!ids.length) return fehler('Keine Dateien angegeben.')
       await rest(`ausschreibung_dateien?id=in.(${ids.join(',')})`, { method: 'PATCH', body: JSON.stringify({ hochgeladen: true, updated_at: new Date().toISOString() }) })
+      return NextResponse.json({ success: true })
+    }
+    if (body.aktion === 'datei_entfernen') {
+      const dateiId = String(body.datei_id || '')
+      if (!UUID.test(dateiId)) return fehler('Datei ungültig.')
+      let d: any
+      try { d = (await rest(`ausschreibung_dateien?id=eq.${dateiId}&select=id,ausschreibung_id,pfad,ausgefuellt_pfad`))[0] } catch (err) {
+        if (!/ausgefuellt_/.test(String((err as Error)?.message)) || !spalteFehlt(String((err as Error)?.message))) throw err
+        d = (await rest(`ausschreibung_dateien?id=eq.${dateiId}&select=id,ausschreibung_id,pfad`))[0] // vor Phase 178 ohne ausgefüllte Fassung
+      }
+      if (!d) return fehler('Datei nicht gefunden.', 404)
+      await rest(`ausschreibung_dateien?id=eq.${dateiId}`, { method: 'DELETE' })
+      const pfade = [d.pfad, d.ausgefuellt_pfad].filter(Boolean)
+      if (pfade.length) await fetch(`${url}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers, body: JSON.stringify({ prefixes: pfade }) }).catch(() => undefined)
+      await hebeFreigabeAuf(d.ausschreibung_id)
       return NextResponse.json({ success: true })
     }
     if (body.aktion === 'ausgefuellt' || body.aktion === 'ausgefuellt_fertig' || body.aktion === 'ausgefuellt_entfernen') {
