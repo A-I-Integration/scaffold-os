@@ -109,7 +109,7 @@ export default function Abgabe({ ausschreibung, dateien, abgegeben, istAdmin, on
       const { bauePaket } = await import('@/lib/ausschreibung-abgabe')
       const anlagen: { name: string; daten: Uint8Array }[] = []
       for (const n of nachweise.filter((x) => gewaehlt[x.id])) anlagen.push({ name: n.file_name as string, daten: await hole(`/api/firmen-dokumente/signed-url?id=${n.id}`) })
-      const p = await bauePaket(ausschreibung, dateien, (id) => hole(`/api/ausschreibungen?datei=${id}`), anlagen, entwurf)
+      const p = await bauePaket(ausschreibung, dateien, (id, aus) => hole(`/api/ausschreibungen?datei=${id}${aus ? '&fassung=ausgefuellt' : ''}`), anlagen, entwurf)
       const link = (f: { name: string; daten: Uint8Array }, art: string) => ({ name: f.name, url: URL.createObjectURL(new Blob([f.daten as BlobPart])), groesse: f.daten.length, art })
       setErledigt({})
       setPaket({ ...p, entwurf, links: [...p.einzeln.map((f) => link(f, 'getrennt hochladen')), ...(p.zip ? [link(p.zip, `ZIP mit ${p.inhalt.length} Dateien`)] : [])] })

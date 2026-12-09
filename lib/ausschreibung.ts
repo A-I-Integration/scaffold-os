@@ -20,6 +20,10 @@ export type Behandlung = (typeof BEHANDLUNGEN)[number]
 export const BEHANDLUNG_LABEL: Record<Behandlung, string> = { ausfuellen: 'Ausfüllen und zurückgeben', gaeb: 'Kalkulieren und als X84 zurückgeben', lesen: 'Nur Information' }
 
 /** Wann die Datei abzugeben ist */
+/** Ausgefüllte Fassung einer Unterlage, die hochgeladen werden darf (z. B. außerhalb ausgefülltes PDF-Formblatt oder Scan). */
+export const AUSGEFUELLT_ENDUNGEN = ['pdf', 'png', 'jpg', 'jpeg'] as const
+export const AUSGEFUELLT_MAX = 20 * 1024 * 1024
+
 export const ABGABEN = ['pflicht', 'bedarf', 'verlangen', 'keine'] as const
 export type Abgabe = (typeof ABGABEN)[number]
 export const ABGABE_LABEL: Record<Abgabe, string> = { pflicht: 'mit dem Angebot', bedarf: 'nur bei Bedarf', verlangen: 'erst auf Verlangen der Vergabestelle', keine: 'keine Abgabe' }

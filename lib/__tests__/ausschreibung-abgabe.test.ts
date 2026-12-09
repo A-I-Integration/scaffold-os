@@ -111,3 +111,26 @@ describe('Paket 5: strenge Abgabe', () => {
     expect(echt.einzeln.map((f) => f.name)).toEqual(['213.docx']); expect(echt.zip).toBeNull()
   })
 })
+
+describe('Ausgefüllte Fassung hochgeladen', () => {
+  const frist = { angebotsfrist: '2027-01-19T10:00' }, jetzt = '2026-12-09T10:00'
+  it('PDF-Formblatt ohne ausgefüllte Fassung: Warnung, mit ihr: in Ordnung', () => {
+    const ohne = pruefeAbgabe(frist, [d({ id: '1', name: '214.pdf', felder: 0, werte: null })], jetzt)
+    expect(ohne.fehler).toBe(0)
+    expect(ohne.punkte.some((x) => x.schwere === 'warnung' && /keine ausgefüllte Fassung/.test(x.text))).toBe(true)
+    const mit = pruefeAbgabe(frist, [d({ id: '1', name: '214.pdf', felder: 0, werte: null, ausgefuellt_name: '214 ausgefüllt.pdf' })], jetzt)
+    expect(mit.warnungen).toBe(0)
+    expect(mit.punkte.map((x) => x.text)).toContain('214.pdf: fertig (ausgefüllte Fassung: 214 ausgefüllt.pdf).')
+  })
+  it('Abgabepaket enthält die ausgefüllte Fassung statt des Originals', async () => {
+    const geladen: string[] = []
+    const lade = async (id: string, aus?: boolean) => { geladen.push(`${id}:${aus ? 'aus' : 'orig'}`); return strToU8(aus ? '%PDF-ausgefuellt' : '%PDF-original') }
+    const p = await bauePaket({ titel: 'X' }, [d({ id: 'p', name: '214.pdf', felder: 0, werte: null, ausgefuellt_name: '214 ausgefüllt.pdf' }), d({ id: 'q', name: '215.pdf', felder: 0, werte: null })], lade)
+    const z = unzipSync(p.zip!.daten)
+    expect(strFromU8(z['214 ausgefüllt.pdf'])).toBe('%PDF-ausgefuellt')
+    expect(strFromU8(z['215.pdf'])).toBe('%PDF-original')
+    expect(z['214.pdf']).toBeUndefined()
+    expect(geladen).toEqual(['p:aus', 'q:orig'])
+    expect(p.hinweise.some((h) => h.startsWith('214'))).toBe(false)
+  })
+})
