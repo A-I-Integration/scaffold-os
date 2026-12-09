@@ -27,6 +27,7 @@ export default function FormularSeite({ params }: { params: Promise<{ id: string
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [geaendert, setGeaendert] = useState(false)
   const [arbeit, setArbeit] = useState('')
+  const [summeBrutto, setSummeBrutto] = useState('')
   const original = useRef<Uint8Array | null>(null)
 
   useEffect(() => {
@@ -54,6 +55,9 @@ export default function FormularSeite({ params }: { params: Promise<{ id: string
         const start: FeldWerte = {}
         for (const x of f.felder) start[x.index] = x.art === 'kreuz' ? x.angekreuzt : x.wert
         for (const [k, v] of Object.entries(d.werte ?? {})) if (Number(k) in start) start[Number(k)] = v
+        // Angebotssumme brutto aus den kalkulierten Leistungsverzeichnissen der Ausschreibung (19 % Umsatzsteuer)
+        const netto = (aj.dateien as { behandlung: string; summe_netto?: number | null }[]).filter((x) => x.behandlung === 'gaeb' && x.summe_netto != null).reduce((s, x) => s + Number(x.summe_netto), 0)
+        setSummeBrutto(netto > 0 ? (Math.round(netto * 119) / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '')
         setDatei(d); setAusschreibung(aj.ausschreibung); setFirma(cj?.company ?? null); setFormular(f); setWerte(start)
       } catch (e) { if (aktuell) setFehler((e as Error).message) }
     })()
@@ -76,7 +80,7 @@ export default function FormularSeite({ params }: { params: Promise<{ id: string
     if (!formular) return
     // Vorschläge nur für Felder, die jetzt leer sind
     const leer = formular.felder.map((f) => (f.art === 'text' ? { ...f, wert: String(werte[f.index] ?? '') } : f))
-    const v = schlageVor(leer, { firma, ausschreibung, heute: heute() })
+    const v = schlageVor(leer, { firma, ausschreibung, heute: heute(), angebotssummeBrutto: summeBrutto })
     const anzahl = Object.keys(v).length
     if (!anzahl) { setMeldung({ ok: true, text: 'Keine weiteren Felder erkannt, die sich aus dem Firmenprofil vorbelegen lassen.' }); return }
     setWerte((w) => { const n = { ...w }; for (const [k, x] of Object.entries(v)) n[Number(k)] = x.wert; return n })

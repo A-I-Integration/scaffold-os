@@ -112,6 +112,11 @@ describe('Vorbelegung aus Firmen- und Bieterprofil', () => {
     const w = schlageVor(liste, { firma, ausschreibung: null, heute: '09.12.2026' })
     expect(Object.keys(w)).toEqual(['3', '4'])   // nur die beiden Datumsfelder
   })
+  it('Angebotssumme aus dem kalkulierten Leistungsverzeichnis', () => {
+    const f = leseFormular(`<w:body><w:tbl><w:tr>${zelle(p(t('Die Angebotsendsumme des Hauptangebotes gem. Leistungsbeschreibung einschl. Umsatzsteuer beträgt')))}${zelle(p(text('')))}</w:tr><w:tr>${zelle(p(t('Die Gesamtsumme der Vergütung gem. Instandhaltungsvertrag beträgt einschl. Umsatzsteuer')))}${zelle(p(text('')))}</w:tr></w:tbl></w:body>`).felder
+    expect(schlageVor(f, { firma, ausschreibung: null, heute: '09.12.2026', angebotssummeBrutto: '11.924,79' })).toEqual({ 0: { wert: '11.924,79', quelle: 'Leistungsverzeichnis (brutto)' } })
+    expect(schlageVor(f, { firma, ausschreibung: null, heute: '09.12.2026' })).toEqual({})
+  })
   it('Bieterprofil: nur bekannte Felder', () => {
     expect(normalisiereBieterprofil({ fax: ' 1 ', quatsch: 'x', handelsregister: 5 })).toEqual({ fax: '1' })
   })
