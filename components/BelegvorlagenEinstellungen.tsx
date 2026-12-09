@@ -68,9 +68,19 @@ export default function BelegvorlagenEinstellungen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const wechsle = (neu: VorlageArt) => {
-    if (geaendert && !window.confirm('Die Änderungen an dieser Vorlage sind noch nicht gespeichert. Trotzdem wechseln?')) return;
+  const wechsle = (neu: VorlageArt): boolean => {
+    if (neu === art) return true;
+    if (geaendert && !window.confirm('Die Änderungen an dieser Vorlage sind noch nicht gespeichert. Trotzdem wechseln?')) return false;
     setArt(neu); setV(satz[neu] ?? vorlageAusAltfeldern(neu, cs)); setGeaendert(false); setMeldung(null);
+    return true;
+  };
+  // Aus der Übersicht unten: Vorlage zum Bearbeiten öffnen oder ihre Vorschau zeigen
+  const kartenRef = useRef<HTMLDivElement>(null);
+  const vorschauRef = useRef<HTMLDivElement>(null);
+  const oeffne = (ziel: VorlageArt, mitVorschau: boolean) => {
+    if (!wechsle(ziel)) return;
+    setVorschauOffen(mitVorschau);
+    setTimeout(() => (mitVorschau ? vorschauRef : kartenRef).current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   };
   const aendere = (teil: Partial<Belegvorlage>) => { setV((alt) => ({ ...alt, ...teil })); setGeaendert(true); };
   const aendereHinweis = (i: number, teil: Partial<{ titel: string; text: string }>) => aendere({ hinweise: v.hinweise.map((h, n) => (n === i ? { ...h, ...teil } : h)) });
@@ -110,16 +120,19 @@ export default function BelegvorlagenEinstellungen() {
     if (v.einsatz === 'immer') for (const a of gruppeVon(art)) { const andere = neu[a]; if (a !== art && andere?.einsatz === 'immer') neu[a] = { ...andere, einsatz: 'regel' }; }
     return speichere(neu, 'Vorlage gespeichert.');
   };
-  const zuruecksetzen = async () => {
-    if (!window.confirm('Die gespeicherte Vorlage für diese Dokumentart entfernen?')) return;
-    const rest = { ...satz }; delete rest[art];
-    if (await speichere(rest, 'Vorlage entfernt.')) setV(vorlageAusAltfeldern(art, cs));
+  const entferne = async (ziel: VorlageArt) => {
+    if (!window.confirm(`Die gespeicherte Vorlage „${VORLAGE_ART_LABEL[ziel]}“ entfernen?`)) return;
+    const rest = { ...satz }; delete rest[ziel];
+    const warGeaendert = geaendert;
+    // speichere() setzt „geändert“ zurück: beim Entfernen einer anderen Vorlage bleiben offene Änderungen im Formular als ungespeichert markiert
+    if (await speichere(rest, 'Vorlage entfernt.')) { if (ziel === art) setV(vorlageAusAltfeldern(art, cs)); else setGeaendert(warGeaendert); }
   };
+  const zuruecksetzen = () => entferne(art);
 
   if (lade) return <div className="mt-8 text-sm text-gray-500">Lade Belegvorlagen …</div>;
 
   return (
-    <div className="mt-8 bg-white rounded-lg shadow p-6" data-testid="belegvorlagen">
+    <div ref={kartenRef} className="mt-8 bg-white rounded-lg shadow p-6 scroll-mt-4" data-testid="belegvorlagen">
       <div className="flex items-center gap-2 mb-1">
         <FileText className="h-5 w-5 text-gray-600" />
         <h2 className="text-lg font-semibold">Belegvorlagen</h2>
@@ -219,13 +232,40 @@ export default function BelegvorlagenEinstellungen() {
         {geaendert && <span className="text-xs text-amber-700">Nicht gespeicherte Änderungen</span>}
       </div>
       {vorschauOffen && istAb(art) && (
-        <div className="mt-4">
+        <div ref={vorschauRef} className="mt-4 scroll-mt-4">
           <p className="mb-1 text-xs text-gray-500">Vorschau mit Beispieldaten. Sie zeigt den aktuellen Stand im Formular, auch wenn er noch nicht gespeichert ist.</p>
           {vorschauFehler ? <div className="px-4 py-2 rounded text-sm border bg-red-50 border-red-200 text-red-700">{vorschauFehler}</div>
             : vorschauUrl ? <iframe title="Vorschau der Belegvorlage" src={vorschauUrl} className="h-[80vh] w-full rounded-lg border border-slate-300 bg-white" data-testid="bv-vorschau" />
             : <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-slate-300 text-sm text-slate-500">Vorschau wird erstellt …</div>}
         </div>
       )}
+
+      <div className="mt-8 border-t border-gray-200 pt-5" data-testid="bv-uebersicht">
+        <h3 className="text-base font-semibold mb-1">Hinterlegte Vorlagen</h3>
+        <p className="text-sm text-gray-600 mb-3">Alle Dokumentarten auf einen Blick. Eine Vorlage anklicken, um sie oben zu bearbeiten und zu speichern.</p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-gray-500 border-b border-gray-200"><th className="py-2 pr-3 font-medium">Dokumentart</th><th className="py-2 pr-3 font-medium">Vorlage</th><th className="py-2 pr-3 font-medium">Wird verwendet</th><th className="py-2 font-medium text-right">Aktionen</th></tr></thead>
+            <tbody>
+              {VORLAGE_ARTEN.map((a) => {
+                const g = satz[a];
+                return (
+                  <tr key={a} className={`border-b border-gray-100 ${a === art ? 'bg-blue-50' : ''}`} data-testid="bv-zeile">
+                    <td className="py-2 pr-3"><button type="button" className="text-left font-medium text-blue-700 hover:underline" onClick={() => oeffne(a, false)}>{VORLAGE_ART_LABEL[a]}</button></td>
+                    <td className="py-2 pr-3">{g ? <span className="inline-block rounded px-2 py-0.5 text-xs bg-green-100 text-green-800">hinterlegt</span> : <span className="inline-block rounded px-2 py-0.5 text-xs bg-slate-100 text-slate-600">nicht hinterlegt</span>}</td>
+                    <td className="py-2 pr-3 text-gray-700">{!g ? '—' : g.einsatz === 'immer' ? 'immer' : g.einsatz === 'nie' ? 'nie' : `automatisch: ${REGEL_TEXT[a]}`}</td>
+                    <td className="py-2 text-right whitespace-nowrap">
+                      <button type="button" className="ml-2 px-2 py-1 text-xs rounded-md border border-gray-300 hover:bg-gray-50" onClick={() => oeffne(a, false)}>{g ? 'Bearbeiten' : 'Anlegen'}</button>
+                      {istAb(a) && <button type="button" className="ml-2 px-2 py-1 text-xs rounded-md border border-gray-300 hover:bg-gray-50" onClick={() => oeffne(a, true)}>Vorschau</button>}
+                      {g && <button type="button" disabled={!!arbeitet} className="ml-2 px-2 py-1 text-xs rounded-md border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50" onClick={() => void entferne(a)}>Entfernen</button>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }
