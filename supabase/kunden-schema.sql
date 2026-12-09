@@ -9373,3 +9373,18 @@ CREATE TABLE IF NOT EXISTS public.employee_erstellte_dokumente (
 );
 ALTER TABLE public.employee_erstellte_dokumente ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS idx_employee_erstellte_dokumente_employee ON public.employee_erstellte_dokumente (employee_id, created_at DESC);
+
+-- Personalfragebogen (aus phase-personalfragebogen)
+CREATE TABLE IF NOT EXISTS public.personalfragebogen (
+  employee_id uuid PRIMARY KEY REFERENCES public.employees(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'angefordert' CHECK (status IN ('angefordert', 'eingereicht')),
+  daten jsonb NOT NULL DEFAULT '{}'::jsonb,
+  buero jsonb NOT NULL DEFAULT '{}'::jsonb,
+  angefordert_am timestamptz NOT NULL DEFAULT now(),
+  eingereicht_am timestamptz,
+  unterschrift text,
+  unterschrift_hash text,
+  unterschrieben_von uuid,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.personalfragebogen ENABLE ROW LEVEL SECURITY;

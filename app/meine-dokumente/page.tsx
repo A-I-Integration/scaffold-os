@@ -1,6 +1,7 @@
 'use client'
 
 import MeineErstellteDokumente from '@/components/MeineErstellteDokumente'
+import MeinPersonalfragebogen from '@/components/MeinPersonalfragebogen'
 import { useEffect, useState } from 'react'
 import { FileText } from 'lucide-react'
 
@@ -56,6 +57,7 @@ export default function MeineDokumentePage() {
             <p className="text-sm text-[#86868b]">Bescheinigungen, die das Büro für dich hinterlegt hat, zum Ansehen und Herunterladen.</p>
           </div>
         </div>
+        <MeinPersonalfragebogen />
         <MeineErstellteDokumente />
         {fehler && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{fehler}</p>}
         {dok === null ? <p className="text-sm text-[#86868b]">Lade …</p>

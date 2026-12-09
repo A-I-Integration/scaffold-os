@@ -7,6 +7,7 @@ import AkteUrlaub from '@/components/personal/AkteUrlaub'
 import AkteNotizen, { type Notiz } from '@/components/personal/AkteNotizen'
 import AkteInfoTab from '@/components/personal/AkteInfo'
 import AkteErstellen from '@/components/personal/AkteErstellen'
+import AktePersonalfragebogen from '@/components/personal/AktePersonalfragebogen'
 import type { AkteInfo } from '@/lib/akte'
 
 // ============================================================
@@ -17,9 +18,10 @@ import type { AkteInfo } from '@/lib/akte'
 // ============================================================
 
 interface Ma { id: string; first_name: string; last_name: string }
-type Tab = 'erstellen' | 'vertraege' | 'urlaub' | 'notizen' | 'g' | 'unterweisung' | 'papiere' | 'info'
+type Tab = 'fragebogen' | 'erstellen' | 'vertraege' | 'urlaub' | 'notizen' | 'g' | 'unterweisung' | 'papiere' | 'info'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'erstellen', label: 'Dokument erstellen' },
+  { key: 'fragebogen', label: 'Personalfragebogen' },
   { key: 'vertraege', label: 'Arbeitsvertrag & Verträge' },
   { key: 'urlaub', label: 'Urlaub' },
   { key: 'notizen', label: 'Notizen' },
@@ -80,6 +82,7 @@ export default function Mitarbeiterakte({ employees }: { employees: Ma[] }) {
               ))}
             </nav>
             {tab === 'erstellen' && (istChef ? <AkteErstellen key={`e${id}`} employeeId={id} /> : <p className="text-sm text-[#86868b]">Dokumente aus Vorlagen erstellt der Chef.</p>)}
+            {tab === 'fragebogen' && (istChef ? <AktePersonalfragebogen key={`f${id}`} employeeId={id} /> : <p className="text-sm text-[#86868b]">Den Personalfragebogen verwaltet der Chef.</p>)}
             {tab === 'vertraege' && <><PersonalDokumente key={`v${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['vertrag']} /><p className="text-xs text-[#86868b]">Dokumente aus Vorlage erstellen: Reiter „Dokument erstellen“. Mailversand an den Mitarbeiter und digitale Unterschrift folgen.</p></>}
             {tab === 'urlaub' && <AkteUrlaub key={`u${id}`} employeeId={id} />}
             {tab === 'notizen' && <AkteNotizen key={`n${id}`} employeeId={id} notizen={daten?.notizen || []} neuLaden={lade} />}

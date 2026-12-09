@@ -252,3 +252,31 @@ export async function notifyDokumentFreigabe(
     return 'fehler';
   }
 }
+
+// ─── Personalfragebogen angefordert → an den Mitarbeiter (nur Hinweis mit Link) ───
+export async function notifyFragebogenAngefordert(email: string, vorname: string): Promise<'gesendet' | 'kein_versand' | 'fehler'> {
+  try {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) return 'kein_versand';
+    const link = `${process.env.NEXT_PUBLIC_APP_URL || ''}/meine-dokumente`;
+    const { Resend } = await import('resend');
+    const resend = new Resend(apiKey);
+    const { error } = await resend.emails.send({
+      from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
+      to: [email],
+      subject: '[SCAFFOLD OS] Bitte Personalfragebogen ausfüllen',
+      html: rahmen(
+        'Personalfragebogen ausfüllen',
+        `<p style="margin: 0 0 8px;">Hallo ${esc(vorname)},</p>
+         <p style="margin: 0 0 8px;">bitte fülle den Personalfragebogen in der App aus und unterschreibe ihn.</p>
+         <p style="margin: 0;"><a href="${link}" style="color:#e8590c;">Meine Dokumente öffnen</a></p>`,
+        'Diese E-Mail wurde automatisch von SCAFFOLD OS versendet. Bitte nicht antworten.'
+      ),
+    });
+    if (error) { console.error('notifyFragebogenAngefordert:', error.message); return 'fehler'; }
+    return 'gesendet';
+  } catch (e) {
+    console.error('notifyFragebogenAngefordert:', e);
+    return 'fehler';
+  }
+}
