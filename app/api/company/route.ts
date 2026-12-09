@@ -95,6 +95,10 @@ export async function POST(req: NextRequest) {
       // Zahlungsbedingungen (phase-167): zentraler Standard für Rechnungen, Angebote, Mietangebote
       'default_zahlungsziel_tage', 'default_zahlungstext',
       'default_skonto_prozent', 'default_skonto_tage',
+      // Belegvorlagen (phase-168): Textbausteine für Angebot (gewerblich/privat), AB und Lieferschein
+      'angebotstext_gewerblich', 'angebotstext_privat',
+      'ab_begleittext', 'ab_hinweis_diebstahl', 'ab_hinweis_parabolspiegel', 'ab_grussformel',
+      'lieferschein_begleittext',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {

@@ -18,15 +18,20 @@ export const FUSS_AUSRICHTUNGEN = ['mitte', 'links'] as const
 export type FussAusrichtung = (typeof FUSS_AUSRICHTUNGEN)[number]
 export const AGB_MODI = ['aus', 'text', 'pdf'] as const
 export type AgbModus = (typeof AGB_MODI)[number]
-export const DOKUMENT_ARTEN = ['rechnung', 'angebot'] as const
+export const DOKUMENT_ARTEN = ['rechnung', 'angebot', 'auftragsbestaetigung', 'lieferschein'] as const
 export type DokumentArt = (typeof DOKUMENT_ARTEN)[number]
-export const DOKUMENT_ART_LABEL: Record<DokumentArt, string> = { rechnung: 'Rechnung (inkl. Abschlag, Schluss, Gutschrift)', angebot: 'Angebot' }
+export const DOKUMENT_ART_LABEL: Record<DokumentArt, string> = {
+  rechnung: 'Rechnung (inkl. Abschlag, Schluss, Gutschrift)',
+  angebot: 'Angebot',
+  auftragsbestaetigung: 'Auftragsbestätigung',
+  lieferschein: 'Lieferschein',
+}
 
 export const LIMITS = { logoBytes: 1_000_000, agbPdfBytes: 3_000_000, agbText: 20000, fussText: 300, hoeheMin: 8, hoeheMax: 30 } as const
 
 export interface DokumentLayout {
   version: 1
-  logo: { pfad: string | null; position: LogoPosition; hoeheMm: number }
+  logo: { pfad: string | null; position: LogoPosition; hoeheMm: number; fuer: Record<DokumentArt, boolean> }
   farbe: string
   kopf: { variante: KopfVariante; firmennameZeigen: boolean }
   fuss: { adresse: boolean; kontakt: boolean; steuer: boolean; bank: boolean; freitext: string; ausrichtung: FussAusrichtung; seitenzahl: boolean }
@@ -35,11 +40,11 @@ export interface DokumentLayout {
 
 export const STANDARD_LAYOUT: DokumentLayout = {
   version: 1,
-  logo: { pfad: null, position: 'links', hoeheMm: 16 },
+  logo: { pfad: null, position: 'links', hoeheMm: 16, fuer: { rechnung: true, angebot: true, auftragsbestaetigung: true, lieferschein: true } },
   farbe: '#1e3a8a',
   kopf: { variante: 'band', firmennameZeigen: true },
   fuss: { adresse: true, kontakt: true, steuer: true, bank: true, freitext: '', ausrichtung: 'mitte', seitenzahl: true },
-  agb: { modus: 'aus', text: '', pdfPfad: null, fuer: { rechnung: true, angebot: true } },
+  agb: { modus: 'aus', text: '', pdfPfad: null, fuer: { rechnung: true, angebot: true, auftragsbestaetigung: false, lieferschein: false } },
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/
@@ -57,18 +62,29 @@ export function normalisiereLayout(roh: unknown): DokumentLayout {
   const f = (r.fuss && typeof r.fuss === 'object' ? r.fuss : {}) as Record<string, any>
   const a = (r.agb && typeof r.agb === 'object' ? r.agb : {}) as Record<string, any>
   const fuer = (a.fuer && typeof a.fuer === 'object' ? a.fuer : {}) as Record<string, any>
+  const lFuer = (l.fuer && typeof l.fuer === 'object' ? l.fuer : {}) as Record<string, any>
   const h = Number(l.hoeheMm)
   const d = STANDARD_LAYOUT
   const modus = wahl(a.modus, AGB_MODI, d.agb.modus)
   const agbPdf = pfad(a.pdfPfad)
   return {
     version: 1,
-    logo: { pfad: pfad(l.pfad), position: wahl(l.position, LOGO_POSITIONEN, d.logo.position), hoeheMm: Number.isFinite(h) ? Math.min(LIMITS.hoeheMax, Math.max(LIMITS.hoeheMin, Math.round(h))) : d.logo.hoeheMm },
+    logo: {
+      pfad: pfad(l.pfad),
+      position: wahl(l.position, LOGO_POSITIONEN, d.logo.position),
+      hoeheMm: Number.isFinite(h) ? Math.min(LIMITS.hoeheMax, Math.max(LIMITS.hoeheMin, Math.round(h))) : d.logo.hoeheMm,
+      fuer: { rechnung: bool(lFuer.rechnung, true), angebot: bool(lFuer.angebot, true), auftragsbestaetigung: bool(lFuer.auftragsbestaetigung, true), lieferschein: bool(lFuer.lieferschein, true) },
+    },
     farbe: typeof r.farbe === 'string' && HEX.test(r.farbe) ? r.farbe.toLowerCase() : d.farbe,
     kopf: { variante: wahl(k.variante, KOPF_VARIANTEN, d.kopf.variante), firmennameZeigen: bool(k.firmennameZeigen, d.kopf.firmennameZeigen) },
     fuss: { adresse: bool(f.adresse, true), kontakt: bool(f.kontakt, true), steuer: bool(f.steuer, true), bank: bool(f.bank, true), freitext: text(f.freitext, LIMITS.fussText), ausrichtung: wahl(f.ausrichtung, FUSS_AUSRICHTUNGEN, d.fuss.ausrichtung), seitenzahl: bool(f.seitenzahl, true) },
     // Modus „pdf“ ohne hochgeladenes PDF bzw. „text“ ohne Text hängt nichts an
-    agb: { modus: modus === 'pdf' && !agbPdf ? 'aus' : modus === 'text' && !text(a.text, LIMITS.agbText).trim() ? 'aus' : modus, text: text(a.text, LIMITS.agbText), pdfPfad: agbPdf, fuer: { rechnung: bool(fuer.rechnung, true), angebot: bool(fuer.angebot, true) } },
+    agb: {
+      modus: modus === 'pdf' && !agbPdf ? 'aus' : modus === 'text' && !text(a.text, LIMITS.agbText).trim() ? 'aus' : modus,
+      text: text(a.text, LIMITS.agbText),
+      pdfPfad: agbPdf,
+      fuer: { rechnung: bool(fuer.rechnung, true), angebot: bool(fuer.angebot, true), auftragsbestaetigung: bool(fuer.auftragsbestaetigung, false), lieferschein: bool(fuer.lieferschein, false) },
+    },
   }
 }
 
