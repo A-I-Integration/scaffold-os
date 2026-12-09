@@ -9,11 +9,11 @@
 // ============================================================
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, FileText, Plus, Save, Trash2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, FileText, Plus, Save, Trash2, Upload } from 'lucide-react';
 import {
-  LEERE_VORLAGE, PLATZHALTER, SCHALTER, SCHALTER_LABEL, VORLAGE_ARTEN, VORLAGE_ART_LABEL, LIMITS,
+  LEERE_VORLAGE, PLATZHALTER, REGEL_TEXT, gruppeVon, SCHALTER, SCHALTER_LABEL, VORLAGE_ARTEN, VORLAGE_ART_LABEL, LIMITS,
   normalisiereSatz, normalisiereVorlage, vorlageAusAltfeldern,
-  type Belegvorlage, type BelegvorlagenSatz, type VorlageArt,
+  type Belegvorlage, type BelegvorlagenSatz, type Einsatz, type VorlageArt,
 } from '@/lib/belegvorlage-maker';
 
 const feld = 'w-full border border-gray-300 rounded-md px-3 py-2 text-sm';
@@ -29,6 +29,35 @@ export default function BelegvorlagenEinstellungen() {
   const [arbeitet, setArbeitet] = useState<'' | 'lesen' | 'speichern'>('');
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const dateiRef = useRef<HTMLInputElement>(null);
+  const [vorschauOffen, setVorschauOffen] = useState(false);
+  const [vorschauUrl, setVorschauUrl] = useState<string | null>(null);
+  const [vorschauFehler, setVorschauFehler] = useState('');
+
+  // Vorschau: Auftragsbestätigung mit Beispieldaten und dem aktuellen (auch ungespeicherten) Stand der Vorlage
+  useEffect(() => {
+    if (!vorschauOffen || !istAb(art)) return;
+    let aktuell = true; let url: string | null = null;
+    const timer = setTimeout(async () => {
+      try {
+        const [{ generateAbPdf }, { stelleLayoutSicher }] = await Promise.all([import('@/lib/ab-pdf'), import('@/lib/dokument-layout-client')]);
+        await stelleLayoutSicher();
+        const doc = generateAbPdf({
+          abNummer: 'AB-2026-00042', bestellnummer: art === 'ab_mit_bestellnr' ? 'B-2026/0815' : null, kundenNr: '10042', objekt: 'Musterstraße 12, 12345 Musterstadt',
+          datum: new Date().toISOString().slice(0, 10), kundenname: 'Mustermann Bau GmbH', ansprechpartner: 'Max Mustermann', kundenadresse: ['Musterweg 1', '12345 Musterstadt'],
+          positionen: [
+            { beschreibung: 'Fassadengerüst, Lastklasse 3, auf- und abbauen', menge: 250, einheit: 'm²', einzelpreisEur: 9.5, gesamtpreisEur: 2375 },
+            { beschreibung: 'Vorhaltung über die Grundstandzeit hinaus, je Woche', menge: 4, einheit: 'Wo.', einzelpreisEur: 120, gesamtpreisEur: 480 },
+          ],
+          nettoEur: 2855, ustSatz: 19, ustEur: 542.45, bruttoEur: 3397.45, zahlungsziel: '14 Tage netto',
+          rechnungen: [{ nummer: 'RE-2026-0100', datum: new Date().toISOString().slice(0, 10), netto: 1000, ust: 190, brutto: 1190, bezahlt: 1190, offen: 0 }],
+          firma: cs, vorlage: normalisiereVorlage(v),
+        });
+        url = URL.createObjectURL(doc.output('blob'));
+        if (aktuell) { setVorschauUrl(url); setVorschauFehler(''); } else URL.revokeObjectURL(url);
+      } catch (e: any) { if (aktuell) setVorschauFehler(e?.message || 'Die Vorschau konnte nicht erstellt werden.'); }
+    }, 500);
+    return () => { aktuell = false; clearTimeout(timer); if (url) URL.revokeObjectURL(url); };
+  }, [vorschauOffen, art, v, cs]);
 
   useEffect(() => {
     fetch('/api/company', { cache: 'no-store' }).then((r) => r.json()).then((j) => {
@@ -75,7 +104,12 @@ export default function BelegvorlagenEinstellungen() {
     } catch (e: any) { setMeldung({ ok: false, text: e?.message || 'Speichern fehlgeschlagen.' }); return false; }
     finally { setArbeitet(''); }
   }
-  const speichern = () => speichere({ ...satz, [art]: normalisiereVorlage(v) }, 'Vorlage gespeichert.');
+  const speichern = () => {
+    const neu: BelegvorlagenSatz = { ...satz, [art]: normalisiereVorlage(v) };
+    // „immer“ kann in einer Gruppe nur eine Vorlage haben: die anderen gehen zurück auf ihre Regel
+    if (v.einsatz === 'immer') for (const a of gruppeVon(art)) { const andere = neu[a]; if (a !== art && andere?.einsatz === 'immer') neu[a] = { ...andere, einsatz: 'regel' }; }
+    return speichere(neu, 'Vorlage gespeichert.');
+  };
   const zuruecksetzen = async () => {
     if (!window.confirm('Die gespeicherte Vorlage für diese Dokumentart entfernen?')) return;
     const rest = { ...satz }; delete rest[art];
@@ -110,6 +144,16 @@ export default function BelegvorlagenEinstellungen() {
 
       {meldung && <div className={`mb-4 px-4 py-2 rounded text-sm border ${meldung.ok ? 'bg-green-50 border-green-200 text-green-700' : 'bg-red-50 border-red-200 text-red-700'}`}>{meldung.text}</div>}
       {!istAb(art) && <div className="mb-4 px-4 py-2 rounded text-sm border bg-amber-50 border-amber-200 text-amber-800">Diese Vorlage wird gespeichert. Im PDF verwendet wird derzeit die Vorlage der Auftragsbestätigung.</div>}
+
+      <div className="mb-4 border border-gray-200 rounded-md p-3" data-testid="bv-einsatz">
+        <label className="block text-sm font-medium text-gray-700 mb-1">Wann soll diese Vorlage verwendet werden?</label>
+        <select className={feld} value={v.einsatz} onChange={(e) => aendere({ einsatz: e.target.value as Einsatz })}>
+          <option value="regel">Automatisch: {REGEL_TEXT[art]}</option>
+          <option value="immer">Immer{gruppeVon(art).length > 1 ? ` (auch dann, wenn sonst „${gruppeVon(art).filter((a) => a !== art).map((a) => VORLAGE_ART_LABEL[a]).join(', ')}“ käme)` : ''}</option>
+          <option value="nie">Nie verwenden</option>
+        </select>
+        {gruppeVon(art).some((a) => a !== art && satz[a]?.einsatz === 'immer') && v.einsatz !== 'immer' && <p className="mt-1 text-xs text-amber-700">Zurzeit steht eine andere Vorlage dieser Gruppe auf „Immer“. Diese Vorlage kommt deshalb nicht zum Zug.</p>}
+      </div>
 
       <p className="text-xs text-gray-500 mb-4">Platzhalter: {PLATZHALTER.map((p) => `{${p}}`).join(', ')}</p>
 
@@ -171,8 +215,17 @@ export default function BelegvorlagenEinstellungen() {
           <Save className="h-4 w-4" /> {arbeitet === 'speichern' ? 'Speichert …' : 'Vorlage speichern'}
         </button>
         {satz[art] && <button type="button" onClick={zuruecksetzen} disabled={!!arbeitet} className="text-sm text-red-600 underline disabled:opacity-60">Gespeicherte Vorlage entfernen</button>}
+        {istAb(art) && <button type="button" onClick={() => setVorschauOffen((x) => !x)} className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-gray-300 text-sm hover:bg-gray-50" data-testid="bv-vorschau-knopf"><Eye className="h-4 w-4" /> {vorschauOffen ? 'Vorschau schließen' : 'Vorschau'}</button>}
         {geaendert && <span className="text-xs text-amber-700">Nicht gespeicherte Änderungen</span>}
       </div>
+      {vorschauOffen && istAb(art) && (
+        <div className="mt-4">
+          <p className="mb-1 text-xs text-gray-500">Vorschau mit Beispieldaten. Sie zeigt den aktuellen Stand im Formular, auch wenn er noch nicht gespeichert ist.</p>
+          {vorschauFehler ? <div className="px-4 py-2 rounded text-sm border bg-red-50 border-red-200 text-red-700">{vorschauFehler}</div>
+            : vorschauUrl ? <iframe title="Vorschau der Belegvorlage" src={vorschauUrl} className="h-[80vh] w-full rounded-lg border border-slate-300 bg-white" data-testid="bv-vorschau" />
+            : <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-slate-300 text-sm text-slate-500">Vorschau wird erstellt …</div>}
+        </div>
+      )}
     </div>
   );
 }

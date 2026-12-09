@@ -7,6 +7,7 @@ describe('Belegvorlagen-Maker', () => {
     expect(v.einleitung).toBe('Hallo {kunde}')
     expect(v.hinweise).toEqual([{ titel: 'A', text: 'x' }])
     expect(v.schalter).toEqual({ aufAbschlaege: false, abzueglichRechnungen: false, zahlungsaufstellung: false, unterschrift: true })
+    expect(v.einsatz).toBe('regel'); expect(normalisiereVorlage({ einsatz: 'immer' }).einsatz).toBe('immer'); expect(normalisiereVorlage({ einsatz: 'x' }).einsatz).toBe('regel')
     expect(normalisiereVorlage(null).hinweise).toEqual([])
     expect(normalisiereVorlage({ hinweise: Array.from({ length: 20 }, () => ({ titel: 't', text: 'x' })) }).hinweise).toHaveLength(8)
   })
@@ -25,5 +26,20 @@ describe('Belegvorlagen-Maker', () => {
   })
   it('Platzhalter: bekannte werden ersetzt, unbekannte bleiben', () => {
     expect(setzeEin('{anrede} {kunde}, AB {ab_nummer} {x}', { kunde: 'Müller', ab_nummer: 'AB-1' })).toBe(' Müller, AB AB-1 {x}')
+  })
+})
+
+import { waehleArt } from '../belegvorlage-maker'
+describe('Einsatz der Vorlage', () => {
+  const cs = (mit?: string, ohne?: string) => ({ belegvorlagen: { ...(mit ? { ab_mit_bestellnr: { einleitung: 'm', einsatz: mit } } : {}), ...(ohne ? { ab_ohne_bestellnr: { einleitung: 'o', einsatz: ohne } } : {}) } })
+  it('ohne Einstellung gilt die Regel', () => {
+    expect(waehleArt('ab_mit_bestellnr', null)).toBe('ab_mit_bestellnr'); expect(waehleArt('ab_ohne_bestellnr', cs('regel', 'regel'))).toBe('ab_ohne_bestellnr')
+  })
+  it('„immer“ gewinnt für alle Belege der Gruppe', () => {
+    expect(waehleArt('ab_ohne_bestellnr', cs('immer', 'regel'))).toBe('ab_mit_bestellnr'); expect(waehleArt('ab_mit_bestellnr', cs('regel', 'immer'))).toBe('ab_ohne_bestellnr')
+  })
+  it('„nie“ weicht auf die andere Vorlage der Gruppe aus; gibt es keine, bleibt die Regel', () => {
+    expect(waehleArt('ab_mit_bestellnr', cs('nie', 'regel'))).toBe('ab_ohne_bestellnr'); expect(waehleArt('ab_mit_bestellnr', cs('nie', 'nie'))).toBe('ab_mit_bestellnr')
+    expect(waehleArt('rechnung', { belegvorlagen: { rechnung: { einleitung: 'r', einsatz: 'nie' } } })).toBe('rechnung')
   })
 })
