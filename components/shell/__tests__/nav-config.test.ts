@@ -49,9 +49,9 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
 
   it('neu im Menü sind nur das Ausschreibungsmanagement, die Genehmigungen und die Rechnungsliste; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
     const neu = NAV_GRUPPEN.flatMap((g) => g.eintraege).filter((e) => !(e.href in VORHER))
-    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/genehmigungen', '/rechnungen'])
+    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/freies-angebot', '/genehmigungen', '/rechnungen'])
     expect(neu.filter((e) => e.href.includes('?')).map((e) => e.href).sort()).toEqual(
-      ['/disposition?bereich=baustellen', '/disposition?bereich=plan', '/disposition?bereich=ressourcen', '/einstellungen?bereich=kalkulation#kalkulation', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
+      ['/disposition?bereich=baustellen', '/disposition?bereich=plan', '/disposition?bereich=ressourcen', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
   })
 
   it('Abkürzungen auf Reiter: die Seite steht selbst im Menü, und die Abkürzung zeigt niemand, den die Seitensperre abweist', () => {
@@ -100,7 +100,7 @@ describe('Zuordnung der Bereiche', () => {
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
     expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/kunden', '/auftragsliste', '/meine-email'])
-    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/ausschreibungen', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/einstellungen?bereich=kalkulation#kalkulation'])
+    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/ausschreibungen', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/freies-angebot'])
     expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
@@ -142,16 +142,18 @@ describe('aktive Seite', () => {
     expect(findeAktuell('admin', '/einstellungen/dokumente')?.eintrag.label).toBe('Dokumente')
     expect(findeAktuell('admin', '/einstellungen')?.eintrag.label).toBe('Einstellungen')
   })
-  it('Umsatz-Cockpit erscheint nur mit persönlicher Freigabe, Kalkulation nur für den Chef', () => {
-    const c = '/monatsabrechnung?bereich=cockpit#cockpit', k = '/einstellungen?bereich=kalkulation#kalkulation'
+  it('Umsatz-Cockpit erscheint nur mit persönlicher Freigabe; Freies Angebot nur für das Büro', () => {
+    const c = '/monatsabrechnung?bereich=cockpit#cockpit'
     const links = (r: Rolle, f: string[] = []) => sichtbareGruppen(r, f).flatMap((g) => g.eintraege.map((e) => e.href))
     for (const r of ROLLEN) expect(links(r)).not.toContain(c)
     expect(links('admin', ['cockpit'])).toContain(c)
     expect(links('disponent', ['cockpit'])).toContain(c)
     expect(links('bauleiter', ['cockpit'])).not.toContain(c) // Freigabe ersetzt die Rolle nicht
-    expect(links('admin')).toContain(k)
-    expect(links('disponent')).not.toContain(k)
-    expect(seitenPfad(k)).toBe('/einstellungen')
+    // Kalkulation steht nicht mehr im Menü (erreichbar über Einstellungen); dafür das freie Angebot für das Büro
+    for (const r of ROLLEN) expect(links(r).some((h) => h.includes('kalkulation'))).toBe(false)
+    expect(links('admin')).toContain('/freies-angebot')
+    expect(links('disponent')).toContain('/freies-angebot')
+    expect(links('bauleiter')).not.toContain('/freies-angebot')
     expect(findeAktuell('admin', '/genehmigungen')?.eintrag.label).toBe('Genehmigungen')
   })
   it('unbekannte Seite hat keinen aktiven Punkt', () => {

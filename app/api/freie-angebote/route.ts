@@ -1,0 +1,127 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
+import { LIMITS, STATUS, bereinigePositionen, naechsteNummer, rechne } from '@/lib/freies-angebot'
+
+// ============================================================
+// SCAFFOLD OS – Freie Angebote (Admin + Disposition): Angebot ohne Aufmaß mit frei geschriebenen Positionen
+//
+// GET                 → Liste (neueste zuerst) mit Kundenname und Baustelle
+// GET ?id=…           → ein Angebot mit Kunde und Baustelle
+// GET ?projekte_von=… → Baustellen eines Kunden (zum Zuordnen)
+// POST { … }          → anlegen; ohne Nummer wird die nächste freie des Jahres vergeben (Muster AN26/0001)
+// PATCH { id, … }     → ändern
+// DELETE ?id=…        → löschen
+// ============================================================
+
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
+const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
+const ROLLEN = ['admin', 'disponent']
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const fehler = (text: string, status = 400) => NextResponse.json({ success: false, error: text }, { status })
+const MIGRATION = 'Die Datenbank-Erweiterung für freie Angebote fehlt noch (SQL phase-175-freie-angebote.sql im Supabase SQL Editor ausführen).'
+const tabelleFehlt = (t: string) => /PGRST205|schema cache|relation "?(public\.)?freie_angebote"? does not exist/i.test(t)
+const istDatum = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s
+const text = (v: unknown, max: number) => String(v ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, max)
+const MIT = '*,customers(*),projects(id,name,adresse)'
+
+async function rest(pfad: string, init?: RequestInit): Promise<any> {
+  const r = await fetch(`${url}/rest/v1/${pfad}`, { ...init, headers: { ...headers, ...(init?.headers || {}) }, cache: 'no-store' })
+  if (!r.ok) throw new Error(await r.text())
+  return r.status === 204 ? null : r.json().catch(() => null)
+}
+const antwortFehler = (err: unknown, wo: string) => (tabelleFehlt(String((err as Error)?.message ?? err)) ? fehler(MIGRATION, 503) : serverErrorResponse(err, wo))
+
+/** Liest die änderbaren Felder aus der Anfrage. */
+function felder(b: Record<string, unknown>): { werte: Record<string, unknown>; fehler?: string } {
+  const w: Record<string, unknown> = {}
+  if ('nummer' in b) w.nummer = text(b.nummer, 40).replace(/\s+/g, ' ')
+  for (const f of ['customer_id', 'project_id'] as const) if (f in b) { const v = b[f]; if (v && !UUID.test(String(v))) return { werte: w, fehler: f === 'customer_id' ? 'Kunde ungültig.' : 'Baustelle ungültig.' }; w[f] = v ? String(v) : null }
+  if ('objekt' in b) w.objekt = text(b.objekt, LIMITS.kurz) || null
+  if ('sachbearbeiter' in b) w.sachbearbeiter = text(b.sachbearbeiter, 600) || null
+  if ('einleitung' in b) w.einleitung = text(b.einleitung, LIMITS.lang) || null
+  if ('schlusstext' in b) w.schlusstext = text(b.schlusstext, 20000) || null
+  if ('zahlungsbedingung' in b) w.zahlungsbedingung = text(b.zahlungsbedingung, LIMITS.zahlung) || null
+  if ('datum' in b) { const d = text(b.datum, 10); if (!istDatum(d)) return { werte: w, fehler: 'Das Datum ist ungültig.' }; w.datum = d }
+  if ('gueltig_bis' in b) { const d = text(b.gueltig_bis, 10); if (d && !istDatum(d)) return { werte: w, fehler: '„Gültig bis“ ist kein gültiges Datum.' }; w.gueltig_bis = d || null }
+  if ('ust_satz' in b) { const n = Number(String(b.ust_satz).replace(',', '.')); if (!Number.isFinite(n) || n < 0 || n > 30) return { werte: w, fehler: 'Der Umsatzsteuersatz muss zwischen 0 und 30 % liegen.' }; w.ust_satz = Math.round(n * 100) / 100 }
+  if ('status' in b) { if (!(STATUS as readonly string[]).includes(String(b.status))) return { werte: w, fehler: 'Status ungültig.' }; w.status = b.status }
+  if ('positionen' in b) { const p = bereinigePositionen(b.positionen); if (!p.ok) return { werte: w, fehler: p.fehler }; w.positionen = p.positionen; w.netto = rechne(p.positionen, 0).nettoCent / 100 }
+  return { werte: w }
+}
+/** Gibt es die Nummer schon bei einem anderen Angebot? */
+async function nummerVergeben(nummer: string, ausser?: string): Promise<boolean> {
+  const z = await rest(`freie_angebote?nummer=eq.${encodeURIComponent(nummer)}&select=id${ausser ? `&id=neq.${ausser}` : ''}&limit=1`)
+  return z.length > 0
+}
+
+export async function GET(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN)
+  if (!rolle.ok) return rolle.response
+  const p = new URL(req.url).searchParams
+  try {
+    const kunde = p.get('projekte_von') || ''
+    if (kunde) {
+      if (!UUID.test(kunde)) return fehler('Kunde ungültig.')
+      return NextResponse.json({ success: true, projekte: await rest(`projects?customer_id=eq.${kunde}&select=id,name,adresse,created_at&order=created_at.desc&limit=500`) })
+    }
+    const id = p.get('id') || ''
+    if (id) {
+      if (!UUID.test(id)) return fehler('Angebot ungültig.')
+      const a = (await rest(`freie_angebote?id=eq.${id}&select=${MIT}`))[0]
+      if (!a) return fehler('Angebot nicht gefunden.', 404)
+      return NextResponse.json({ success: true, angebot: a }, { headers: { 'Cache-Control': 'no-store' } })
+    }
+    const liste = await rest('freie_angebote?select=id,nummer,objekt,datum,netto,ust_satz,status,versendet_am,customer_id,project_id,customers(name),projects(name)&order=created_at.desc&limit=1000')
+    return NextResponse.json({ success: true, angebote: liste }, { headers: { 'Cache-Control': 'no-store' } })
+  } catch (err) { return antwortFehler(err, 'freie-angebote GET') }
+}
+
+export async function POST(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN)
+  if (!rolle.ok) return rolle.response
+  try {
+    const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+    const f = felder({ positionen: [], ...b })
+    if (f.fehler) return fehler(f.fehler)
+    delete f.werte.status
+    const jahr = Number(String(f.werte.datum || new Date().toISOString()).slice(0, 4))
+    if (!f.werte.nummer) {
+      const alle: { nummer: string }[] = await rest('freie_angebote?select=nummer&order=created_at.desc&limit=5000')
+      f.werte.nummer = naechsteNummer(alle.map((x) => x.nummer), jahr)
+    } else if (await nummerVergeben(String(f.werte.nummer))) return fehler(`Die Angebotsnummer ${f.werte.nummer} ist schon vergeben.`, 409)
+    const z = await rest(`freie_angebote?select=${MIT}`, { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...f.werte, created_by: rolle.userId }) })
+    return NextResponse.json({ success: true, angebot: z[0] })
+  } catch (err) { return antwortFehler(err, 'freie-angebote POST') }
+}
+
+export async function PATCH(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN)
+  if (!rolle.ok) return rolle.response
+  try {
+    const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+    const id = String(b.id || '')
+    if (!UUID.test(id)) return fehler('Angebot ungültig.')
+    const f = felder(b)
+    if (f.fehler) return fehler(f.fehler)
+    if (!Object.keys(f.werte).length) return fehler('Nichts zu ändern.')
+    if ('nummer' in f.werte) {
+      if (!f.werte.nummer) return fehler('Die Angebotsnummer darf nicht leer sein.')
+      if (await nummerVergeben(String(f.werte.nummer), id)) return fehler(`Die Angebotsnummer ${f.werte.nummer} ist schon vergeben.`, 409)
+    }
+    const z = await rest(`freie_angebote?id=eq.${id}&select=${MIT}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...f.werte, updated_at: new Date().toISOString() }) })
+    if (!z?.[0]) return fehler('Angebot nicht gefunden.', 404)
+    return NextResponse.json({ success: true, angebot: z[0] })
+  } catch (err) { return antwortFehler(err, 'freie-angebote PATCH') }
+}
+
+export async function DELETE(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN)
+  if (!rolle.ok) return rolle.response
+  try {
+    const id = new URL(req.url).searchParams.get('id') || ''
+    if (!UUID.test(id)) return fehler('Angebot ungültig.')
+    await rest(`freie_angebote?id=eq.${id}`, { method: 'DELETE' })
+    return NextResponse.json({ success: true })
+  } catch (err) { return antwortFehler(err, 'freie-angebote DELETE') }
+}

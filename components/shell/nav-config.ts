@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Users, Ruler, Sparkles, Box, FileText, Handshake, Euro, Mail, CalendarClock, CalendarDays, CalendarCheck,
   Truck, Timer, Navigation, ClipboardList, ClipboardCheck, Warehouse, TrendingUp, BookOpen, KeyRound, Settings, Database,
   Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2, BookOpenCheck, ListChecks, HardHat,
-  PackageCheck, ShoppingCart, Calculator, FileCheck, BarChart3,
+  PackageCheck, ShoppingCart, FileCheck, BarChart3,
 } from 'lucide-react'
 
 // ============================================================
@@ -65,7 +65,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/ausschreibungen', label: 'Ausschreibungsmanagement', icon: FileText, roles: ['admin', 'disponent'], stichwoerter: 'ausschreibung vergabe elvis öffentliche ausschreibung formblatt gaeb lv leistungsverzeichnis x83 x84 angebotsfrist submission' },
       { href: '/aufmass/massenermittlung', label: 'Massenermittlung', icon: Ruler, roles: BAU, stichwoerter: 'massenermittlung aufmass tabelle masse miete wochen vorhaltung kalkulation' },
       { href: '/aufmass/ki-angebot', label: 'KI-Angebot', icon: Sparkles, roles: BUERO, stichwoerter: 'ki angebot anfrage sprache chat kalkulation' },
-      { href: '/einstellungen?bereich=kalkulation#kalkulation', label: 'Kalkulation', icon: Calculator, roles: ['admin'], stichwoerter: 'kalkulation grundlagen lohn transport fahrtkosten zuschlag festpreis stundensatz' },
+      { href: '/freies-angebot', label: 'Freies Angebot', icon: FileText, roles: BUERO, stichwoerter: 'freies angebot ohne aufmass pauschale pauschal miete eventualposition position angebot schreiben' },
     ],
   },
   {

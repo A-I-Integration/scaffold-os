@@ -1,0 +1,373 @@
+'use client'
+
+import { use, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import AbsenderWahl from '@/components/AbsenderWahl'
+import { absenderFeld } from '@/lib/mail-absender-wahl'
+import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
+import { dataUriMitAgb, speichereDokument } from '@/lib/dokument-layout-pdf'
+import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
+import { bedingungenDerFirma, waehleBedingung, bedingungKurz } from '@/lib/zahlungsbedingungen'
+import { setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
+import {
+  EVENTUAL_TEXT, MAIL_PRUEFUNG, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechne, zahlungSatz as satzAus,
+  type AngebotStatus, type FreiePosition,
+} from '@/lib/freies-angebot'
+
+// ============================================================
+// SCAFFOLD OS – Freies Angebot bearbeiten: Kunde (vorhanden oder neu), Baustelle zuordnen, Positionen frei schreiben,
+// Umsatzsteuersatz wählen, als PDF ansehen und per E-Mail versenden. „neu“ als Kennung legt ein neues Angebot an.
+// ============================================================
+
+interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
+interface Projekt { id: string; name: string; adresse?: string | null }
+interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean }
+interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null }
+
+const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
+const knopf = 'rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50'
+const heuteIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
+const zahlText = (n: number, stellen = 2) => n.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: 3 })
+const leereZeile = (): Zeile => ({ text: '', menge: '1,00', einheit: 'Stk', ep: '', eventual: false })
+const anschrift = (k: Kunde | null): string[] => (k ? [k.contact_person || '', k.street || '', [k.zip, k.city].filter(Boolean).join(' '), k.land && k.land !== 'Deutschland' ? k.land : ''].filter(Boolean) : [])
+
+export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params)
+  const router = useRouter()
+  const neu = id === 'neu'
+  const [bereit, setBereit] = useState(false)
+  const [ladeFehler, setLadeFehler] = useState('')
+  const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  const [arbeit, setArbeit] = useState('')
+  const [firma, setFirma] = useState<Record<string, unknown> | null>(null)
+  const [kunden, setKunden] = useState<Kunde[]>([])
+  const [projektStand, setProjektStand] = useState<{ kundeId: string; liste: Projekt[] }>({ kundeId: '', liste: [] })
+  const [gespeichert, setGespeichert] = useState<Gespeichert | null>(null)
+  const [geaendert, setGeaendert] = useState(false)
+
+  const [kopf, setKopf] = useState({ nummer: '', datum: heuteIso(), gueltigBis: '', kundeId: '', projektId: '', objekt: '', sachbearbeiter: '', einleitung: '', schlusstext: '', zahlungsbedingung: '', ust: '19' })
+  const [zeilen, setZeilen] = useState<Zeile[]>([leereZeile()])
+  const [kundenSuche, setKundenSuche] = useState('')
+  const [neuerKunde, setNeuerKunde] = useState<null | { name: string; kundentyp: string; contact_person: string; street: string; zip: string; city: string; email: string }>(null)
+  const [mail, setMail] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
+
+  const setze = (teil: Partial<typeof kopf>) => { setKopf((k) => ({ ...k, ...teil })); setGeaendert(true) }
+  const setzeZeile = (i: number, teil: Partial<Zeile>) => { setZeilen((l) => l.map((z, j) => (j === i ? { ...z, ...teil } : z))); setGeaendert(true) }
+  const kunde = kunden.find((k) => k.id === kopf.kundeId) || null
+  const projekte = kopf.kundeId && projektStand.kundeId === kopf.kundeId ? projektStand.liste : []
+  const bedingungen = useMemo(() => bedingungenDerFirma(firma), [firma])
+
+  /** Texte aus der Belegvorlage für Angebote (gewerblich/privat), sonst Standardtexte. */
+  function vorlagenTexte(k: Kunde | null, f: Record<string, unknown> | null, nummer: string, objekt: string) {
+    const art = waehleArt(k?.kundentyp === 'privat' ? 'angebot_privat' : 'angebot_gewerblich', f)
+    const v = vorlageFuer(art, f)
+    const ein = (t: string) => setzeEin(t, { kunde: k?.name || '', anrede: 'Sehr geehrte Damen und Herren', angebot_nummer: nummer, kundennummer: k?.kundennummer || '', datum: heuteIso().split('-').reverse().join('.'), objekt, projekt: objekt, firmenname: String(f?.company_name || '') }).trim()
+    const schluss = [...v.hinweise.map((h) => [h.titel, h.text].filter(Boolean).join('\n')), v.schluss, v.hervorgehoben, v.fusshinweis].map((t) => ein(t || '')).filter(Boolean).join('\n\n')
+    return { einleitung: ein(v.einleitung) || STANDARD_EINLEITUNG, schlusstext: schluss || STANDARD_SCHLUSS, sachbearbeiter: ein(v.sachbearbeiter) }
+  }
+  const zahlungFuer = (k: Kunde | null, liste = bedingungen) => { const b = waehleBedingung(liste, k?.zahlungsbedingung_id); return b ? satzAus(b) : 'Zahlbar innerhalb von 14 Tagen ohne Abzug.' }
+
+  useEffect(() => {
+    let aktuell = true
+    void (async () => {
+      try {
+        const [cj, kj, aj] = await Promise.all([
+          fetch('/api/company', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
+          fetch('/api/kunden', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
+          neu ? Promise.resolve(null) : fetch(`/api/freie-angebote?id=${id}`, { cache: 'no-store' }).then((r) => r.json()),
+        ])
+        if (!aktuell) return
+        const f = (cj?.company ?? null) as Record<string, unknown> | null
+        setFirma(f)
+        setKunden(((kj?.kunden || []) as Kunde[]).filter((k) => k.name))
+        if (neu) {
+          const t = vorlagenTexte(null, f, '', '')
+          const liste = bedingungenDerFirma(f)
+          setKopf((k) => ({ ...k, ...t, zahlungsbedingung: zahlungFuer(null, liste) }))
+        } else {
+          if (!aj?.success) throw new Error(aj?.error || 'Das Angebot konnte nicht geladen werden.')
+          const a = aj.angebot
+          setGespeichert({ id: a.id, nummer: a.nummer, status: a.status, versendet_am: a.versendet_am, versendet_an: a.versendet_an })
+          setKopf({ nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis || '', kundeId: a.customer_id || '', projektId: a.project_id || '', objekt: a.objekt || '', sachbearbeiter: a.sachbearbeiter || '', einleitung: a.einleitung || '', schlusstext: a.schlusstext || '', zahlungsbedingung: a.zahlungsbedingung || '', ust: String(a.ust_satz).replace('.', ',') })
+          const pos = (a.positionen || []) as FreiePosition[]
+          setZeilen(pos.length ? pos.map((p) => ({ text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), eventual: p.eventual })) : [leereZeile()])
+        }
+        setBereit(true)
+      } catch (e) { if (aktuell) setLadeFehler((e as Error).message) }
+    })()
+    return () => { aktuell = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
+  // Baustellen des gewählten Kunden
+  useEffect(() => {
+    const kundeId = kopf.kundeId
+    if (!kundeId) return
+    let aktuell = true
+    fetch(`/api/freie-angebote?projekte_von=${kundeId}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (aktuell && j.success) setProjektStand({ kundeId, liste: j.projekte }) }).catch(() => {})
+    return () => { aktuell = false }
+  }, [kopf.kundeId])
+
+  const positionen = useMemo(() => bereinigePositionen(zeilen.map((z) => ({ ...z, menge: z.menge.trim() === '' ? '0' : z.menge, ep: z.ep.trim() === '' ? '0' : z.ep }))), [zeilen])
+  const ustSatz = leseZahl(kopf.ust) ?? 19
+  const summen = useMemo(() => rechne(positionen.ok ? positionen.positionen : [], ustSatz), [positionen, ustSatz])
+  const gefilterteKunden = useMemo(() => { const s = kundenSuche.trim().toLowerCase(); return s ? kunden.filter((k) => k.name.toLowerCase().includes(s) || (k.kundennummer || '').toLowerCase().includes(s)) : kunden }, [kunden, kundenSuche])
+
+  function waehleKunde(kundeId: string) {
+    const k = kunden.find((x) => x.id === kundeId) || null
+    // Texte und Zahlungsbedingung passend zum Kunden vorschlagen, solange noch nichts gespeichert ist
+    setze({ kundeId, projektId: '', ...(gespeichert ? {} : { ...vorlagenTexte(k, firma, kopf.nummer, kopf.objekt), zahlungsbedingung: zahlungFuer(k) }) })
+  }
+  async function legeKundeAn() {
+    if (!neuerKunde) return
+    if (!neuerKunde.name.trim()) { setMeldung({ ok: false, text: 'Bitte den Namen des Kunden eintragen.' }); return }
+    setArbeit('Kunde wird angelegt …'); setMeldung(null)
+    try {
+      const body = Object.fromEntries(Object.entries(neuerKunde).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
+      const r = await fetch('/api/kunden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Der Kunde konnte nicht angelegt werden.')
+      const k = j.kunde as Kunde
+      setKunden((l) => [...l, k].sort((a, b) => a.name.localeCompare(b.name, 'de')))
+      setNeuerKunde(null); setKundenSuche('')
+      setze({ kundeId: k.id, projektId: '', ...(gespeichert ? {} : { ...vorlagenTexte(k, firma, kopf.nummer, kopf.objekt), zahlungsbedingung: zahlungFuer(k) }) })
+      setMeldung({ ok: true, text: `Kunde „${k.name}“ angelegt.` })
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
+  }
+  async function legeBaustelleAn() {
+    if (!kunde) return
+    setArbeit('Baustelle wird angelegt …'); setMeldung(null)
+    try {
+      const r = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: kunde.name, adresse: kopf.objekt.trim() || undefined, customer_id: kunde.id, data: {} }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.id) throw new Error(j.error || 'Die Baustelle konnte nicht angelegt werden.')
+      setProjektStand((p) => ({ kundeId: kunde.id, liste: [{ id: j.id, name: kunde.name, adresse: kopf.objekt.trim() || null }, ...(p.kundeId === kunde.id ? p.liste : [])] }))
+      setze({ projektId: j.id })
+      setMeldung({ ok: true, text: 'Baustelle angelegt und zugeordnet. Bitte das Angebot speichern.' })
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
+  }
+
+  /** Speichert das Angebot; liefert den gespeicherten Stand oder null bei einem Fehler. */
+  async function speichere(extra: Record<string, unknown> = {}): Promise<Gespeichert | null> {
+    setMeldung(null)
+    if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); return null }
+    if (!gespeichert && positionen.positionen.length === 0) { setMeldung({ ok: false, text: 'Bitte mindestens eine Position mit Text eintragen.' }); return null }
+    setArbeit('Speichert …')
+    try {
+      const daten = {
+        nummer: kopf.nummer.trim(), datum: kopf.datum, gueltig_bis: kopf.gueltigBis, customer_id: kopf.kundeId || null, project_id: kopf.projektId || null, objekt: kopf.objekt, sachbearbeiter: kopf.sachbearbeiter,
+        einleitung: kopf.einleitung, schlusstext: kopf.schlusstext, zahlungsbedingung: kopf.zahlungsbedingung, ust_satz: ustSatz, positionen: positionen.positionen, ...extra,
+      }
+      const r = await fetch('/api/freie-angebote', { method: gespeichert ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(gespeichert ? { id: gespeichert.id, ...daten } : daten) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Speichern fehlgeschlagen.')
+      const a = j.angebot
+      const g: Gespeichert = { id: a.id, nummer: a.nummer, status: a.status, versendet_am: a.versendet_am, versendet_an: a.versendet_an }
+      setGespeichert(g); setKopf((k) => ({ ...k, nummer: a.nummer })); setGeaendert(false)
+      setMeldung({ ok: true, text: `Angebot ${a.nummer} gespeichert.` })
+      if (neu) router.replace(`/freies-angebot/${a.id}`)
+      return g
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }); return null } finally { setArbeit('') }
+  }
+  async function bauePdf(nummer: string) {
+    await stelleLayoutSicher()
+    return erzeugeFreiesAngebotPdf({
+      nummer, datum: kopf.datum, gueltigBis: kopf.gueltigBis || null, kundeName: kunde?.name || '', kundeAnschrift: anschrift(kunde), kundennummer: kunde?.kundennummer || null,
+      objekt: kopf.objekt.trim() || null, sachbearbeiter: kopf.sachbearbeiter.trim() || null, einleitung: kopf.einleitung.trim() || null, positionen: positionen.ok ? positionen.positionen : [],
+      ustSatz, zahlungsbedingung: kopf.zahlungsbedingung.trim() || null, schlusstext: kopf.schlusstext.trim() || null, firma,
+    })
+  }
+  async function ladePdf() {
+    const g = await speichere()
+    if (!g) return
+    setArbeit('PDF wird erstellt …')
+    try { await speichereDokument(await bauePdf(g.nummer), 'angebot', pdfName(g.nummer)) }
+    catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die PDF konnte nicht erstellt werden.' }) } finally { setArbeit('') }
+  }
+  async function oeffneVersand() {
+    if (!kunde) { setMeldung({ ok: false, text: 'Bitte zuerst einen Kunden wählen.' }); return }
+    const g = await speichere()
+    if (!g) return
+    setMail({ to: kunde.email || '', ...mailEntwurf({ nummer: g.nummer, objekt: kopf.objekt, ansprechpartner: null, firmenname: String(firma?.company_name || '') }) })
+  }
+  async function sende() {
+    if (!mail || !gespeichert) return
+    if (!MAIL_PRUEFUNG.test(mail.to.trim())) { setMeldung({ ok: false, text: 'Bitte eine gültige E-Mail-Adresse eintragen.' }); return }
+    setArbeit('Angebot wird versendet …'); setMeldung(null)
+    try {
+      const doc = await bauePdf(gespeichert.nummer)
+      const pdfBase64 = await dataUriMitAgb(doc.output('datauristring'), 'angebot')
+      const r = await fetch('/api/freie-angebote/senden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: gespeichert.id, to: mail.to.trim(), betreff: mail.betreff, nachricht: mail.nachricht, pdfBase64, ...absenderFeld('angebot') }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Das Angebot konnte nicht versendet werden.')
+      if (j.angebot) setGespeichert({ id: j.angebot.id, nummer: j.angebot.nummer, status: j.angebot.status, versendet_am: j.angebot.versendet_am, versendet_an: j.angebot.versendet_an })
+      setMeldung({ ok: true, text: `Angebot ${gespeichert.nummer} an ${mail.to.trim()} versendet.` }); setMail(null)
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
+  }
+  async function loesche() {
+    if (!gespeichert || !window.confirm(`Das Angebot ${gespeichert.nummer} endgültig löschen?`)) return
+    const j = await fetch(`/api/freie-angebote?id=${gespeichert.id}`, { method: 'DELETE' }).then((r) => r.json()).catch(() => null)
+    if (!j?.success) { setMeldung({ ok: false, text: j?.error || 'Löschen fehlgeschlagen.' }); return }
+    router.push('/freies-angebot')
+  }
+
+  if (ladeFehler) return <main className="mx-auto max-w-5xl p-4"><div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{ladeFehler}</div><Link href="/freies-angebot" className="mt-3 inline-block text-sm text-blue-700 underline">Zur Übersicht</Link></main>
+  if (!bereit) return <main className="mx-auto max-w-5xl p-4 text-sm text-slate-500">Lade …</main>
+  const ustIstStandard = (UST_SAETZE as readonly number[]).includes(ustSatz)
+
+  return (
+    <main className="mx-auto max-w-5xl p-4 text-slate-900">
+      <Link href="/freies-angebot" className="text-sm text-blue-700 hover:underline">← Alle freien Angebote</Link>
+      <div className="mt-2 mb-4 flex flex-wrap items-center gap-3">
+        <h1 className="min-w-0 flex-1 text-xl font-bold" data-testid="fa-titel">{gespeichert ? `Angebot ${gespeichert.nummer}` : 'Neues freies Angebot'}</h1>
+        {gespeichert && <select className={feld + ' !w-auto'} value={gespeichert.status} aria-label="Stand des Angebots" onChange={(e) => void speichere({ status: e.target.value })}>{STATUS.map((s) => <option key={s} value={s}>{STATUS_TEXT[s]}</option>)}</select>}
+      </div>
+      {gespeichert?.versendet_am && <p className="mb-3 text-sm text-slate-600">Zuletzt versendet am {new Date(gespeichert.versendet_am).toLocaleDateString('de-DE')} an {gespeichert.versendet_an}.</p>}
+      {meldung && <div className={`mb-4 rounded-md border px-4 py-2 text-sm ${meldung.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-700'}`} data-testid="fa-meldung">{meldung.text}</div>}
+
+      <section className="mb-4 rounded-lg border border-slate-200 bg-white p-4" data-testid="fa-kunde">
+        <h2 className="mb-2 text-base font-semibold">1. Kunde</h2>
+        {!neuerKunde ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <label className="text-sm">Suchen<input className={feld} placeholder="Name oder Kundennummer" value={kundenSuche} onChange={(e) => setKundenSuche(e.target.value)} /></label>
+            <label className="text-sm md:col-span-2">Kunde
+              <select className={feld} value={kopf.kundeId} onChange={(e) => waehleKunde(e.target.value)} data-testid="fa-kunde-wahl">
+                <option value="">– bitte wählen –</option>
+                {kunde && !gefilterteKunden.some((k) => k.id === kunde.id) && <option value={kunde.id}>{kunde.name}</option>}
+                {gefilterteKunden.map((k) => <option key={k.id} value={k.id}>{k.name}{k.kundennummer ? ` (${k.kundennummer})` : ''}{k.city ? `, ${k.city}` : ''}</option>)}
+              </select>
+            </label>
+            <div className="md:col-span-3 flex flex-wrap items-center gap-3">
+              <button type="button" className={knopf} onClick={() => setNeuerKunde({ name: kundenSuche.trim(), kundentyp: 'gewerblich', contact_person: '', street: '', zip: '', city: '', email: '' })} data-testid="fa-kunde-neu">Neuer Kunde</button>
+              {kunde && <span className="text-sm text-slate-600">{[kunde.name, ...anschrift(kunde)].join(' · ')}{kunde.email ? ` · ${kunde.email}` : ''} · <Link href={`/kunden/${kunde.id}`} className="text-blue-700 underline">Kundenakte</Link></span>}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <label className="text-sm">Name / Firma *<input className={feld} maxLength={200} value={neuerKunde.name} onChange={(e) => setNeuerKunde({ ...neuerKunde, name: e.target.value })} /></label>
+            <label className="text-sm">Kundentyp<select className={feld} value={neuerKunde.kundentyp} onChange={(e) => setNeuerKunde({ ...neuerKunde, kundentyp: e.target.value })}><option value="gewerblich">gewerblich</option><option value="privat">privat</option></select></label>
+            <label className="text-sm">Ansprechpartner<input className={feld} value={neuerKunde.contact_person} onChange={(e) => setNeuerKunde({ ...neuerKunde, contact_person: e.target.value })} /></label>
+            <label className="text-sm">E-Mail<input type="email" className={feld} value={neuerKunde.email} onChange={(e) => setNeuerKunde({ ...neuerKunde, email: e.target.value })} /></label>
+            <label className="text-sm md:col-span-2">Straße und Hausnummer<input className={feld} value={neuerKunde.street} onChange={(e) => setNeuerKunde({ ...neuerKunde, street: e.target.value })} /></label>
+            <label className="text-sm">PLZ<input className={feld} value={neuerKunde.zip} onChange={(e) => setNeuerKunde({ ...neuerKunde, zip: e.target.value })} /></label>
+            <label className="text-sm">Ort<input className={feld} value={neuerKunde.city} onChange={(e) => setNeuerKunde({ ...neuerKunde, city: e.target.value })} /></label>
+            <div className="md:col-span-2 flex gap-3">
+              <button type="button" disabled={!!arbeit} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50" onClick={() => void legeKundeAn()} data-testid="fa-kunde-anlegen">Kunde anlegen und übernehmen</button>
+              <button type="button" className={knopf} onClick={() => setNeuerKunde(null)}>Abbrechen</button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mb-4 rounded-lg border border-slate-200 bg-white p-4" data-testid="fa-kopf">
+        <h2 className="mb-2 text-base font-semibold">2. Angebotsdaten und Baustelle</h2>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <label className="text-sm">Angebotsnummer<input className={feld} maxLength={40} placeholder="wird beim Speichern vergeben" value={kopf.nummer} onChange={(e) => setze({ nummer: e.target.value })} /></label>
+          <label className="text-sm">Datum<input type="date" className={feld} value={kopf.datum} onChange={(e) => setze({ datum: e.target.value })} /></label>
+          <label className="text-sm">Gültig bis<input type="date" className={feld} value={kopf.gueltigBis} onChange={(e) => setze({ gueltigBis: e.target.value })} /></label>
+          <label className="text-sm md:col-span-3">Objekt<input className={feld} maxLength={300} placeholder="z. B. Musterstraße 2, 12345 Musterstadt" value={kopf.objekt} onChange={(e) => setze({ objekt: e.target.value })} /></label>
+          <label className="text-sm md:col-span-2">Baustelle zuordnen
+            <select className={feld} value={kopf.projektId} disabled={!kunde} data-testid="fa-projekt-wahl" onChange={(e) => { const p = projekte.find((x) => x.id === e.target.value); setze({ projektId: e.target.value, ...(p && !kopf.objekt.trim() && p.adresse && !p.adresse.startsWith('(') ? { objekt: p.adresse } : {}) }) }}>
+              <option value="">{kunde ? 'keine Zuordnung' : 'zuerst Kunde wählen'}</option>
+              {projekte.map((p) => <option key={p.id} value={p.id}>{p.name}{p.adresse && !p.adresse.startsWith('(') ? ` – ${p.adresse}` : ''}</option>)}
+            </select>
+          </label>
+          <div className="flex items-end"><button type="button" disabled={!kunde || !!arbeit} className={knopf + ' w-full'} onClick={() => void legeBaustelleAn()} data-testid="fa-projekt-neu">Neue Baustelle anlegen</button></div>
+          <label className="text-sm md:col-span-3">Sachbearbeiter (je Zeile ein Eintrag, steht bei den Angebotsdaten)<textarea rows={2} className={feld} maxLength={600} value={kopf.sachbearbeiter} onChange={(e) => setze({ sachbearbeiter: e.target.value })} /></label>
+        </div>
+      </section>
+
+      <section className="mb-4 rounded-lg border border-slate-200 bg-white p-4" data-testid="fa-positionen">
+        <h2 className="mb-2 text-base font-semibold">3. Text und Positionen</h2>
+        <label className="mb-3 block text-sm">Einleitung<textarea rows={3} className={feld} maxLength={6000} value={kopf.einleitung} onChange={(e) => setze({ einleitung: e.target.value })} /></label>
+        <div className="space-y-3">
+          {zeilen.map((z, i) => {
+            const menge = leseZahl(z.menge), ep = leseZahl(z.ep)
+            return (
+              <div key={i} className={`rounded-md border p-3 ${z.eventual ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`} data-testid="fa-zeile">
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-12">
+                  <label className="text-xs md:col-span-2">Menge<input className={feld} inputMode="decimal" value={z.menge} onChange={(e) => setzeZeile(i, { menge: e.target.value })} /></label>
+                  <label className="text-xs md:col-span-2">Einheit<input className={feld} maxLength={20} list="fa-einheiten" value={z.einheit} onChange={(e) => setzeZeile(i, { einheit: e.target.value })} /></label>
+                  <label className="text-xs md:col-span-3">Einzelpreis netto €<input className={feld} inputMode="decimal" placeholder="z. B. 4.960,80" value={z.ep} onChange={(e) => setzeZeile(i, { ep: e.target.value })} /></label>
+                  <div className="text-xs md:col-span-3">Gesamt<p className="px-1 py-2 text-sm font-semibold">{z.eventual ? 'nur Einzelpreis' : menge !== null && ep !== null ? `${eur(Math.round(menge * ep * 100))} €` : '–'}</p></div>
+                  <div className="col-span-2 flex items-end justify-end gap-2 md:col-span-2">
+                    <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-40" disabled={i === 0} aria-label="Position nach oben" onClick={() => { setZeilen((l) => { const n = [...l]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n }); setGeaendert(true) }}>↑</button>
+                    <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-40" disabled={i === zeilen.length - 1} aria-label="Position nach unten" onClick={() => { setZeilen((l) => { const n = [...l]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; return n }); setGeaendert(true) }}>↓</button>
+                    <button type="button" className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50" aria-label="Position entfernen" onClick={() => { setZeilen((l) => (l.length > 1 ? l.filter((_, j) => j !== i) : [leereZeile()])); setGeaendert(true) }}>Entfernen</button>
+                  </div>
+                </div>
+                <label className="mt-2 block text-xs">Beschreibung<textarea rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} placeholder="z. B. Auf-/Abbau eines Arbeits- und Schutzgerüsts … Grundstandzeit: 4 Wochen" value={z.text} onChange={(e) => setzeZeile(i, { text: e.target.value })} /></label>
+                <label className="mt-2 inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={z.eventual} onChange={(e) => setzeZeile(i, { eventual: e.target.checked })} />Eventualposition („{EVENTUAL_TEXT}“): nur Einzelpreis, nicht in der Summe</label>
+              </div>
+            )
+          })}
+        </div>
+        <datalist id="fa-einheiten">{['Stk', 'psch', 'm²', 'm', 'lfm', 'Std', 'Wo.', 'Stk/Wo.', 'm²/Wo.', 'Tag', 't'].map((e) => <option key={e} value={e} />)}</datalist>
+        <div className="mt-3 flex flex-wrap gap-3">
+          <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leereZeile()]); setGeaendert(true) }} data-testid="fa-zeile-neu">Position hinzufügen</button>
+          <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, { text: 'Miete nach der Grundstandzeit', menge: '1,00', einheit: 'Stk/Wo.', ep: '', eventual: true }]); setGeaendert(true) }} data-testid="fa-miete-neu">Miete nach Grundstandzeit hinzufügen</button>
+        </div>
+        {!positionen.ok && <p className="mt-2 text-sm text-red-700">{positionen.fehler}</p>}
+
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <label className="text-sm">Umsatzsteuer
+              <select className={feld} value={ustIstStandard ? String(ustSatz) : 'anderer'} onChange={(e) => setze({ ust: e.target.value === 'anderer' ? '17' : e.target.value })} data-testid="fa-ust">
+                {UST_SAETZE.map((s) => <option key={s} value={s}>{s} %</option>)}
+                <option value="anderer">anderer Satz</option>
+              </select>
+            </label>
+            {!ustIstStandard && <label className="mt-2 block text-sm">Satz in %<input className={feld} inputMode="decimal" value={kopf.ust} onChange={(e) => setze({ ust: e.target.value })} /></label>}
+            <p className="mt-1 text-xs text-slate-500">Welcher Satz gilt (z. B. bei Baustellen im Ausland oder § 13b), entscheidest du; im Zweifel den Steuerberater fragen.</p>
+          </div>
+          <div className="rounded-md bg-slate-50 p-3 text-sm" data-testid="fa-summen">
+            <div className="flex justify-between"><span>Nettosumme</span><span>{eur(summen.nettoCent)} €</span></div>
+            <div className="flex justify-between"><span>USt. {summen.ustSatz.toLocaleString('de-DE')} %</span><span>{eur(summen.ustCent)} €</span></div>
+            <div className="flex justify-between font-bold"><span>Bruttosumme</span><span>{eur(summen.bruttoCent)} €</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section className="mb-4 rounded-lg border border-slate-200 bg-white p-4">
+        <h2 className="mb-2 text-base font-semibold">4. Zahlungsbedingung und Schlusstext</h2>
+        {bedingungen.length > 1 && (
+          <label className="mb-2 block text-sm">Zahlungsbedingung übernehmen
+            <select className={feld} value="" onChange={(e) => { const b = bedingungen.find((x) => x.id === e.target.value); if (b) setze({ zahlungsbedingung: satzAus(b) }) }}>
+              <option value="">– aus den Einstellungen wählen –</option>
+              {bedingungen.map((b) => <option key={b.id} value={b.id}>{b.name || bedingungKurz(b)}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="mb-3 block text-sm">Zahlungsbedingung (Text im Angebot)<textarea rows={2} className={feld} maxLength={1000} value={kopf.zahlungsbedingung} onChange={(e) => setze({ zahlungsbedingung: e.target.value })} /></label>
+        <label className="block text-sm">Schlusstext (Hinweise, Bedingungen, Gruß)<textarea rows={6} className={feld} maxLength={20000} value={kopf.schlusstext} onChange={(e) => setze({ schlusstext: e.target.value })} /></label>
+        <button type="button" className="mt-2 text-xs text-blue-700 underline" onClick={() => setze(vorlagenTexte(kunde, firma, kopf.nummer, kopf.objekt))}>Einleitung, Schlusstext und Sachbearbeiter neu aus der Belegvorlage übernehmen</button>
+      </section>
+
+      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-slate-200 bg-white px-4 py-3">
+        <button type="button" disabled={!!arbeit} onClick={() => void speichere()} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50" data-testid="fa-speichern">{arbeit || 'Speichern'}</button>
+        <button type="button" disabled={!!arbeit} onClick={() => void ladePdf()} className={knopf} data-testid="fa-pdf">Speichern und PDF herunterladen</button>
+        <button type="button" disabled={!!arbeit} onClick={() => void oeffneVersand()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-versand">Per E-Mail versenden …</button>
+        {geaendert && <span className="text-xs text-amber-700">Ungespeicherte Änderungen</span>}
+        {gespeichert && <button type="button" onClick={() => void loesche()} className="ml-auto rounded-md border border-red-200 px-3 py-2 text-sm text-red-600 hover:bg-red-50">Löschen</button>}
+      </div>
+
+      {mail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Angebot versenden">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-lg bg-white p-4 shadow-xl" data-testid="fa-versand-dialog">
+            <h2 className="mb-3 text-base font-semibold">Angebot {gespeichert?.nummer} versenden</h2>
+            <AbsenderWahl zweck="angebot" className="mb-3" />
+            <label className="mb-2 block text-sm">An<input type="email" className={feld} value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} /></label>
+            <label className="mb-2 block text-sm">Betreff<input className={feld} maxLength={200} value={mail.betreff} onChange={(e) => setMail({ ...mail, betreff: e.target.value })} /></label>
+            <label className="mb-2 block text-sm">Nachricht<textarea rows={9} className={feld} maxLength={6000} value={mail.nachricht} onChange={(e) => setMail({ ...mail, nachricht: e.target.value })} /></label>
+            <p className="mb-3 text-xs text-slate-500">Anhang: {pdfName(gespeichert?.nummer || '')}. Gesendet wird erst mit dem Klick auf „Jetzt senden“.</p>
+            <div className="flex gap-3">
+              <button type="button" disabled={!!arbeit} onClick={() => void sende()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-senden">{arbeit || 'Jetzt senden'}</button>
+              <button type="button" disabled={!!arbeit} className={knopf} onClick={() => setMail(null)}>Abbrechen</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}
