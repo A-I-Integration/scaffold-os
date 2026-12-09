@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { EVENTUAL_TEXT, eur, rechne, type FreiePosition } from '@/lib/freies-angebot'
-import { zeichneKopf, schliesseDokumentAb, akzent, holeAktivesLayout } from '@/lib/dokument-layout-pdf'
+import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout } from '@/lib/dokument-layout-pdf'
 import { zeichneKopfName } from '@/lib/invoice-pdf'
 
 // ============================================================
@@ -37,6 +37,24 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
   const doc = new jsPDF()
   const B = doc.internal.pageSize.getWidth()
   const cs = (e.firma || {}) as Record<string, string | null | undefined>
+  const briefbogen = holeAktivesLayout()?.layout.kopf.variante === 'briefbogen'
+  let y: number
+  if (briefbogen) {
+    // Briefbogen: Logo oben, darunter Absenderzeile, Anschrift links, Ort/Datum und Sachbearbeiter rechts, dann „Angebot:“ und „Objekt:“
+    zeichneKopf(doc, 'ANGEBOT', cs, 'angebot', { brief: true })
+    const ortDatum = [cs.city, tag(e.datum)].filter(Boolean).join(', ')
+    const rechtsZeilen = [
+      ortDatum,
+      ...(e.kundennummer ? [`Kundennummer: ${e.kundennummer}`] : []),
+      ...(e.gueltigBis ? [`Gültig bis: ${tag(e.gueltigBis)}`] : []),
+      ...(e.sachbearbeiter || '').split('\n').map((t) => t.trim()).filter(Boolean),
+    ]
+    const titel: [string, string][] = [['Angebot:', e.nummer]]
+    if (e.objekt) titel.push(['Objekt:', e.objekt])
+    y = zeichneBriefkopf(doc, cs, { empfaenger: [e.kundeName, ...e.kundeAnschrift], rechts: rechtsZeilen, titel })
+    doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5)
+    if (e.einleitung) { const z = doc.splitTextToSize(e.einleitung, B - 28) as string[]; doc.text(z, 14, y); y += z.length * 4.6 }
+  } else {
   if (!zeichneKopf(doc, 'ANGEBOT', cs, 'angebot')) {
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, B, 35, 'F')
     doc.setTextColor(255, 255, 255)
@@ -47,7 +65,7 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
   const absender = [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • ')
   if (absender) { doc.setTextColor(100, 116, 139); doc.setFontSize(7); doc.text(absender, 14, 40) }
 
-  let y = 45
+  y = 45
   doc.setFontSize(9)
   const links = [e.kundeName, ...e.kundeAnschrift].flatMap((l) => doc.splitTextToSize(l, 82) as string[]).slice(0, 8)
   const rechts = [
@@ -71,6 +89,7 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
   if (e.objekt) { const z = doc.splitTextToSize(`Objekt: ${e.objekt}`, B - 28) as string[]; doc.text(z, 14, y); y += z.length * 4.6 + 2 }
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5)
   if (e.einleitung) { const z = doc.splitTextToSize(e.einleitung, B - 28) as string[]; y += 2; doc.text(z, 14, y); y += z.length * 4.6 }
+  }
 
   const s = rechne(e.positionen, e.ustSatz)
   const body = e.positionen.map((p, i) => {
@@ -84,10 +103,10 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
     headStyles: { fillColor: akzent() },
     styles: { fontSize: 9, cellPadding: 2, overflow: 'linebreak', valign: 'top' },
     columnStyles: { 0: { cellWidth: 12 }, 1: { halign: 'right', cellWidth: 18 }, 2: { cellWidth: 17 }, 3: { cellWidth: 'auto' }, 4: { halign: 'right', cellWidth: 26 }, 5: { halign: 'right', cellWidth: 27 } },
-    margin: { top: OBEN, bottom: 28 },
+    margin: { top: OBEN, bottom: briefbogen ? 34 : 28 },
   })
   let z = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) + 8
-  const platz = (h: number) => { if (z + h > 268) { doc.addPage(); z = OBEN } }
+  const platz = (h: number) => { if (z + h > (briefbogen ? 262 : 268)) { doc.addPage(); z = OBEN } }
 
   platz(30)
   doc.setTextColor(15, 23, 42); doc.setFontSize(9.5); doc.setFont('helvetica', 'normal')
@@ -111,13 +130,13 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
   }
   // Kopfzeile der Folgeseiten und Seitenzahl. Druckt das Dokumenten-Layout die Seitenzahl selbst (unten rechts), steht sie nur dort.
   const seiten = doc.getNumberOfPages()
-  const layoutZaehlt = !!holeAktivesLayout()?.layout.fuss.seitenzahl && seiten > 1
+  const layoutZaehlt = briefbogen || !!holeAktivesLayout()?.layout.fuss.seitenzahl && seiten > 1
   for (let n = 1; n <= seiten; n++) {
     doc.setPage(n)
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100, 116, 139)
     if (n > 1) { doc.text(`${n}. Seite zum Angebot ${e.nummer} vom ${tag(e.datum)}`, 14, 16); doc.setDrawColor(226, 232, 240); doc.line(14, 19, B - 14, 19) }
     if (!layoutZaehlt) doc.text(`Seite ${n} von ${seiten}`, B - 14, n > 1 ? 16 : 40, { align: 'right' })
   }
-  schliesseDokumentAb(doc, 'angebot', cs)
+  schliesseDokumentAb(doc, 'angebot', cs, { folgeTitel: (n) => `${n}. Seite zum Angebot ${e.nummer} vom ${tag(e.datum)}` })
   return doc
 }

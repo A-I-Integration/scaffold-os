@@ -12,7 +12,7 @@ import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz'
 
 export const LOGO_POSITIONEN = ['links', 'mitte', 'rechts'] as const
 export type LogoPosition = (typeof LOGO_POSITIONEN)[number]
-export const KOPF_VARIANTEN = ['band', 'schlicht'] as const
+export const KOPF_VARIANTEN = ['band', 'schlicht', 'briefbogen'] as const
 export type KopfVariante = (typeof KOPF_VARIANTEN)[number]
 export const FUSS_AUSRICHTUNGEN = ['mitte', 'links'] as const
 export type FussAusrichtung = (typeof FUSS_AUSRICHTUNGEN)[number]
@@ -40,9 +40,9 @@ export interface DokumentLayout {
 
 export const STANDARD_LAYOUT: DokumentLayout = {
   version: 1,
-  logo: { pfad: null, position: 'links', hoeheMm: 16, fuer: { rechnung: true, angebot: true, auftragsbestaetigung: true, lieferschein: true } },
+  logo: { pfad: null, position: 'rechts', hoeheMm: 22, fuer: { rechnung: true, angebot: true, auftragsbestaetigung: true, lieferschein: true } },
   farbe: '#1e3a8a',
-  kopf: { variante: 'band', firmennameZeigen: true },
+  kopf: { variante: 'briefbogen', firmennameZeigen: true },
   fuss: { adresse: true, kontakt: true, steuer: true, bank: true, freitext: '', ausrichtung: 'mitte', seitenzahl: true },
   agb: { modus: 'aus', text: '', pdfPfad: null, fuer: { rechnung: true, angebot: true, auftragsbestaetigung: false, lieferschein: false } },
 }
@@ -125,4 +125,25 @@ export function dateiArt(bytes: Uint8Array): 'png' | 'jpg' | 'pdf' | null {
   if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
   if (bytes.length > 5 && String.fromCharCode(...bytes.slice(0, 5)) === '%PDF-') return 'pdf';
   return null;
+}
+
+/**
+ * Fußzeile des Briefbogens in drei Spalten: Bank (auch die zweite), Anschrift mit Steuernummern, Kontakt.
+ * Die Freitext-Zeilen (z. B. Geschäftsführer, Amtsgericht) stehen darunter über die ganze Breite.
+ * Was im Layout abgeschaltet ist, fällt weg; leere Spalten werden nicht gezeichnet.
+ */
+export function fussSpalten(layout: DokumentLayout, cs: Record<string, unknown>): { spalten: string[][]; frei: string[] } {
+  const t = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+  const bank: string[] = []
+  if (layout.fuss.bank) {
+    if (t(cs.iban)) bank.push(...[t(cs.bank_name), 'IBAN: ' + t(cs.iban), t(cs.bic) ? 'BIC: ' + t(cs.bic) : ''].filter(Boolean))
+    if (t(cs.bank2_iban)) bank.push('', ...[t(cs.bank2_name), 'IBAN: ' + t(cs.bank2_iban), t(cs.bank2_bic) ? 'BIC: ' + t(cs.bank2_bic) : ''].filter(Boolean))
+  }
+  const anschrift: string[] = []
+  if (layout.fuss.adresse) anschrift.push(...[t(cs.company_name), t(cs.street), [t(cs.zip), t(cs.city)].filter(Boolean).join(' ')].filter(Boolean))
+  if (layout.fuss.steuer) anschrift.push(...[t(cs.steuer_nr) ? 'Steuer-Nr.: ' + t(cs.steuer_nr) : '', t(cs.ust_id) ? 'USt-IdNr.: ' + t(cs.ust_id) : '', t(cs.steuer_zusatz_nr) ? `${t(cs.steuer_zusatz_label) || 'Weitere Steuer-Nr.'}: ${t(cs.steuer_zusatz_nr)}` : ''].filter(Boolean))
+  const kontakt: string[] = []
+  if (layout.fuss.kontakt) kontakt.push(...[t(cs.phone) ? 'Telefon: ' + t(cs.phone) : '', t(cs.email) ? 'E-Mail: ' + t(cs.email) : '', t(cs.website)].filter(Boolean))
+  const frei = layout.fuss.freitext.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(0, 2)
+  return { spalten: [bank, anschrift, kontakt].filter((c) => c.length), frei }
 }
