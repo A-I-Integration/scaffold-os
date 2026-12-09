@@ -121,3 +121,15 @@ describe('Vorbelegung aus Firmen- und Bieterprofil', () => {
     expect(normalisiereBieterprofil({ fax: ' 1 ', quatsch: 'x', handelsregister: 5 })).toEqual({ fax: '1' })
   })
 })
+
+describe('Beschriftung rechts vom Feld (Ankreuzlisten)', () => {
+  it('nennt die Texte der folgenden Zellen der Zeile', () => {
+    const r = (x: string) => `<w:r>${x}</w:r>`
+    const kasten = r('<w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="K"/><w:checkBox><w:default w:val="0"/></w:checkBox></w:ffData></w:fldChar>') + r('<w:instrText> FORMCHECKBOX </w:instrText>') + r('<w:fldChar w:fldCharType="end"/>')
+    const zelle = (x: string) => `<w:tc><w:p>${x}</w:p></w:tc>`
+    const xml = `<w:document><w:body><w:tbl><w:tr>${zelle(kasten)}${zelle(r('<w:t>233</w:t>'))}${zelle(r('<w:t>Nachunternehmerleistungen</w:t>'))}</w:tr><w:tr>${zelle(r('<w:t>links</w:t>'))}${zelle(kasten)}</w:tr></w:tbl></w:body></w:document>`
+    const f = leseFormular(xml).felder
+    expect(f[0].kontext.rechts).toBe('233 | Nachunternehmerleistungen'); expect(f[0].kontext.links).toBe('')
+    expect(f[1].kontext.rechts).toBe(''); expect(f[1].kontext.links).toBe('links')
+  })
+})
