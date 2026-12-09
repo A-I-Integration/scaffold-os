@@ -17,11 +17,14 @@ const heute = () => new Date().toLocaleDateString('sv-SE');
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#e8590c] focus:outline-none';
 const farbe = { abgelaufen: 'bg-red-50 text-red-700 border-red-200', bald: 'bg-amber-50 text-amber-700 border-amber-200', gueltig: 'bg-emerald-50 text-emerald-700 border-emerald-200', unbefristet: 'bg-black/5 text-[#424245] border-black/10' } as const;
 
-export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
+export default function PersonalDokumente({ employees, festerMitarbeiter, nurKategorien }: { employees: Ma[]; festerMitarbeiter?: string; nurKategorien?: string[] }) {
+  // Akte: Mitarbeiter steht fest, keine Auswahl und kein Fälligkeitsbereich; nur die Kategorien des gewählten Reiters
+  const kategorien = nurKategorien ? DOKUMENT_KATEGORIEN.filter(k => nurKategorien.includes(k.value)) : DOKUMENT_KATEGORIEN;
   const [alle, setAlle] = useState<Dok[]>([]);
   const [stammFristen, setStammFristen] = useState<{ schluessel: string; employee_id: string; mitarbeiter: string; was: string; gueltig_bis: string }[]>([]);
-  const [empId, setEmpId] = useState('');
-  const [kategorie, setKategorie] = useState('lehrgang');
+  const [empId, setEmpId] = useState(festerMitarbeiter || '');
+  useEffect(() => { if (festerMitarbeiter !== undefined) setEmpId(festerMitarbeiter); }, [festerMitarbeiter]);
+  const [kategorie, setKategorie] = useState(nurKategorien?.[0] || 'lehrgang');
   const [bezeichnung, setBezeichnung] = useState('');
   const [ausgestellt, setAusgestellt] = useState('');
   const [gueltigBis, setGueltigBis] = useState('');
@@ -145,6 +148,7 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
 
   return (
     <div className="space-y-6" data-testid="personal-dokumente">
+      {festerMitarbeiter === undefined && (<>
       <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-3">
         <h2 className="text-lg font-semibold">⏰ Bald fällig oder abgelaufen</h2>
         {faellig.length === 0
@@ -160,11 +164,13 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
         {!empId && <p className="text-sm text-[#86868b]">Nach der Auswahl siehst du, was für diesen Mitarbeiter hinterlegt ist, und kannst weitere Dokumente eintragen.</p>}
       </section>
 
+      </>)}
+
       {empId && (
         <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-4" data-testid="dok-hinterlegt">
           <h2 className="text-lg font-semibold">🗂️ Hinterlegt bei {name(empId)}</h2>
           {vomMa.length === 0 ? <p className="text-sm text-[#86868b]">Noch keine Dokumente für {name(empId)}.</p>
-            : DOKUMENT_KATEGORIEN.map(k => {
+            : kategorien.map(k => {
                 const dk = vomMa.filter(d => d.kategorie === k.value);
                 return dk.length === 0 ? null : (
                   <div key={k.value}>
@@ -182,7 +188,7 @@ export default function PersonalDokumente({ employees }: { employees: Ma[] }) {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div><label className="block text-xs text-[#86868b] mb-1">Kategorie *</label>
               <select value={kategorie} onChange={e => setKategorie(e.target.value)} className={inputCls} data-testid="dok-kategorie">
-                {DOKUMENT_KATEGORIEN.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
+                {kategorien.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
               </select></div>
             <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung *</label>
               <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" list="dok-vorschlaege" />

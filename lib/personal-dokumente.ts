@@ -4,8 +4,10 @@
 // ============================================================
 
 export const DOKUMENT_KATEGORIEN = [
+  { value: 'vertrag', label: 'Arbeitsvertrag & Verträge', beispiel: 'Arbeitsvertrag, Änderungsvertrag, Kündigung, Abmahnung, Arbeitgeberdarlehen' },
   { value: 'personalien', label: 'Personalien', beispiel: 'Ausweis, SV-Ausweis, Steuer-ID-Bescheid' },
   { value: 'lehrgang', label: 'Lehrgänge', beispiel: 'Gerüstbauer-Qualifikation, Absturzsicherung, Ersthelfer' },
+  { value: 'unterweisung', label: 'Unterweisungen', beispiel: 'Sicherheitsunterweisung, Brandschutz, Gefahrstoffe' },
   { value: 'g_untersuchung', label: 'G-Untersuchungen', beispiel: 'G 41 Arbeiten mit Absturzgefahr (nur Bescheinigung, keine Befunde)' },
   { value: 'fuehrerschein', label: 'Führer- und Kranscheine', beispiel: 'Führerschein, Kranschein, Staplerschein' },
   { value: 'sonstiges', label: 'Sonstiges', beispiel: '' },
@@ -15,6 +17,8 @@ export type DokumentKategorie = typeof DOKUMENT_KATEGORIEN[number]['value'];
 
 /** Vorschläge für die Bezeichnung je Kategorie (frei überschreibbar). */
 export const DOKUMENT_VORSCHLAEGE: Record<DokumentKategorie, string[]> = {
+  vertrag: ['Arbeitsvertrag unbefristet', 'Arbeitsvertrag befristet', 'Änderungsvertrag', 'Kündigung', 'Abmahnung', 'Arbeitgeberdarlehen'],
+  unterweisung: ['Sicherheitsunterweisung', 'Unterweisung Absturzsicherung', 'Brandschutzunterweisung', 'Unterweisung Gefahrstoffe'],
   personalien: ['Personalausweis', 'Reisepass', 'Bankkarte', 'Krankenversicherungskarte', 'Sozialversicherungsnachweis', 'Steuer-ID-Bescheid'],
   lehrgang: ['Erste-Hilfe-Kurs', 'Gerüstbauer-Qualifikation', 'Absturzsicherung (PSAgA)', 'Unterweisung', 'Brandschutzhelfer'],
   g_untersuchung: ['AMD – Arbeitsmedizinische Vorsorge', 'G 41 Arbeiten mit Absturzgefahr', 'G 25 Fahr-, Steuer- und Überwachungstätigkeiten'],
