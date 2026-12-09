@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { bereinige, vorbelegung } from '@/lib/personalfragebogen'
 import { notifyFragebogenAngefordert } from '@/lib/notify'
+import { aenderungen, type Stamm } from '@/lib/personalfragebogen-uebernahme'
 
 // ============================================================
 // SCAFFOLD OS – Personalfragebogen, Büro-Seite (nur Chef: enthält Personaldaten)
@@ -9,6 +10,7 @@ import { notifyFragebogenAngefordert } from '@/lib/notify'
 // POST { aktion: 'anfordern', employee_id, mail }   → Mitarbeiter soll den Fragebogen ausfüllen (optional Mail)
 // POST { aktion: 'zurueckgeben', employee_id }      → eingereichten Fragebogen zur Korrektur zurückgeben (Unterschrift entfällt)
 // POST { aktion: 'buero', employee_id, buero }      → Arbeitgeber-Felder speichern
+// POST { aktion: 'uebernehmen', employee_id, felder: [Schlüssel] } → gewählte Angaben in den Personalstamm übernehmen (Werte werden hier neu aus dem gespeicherten Fragebogen berechnet)
 // ============================================================
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -26,6 +28,12 @@ async function rest(pfad: string, init?: RequestInit): Promise<unknown> {
 }
 const antwort = (err: unknown, wo: string) => (tabelleFehlt(String((err as Error)?.message ?? err)) ? fehler(MIGRATION, 503) : serverErrorResponse(err, wo))
 
+async function ladeStamm(id: string): Promise<Stamm> {
+  const e = (await rest(`employees?id=eq.${id}&select=*`).catch(() => [])) as Record<string, unknown>[]
+  const p = (await rest(`employee_personal?employee_id=eq.${id}&select=*`).catch(() => [])) as Record<string, unknown>[]
+  return { employees: e?.[0] ?? null, personal: p?.[0] ?? null }
+}
+
 export async function GET(req: NextRequest) {
   const rolle = await pruefeRolle(['admin'])
   if (!rolle.ok) return rolle.response
@@ -36,7 +44,8 @@ export async function GET(req: NextRequest) {
     const ma = ((await rest(`employees?id=eq.${id}&select=first_name,last_name,personalnummer`).catch(() => rest(`employees?id=eq.${id}&select=first_name,last_name`))) as { first_name: string; last_name: string }[])?.[0]
     if (!ma) return fehler('Mitarbeiter nicht gefunden', 404)
     const p = (await rest(`employee_personal?employee_id=eq.${id}&select=*`).catch(() => [])) as Record<string, string | null>[]
-    return NextResponse.json({ success: true, stand: rec, vorschlag: vorbelegung(ma, p?.[0] ?? null), name: `${ma.first_name} ${ma.last_name}` })
+    const uebernahme = rec && rec.status === 'eingereicht' ? aenderungen((rec.daten || {}) as Record<string, string | boolean>, (rec.buero || {}) as Record<string, string | boolean>, await ladeStamm(id)) : []
+    return NextResponse.json({ success: true, stand: rec, vorschlag: vorbelegung(ma, p?.[0] ?? null), name: `${ma.first_name} ${ma.last_name}`, uebernahme })
   } catch (err) { return antwort(err, 'personalfragebogen/GET') }
 }
 
@@ -68,6 +77,24 @@ export async function POST(req: NextRequest) {
       if (!p.ok) return fehler(p.fehler)
       await rest(`personalfragebogen?employee_id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ buero: p.daten, updated_at: new Date().toISOString() }) })
       return NextResponse.json({ success: true })
+    }
+    if (b.aktion === 'uebernehmen') {
+      if (!Array.isArray(b.felder) || b.felder.length === 0) return fehler('Bitte mindestens ein Feld wählen.')
+      const voll = ((await rest(`personalfragebogen?employee_id=eq.${id}&select=status,daten,buero`)) as { status: string; daten: Record<string, string | boolean>; buero: Record<string, string | boolean> }[])?.[0]
+      if (!voll || voll.status !== 'eingereicht') return fehler('Übernommen werden können nur eingereichte Fragebogen.', 409)
+      const gewaehlt = new Set(b.felder.map(String))
+      const liste = aenderungen(voll.daten || {}, voll.buero || {}, await ladeStamm(id)).filter((a) => gewaehlt.has(a.key))
+      const mitFehler = liste.filter((a) => a.fehler)
+      if (mitFehler.length) return fehler(`Nicht übernehmbar: ${mitFehler.map((a) => `${a.label} (${a.fehler})`).join('; ')}`)
+      if (!liste.length) return fehler('Es gibt nichts zu übernehmen.', 409)
+      const emp: Record<string, unknown> = {}, pers: Record<string, unknown> = {}
+      for (const a of liste) (a.tabelle === 'employees' ? emp : pers)[a.spalte] = a.wert
+      if (Object.keys(emp).length) {
+        try { await rest(`employees?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(emp) }) }
+        catch (e) { return fehler(/duplicate|eindeutig|23505/i.test(String((e as Error).message)) ? 'Diese Personalnummer ist schon an einen anderen Mitarbeiter vergeben.' : 'Die Stammdaten konnten nicht gespeichert werden.', 409) }
+      }
+      if (Object.keys(pers).length) await rest('employee_personal?on_conflict=employee_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ employee_id: id, ...pers, updated_by: rolle.userId, updated_at: new Date().toISOString() }) })
+      return NextResponse.json({ success: true, anzahl: liste.length })
     }
     return fehler('Unbekannte Aktion')
   } catch (err) { return antwort(err, 'personalfragebogen/POST') }
