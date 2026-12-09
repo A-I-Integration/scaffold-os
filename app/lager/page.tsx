@@ -6,6 +6,7 @@ import { ruecklaufBaustellen } from '@/lib/lager-baustellen';
 import BewegungenTab from '@/components/lager/BewegungenTab';
 import LagerorteTab from '@/components/lager/LagerorteTab';
 import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab';
+import MaterialvermietungLagerTab from '@/components/lager/MaterialvermietungLagerTab';
 import { useState, useEffect, useCallback } from 'react';
 import AbbauDialog from '@/components/lager/AbbauDialog';
 import { abbauFaellig } from '@/lib/abbau-faellig';
@@ -27,7 +28,7 @@ import {
   TransportRecommendation,
 } from '@/types/inventory';
 
-type Tab = 'overview' | 'warehouse' | 'sites' | 'transports' | 'inventur' | 'umbuchen' | 'bewegungen' | 'lagerorte' | 'foto' | 'verkauf';
+type Tab = 'overview' | 'warehouse' | 'sites' | 'transports' | 'inventur' | 'umbuchen' | 'bewegungen' | 'lagerorte' | 'foto' | 'verkauf' | 'vermietung';
 
 interface CountedItem {
   inventory_id: string;
@@ -45,7 +46,7 @@ export default function LagerPage() {
   // Direktlink aus dem Menü (z. B. /lager?reiter=verkauf) öffnet den Reiter; der Inhalt bleibt wie bisher an die Rolle gebunden
   useEffect(() => {
     const r = new URLSearchParams(window.location.search).get('reiter');
-    if (r && (['overview', 'warehouse', 'sites', 'transports', 'inventur', 'umbuchen', 'bewegungen', 'lagerorte', 'foto', 'verkauf'] as string[]).includes(r)) setActiveTab(r as Tab);
+    if (r && (['overview', 'warehouse', 'sites', 'transports', 'inventur', 'umbuchen', 'bewegungen', 'lagerorte', 'foto', 'verkauf', 'vermietung'] as string[]).includes(r)) setActiveTab(r as Tab);
   }, []);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [siteStock, setSiteStock] = useState<SiteStockWithDetails[]>([]);
@@ -347,6 +348,7 @@ export default function LagerPage() {
             {canCount && <button onClick={() => setActiveTab('bewegungen')} className={tabClass('bewegungen')}>Bewegungen</button>}
             {canManage && <button onClick={() => setActiveTab('lagerorte')} className={tabClass('lagerorte')}>Lagerorte</button>}
             {canManage && <button onClick={() => setActiveTab('verkauf')} className={tabClass('verkauf')}>Materialverkauf</button>}
+            {canManage && <button onClick={() => setActiveTab('vermietung')} className={tabClass('vermietung')}>Materialvermietung</button>}
           </nav>
         </div>
       </div>
@@ -610,6 +612,7 @@ export default function LagerPage() {
         {activeTab === 'bewegungen' && canCount && <BewegungenTab darfStornieren={canManage} />}
         {activeTab === 'lagerorte' && canManage && <LagerorteTab />}
         {activeTab === 'verkauf' && canManage && <MaterialverkaufTab />}
+        {activeTab === 'vermietung' && canManage && <MaterialvermietungLagerTab />}
         {activeTab === 'foto' && canManage && <WareneingangFotoTab onGebucht={loadInventory}
           baustellen={ruecklaufBaustellen(siteStock)}
           onRuecklauf={(id, name) => setAbbauProjekt({ id, name })} />}
