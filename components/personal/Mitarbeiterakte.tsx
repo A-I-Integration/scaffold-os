@@ -6,6 +6,7 @@ import PersonalDokumente from '@/components/PersonalDokumente'
 import AkteUrlaub from '@/components/personal/AkteUrlaub'
 import AkteNotizen, { type Notiz } from '@/components/personal/AkteNotizen'
 import AkteInfoTab from '@/components/personal/AkteInfo'
+import AkteErstellen from '@/components/personal/AkteErstellen'
 import type { AkteInfo } from '@/lib/akte'
 
 // ============================================================
@@ -16,8 +17,9 @@ import type { AkteInfo } from '@/lib/akte'
 // ============================================================
 
 interface Ma { id: string; first_name: string; last_name: string }
-type Tab = 'vertraege' | 'urlaub' | 'notizen' | 'g' | 'unterweisung' | 'papiere' | 'info'
+type Tab = 'erstellen' | 'vertraege' | 'urlaub' | 'notizen' | 'g' | 'unterweisung' | 'papiere' | 'info'
 const TABS: { key: Tab; label: string }[] = [
+  { key: 'erstellen', label: 'Dokument erstellen' },
   { key: 'vertraege', label: 'Arbeitsvertrag & Verträge' },
   { key: 'urlaub', label: 'Urlaub' },
   { key: 'notizen', label: 'Notizen' },
@@ -77,7 +79,8 @@ export default function Mitarbeiterakte({ employees }: { employees: Ma[] }) {
                   className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t.key ? 'bg-[#e8590c] text-white' : 'bg-black/5 text-[#424245] hover:bg-black/10'}`}>{t.label}</button>
               ))}
             </nav>
-            {tab === 'vertraege' && <><PersonalDokumente key={`v${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['vertrag']} /><p className="text-xs text-[#86868b]">Dokumente aus Vorlage erstellen, per Mail an den Mitarbeiter senden und digital unterschreiben lassen folgt in den nächsten Schritten.</p></>}
+            {tab === 'erstellen' && (istChef ? <AkteErstellen key={`e${id}`} employeeId={id} /> : <p className="text-sm text-[#86868b]">Dokumente aus Vorlagen erstellt der Chef.</p>)}
+            {tab === 'vertraege' && <><PersonalDokumente key={`v${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['vertrag']} /><p className="text-xs text-[#86868b]">Dokumente aus Vorlage erstellen: Reiter „Dokument erstellen“. Mailversand an den Mitarbeiter und digitale Unterschrift folgen.</p></>}
             {tab === 'urlaub' && <AkteUrlaub key={`u${id}`} employeeId={id} />}
             {tab === 'notizen' && <AkteNotizen key={`n${id}`} employeeId={id} notizen={daten?.notizen || []} neuLaden={lade} />}
             {tab === 'g' && <PersonalDokumente key={`g${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['g_untersuchung']} />}
