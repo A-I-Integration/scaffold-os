@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { textAusDatei } from '@/lib/vorlage-datei'
 import { PLATZHALTER, VORLAGE_ARTEN, artLabel, druckHtml, fuelleVorlage, type PlatzhalterWerte } from '@/lib/vorlagen'
 
 // ============================================================
@@ -52,6 +53,16 @@ export default function AkteErstellen({ employeeId }: { employeeId: string }) {
   // Beim Wechsel der Art oder nach dem Laden den Entwurf neu aus der Vorlage bauen
   useEffect(() => { setText(befuellt.text); setTitel(`${artLabel(art)} – ${[werte.name].filter(Boolean).join('')}`.replace(/ – $/, '')); setVorlageText(vorlage) }, [art, geladen]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  async function dateiEinlesen(datei: File | undefined) {
+    if (!datei) return
+    setMeldung(null)
+    try {
+      const t = await textAusDatei(datei)
+      if (vorlageText.trim() && !window.confirm('Der bisherige Text der Vorlage wird durch den Text aus der Datei ersetzt. Fortfahren?')) return
+      setVorlageText(t)
+      setMeldung({ ok: true, text: `Text aus „${datei.name}“ eingelesen. Bitte prüfen, an den Stellen, die sich je Mitarbeiter ändern, Platzhalter einsetzen und dann „Vorlage speichern“.` })
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die Datei konnte nicht gelesen werden.' }) }
+  }
   async function vorlageSpeichern() {
     setMeldung(null)
     const r = await fetch('/api/dokument-vorlagen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'vorlage', art, inhalt: vorlageText, employee_id: employeeId }) })
@@ -134,6 +145,12 @@ export default function AkteErstellen({ employeeId }: { employeeId: string }) {
             <p className="text-xs text-[#86868b]">Die Vorlage gilt für „{artLabel(art)}“ und für alle Mitarbeiter. Platzhalter anklicken, um sie an der Cursorstelle einzufügen. Rechtliche Texte bitte vor der Nutzung fachlich prüfen lassen.</p>
             <div className="flex flex-wrap gap-1.5">
               {PLATZHALTER.map((p) => <button key={p.key} type="button" onClick={() => platzhalterEinfuegen(p.key)} title={p.label} className="rounded-full bg-black/5 hover:bg-black/10 px-2.5 py-1 text-xs" data-testid={`ph-${p.key}`}>{p.label}</button>)}
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <label className="rounded-xl bg-black/5 hover:bg-black/10 px-4 py-2 font-semibold cursor-pointer">Aus Datei einlesen (Word, PDF, Text)
+                <input type="file" accept=".docx,.pdf,.txt" className="hidden" onChange={(e) => { void dateiEinlesen(e.target.files?.[0]); e.target.value = '' }} data-testid="vorlage-datei" />
+              </label>
+              <span className="text-xs text-[#86868b]">Übernommen wird nur der Text. Formatierung, Kopf- und Fußzeilen und Bilder gehen verloren. Die Datei bleibt auf deinem Gerät.</span>
             </div>
             <textarea ref={vorlageRef} value={vorlageText} onChange={(e) => setVorlageText(e.target.value)} rows={14} className={`${inputCls} font-mono`} data-testid="vorlage-text" />
             <button type="button" onClick={vorlageSpeichern} className={`${btn} bg-[#e8590c] hover:bg-[#d9480f] text-white`} data-testid="vorlage-speichern">Vorlage speichern</button>
