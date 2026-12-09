@@ -19,7 +19,7 @@ export const DOKUMENT_VORSCHLAEGE: Record<DokumentKategorie, string[]> = {
   lehrgang: ['Erste-Hilfe-Kurs', 'Gerüstbauer-Qualifikation', 'Absturzsicherung (PSAgA)', 'Unterweisung', 'Brandschutzhelfer'],
   g_untersuchung: ['AMD – Arbeitsmedizinische Vorsorge', 'G 41 Arbeiten mit Absturzgefahr', 'G 25 Fahr-, Steuer- und Überwachungstätigkeiten'],
   fuehrerschein: ['Führerschein', 'Staplerschein', 'Kranschein', 'Fahrerqualifikation (Code 95)'],
-  sonstiges: [],
+  sonstiges: ['Badge Social Luxemburg (e-Détachement)', 'A1-Bescheinigung'],
 };
 
 export const VORWARN_TAGE = 30;

@@ -20,9 +20,10 @@ describe('Personal-Reiter', () => {
     const q = await import('node:fs').then(f => f.readFileSync('app/planung/page.tsx', 'utf8'))
     expect(q).not.toContain("setActiveTab('employees')"); expect(q).not.toContain('setShowAddEmployee')
   })
-  it('Dokumente-Reiter zeigt Fälligkeitsbereich und Eingabe mit allen Kategorien', () => {
+  it('Dokumente-Reiter: Namenswahl und Fälligkeitsbereich zuerst, Dokumente und Eingabe erst nach Auswahl', () => {
     const html = renderToStaticMarkup(createElement(PersonalDokumente, { employees: [{ id: 'e1', first_name: 'Max', last_name: 'Muster' }] }))
-    for (const t of ['Personalien', 'Lehrgänge', 'G-Untersuchungen', 'Führer- und Kranscheine', 'Muster, Max', 'Bald fällig']) expect(html).toContain(t)
+    for (const t of ['Muster, Max', 'Bald fällig', 'dok-mitarbeiter']) expect(html).toContain(t)
+    for (const t of ['dok-speichern', 'dok-hinterlegt', 'dok-bezeichnung']) expect(html).not.toContain(t)
   })
   it('Lohn-&-Konditionen-Reiter: Mitarbeiterwahl zuerst, Details erst nach Auswahl', () => {
     const html = renderToStaticMarkup(createElement(PersonalKonditionen, { employees: [{ id: 'e1', first_name: 'Max', last_name: 'Muster' }] }))

@@ -18,6 +18,8 @@ const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': '
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fehler = (text: string, status = 400) => NextResponse.json({ success: false, error: text }, { status });
 const ERLAUBT: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
+const SPALTE_FEHLT = /PGRST204|42703|column .* does not exist|Could not find the '/i;
+const MIGRATION_SICHTBAR = 'Die Datenbank-Erweiterung für „im Zugang des Mitarbeiters sichtbar“ fehlt noch (SQL phase-mitarbeiter-dokumente-sichtbar.sql im Supabase SQL Editor ausführen).';
 const FELDER = 'id,employee_id,kategorie,bezeichnung,ausgestellt_am,gueltig_bis,file_name,notiz,created_at';
 
 export async function GET(req: NextRequest) {
@@ -27,7 +29,9 @@ export async function GET(req: NextRequest) {
   if (empId && !UUID.test(empId)) return fehler('employee_id ungültig');
   try {
     const filter = empId ? `&employee_id=eq.${empId}` : '';
-    const res = await fetch(`${url}/rest/v1/employee_documents?select=${FELDER}${filter}&order=created_at.desc`, { headers });
+    // fuer_mitarbeiter gibt es erst nach dem SQL phase-mitarbeiter-dokumente-sichtbar; davor ohne die Spalte lesen
+    let res = await fetch(`${url}/rest/v1/employee_documents?select=${FELDER},fuer_mitarbeiter${filter}&order=created_at.desc`, { headers });
+    if (!res.ok && SPALTE_FEHLT.test(await res.clone().text())) res = await fetch(`${url}/rest/v1/employee_documents?select=${FELDER}${filter}&order=created_at.desc`, { headers });
     if (!res.ok) throw new Error(await res.text());
     const dokumente = await res.json();
     let namen: Record<string, string> = {};
@@ -53,6 +57,7 @@ export async function POST(req: NextRequest) {
     ausgestellt_am: form.get('ausgestellt_am'), gueltig_bis: form.get('gueltig_bis'), notiz: form.get('notiz'),
   });
   if (!p.ok) return fehler(p.fehler);
+  const sichtbar = form.get('fuer_mitarbeiter') === '1';
   const datei = form.get('file');
   const file = datei instanceof File && datei.size > 0 ? datei : null;
   if (file) {
@@ -80,9 +85,14 @@ export async function POST(req: NextRequest) {
         employee_id: employeeId, kategorie: p.kategorie, bezeichnung: p.bezeichnung,
         ausgestellt_am: p.ausgestellt_am, gueltig_bis: p.gueltig_bis, notiz: p.notiz,
         file_path: filePath, file_name: file ? file.name.slice(0, 200) : null, created_by: rolle.userId,
+        ...(sichtbar ? { fuer_mitarbeiter: true } : {}),
       }),
     });
-    if (!ins.ok) throw new Error(await ins.text());
+    if (!ins.ok) {
+      const t = await ins.text();
+      if (sichtbar && SPALTE_FEHLT.test(t)) return fehler(MIGRATION_SICHTBAR, 503);
+      throw new Error(t);
+    }
     return NextResponse.json({ success: true, dokument: (await ins.json())[0] });
   } catch (err) {
     return serverErrorResponse(err, 'mitarbeiter-dokumente/POST');
@@ -108,5 +118,26 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: true });
   } catch (err) {
     return serverErrorResponse(err, 'mitarbeiter-dokumente/DELETE');
+  }
+}
+
+// PATCH { id, fuer_mitarbeiter: boolean } → Dokument für den Mitarbeiter im eigenen Zugang sichtbar machen bzw. wieder verbergen
+export async function PATCH(req: NextRequest) {
+  const rolle = await pruefeRolle(['admin', 'disponent']);
+  if (!rolle.ok) return rolle.response;
+  const body = await req.json().catch(() => ({}));
+  if (!UUID.test(String(body.id))) return fehler('id erforderlich');
+  if (typeof body.fuer_mitarbeiter !== 'boolean') return fehler('fuer_mitarbeiter muss true oder false sein.');
+  try {
+    const r = await fetch(`${url}/rest/v1/employee_documents?id=eq.${body.id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ fuer_mitarbeiter: body.fuer_mitarbeiter }) });
+    if (!r.ok) {
+      const t = await r.text();
+      if (SPALTE_FEHLT.test(t)) return fehler(MIGRATION_SICHTBAR, 503);
+      throw new Error(t);
+    }
+    if (!(await r.json())[0]) return fehler('Nicht gefunden', 404);
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    return serverErrorResponse(err, 'mitarbeiter-dokumente/PATCH');
   }
 }
