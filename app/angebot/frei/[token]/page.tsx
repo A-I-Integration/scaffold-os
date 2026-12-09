@@ -6,10 +6,11 @@ import { use, useEffect, useState } from 'react'
 // SCAFFOLD OS – Freies Angebot online ansehen, annehmen oder ablehnen. Öffentlich, kein Login: Zugriff nur über den Token im Link.
 // ============================================================
 
-interface Position { nr: string; text: string; menge: number; einheit: string; epCent: number; gesamtCent: number | null }
+interface Position { nr: string; text: string; menge: number; einheit: string; epCent: number; gesamtCent: number | null; titel?: boolean }
+interface TitelSumme { nr: string; text: string; summeCent: number }
 interface Angebot {
   nummer: string; datum: string; gueltigBis: string | null; objekt: string | null; kunde: string | null; einleitung: string | null; zahlungsbedingung: string | null; schlusstext: string | null
-  positionen: Position[]; nettoCent: number; ustCent: number; bruttoCent: number; ustSatz: number; lage: 'offen' | 'angenommen' | 'abgelehnt'; angenommenAm: string | null; angenommenVon: string | null
+  positionen: Position[]; titelSummen?: TitelSumme[]; nettoCent: number; ustCent: number; bruttoCent: number; ustSatz: number; lage: 'offen' | 'angenommen' | 'abgelehnt'; angenommenAm: string | null; angenommenVon: string | null
 }
 interface Firma { company_name?: string | null; street?: string | null; zip?: string | null; city?: string | null; phone?: string | null; email?: string | null }
 const eur = (cent: number) => (cent / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
@@ -63,16 +64,25 @@ export default function FreiesAngebotOeffentlich({ params }: { params: Promise<{
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-300 text-left text-xs text-slate-500"><th className="py-2 pr-2">Pos.</th><th className="py-2 pr-2 text-right">Menge</th><th className="py-2 pr-2">EH</th><th className="py-2 pr-2">Beschreibung</th><th className="py-2 pr-2 text-right">Einzelpreis</th><th className="py-2 text-right">Gesamt</th></tr></thead>
             <tbody>
-              {a.positionen.map((p, i) => (
-                <tr key={i} className="border-b border-slate-100 align-top">
-                  <td className="py-2 pr-2">{p.nr}</td>
-                  <td className="py-2 pr-2 text-right whitespace-nowrap">{p.menge.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}</td>
-                  <td className="py-2 pr-2 whitespace-nowrap">{p.einheit}</td>
-                  <td className="py-2 pr-2 whitespace-pre-wrap">{p.gesamtCent === null && <span className="block text-xs text-slate-500">Eventuell kommt zur Ausführung:</span>}{p.text}</td>
-                  <td className="py-2 pr-2 text-right whitespace-nowrap">{eur(p.epCent)}</td>
-                  <td className="py-2 text-right whitespace-nowrap">{p.gesamtCent === null ? 'nur Einzelpreis' : eur(p.gesamtCent)}</td>
-                </tr>
-              ))}
+              {a.positionen.flatMap((p, i) => {
+                const summeFuer = (t?: TitelSumme) => t ? [<tr key={`s${i}`} className="border-b border-slate-200 bg-slate-50 font-semibold"><td className="py-2 pr-2 text-right" colSpan={5}>Summe {t.text}</td><td className="py-2 text-right whitespace-nowrap">{eur(t.summeCent)}</td></tr>] : []
+                if (p.titel) {
+                  const vorher = i > 0 ? summeFuer((a.titelSummen || [])[(a.titelSummen || []).findIndex((t) => t.nr === p.nr) - 1]) : []
+                  return [...vorher, <tr key={i} className="border-b border-slate-200 bg-slate-50 font-semibold"><td className="py-2 pr-2">{p.nr}</td><td className="py-2" colSpan={5}>{p.text}</td></tr>]
+                }
+                const zeile = (
+                  <tr key={i} className="border-b border-slate-100 align-top">
+                    <td className="py-2 pr-2">{p.nr}</td>
+                    <td className="py-2 pr-2 text-right whitespace-nowrap">{p.menge.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}</td>
+                    <td className="py-2 pr-2 whitespace-nowrap">{p.einheit}</td>
+                    <td className="py-2 pr-2 whitespace-pre-wrap">{p.gesamtCent === null && <span className="block text-xs text-slate-500">Eventuell kommt zur Ausführung:</span>}{p.text}</td>
+                    <td className="py-2 pr-2 text-right whitespace-nowrap">{eur(p.epCent)}</td>
+                    <td className="py-2 text-right whitespace-nowrap">{p.gesamtCent === null ? 'nur Einzelpreis' : eur(p.gesamtCent)}</td>
+                  </tr>
+                )
+                // letzte Position: Summe des letzten Titels anhängen
+                return i === a.positionen.length - 1 ? [zeile, ...summeFuer((a.titelSummen || [])[(a.titelSummen || []).length - 1])] : [zeile]
+              })}
             </tbody>
           </table>
         </div>

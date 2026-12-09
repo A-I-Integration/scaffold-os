@@ -92,22 +92,48 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
   }
 
   const s = rechne(e.positionen, e.ustSatz)
-  const body = e.positionen.map((p, i) => {
+  const mitTitel = e.positionen.some((p) => p.titel)
+  const GRAU: [number, number, number] = [236, 239, 242]
+  // Zeilen der Tabelle in Druckreihenfolge: Titelzeile, Positionen, am Titelende „Summe …“
+  type Zelle = string | { content: string; colSpan?: number; styles?: Record<string, unknown> }
+  const body: Zelle[][] = []
+  const summenZeile = (t: { nr: string; text: string; summeCent: number }): Zelle[] => [
+    { content: `Summe ${t.text}`, colSpan: 5, styles: { fontStyle: 'bold', halign: 'right', fillColor: GRAU } },
+    { content: eur(t.summeCent), styles: { fontStyle: 'bold', halign: 'right', fillColor: GRAU } },
+  ]
+  let titelNr = -1
+  e.positionen.forEach((p, i) => {
     const z = s.zeilen[i]
-    return [z.nr, mengeText(p.menge), p.einheit, p.eventual ? `${EVENTUAL_TEXT}\n${p.text}` : p.text, eur(z.epCent), z.gesamtCent === null ? 'nur EP' : eur(z.gesamtCent)]
+    if (p.titel) {
+      if (titelNr >= 0) body.push(summenZeile(s.titel[titelNr]))
+      titelNr += 1
+      body.push([{ content: z.nr, styles: { fontStyle: 'bold', fillColor: GRAU } }, { content: p.text, colSpan: 5, styles: { fontStyle: 'bold', halign: 'left', fillColor: GRAU } }])
+      return
+    }
+    body.push([z.nr, mengeText(p.menge), p.einheit, p.eventual ? `${EVENTUAL_TEXT}\n${p.text}` : p.text, eur(z.epCent), z.gesamtCent === null ? 'nur EP' : eur(z.gesamtCent)])
   })
+  if (titelNr >= 0) body.push(summenZeile(s.titel[titelNr]))
   autoTable(doc, {
     startY: y + 3,
     head: [['Pos.', 'Menge', 'EH', 'Beschreibung', 'Einzelpreis €', 'Gesamtpreis €']],
     body,
     headStyles: { fillColor: akzent() },
     styles: { fontSize: 9, cellPadding: 2, overflow: 'linebreak', valign: 'top' },
-    columnStyles: { 0: { cellWidth: 12 }, 1: { halign: 'right', cellWidth: 18 }, 2: { cellWidth: 17 }, 3: { cellWidth: 'auto' }, 4: { halign: 'right', cellWidth: 26 }, 5: { halign: 'right', cellWidth: 27 } },
+    columnStyles: { 0: { cellWidth: mitTitel ? 14 : 12 }, 1: { halign: 'right', cellWidth: 18 }, 2: { cellWidth: 17 }, 3: { cellWidth: 'auto' }, 4: { halign: 'right', cellWidth: 26 }, 5: { halign: 'right', cellWidth: 27 } },
     margin: { top: OBEN, bottom: briefbogen ? 34 : 28 },
   })
   let z = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) + 8
   const platz = (h: number) => { if (z + h > (briefbogen ? 262 : 268)) { doc.addPage(); z = OBEN } }
 
+  // Titelzusammenstellung: ab zwei Titeln stehen alle Titelsummen untereinander vor den Gesamtsummen
+  if (s.titel.length >= 2) {
+    platz(14 + s.titel.length * 6)
+    doc.setTextColor(15, 23, 42); doc.setFontSize(9.5); doc.setFont('helvetica', 'bold')
+    doc.text('Titelzusammenstellung', 14, z); z += 6
+    doc.setFont('helvetica', 'normal')
+    for (const t of s.titel) { platz(6); doc.text(`Summe ${t.text}`, 14, z); doc.text(eur(t.summeCent), B - 14, z, { align: 'right' }); z += 6 }
+    z += 4
+  }
   platz(30)
   doc.setTextColor(15, 23, 42); doc.setFontSize(9.5); doc.setFont('helvetica', 'normal')
   doc.text('Nettosumme EUR', B - 84, z); doc.text(eur(s.nettoCent), B - 14, z, { align: 'right' }); z += 6
