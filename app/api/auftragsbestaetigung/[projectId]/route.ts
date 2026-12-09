@@ -1,87 +1,88 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
-import { requireAuth, unauthorizedResponse, serverErrorResponse } from '@/lib/auth';
-import { generateAbPdf, type AbPosition } from '@/lib/ab-pdf';
-import { angebotNettoAusProjekt } from '@/lib/auftragsstand';
+import { NextRequest, NextResponse } from 'next/server'
+import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
+import { baueRechnungsPositionen, eingabeAusProjektData, summeNetto } from '@/lib/schlussrechnung'
+import { bezahltAnteil } from '@/lib/forderung'
+import { abArt, vorlageFuer } from '@/lib/belegvorlage-maker'
+import type { AbDaten } from '@/lib/ab-pdf'
 
 // ============================================================
-// SCAFFOLD OS – Auftragsbestätigung erstellen (Bundle 2)
+// SCAFFOLD OS – Auftragsbestätigung (Admin + Disposition)
 //
-// GET  → liefert das PDF als base64 zur Vorschau / zum Herunterladen
-// POST → markiert die AB als versendet (Versanddatum in projects.data)
+// GET  → Daten der Auftragsbestätigung (Kunde, Nummern, Positionen aus dem Angebot, Rechnungen des Auftrags, Vorlage).
+//        Das PDF entsteht im Browser (lib/ab-pdf.ts), damit Logo, Farbe, Kopf und Fußzeile aus dem Dokumenten-Maker gelten.
+// POST → merkt sich, dass die Auftragsbestätigung erstellt wurde (projects.data.abErstelltAm)
 // ============================================================
 
-const ROLLEN = new Set(['admin', 'disposition']);
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
+const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const SINGLETON = '00000000-0000-0000-0000-000000000001'
+const fehler = (text: string, status = 400) => NextResponse.json({ success: false, error: text }, { status })
+const runde = (n: number) => Math.round(n * 100) / 100
+const hole = async (pfad: string): Promise<any[]> => { const r = await fetch(`${url}/rest/v1/${pfad}`, { headers, cache: 'no-store' }); if (!r.ok) throw new Error(await r.text()); return r.json() }
 
-async function kontext(projectId: string) {
-  const sb = await createClient();
-  const [proj, firma] = await Promise.all([
-    sb.from('projects').select('id, name, adresse, data, bestellnummer, customer_id').eq('id', projectId).maybeSingle(),
-    sb.from('company_settings').select('*').eq('id', '00000000-0000-0000-0000-000000000001').maybeSingle(),
-  ]);
-  if (proj.error) throw proj.error;
-  const projekt = proj.data;
-  if (!projekt) return { fehler: 'Projekt nicht gefunden.' as const };
-  let kunde: any = null;
-  if (projekt.customer_id) {
-    const k = await sb.from('customers').select('id, name, email, street, zip, city, kundennummer, kundenart, anrede').eq('id', projekt.customer_id).maybeSingle();
-    kunde = k.data;
-  }
-  return { projekt, firma: firma.data ?? {}, kunde };
-}
-
-function baueAbDaten(projekt: any, firma: any, kunde: any) {
-  const data = (projekt.data ?? {}) as any;
-  const abNummer = data.auftragsbestaetigungNr || data.bauvorhabenNr || '';
-  const angebotNetto = angebotNettoAusProjekt(projekt?.data ?? {}, Number(firma?.calc_crane_day ?? 0)) || 0;
-  const ustSatz = Number(firma.default_ust ?? 19);
-  const ustEur = Math.round(angebotNetto * ustSatz) / 100;
-  const bruttoEur = angebotNetto + ustEur;
-  const kundenAdr = [kunde?.street, [kunde?.zip, kunde?.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-  const positionen: AbPosition[] = [
-    { position: '1', menge: '1', einheit: 'pauschal', beschreibung: projekt.name || 'Gerüstarbeiten gemäß Angebot', einzelpreisEur: angebotNetto, gesamtpreisEur: angebotNetto },
-  ];
-  return {
-    abNummer, kundenNr: kunde?.kundennummer ?? null, bestellnummer: projekt.bestellnummer || null,
-    objekt: projekt.name || null, datum: new Date().toISOString().slice(0, 10),
-    kundenname: kunde?.name || data.auftraggeber || '—', kundenadresse: kundenAdr, anrede: kunde?.anrede ?? null,
-    sachbearbeiter: null,
-    positionen, nettoEur: angebotNetto, ustSatz, ustEur, bruttoEur,
-    zahlungsziel: firma.default_zahlungsziel_tage ? `${firma.default_zahlungsziel_tage} Tage ab Rechnungsdatum` : null,
-    companySnapshot: firma, firmenname: firma.company_name || 'SCAFFOLD OS',
-    vorlagen: {
-      begleittext: firma.ab_begleittext || '',
-      hinweisDiebstahl: firma.ab_hinweis_diebstahl || '',
-      hinweisParabolspiegel: firma.ab_hinweis_parabolspiegel || '',
-      grussformel: firma.ab_grussformel || '',
-    },
-  };
-}
-
-export async function GET(req: NextRequest, { params }: { params: Promise<{ projectId: string }> }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ projectId: string }> }) {
+  const rolle = await pruefeRolle(['admin', 'disponent'])
+  if (!rolle.ok) return rolle.response
   try {
-    const session = await requireAuth();
-    if (!session) return unauthorizedResponse();
-    const { projectId } = await params;
-    const ctx = await kontext(projectId);
-    if ('fehler' in ctx) return NextResponse.json({ success: false, error: ctx.fehler }, { status: 404 });
-    const daten = baueAbDaten(ctx.projekt, ctx.firma, ctx.kunde);
-    if (!daten.abNummer) return NextResponse.json({ success: false, error: 'Auftrag noch nicht angenommen – keine AB-Nummer vergeben.' }, { status: 400 });
-    const pdfBase64 = generateAbPdf(daten).output('datauristring');
-    return NextResponse.json({ success: true, pdfBase64, abNummer: daten.abNummer, mitBestellnummer: !!daten.bestellnummer });
-  } catch (err) { return serverErrorResponse(err, 'auftragsbestaetigung GET'); }
+    const { projectId } = await params
+    if (!UUID.test(projectId)) return fehler('Projekt ungültig.')
+    const projekt = (await hole(`projects?id=eq.${projectId}&select=*`))[0]
+    if (!projekt) return fehler('Projekt nicht gefunden.', 404)
+    const data = projekt.data ?? {}
+    if (data.angebotsStatus !== 'angenommen') return fehler('Die Auftragsbestätigung gibt es erst, wenn das Angebot angenommen ist.')
+    const abNummer = String(data.auftragsbestaetigungNr || '').trim()
+    if (!abNummer) return fehler('Für diesen Auftrag ist noch keine Nummer der Auftragsbestätigung vergeben (Nummernkreise in den Einstellungen prüfen).')
+
+    const [firmaZeilen, kundeZeilen, rechnungen] = await Promise.all([
+      hole(`company_settings?id=eq.${SINGLETON}&select=*`),
+      projekt.customer_id ? hole(`customers?id=eq.${projekt.customer_id}&select=name,contact_person,street,zip,city,kundennummer,kundentyp`) : Promise.resolve([]),
+      hole(`invoices?project_id=eq.${projectId}&status=neq.storniert&select=invoice_number,invoice_date,net_amount,tax_amount,gross_amount,paid_amount,status,invoice_type&order=invoice_date.asc`).catch(() => []),
+    ])
+    const firma = firmaZeilen[0] ?? {}
+    const kunde = kundeZeilen[0] ?? null
+
+    const positionen = baueRechnungsPositionen({ eingabe: eingabeAusProjektData(data, Number(firma.calc_crane_day) || 0), basis: 'angebot' })
+      .map((p) => ({ beschreibung: p.bezeichnung, menge: Number(p.menge) || 0, einheit: p.einheit, einzelpreisEur: Number(p.einzelpreis) || 0, gesamtpreisEur: runde((Number(p.menge) || 0) * (Number(p.einzelpreis) || 0)) }))
+    if (!positionen.length) return fehler('Zu diesem Auftrag ist kein Angebot mit Positionen gespeichert.')
+    const nettoEur = summeNetto(positionen.map((p) => ({ bezeichnung: p.beschreibung, menge: p.menge, einheit: p.einheit, einzelpreis: p.einzelpreisEur })))
+    const ustSatz = 19
+    const ustEur = runde(nettoEur * ustSatz / 100)
+    const bestellnummer = String(projekt.bestellnummer ?? '').trim() || null
+    const tage = Number(firma.default_zahlungsziel_tage)
+
+    const daten: AbDaten = {
+      abNummer, bestellnummer,
+      kundenNr: kunde?.kundennummer ?? null,
+      objekt: [projekt.name, projekt.adresse].filter(Boolean).join(', ') || null,
+      datum: new Date().toISOString().slice(0, 10),
+      kundenname: kunde?.name || String(data.step1?.kunde || data.auftraggeber || '').trim() || 'Kunde',
+      ansprechpartner: kunde?.contact_person ?? null,
+      kundenadresse: [kunde?.street, [kunde?.zip, kunde?.city].filter(Boolean).join(' ')].filter(Boolean),
+      positionen, nettoEur, ustSatz, ustEur, bruttoEur: runde(nettoEur + ustEur),
+      zahlungsziel: Number.isFinite(tage) && tage > 0 ? `${tage} Tage ab Rechnungsdatum` : null,
+      rechnungen: rechnungen.filter((r) => r.invoice_type !== 'gutschrift').map((r) => {
+        const brutto = Number(r.gross_amount) || 0, bezahlt = runde(bezahltAnteil(r))
+        return { nummer: r.invoice_number, datum: r.invoice_date, netto: Number(r.net_amount) || 0, ust: Number(r.tax_amount) || 0, brutto, bezahlt, offen: runde(Math.max(0, brutto - bezahlt)) }
+      }),
+      firma,
+      vorlage: vorlageFuer(abArt(bestellnummer), firma),
+    }
+    return NextResponse.json({ success: true, daten }, { headers: { 'Cache-Control': 'no-store' } })
+  } catch (err) { return serverErrorResponse(err, 'auftragsbestaetigung GET') }
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ projectId: string }> }) {
+export async function POST(_req: NextRequest, { params }: { params: Promise<{ projectId: string }> }) {
+  const rolle = await pruefeRolle(['admin', 'disponent'])
+  if (!rolle.ok) return rolle.response
   try {
-    const session = await requireAuth();
-    if (!session) return unauthorizedResponse();
-    const { projectId } = await params;
-    const sb = await createClient();
-    const { data: pr } = await sb.from('projects').select('data').eq('id', projectId).maybeSingle();
-    const data = { ...(pr?.data ?? {}), abVersandtAm: new Date().toISOString() };
-    const up = await sb.from('projects').update({ data }).eq('id', projectId);
-    if (up.error) throw up.error;
-    return NextResponse.json({ success: true });
-  } catch (err) { return serverErrorResponse(err, 'auftragsbestaetigung POST'); }
+    const { projectId } = await params
+    if (!UUID.test(projectId)) return fehler('Projekt ungültig.')
+    const projekt = (await hole(`projects?id=eq.${projectId}&select=data`))[0]
+    if (!projekt) return fehler('Projekt nicht gefunden.', 404)
+    const r = await fetch(`${url}/rest/v1/projects?id=eq.${projectId}`, { method: 'PATCH', headers, body: JSON.stringify({ data: { ...(projekt.data ?? {}), abErstelltAm: new Date().toISOString() } }) })
+    if (!r.ok) throw new Error(await r.text())
+    return NextResponse.json({ success: true })
+  } catch (err) { return serverErrorResponse(err, 'auftragsbestaetigung POST') }
 }

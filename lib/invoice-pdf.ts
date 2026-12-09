@@ -221,7 +221,7 @@ export function generateInvoicePDF(inv: Invoice) {
   const pageWidth = doc.internal.pageSize.getWidth();
 
   // Kopf: eigenes Layout aus dem Dokumenten-Maker, sonst der bisherige blaue Kopf wie beim Angebot
-  if (!zeichneKopf(doc, TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', inv.company_snapshot || {})) {
+  if (!zeichneKopf(doc, TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', inv.company_snapshot || {}, 'rechnung')) {
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
     zeichneKopfName(doc, inv.company_snapshot?.company_name, TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', 22);
     doc.setFontSize(22); doc.text(TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', pageWidth - 14, 18, { align: 'right' });

@@ -41,7 +41,8 @@ export default function ZahlungsbedingungenEinstellungen() {
   useEffect(() => {
     fetch('/api/company')
       .then((r) => r.json())
-      .then((c) => {
+      .then((j) => {
+        const c = j?.company;
         setW({
           default_zahlungsziel_tage: c?.default_zahlungsziel_tage ?? 14,
           default_zahlungstext: c?.default_zahlungstext ?? '',

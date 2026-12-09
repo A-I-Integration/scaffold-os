@@ -113,13 +113,13 @@ export default function KundeAuftrag({
   async function erstelleAuftragsbestaetigung() {
     setAbLaeuft(true); setAbFehler(null);
     try {
-      const r = await fetch(`/api/auftragsbestaetigung/${project.id}`);
-      const j = await r.json();
-      if (!r.ok || !j.success) throw new Error(j.error || 'AB konnte nicht erstellt werden.');
-      const link = document.createElement('a');
-      link.href = j.pdfBase64;
-      link.download = `Auftragsbestaetigung_${j.abNummer}.pdf`;
-      link.click();
+      const r = await fetch(`/api/auftragsbestaetigung/${project.id}`, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.success) throw new Error(j.error || 'Die Auftragsbestätigung konnte nicht erstellt werden.');
+      const [{ generateAbPdf }, { stelleLayoutSicher }] = await Promise.all([import('@/lib/ab-pdf'), import('@/lib/dokument-layout-client')]);
+      await stelleLayoutSicher();
+      generateAbPdf(j.daten).save(`Auftragsbestaetigung_${String(j.daten.abNummer).replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`);
+      void fetch(`/api/auftragsbestaetigung/${project.id}`, { method: 'POST' }).catch(() => undefined);
     } catch (e: any) { setAbFehler(e.message); }
     finally { setAbLaeuft(false); }
   }
@@ -270,7 +270,7 @@ export default function KundeAuftrag({
           </div>
           {abFehler && <p className="text-xs text-red-600 mt-2">{abFehler}</p>}
           <p className="text-[11px] text-[#86868b] mt-1">
-            Mit Bestellnummer wird die Vorlage „AB mit Bestellnummer" verwendet, ohne die Vorlage „AB". Die Textbausteine kommen aus Einstellungen → Belegvorlagen.
+            Mit Bestellnummer gilt die Vorlage „Auftragsbestätigung – mit Bestellnummer“, sonst die Vorlage ohne. Die Vorlagen stehen unter Einstellungen → Belegvorlagen.
           </p>
         </div>
       )}

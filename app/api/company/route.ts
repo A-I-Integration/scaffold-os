@@ -1,3 +1,4 @@
+import { normalisiereSatz } from '@/lib/belegvorlage-maker';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
@@ -99,11 +100,14 @@ export async function POST(req: NextRequest) {
       'angebotstext_gewerblich', 'angebotstext_privat',
       'ab_begleittext', 'ab_hinweis_diebstahl', 'ab_hinweis_parabolspiegel', 'ab_grussformel',
       'lieferschein_begleittext',
+      // Belegvorlagen-Maker (phase-169): Vorlagen je Dokumentart als JSON
+      'belegvorlagen',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {
       if (f in body) patch[f] = body[f] === '' ? null : body[f];
     }
+    if ('belegvorlagen' in patch && patch.belegvorlagen !== null) patch.belegvorlagen = normalisiereSatz(patch.belegvorlagen);
 
     // Speichern: vorhandene Zeile ändern; gibt es sie noch nicht (frisch eingerichteter Betrieb), wird sie angelegt.
     // Früher lief nur das Ändern – ohne Zeile wurde dann nichts gespeichert, aber „Erfolg“ gemeldet.
