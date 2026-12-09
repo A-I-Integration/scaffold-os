@@ -95,3 +95,25 @@ export function zahlungSatz(b: { zielTage: number; skontoProzent: number; skonto
 }
 export const STANDARD_EINLEITUNG = 'Sehr geehrte Damen und Herren,\n\nwir bedanken uns für Ihr Interesse an unseren Leistungen. Gerne unterbreiten wir Ihnen folgendes Angebot:'
 export const STANDARD_SCHLUSS = 'Für Rückfragen stehen wir Ihnen jederzeit zur Verfügung. Wir freuen uns über Ihren Auftrag!'
+
+// ─── Annahme per Link, Auftragsbestätigung, Übergabe an die Rechnung ───
+export const LINK_TAGE = 60
+/** Darf der Kunde über den Link noch antworten? Nur solange das Angebot offen ist und der Link nicht abgelaufen. */
+export function linkLage(a: { status: string; annahme_ablauf?: string | null }, jetzt: Date = new Date()): 'offen' | 'angenommen' | 'abgelehnt' | 'abgelaufen' {
+  if (a.status === 'angenommen') return 'angenommen'
+  if (a.status === 'abgelehnt') return 'abgelehnt'
+  if (a.annahme_ablauf) { const ende = new Date(a.annahme_ablauf).getTime(); if (!Number.isFinite(ende) || ende <= jetzt.getTime()) return 'abgelaufen' }
+  return 'offen'
+}
+/** Positionen für die Rechnung: nur feste Positionen (Eventualpositionen werden erst berechnet, wenn sie anfallen). */
+export function rechnungsPositionen(positionen: FreiePosition[]): { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }[] {
+  return positionen.filter((p) => !p.eventual).map((p) => ({ bezeichnung: p.text, menge: p.menge, einheit: p.einheit || 'Stk', einzelpreis: p.ep }))
+}
+/** Positionen und Summen für die Auftragsbestätigung (Euro). Eventualpositionen stehen mit Einzelpreis und Gesamtpreis 0 als Hinweis dabei. */
+export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
+  const s = rechne(positionen, ustSatz)
+  return {
+    positionen: positionen.map((p, i) => ({ beschreibung: p.eventual ? `${EVENTUAL_TEXT} ${p.text}` : p.text, menge: p.menge, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (s.zeilen[i].gesamtCent ?? 0) / 100 })),
+    nettoEur: s.nettoCent / 100, ustEur: s.ustCent / 100, bruttoEur: s.bruttoCent / 100, ustSatz: s.ustSatz,
+  }
+}
