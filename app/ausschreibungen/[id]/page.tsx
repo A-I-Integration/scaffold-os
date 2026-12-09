@@ -13,11 +13,11 @@ import {
 // ============================================================
 // SCAFFOLD OS – Ausschreibung bearbeiten (Paket 1): Eckdaten, Fristen, Kennzahlen und die Dateien nach Arbeitsbereich.
 // Je Datei: ansehen, herunterladen, Einordnung und Stand ändern; Word-Formblätter lassen sich am Bildschirm ausfüllen (Paket 2),
-// das Leistungsverzeichnis kalkulieren (Paket 3); unten die Vollständigkeitsprüfung und das Abgabepaket (Paket 4).
+// das Leistungsverzeichnis kalkulieren (Paket 3); unten die Prüfung, die Freigabe, das Abgabepaket und der Abgabebeleg (Pakete 4 und 5).
 // ============================================================
 
-interface Ausschreibung { id: string; titel: string; vergabenummer: string | null; auftraggeber: string | null; massnahme: string | null; leistung: string | null; angebotsfrist: string | null; bindefrist: string | null; status: AusschreibungStatus; notiz: string | null; paket_name: string | null; created_at: string }
-interface Datei { id: string; name: string; ordner: string; groesse: number; hochgeladen: boolean; kategorie: Kategorie; behandlung: Behandlung; abgabe: Abgabe; separat: boolean; formblatt: string | null; felder: number; hinweis: string | null; status: DateiStatus; summe_netto?: number | null; werte: Record<string, string | boolean> | null }
+interface Ausschreibung { id: string; titel: string; vergabenummer: string | null; auftraggeber: string | null; massnahme: string | null; leistung: string | null; angebotsfrist: string | null; bindefrist: string | null; status: AusschreibungStatus; notiz: string | null; paket_name: string | null; created_at: string; plattform_url?: string | null; freigabe_von?: string | null; freigabe_am?: string | null; beleg_name?: string | null; abgegeben_am?: string | null }
+interface Datei { id: string; name: string; ordner: string; groesse: number; hochgeladen: boolean; kategorie: Kategorie; behandlung: Behandlung; abgabe: Abgabe; separat: boolean; formblatt: string | null; felder: number; hinweis: string | null; status: DateiStatus; summe_netto?: number | null; werte: Record<string, string | boolean> | null; nicht_noetig_grund?: string | null }
 
 const jetztLokal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
 const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
@@ -32,11 +32,12 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
   const [fehler, setFehler] = useState('')
   const [meldung, setMeldung] = useState('')
   const [bearbeiten, setBearbeiten] = useState(false)
+  const [rolle, setRolle] = useState('')
   const [form, setForm] = useState({ titel: '', vergabenummer: '', auftraggeber: '', angebotsfrist: '', bindefrist: '', notiz: '' })
 
   const lade = useCallback(() => {
     fetch(`/api/ausschreibungen?id=${id}`, { cache: 'no-store' }).then((r) => r.json())
-      .then((j) => { if (j.success) { setA(j.ausschreibung); setDateien(j.dateien || []); setFehler('') } else setFehler(j.error || 'Die Ausschreibung konnte nicht geladen werden.') })
+      .then((j) => { if (j.success) { setA(j.ausschreibung); setDateien(j.dateien || []); setRolle(j.rolle || ''); setFehler('') } else setFehler(j.error || 'Die Ausschreibung konnte nicht geladen werden.') })
       .catch(() => setFehler('Die Ausschreibung konnte nicht geladen werden.'))
   }, [id])
   useEffect(() => { lade() }, [lade])
@@ -54,6 +55,16 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
     const j = await r.json().catch(() => ({}))
     if (!r.ok || !j.success) { setMeldung(j.error || 'Speichern fehlgeschlagen.'); return }
     setDateien((l) => l.map((d) => (d.id === dateiId ? j.datei : d)))
+    // jede Änderung an einer Unterlage hebt eine erteilte Freigabe auf
+    setA((alt) => (alt?.freigabe_am ? { ...alt, freigabe_am: null, freigabe_von: null } : alt))
+  }
+  function aendereStand(d: Datei, status: string) {
+    if (status !== 'nicht_noetig') { void aendereDatei(d.id, { status }); return }
+    // „nicht nötig“ nur mit Begründung: Sie steht später in der Prüfung vor der Abgabe
+    const grund = window.prompt(`Warum ist „${d.name}“ nicht nötig? Die Begründung steht später in der Prüfung vor der Abgabe.`, d.nicht_noetig_grund || '')
+    if (grund === null) return
+    if (grund.trim().length < 3) { setMeldung('Bitte kurz begründen, warum diese Unterlage nicht nötig ist.'); return }
+    void aendereDatei(d.id, { status, nicht_noetig_grund: grund.trim() })
   }
   async function oeffne(d: Datei, laden: boolean) {
     setMeldung('')
@@ -150,6 +161,7 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
                         <button type="button" className="text-left font-medium text-blue-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={!d.hochgeladen} onClick={() => void oeffne(d, !/\.pdf$/i.test(d.name))}>{d.name}</button>
                         <span className="block text-xs text-slate-500">{[KATEGORIE_LABEL[d.kategorie], d.ordner, groesseText(d.groesse), d.felder > 0 ? `${d.felder} Felder` : '', d.separat ? 'getrennt hochladen' : ''].filter(Boolean).join(' · ')}</span>
                         {d.hinweis && <span className="block text-xs text-slate-600">{d.hinweis}</span>}
+                        {d.status === 'nicht_noetig' && d.nicht_noetig_grund && <span className="block text-xs text-slate-600">Nicht nötig, weil: {d.nicht_noetig_grund}</span>}
                         {d.summe_netto != null && <span className="block text-xs font-medium text-slate-800">Angebotssumme netto: {Number(d.summe_netto).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</span>}
                       </td>
                       <td className="px-2 py-2 whitespace-nowrap">
@@ -159,7 +171,7 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
                         <select className={klein} value={d.abgabe} onChange={(e) => void aendereDatei(d.id, { abgabe: e.target.value })} aria-label="Abgabe">{ABGABEN.filter((x) => x !== 'keine').map((x) => <option key={x} value={x}>Abgabe {ABGABE_LABEL[x]}</option>)}</select>
                       </td>}
                       {b.arbeit && <td className="px-2 py-2 whitespace-nowrap">
-                        <select className={`${klein} ${STATUS_FARBE[d.status]}`} value={d.status} onChange={(e) => void aendereDatei(d.id, { status: e.target.value })} aria-label="Stand">{DATEI_STATUS.map((x) => <option key={x} value={x}>{DATEI_STATUS_LABEL[x]}</option>)}</select>
+                        <select className={`${klein} ${STATUS_FARBE[d.status]}`} value={d.status} onChange={(e) => aendereStand(d, e.target.value)} aria-label="Stand">{DATEI_STATUS.map((x) => <option key={x} value={x}>{DATEI_STATUS_LABEL[x]}</option>)}</select>
                       </td>}
                       <td className="px-4 py-2 text-right whitespace-nowrap">
                         {d.behandlung === 'gaeb' && /\.(x8\d|xml)$/i.test(d.name) && d.hochgeladen && <Link href={`/ausschreibungen/${id}/gaeb/${d.id}`} className="mr-2 inline-block rounded bg-blue-600 px-2 py-1 text-xs font-semibold text-white hover:bg-blue-700" data-testid="as-kalkulieren">Kalkulieren</Link>}
@@ -175,7 +187,7 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
           )}
         </section>
       ))}
-      <AbgabeBereich ausschreibung={a} dateien={dateien} abgegeben={a.status === 'abgegeben'} onAbgegeben={() => void aendereKopf({ status: 'abgegeben' })} />
+      <AbgabeBereich ausschreibung={a} dateien={dateien} abgegeben={a.status === 'abgegeben'} istAdmin={rolle === 'admin'} onKopf={aendereKopf} onAktualisiert={(neu) => setA((alt) => (alt ? { ...alt, ...neu, status: 'abgegeben' } : alt))} />
       <p className="text-xs text-slate-500">Paket: {a.paket_name || '—'} · importiert am {a.created_at.slice(0, 10).split('-').reverse().join('.')}</p>
     </main>
   )

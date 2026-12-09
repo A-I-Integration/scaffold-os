@@ -6,6 +6,8 @@
 //                Unterlagen (Angebotsschreiben) stehen einzeln, der Rest kommt in eine ZIP-Datei.
 // bauePaket      erzeugt die Dateien: Word-Formblätter mit den Eintragungen, das Leistungsverzeichnis als X84, Nachweise dazu.
 // Hochgeladen wird auf der Vergabeplattform von Hand; eine Schnittstelle dorthin gibt es nicht.
+// Paket 5: Das Abgabepaket gibt es nur ohne Fehler und mit Freigabe (darfAbgeben). Vorher entsteht ein Entwurf zur Ansicht, dessen
+// Dateinamen mit „ENTWURF“ beginnen. „Nicht nötig“ bei einer Pflichtunterlage braucht eine Begründung, die in der Prüfung steht.
 // ============================================================
 
 import { zipSync, type Zippable } from 'fflate'
@@ -17,6 +19,7 @@ import type { FeldWerte } from '@/lib/word-formular'
 export interface AbgabeDatei {
   id: string; name: string; behandlung: Behandlung; abgabe: Abgabe; status: DateiStatus; separat: boolean; hochgeladen: boolean
   felder: number; werte: Record<string, string | boolean> | null; summe_netto?: number | string | null
+  formblatt?: string | null; nicht_noetig_grund?: string | null
 }
 export type Schwere = 'fehler' | 'warnung' | 'ok'
 export interface Pruefpunkt { schwere: Schwere; text: string; dateiId?: string }
@@ -27,8 +30,9 @@ const istGaebXml = (d: AbgabeDatei) => /^(x8\d|xml)$/.test(endung(d.name))
 const hatWerte = (d: AbgabeDatei) => !!d.werte && Object.values(d.werte).some((v) => v === true || (typeof v === 'string' && v.trim() !== ''))
 
 /** Was abgegeben wird: fertige Unterlagen, die auszufüllen oder zu kalkulieren waren. */
-export function waehleDateien(dateien: AbgabeDatei[]): { einzeln: AbgabeDatei[]; paket: AbgabeDatei[] } {
-  const dabei = dateien.filter((d) => d.behandlung !== 'lesen' && d.status === 'fertig' && d.hochgeladen)
+export function waehleDateien(dateien: AbgabeDatei[], entwurf = false): { einzeln: AbgabeDatei[]; paket: AbgabeDatei[] } {
+  // Entwurf zur Ansicht: auch Begonnenes, damit man den Zwischenstand sieht
+  const dabei = dateien.filter((d) => d.behandlung !== 'lesen' && d.hochgeladen && (d.status === 'fertig' || (entwurf && d.status === 'in_arbeit')))
   return { einzeln: dabei.filter((d) => d.separat), paket: dabei.filter((d) => !d.separat) }
 }
 
@@ -42,6 +46,12 @@ export function pruefeAbgabe(a: { angebotsfrist: string | null; bindefrist?: str
   else if (f.tage <= 2) punkte.push({ schwere: 'warnung', text: `Die Angebotsfrist läuft in ${f.tage} Tag${f.tage === 1 ? '' : 'en'} ab.` })
   else punkte.push({ schwere: 'ok', text: `Angebotsfrist: noch ${f.tage} Tage.` })
 
+  // Pflichtunterlage als „nicht nötig“ markiert: nur mit Begründung, und die steht sichtbar in der Prüfung
+  for (const d of dateien.filter((x) => x.behandlung !== 'lesen' && x.status === 'nicht_noetig' && x.abgabe === 'pflicht')) {
+    const grund = (d.nicht_noetig_grund || '').trim()
+    if (grund) punkte.push({ schwere: 'warnung', text: `${d.name}: als nicht nötig markiert und wird nicht abgegeben. Begründung: ${grund}`, dateiId: d.id })
+    else punkte.push({ schwere: 'fehler', text: `${d.name}: als nicht nötig markiert, aber ohne Begründung.`, dateiId: d.id })
+  }
   const arbeit = dateien.filter((d) => d.behandlung !== 'lesen' && d.status !== 'nicht_noetig')
   const pflicht = arbeit.filter((d) => d.abgabe === 'pflicht')
   if (!pflicht.length) punkte.push({ schwere: 'warnung', text: 'Keine Unterlage ist als „mit dem Angebot abzugeben“ markiert.' })
@@ -63,6 +73,24 @@ export function pruefeAbgabe(a: { angebotsfrist: string | null; bindefrist?: str
   if (!einzeln.length && !paket.length) punkte.push({ schwere: 'fehler', text: 'Es ist noch keine Unterlage fertig. Das Abgabepaket wäre leer.' })
   return { punkte, fehler: punkte.filter((p) => p.schwere === 'fehler').length, warnungen: punkte.filter((p) => p.schwere === 'warnung').length }
 }
+
+/** Fasst Prüfpunkte zusammen (z. B. Vollständigkeit + Inhalt + Nachweise). */
+export function fasseZusammen(...listen: Pruefpunkt[][]): Pruefung {
+  const punkte = listen.flat()
+  return { punkte, fehler: punkte.filter((p) => p.schwere === 'fehler').length, warnungen: punkte.filter((p) => p.schwere === 'warnung').length }
+}
+/** Formblatt-Nummer einer Datei: aus der Einordnung, sonst aus dem Dateinamen („213 Angebotsschreiben.docx“ → 213). */
+export const formblattNr = (d: { name: string; formblatt?: string | null }): string | null => (d.formblatt || '').trim() || /^\s*(\d{3})(?!\d)/.exec(d.name)?.[1] || null
+/**
+ * Das Abgabepaket gibt es nur, wenn die Prüfung keinen Fehler meldet und das Angebot freigegeben ist.
+ * Sonst entsteht nur ein Entwurf zur Ansicht.
+ */
+export function darfAbgeben(pruefung: { fehler: number }, freigabeAm: string | null | undefined): { ok: boolean; grund: string } {
+  if (pruefung.fehler > 0) return { ok: false, grund: `Die Prüfung meldet ${pruefung.fehler} Fehler.` }
+  if (!freigabeAm) return { ok: false, grund: 'Das Angebot ist noch nicht freigegeben.' }
+  return { ok: true, grund: '' }
+}
+export const ENTWURF = 'ENTWURF - '
 
 /** Dateiname ohne Zeichen, die in ZIP-Dateien und auf Vergabeplattformen Ärger machen. */
 export const sichererName = (name: string): string => name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 150) || 'Datei'
@@ -104,10 +132,10 @@ export function fertigeFassung(d: AbgabeDatei, original: Uint8Array): FertigeDat
 
 /**
  * Baut das Abgabepaket. `lade` liefert die Originaldatei zu einer Datei-Kennung. `nachweise` sind zusätzliche Dateien (Unternehmensdokumente),
- * die in den Ordner „Nachweise“ der ZIP-Datei kommen.
+ * die in den Ordner „Nachweise“ der ZIP-Datei kommen. `entwurf`: Zwischenstand zur Ansicht, auch mit Begonnenem; die Namen beginnen mit „ENTWURF“.
  */
-export async function bauePaket(a: { vergabenummer?: string | null; titel?: string | null }, dateien: AbgabeDatei[], lade: (id: string) => Promise<Uint8Array>, nachweise: { name: string; daten: Uint8Array }[] = []): Promise<Abgabepaket> {
-  const { einzeln, paket } = waehleDateien(dateien)
+export async function bauePaket(a: { vergabenummer?: string | null; titel?: string | null }, dateien: AbgabeDatei[], lade: (id: string) => Promise<Uint8Array>, nachweise: { name: string; daten: Uint8Array }[] = [], entwurf = false): Promise<Abgabepaket> {
+  const { einzeln, paket } = waehleDateien(dateien, entwurf)
   const hinweise: string[] = []
   const baue = async (d: AbgabeDatei): Promise<FertigeDatei> => { const f = fertigeFassung(d, await lade(d.id)); if (f.hinweis) hinweise.push(`${f.name}: ${f.hinweis}.`); return f }
   const einzelDateien: FertigeDatei[] = []
@@ -115,7 +143,7 @@ export async function bauePaket(a: { vergabenummer?: string | null; titel?: stri
   const imPaket: FertigeDatei[] = []
   for (const d of paket) imPaket.push(await baue(d))
   const einzelNamen = eindeutigeNamen(einzelDateien.map((f) => f.name))
-  einzelDateien.forEach((f, i) => { f.name = einzelNamen[i] })
+  einzelDateien.forEach((f, i) => { f.name = (entwurf ? ENTWURF : '') + einzelNamen[i] })
   let zip: FertigeDatei | null = null
   const inhalt: string[] = []
   if (imPaket.length || nachweise.length) {
@@ -123,7 +151,7 @@ export async function bauePaket(a: { vergabenummer?: string | null; titel?: stri
     const teile: Zippable = {}
     imPaket.forEach((f, i) => { teile[namen[i]] = f.daten; inhalt.push(namen[i]) })
     nachweise.forEach((n, i) => { teile[`Nachweise/${nNamen[i]}`] = n.daten; inhalt.push(`Nachweise/${nNamen[i]}`) })
-    zip = { name: paketName(a), daten: zipSync(teile, { level: 6 }) }
+    zip = { name: (entwurf ? ENTWURF : '') + paketName(a), daten: zipSync(teile, { level: 6 }) }
   }
   return { einzeln: einzelDateien, zip, inhalt, hinweise }
 }

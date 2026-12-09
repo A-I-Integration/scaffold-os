@@ -35,6 +35,38 @@ export interface Vorschlag { wert: string; quelle: string }
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').replace(/[:*]+\s*$/, '').trim()
 
+/** Bedeutung eines Textfelds, erkannt am Namen im Dokument oder an der Beschriftung daneben/darüber. */
+export interface FeldTreffer { index: number; schluessel: string; ueberName: boolean }
+const NAME: [RegExp, string][] = [[/^bietername$/i, 'firma'], [/^bieterstra(ss|ß)e$/i, 'strasse'], [/^bieterort$/i, 'plzOrt'], [/^vnr$/i, 'vergabenummer']]
+const DANEBEN: [RegExp, string][] = [
+  [/^ort$/, 'ort'], [/^datum$/, 'datum'], [/^(tel\.?|telefon|telefonnummer)$/, 'telefon'], [/^(fax|telefax)$/, 'fax'], [/^e-?mail(-adresse)?$/, 'email'],
+  [/^(hr-?nr\.?|handelsregister(-?nr\.?|nummer)?)$/, 'hrNr'], [/^registergericht$/, 'registergericht'],
+  [/^(ust\.?-?id\.?-?nr\.?|ust\.?-?id\.?|umsatzsteuer-?(id|identifikations)-?(nr\.?|nummer))$/, 'ustId'], [/^steuer-?(nr\.?|nummer)$/, 'steuerNr'],
+  [/angebots(end)?summe des hauptangebot(e)?s.*einschl\. umsatzsteuer beträgt$/, 'angebotssumme'],
+  [/^(firma|firmenname|name des (bieters|unternehmens))$/, 'firma'], [/^(straße|strasse)(,? ?(haus-?nr\.?|hausnummer))?$/, 'strasse'], [/^plz,? ?ort$/, 'plzOrt'],
+]
+const DARUEBER: [RegExp, string][] = [[/^vergabenummer$/, 'vergabenummer'], [/^(bau)?maßnahme$/, 'massnahme'], [/^leistung$/, 'leistung']]
+
+/** Erkennt, welche Textfelder welche Angabe verlangen (Firma, Ort, Datum, Angebotssumme …). Unklare Felder fehlen in der Liste. */
+export function erkenneFelder(felder: Feld[]): FeldTreffer[] {
+  const vergeben = new Set<string>()
+  const treffer: FeldTreffer[] = []
+  for (const f of felder) {
+    if (f.art !== 'text') continue
+    let schluessel: string | undefined
+    schluessel = NAME.find(([re]) => re.test(f.name))?.[1]
+    // gleichnamige Felder (z. B. zwei Zeilen „Bieterort“): nur das erste zählt
+    if (schluessel && vergeben.has(`name:${schluessel}`)) continue
+    if (schluessel) vergeben.add(`name:${schluessel}`)
+    if (!schluessel) { const l = norm(f.kontext.links || f.kontext.davor); if (l) schluessel = DANEBEN.find(([re]) => re.test(l))?.[1] }
+    if (!schluessel && !f.kontext.links && !f.kontext.davor) { const o = norm(f.kontext.oben); if (o) schluessel = DARUEBER.find(([re]) => re.test(o))?.[1] }
+    if (!schluessel && !f.name && /^name und (adresse|anschrift) des (unternehmens|bieters|bewerbers)/.test(norm(f.kontext.absatzDavor))) schluessel = 'anschrift'
+    if (!schluessel && /^\(?vor- und zuname des erklärenden/.test(norm(f.kontext.absatzDanach))) schluessel = 'erklaerender'
+    if (schluessel) treffer.push({ index: f.index, schluessel, ueberName: NAME.some(([re]) => re.test(f.name)) })
+  }
+  return treffer
+}
+
 /** Vorschläge je Feldnummer. Leere Quellwerte ergeben keinen Vorschlag. */
 export function schlageVor(felder: Feld[], d: VorbelegungDaten): Record<number, Vorschlag> {
   const c = d.firma ?? {}, bp = normalisiereBieterprofil(c.bieterprofil), a = d.ausschreibung ?? {}
@@ -51,31 +83,8 @@ export function schlageVor(felder: Feld[], d: VorbelegungDaten): Record<number, 
     angebotssumme: { wert: t(d.angebotssummeBrutto), quelle: 'Leistungsverzeichnis (brutto)' },
     vergabenummer: { wert: t(a.vergabenummer), quelle: 'Ausschreibung' }, massnahme: { wert: t(a.massnahme), quelle: 'Ausschreibung' }, leistung: { wert: t(a.leistung), quelle: 'Ausschreibung' },
   }
-  const NAME: [RegExp, string][] = [[/^bietername$/i, 'firma'], [/^bieterstra(ss|ß)e$/i, 'strasse'], [/^bieterort$/i, 'plzOrt'], [/^vnr$/i, 'vergabenummer']]
-  const DANEBEN: [RegExp, string][] = [
-    [/^ort$/, 'ort'], [/^datum$/, 'datum'], [/^(tel\.?|telefon|telefonnummer)$/, 'telefon'], [/^(fax|telefax)$/, 'fax'], [/^e-?mail(-adresse)?$/, 'email'],
-    [/^(hr-?nr\.?|handelsregister(-?nr\.?|nummer)?)$/, 'hrNr'], [/^registergericht$/, 'registergericht'],
-    [/^(ust\.?-?id\.?-?nr\.?|ust\.?-?id\.?|umsatzsteuer-?(id|identifikations)-?(nr\.?|nummer))$/, 'ustId'], [/^steuer-?(nr\.?|nummer)$/, 'steuerNr'],
-    [/angebots(end)?summe des hauptangebot(e)?s.*einschl\. umsatzsteuer beträgt$/, 'angebotssumme'],
-    [/^(firma|firmenname|name des (bieters|unternehmens))$/, 'firma'], [/^(straße|strasse)(,? ?(haus-?nr\.?|hausnummer))?$/, 'strasse'], [/^plz,? ?ort$/, 'plzOrt'],
-  ]
-  const DARUEBER: [RegExp, string][] = [[/^vergabenummer$/, 'vergabenummer'], [/^(bau)?maßnahme$/, 'massnahme'], [/^leistung$/, 'leistung']]
   const aus: Record<number, Vorschlag> = {}
-  const vergeben = new Set<string>()
-  const treffer: { index: number; schluessel: string; ueberName: boolean }[] = []
-  for (const f of felder) {
-    if (f.art !== 'text' || f.wert) continue
-    let schluessel: string | undefined
-    schluessel = NAME.find(([re]) => re.test(f.name))?.[1]
-    // gleichnamige Felder (z. B. zwei Zeilen „Bieterort“): nur das erste bekommt den Wert
-    if (schluessel && vergeben.has(`name:${schluessel}`)) continue
-    if (schluessel) vergeben.add(`name:${schluessel}`)
-    if (!schluessel) { const l = norm(f.kontext.links || f.kontext.davor); if (l) schluessel = DANEBEN.find(([re]) => re.test(l))?.[1] }
-    if (!schluessel && !f.kontext.links && !f.kontext.davor) { const o = norm(f.kontext.oben); if (o) schluessel = DARUEBER.find(([re]) => re.test(o))?.[1] }
-    if (!schluessel && !f.name && /^name und (adresse|anschrift) des (unternehmens|bieters|bewerbers)/.test(norm(f.kontext.absatzDavor))) schluessel = 'anschrift'
-    if (!schluessel && /^\(?vor- und zuname des erklärenden/.test(norm(f.kontext.absatzDanach))) schluessel = 'erklaerender'
-    if (schluessel) treffer.push({ index: f.index, schluessel, ueberName: NAME.some(([re]) => re.test(f.name)) })
-  }
+  const treffer = erkenneFelder(felder.filter((f) => !f.wert))
   // Steht dieselbe Firmenangabe mehrfach im Formular (z. B. eine Zeile je Mitglied einer Bietergemeinschaft oder je Nachunternehmer),
   // ist nicht klar, welche Zeile der eigene Betrieb ist: dann wird keine davon vorbelegt.
   const MEHRFACH_ERLAUBT = new Set(['datum', 'ort', 'vergabenummer', 'massnahme', 'leistung'])

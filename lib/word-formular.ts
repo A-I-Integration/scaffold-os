@@ -23,7 +23,7 @@ export interface Feld {
   maxLaenge: number | null
   optionen: string[]
   /** Text um das Feld herum, zum Erkennen der Bedeutung */
-  kontext: { davor: string; danach: string; absatzDavor: string; absatzDanach: string; links: string; oben: string }
+  kontext: { davor: string; danach: string; absatzDavor: string; absatzDanach: string; links: string; rechts: string; oben: string }
 }
 export type Inhalt = { t: 'text'; text: string; fett: boolean } | { t: 'feld'; index: number } | { t: 'umbruch' }
 export interface Absatz { art: 'absatz'; inhalt: Inhalt[] }
@@ -40,7 +40,7 @@ const nurLeer = (s: string) => s.replace(/[\s     ]/g, '') === ''
 
 function leseFeldDaten(ff: string, index: number): Feld {
   const name = attr((ff.match(/<w:name\b[^>]*>/) || [''])[0], 'w:val') ?? ''
-  const leer = { davor: '', danach: '', absatzDavor: '', absatzDanach: '', links: '', oben: '' }
+  const leer = { davor: '', danach: '', absatzDavor: '', absatzDanach: '', links: '', rechts: '', oben: '' }
   const kreuz = ff.match(/<w:checkBox\s*\/>|<w:checkBox\b[^>]*>[\s\S]*?<\/w:checkBox>/)
   if (kreuz) {
     const gesetzt = kreuz[0].match(/<w:checked\b[^>]*>/), vorgabe = kreuz[0].match(/<w:default\b[^>]*>/)
@@ -137,12 +137,12 @@ export function leseFormular(documentXml: string): Formular {
     f.wert = f.wert.replace(/\n+$/, '')
     if (nurLeer(f.wert) || f.wert === f.vorgabe) f.wert = ''
   }
-  setzeKontext(wurzel, felder, '', '')
+  setzeKontext(wurzel, felder, '', '', '')
   return { bloecke: wurzel, felder }
 }
 
-/** Trägt je Feld ein, was davor, danach, im Absatz darüber/darunter, in der Zelle links und in der Kopfzeile darüber steht. */
-function setzeKontext(bloecke: Block[], felder: Feld[], links: string, oben: string) {
+/** Trägt je Feld ein, was davor, danach, im Absatz darüber/darunter, in den Zellen links und rechts und in der Zeile darüber steht. */
+function setzeKontext(bloecke: Block[], felder: Feld[], links: string, oben: string, rechts: string) {
   bloecke.forEach((b, i) => {
     if (b.art === 'absatz') {
       const davorAbs = textVon(bloecke.slice(0, i).reverse().find((x) => textVon(x)))
@@ -151,7 +151,7 @@ function setzeKontext(bloecke: Block[], felder: Feld[], links: string, oben: str
         if (teil.t !== 'feld') return
         const seite = (liste: Inhalt[]) => liste.map((x) => (x.t === 'text' ? x.text : ' ')).join('').replace(/\s+/g, ' ').trim()
         const f = felder[teil.index]
-        if (f) f.kontext = { davor: seite(b.inhalt.slice(0, n)), danach: seite(b.inhalt.slice(n + 1)), absatzDavor: davorAbs, absatzDanach: danachAbs, links, oben }
+        if (f) f.kontext = { davor: seite(b.inhalt.slice(0, n)), danach: seite(b.inhalt.slice(n + 1)), absatzDavor: davorAbs, absatzDanach: danachAbs, links, rechts, oben }
       })
       return
     }
@@ -161,7 +161,9 @@ function setzeKontext(bloecke: Block[], felder: Feld[], links: string, oben: str
       const spalte = zeile.slice(0, s).reduce((a, c) => a + c.spanne, 0)
       let o = ''
       for (let r = z - 1; r >= 0 && !o; r--) { let pos = 0; for (const c of b.zeilen[r]) { if (pos <= spalte && spalte < pos + c.spanne) { o = c.bloecke.map(textVon).join(' ').trim(); break } pos += c.spanne } }
-      setzeKontext(zelle.bloecke, felder, l, o)
+      // rechts: die Texte der folgenden Zellen der Zeile, mit „ | “ getrennt (bei Ankreuzlisten steht die Beschriftung rechts vom Kästchen)
+      const r = zeile.slice(s + 1).map((c) => c.bloecke.map(textVon).join(' ').trim()).filter(Boolean).join(' | ')
+      setzeKontext(zelle.bloecke, felder, l, o, r)
     }))
   })
 }

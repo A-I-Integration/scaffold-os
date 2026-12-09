@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate'
-import { bauePaket, eindeutigeNamen, fertigeFassung, paketName, pruefeAbgabe, waehleDateien, type AbgabeDatei } from '../ausschreibung-abgabe'
+import { bauePaket, darfAbgeben, fasseZusammen, formblattNr, eindeutigeNamen, fertigeFassung, paketName, pruefeAbgabe, waehleDateien, type AbgabeDatei } from '../ausschreibung-abgabe'
 import { leseDocx } from '../word-formular-datei'
 import { leseLv } from '../gaeb-angebot'
 
@@ -21,13 +21,13 @@ describe('Abgabe prüfen', () => {
     const p = pruefeAbgabe(frist, [
       d({ id: '1', name: '213.docx', werte: null, status: 'offen' }), d({ id: '2', name: '124.docx', status: 'in_arbeit' }),
       d({ id: '3', name: 'lv.X83', behandlung: 'gaeb', felder: 0, werte: null, summe_netto: null, status: 'offen' }), d({ id: '4', name: '218.docx', hochgeladen: false }),
-      d({ id: '5', name: '233.docx', abgabe: 'bedarf', status: 'in_arbeit' }), d({ id: '6', name: '234.docx', abgabe: 'bedarf', status: 'offen' }), d({ id: '7', name: '221.docx', status: 'nicht_noetig' }),
+      d({ id: '5', name: '233.docx', abgabe: 'bedarf', status: 'in_arbeit' }), d({ id: '6', name: '234.docx', abgabe: 'bedarf', status: 'offen' }), d({ id: '7', name: '221.docx', status: 'nicht_noetig', nicht_noetig_grund: 'kein Lohnanteil gefordert' }),
     ], jetzt)
     expect(p.punkte.filter((x) => x.schwere === 'fehler').map((x) => x.text)).toEqual([
       '213.docx: Das Formular ist noch nicht ausgefüllt.', '124.docx: noch nicht als fertig markiert.', 'lv.X83: Das Leistungsverzeichnis ist noch nicht kalkuliert.', '218.docx: wurde beim Import nicht vollständig hochgeladen.',
       'Es ist noch keine Unterlage fertig. Das Abgabepaket wäre leer.',
     ])
-    expect(p.punkte.filter((x) => x.schwere === 'warnung').map((x) => x.text)).toEqual(['233.docx: begonnen, aber nicht fertig. Wird nicht beigelegt.'])
+    expect(p.punkte.filter((x) => x.schwere === 'warnung').map((x) => x.text)).toEqual(['221.docx: als nicht nötig markiert und wird nicht abgegeben. Begründung: kein Lohnanteil gefordert', '233.docx: begonnen, aber nicht fertig. Wird nicht beigelegt.'])
   })
   it('Frist: abgelaufen ist ein Fehler, knapp eine Warnung', () => {
     const eine = [d({ id: '1', name: 'a.docx' })]
@@ -75,5 +75,39 @@ describe('Abgabepaket bauen', () => {
     expect(eindeutigeNamen(['a.pdf', 'A.pdf', 'b', 'b', 'x/y:z.pdf'])).toEqual(['a.pdf', 'A (2).pdf', 'b', 'b (2)', 'x_y_z.pdf'])
     expect(paketName({ titel: 'Kita "Insel" / Los 02' })).toBe('Angebot Kita _Insel_ _ Los 02.zip')
     expect(fertigeFassung(d({ id: 'z', name: 'z.docx', werte: { 0: 'a', 1: 'b' } }), DOCX).hinweis).toBeUndefined()
+  })
+})
+
+describe('Paket 5: strenge Abgabe', () => {
+  const frist = { angebotsfrist: '2027-01-19T10:00' }, jetzt = '2026-12-09T10:00'
+  it('„nicht nötig“ bei einer Pflichtunterlage ohne Begründung ist ein Fehler, bei „nur bei Bedarf“ nicht', () => {
+    const p = pruefeAbgabe(frist, [d({ id: '1', name: '213.docx' }), d({ id: '2', name: '221.docx', status: 'nicht_noetig' }), d({ id: '3', name: '233.docx', abgabe: 'bedarf', status: 'nicht_noetig' })], jetzt)
+    expect(p.punkte.filter((x) => x.schwere === 'fehler').map((x) => x.text)).toEqual(['221.docx: als nicht nötig markiert, aber ohne Begründung.'])
+  })
+  it('Abgabepaket nur ohne Fehler und mit Freigabe', () => {
+    expect(darfAbgeben({ fehler: 2 }, '2026-12-09T09:00:00Z')).toEqual({ ok: false, grund: 'Die Prüfung meldet 2 Fehler.' })
+    expect(darfAbgeben({ fehler: 0 }, null)).toEqual({ ok: false, grund: 'Das Angebot ist noch nicht freigegeben.' })
+    expect(darfAbgeben({ fehler: 0 }, '2026-12-09T09:00:00Z').ok).toBe(true)
+  })
+  it('fasst Prüfpunkte zusammen', () => {
+    const p = fasseZusammen([{ schwere: 'ok', text: 'a' }], [{ schwere: 'fehler', text: 'b' }, { schwere: 'warnung', text: 'c' }], [])
+    expect([p.punkte.length, p.fehler, p.warnungen]).toEqual([3, 1, 1])
+  })
+  it('Formblatt-Nummer aus Einordnung oder Dateiname', () => {
+    expect(formblattNr({ name: '213 Angebotsschreiben.docx' })).toBe('213')
+    expect(formblattNr({ name: 'Erklärung.docx', formblatt: '124' })).toBe('124')
+    expect(formblattNr({ name: '2024 Plan.pdf' })).toBeNull()
+    expect(formblattNr({ name: 'LV.x83' })).toBeNull()
+  })
+  it('Entwurf: enthält auch Begonnenes, alle Namen beginnen mit ENTWURF', async () => {
+    const dateien = [d({ id: '1', name: '213.docx', separat: true }), d({ id: '2', name: '124.docx', status: 'in_arbeit' }), d({ id: '3', name: '233.docx', status: 'offen' })]
+    expect(waehleDateien(dateien).paket).toEqual([])
+    expect(waehleDateien(dateien, true).paket.map((x) => x.name)).toEqual(['124.docx'])
+    const p = await bauePaket({ vergabenummer: 'E 1' }, dateien, async () => DOCX, [], true)
+    expect(p.einzeln.map((f) => f.name)).toEqual(['ENTWURF - 213.docx'])
+    expect(p.zip?.name).toBe('ENTWURF - Angebot E 1.zip')
+    expect(Object.keys(unzipSync(p.zip!.daten))).toEqual(['124.docx'])
+    const echt = await bauePaket({ vergabenummer: 'E 1' }, dateien, async () => DOCX)
+    expect(echt.einzeln.map((f) => f.name)).toEqual(['213.docx']); expect(echt.zip).toBeNull()
   })
 })
