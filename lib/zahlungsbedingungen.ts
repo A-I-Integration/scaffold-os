@@ -41,3 +41,71 @@ export function pruefeZahlungsbedingungen(b: Partial<Zahlungsbedingungen>): stri
   if (b.text !== undefined && b.text.length > 2000) return 'Der Zahlungstext ist zu lang (höchstens 2000 Zeichen).'
   return null
 }
+
+// ============================================================
+// Mehrere Zahlungsbedingungen (Phase 170)
+//
+// Die Firma legt beliebige eigene Bedingungen an (Name, Zahlungsziel, Skonto, Text). Genau eine ist der Standard.
+// Einem Kunden kann eine Bedingung zugeordnet werden; neue Rechnungen dieses Kunden übernehmen sie.
+// ============================================================
+
+export interface Zahlungsbedingung {
+  id: string
+  name: string
+  zielTage: number
+  skontoProzent: number
+  skontoTage: number
+  text: string
+  standard: boolean
+}
+
+export const MAX_BEDINGUNGEN = 30
+const ID = /^[a-z0-9-]{1,40}$/
+const ganz = (v: unknown, min: number, max: number, d: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d }
+
+export const neueBedingungId = (): string => `zb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+/** Macht aus beliebiger Eingabe eine gültige Liste: gültige Werte, eindeutige ids, genau ein Standard (sofern die Liste nicht leer ist). */
+export function normalisiereBedingungen(roh: unknown): Zahlungsbedingung[] {
+  const ids = new Set<string>()
+  const liste: Zahlungsbedingung[] = []
+  for (const r of Array.isArray(roh) ? roh : []) {
+    if (!r || typeof r !== 'object' || liste.length >= MAX_BEDINGUNGEN) continue
+    const e = r as Record<string, unknown>
+    const name = typeof e.name === 'string' ? e.name.trim().slice(0, 80) : ''
+    if (!name) continue
+    let id = typeof e.id === 'string' && ID.test(e.id) ? e.id : neueBedingungId()
+    while (ids.has(id)) id = neueBedingungId()
+    ids.add(id)
+    const prozent = Number(e.skontoProzent)
+    liste.push({
+      id, name,
+      zielTage: ganz(e.zielTage, 0, 120, 14),
+      skontoProzent: Number.isFinite(prozent) ? Math.min(20, Math.max(0, Math.round(prozent * 100) / 100)) : 0,
+      skontoTage: ganz(e.skontoTage, 0, 60, 0),
+      text: typeof e.text === 'string' ? e.text.slice(0, 2000) : '',
+      standard: e.standard === true,
+    })
+  }
+  const erster = liste.findIndex((b) => b.standard)
+  liste.forEach((b, i) => { b.standard = i === (erster < 0 ? 0 : erster) })
+  return liste
+}
+
+/** Liste der Firma. Ist noch keine gespeichert, entsteht eine Bedingung „Standard“ aus den Feldern der Phase 167. */
+export function bedingungenDerFirma(cs: Record<string, any> | null | undefined): Zahlungsbedingung[] {
+  const liste = normalisiereBedingungen(cs?.zahlungsbedingungen)
+  if (liste.length) return liste
+  return normalisiereBedingungen([{ id: 'standard', name: 'Standard', zielTage: cs?.default_zahlungsziel_tage ?? 14, skontoProzent: cs?.default_skonto_prozent ?? 0, skontoTage: cs?.default_skonto_tage ?? 0, text: cs?.default_zahlungstext ?? '', standard: true }])
+}
+
+/** Die gewünschte Bedingung; unbekannte oder leere id → Standard. */
+export function waehleBedingung(liste: Zahlungsbedingung[], id: string | null | undefined): Zahlungsbedingung | null {
+  return liste.find((b) => b.id === id) ?? liste.find((b) => b.standard) ?? liste[0] ?? null
+}
+
+/** Kurzbeschreibung für Auswahllisten, z. B. „14 Tage netto“ oder „30 Tage, 2 % Skonto bei Zahlung in 10 Tagen“. */
+export function bedingungKurz(b: Zahlungsbedingung): string {
+  const ziel = b.zielTage === 0 ? 'sofort fällig' : `${b.zielTage} Tage`
+  return b.skontoProzent > 0 && b.skontoTage > 0 ? `${ziel}, ${String(b.skontoProzent).replace('.', ',')} % Skonto bei Zahlung in ${b.skontoTage} Tagen` : `${ziel} netto`
+}

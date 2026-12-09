@@ -1,3 +1,4 @@
+import { bedingungenDerFirma, waehleBedingung } from '@/lib/zahlungsbedingungen';
 import { gueltigerStichtag } from '@/lib/monatsabrechnung';
 import { bereinigeIds, pruefeRegieAuswahl, ordneRegieZu, gibRegieFrei, uebertrageRegie } from '@/lib/regiebericht-abrechnung';
 import { normalisiereZwischenaufmasse, abschnittVon } from '@/lib/zwischenaufmass';
@@ -386,7 +387,18 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
     const resolvedInvoiceDate = invoice_date || new Date().toISOString().slice(0, 10);
     // Zahlungsziel: zuerst was der Client sendet, sonst das zentrale Firmen-Default
     // (Einstellungen → Zahlungsbedingungen, phase-167), Fallback 14 Tage.
-    const defaultZielTage = Number(companySnapshot?.default_zahlungsziel_tage ?? 14) || 14;
+    // Zahlungsbedingung (phase-170): ausdrücklich gewählte, sonst die des Kunden, sonst der Standard der Firma.
+    // Ziel und Text der gewählten Bedingung gehen in den Firmen-Snapshot dieser Rechnung, damit PDF und Fälligkeit dazu passen.
+    let kundenBedingungId: string | null = null;
+    if (customerId && !body.zahlungsbedingung_id) {
+      try { const zr = await fetch(`${url}/rest/v1/customers?id=eq.${customerId}&select=zahlungsbedingung_id`, { headers }); if (zr.ok) kundenBedingungId = (await zr.json())?.[0]?.zahlungsbedingung_id || null; } catch { /* Spalte fehlt noch: Standard gilt */ }
+    }
+    const bedingung = waehleBedingung(bedingungenDerFirma(companySnapshot), typeof body.zahlungsbedingung_id === 'string' ? body.zahlungsbedingung_id : kundenBedingungId);
+    if (bedingung && companySnapshot) {
+      companySnapshot = { ...companySnapshot, default_zahlungsziel_tage: bedingung.zielTage, default_zahlungstext: bedingung.text || null, default_skonto_prozent: bedingung.skontoProzent, default_skonto_tage: bedingung.skontoTage, zahlungsbedingung_name: bedingung.name };
+      delete companySnapshot.zahlungsbedingungen; delete companySnapshot.belegvorlagen;
+    }
+    const defaultZielTage = bedingung ? bedingung.zielTage : 14;
     const resolvedDueDate = due_date || (() => {
       const d = new Date(resolvedInvoiceDate + 'T00:00:00Z');
       d.setUTCDate(d.getUTCDate() + defaultZielTage);

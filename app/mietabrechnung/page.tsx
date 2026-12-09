@@ -149,7 +149,6 @@ export default function MietabrechnungPage() {
           project_id: zeile.projekt.id,
           customer_name: zeile.kunde,
           customer_address: adresseMitLand(zeile.projekt.adresse || '', (zeile.projekt as any).land ?? (zeile.projekt as any).data?.step1?.land) || undefined,
-          due_date: plusTageIso(heute, 14),
           notes: `Miet-Nachberechnung: Standzeit „${zeile.projekt.name}" war am ${isoNachDeutsch(zeile.abgerechnetBis)} überschritten.`,
           positions: [{
             bezeichnung: `Mietverlängerung ${zeile.projekt.name} – ${zeile.wochen} Wo. über Standzeit (ab ${isoNachDeutsch(zeile.abgerechnetBis)})`,

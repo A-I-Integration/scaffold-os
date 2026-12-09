@@ -1,4 +1,5 @@
 import { normalisiereSatz } from '@/lib/belegvorlage-maker';
+import { normalisiereBedingungen, waehleBedingung } from '@/lib/zahlungsbedingungen';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
@@ -102,12 +103,21 @@ export async function POST(req: NextRequest) {
       'lieferschein_begleittext',
       // Belegvorlagen-Maker (phase-169): Vorlagen je Dokumentart als JSON
       'belegvorlagen',
+      // mehrere Zahlungsbedingungen (phase-170)
+      'zahlungsbedingungen',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {
       if (f in body) patch[f] = body[f] === '' ? null : body[f];
     }
     if ('belegvorlagen' in patch && patch.belegvorlagen !== null) patch.belegvorlagen = normalisiereSatz(patch.belegvorlagen);
+    if ('zahlungsbedingungen' in patch && patch.zahlungsbedingungen !== null) {
+      const liste = normalisiereBedingungen(patch.zahlungsbedingungen);
+      patch.zahlungsbedingungen = liste;
+      // Der Standard steht zusätzlich in den Feldern aus Phase 167, damit alle bisherigen Stellen weiter stimmen
+      const std = waehleBedingung(liste, null);
+      if (std) { patch.default_zahlungsziel_tage = std.zielTage; patch.default_zahlungstext = std.text || null; patch.default_skonto_prozent = std.skontoProzent; patch.default_skonto_tage = std.skontoTage; }
+    }
 
     // Speichern: vorhandene Zeile ändern; gibt es sie noch nicht (frisch eingerichteter Betrieb), wird sie angelegt.
     // Früher lief nur das Ändern – ohne Zeile wurde dann nichts gespeichert, aber „Erfolg“ gemeldet.

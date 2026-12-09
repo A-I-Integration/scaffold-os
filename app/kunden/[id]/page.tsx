@@ -12,6 +12,7 @@
 //                         automatische rote Kennzeichnung bei Zahlungsverzug
 // ============================================================
 
+import { bedingungenDerFirma, bedingungKurz, type Zahlungsbedingung } from '@/lib/zahlungsbedingungen'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import FremdAngebotBlock from '@/components/FremdAngebotBlock'
 import GenehmigungenBlock from '@/components/GenehmigungenBlock'
@@ -99,6 +100,8 @@ interface Kunde {
   // das Sammelkonto (siehe components/rechnungen/RechnungenInhalt.tsx buildDatevEXTF).
   datev_konto: string | null
   kundentyp?: 'gewerblich' | 'privat'
+  /** zugeordnete Zahlungsbedingung (leer = Standard der Firma) */
+  zahlungsbedingung_id?: string | null
   kundenart?: 'bau' | 'material' | 'beides'
   ust_id?: string | null
   leitweg_id?: string | null
@@ -287,6 +290,9 @@ export default function KundenDetailPage() {
 
   // Kunde bearbeiten
   const [kundeForm, setKundeForm] = useState<Partial<Kunde>>({})
+  // Zahlungsbedingungen der Firma (Einstellungen → Dokumente) für die Zuordnung am Kunden
+  const [zahlungsbedingungen, setZahlungsbedingungen] = useState<Zahlungsbedingung[]>([])
+  useEffect(() => { fetch('/api/company').then((r) => r.json()).then((j) => setZahlungsbedingungen(bedingungenDerFirma(j?.company))).catch(() => {}) }, [])
 
   // ─── Kunden zusammenführen (Duplikate) ───
   const [alleKunden, setAlleKunden] = useState<{ id: string; name: string; city?: string }[]>([])
@@ -389,7 +395,7 @@ export default function KundenDetailPage() {
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
       setKunde({ ...kunde, ...kundeForm } as Kunde)
-      alert('Gespeichert.')
+      alert(json.warnung ? `Gespeichert. ${json.warnung}` : 'Gespeichert.')
     } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
@@ -600,7 +606,6 @@ export default function KundenDetailPage() {
         body: JSON.stringify({
           project_id: project.id, customer_name: kunde.name,
           customer_address: kundenAnschrift(kunde) || undefined,
-          due_date: datumPlusTage(14),
           positions: positionen,
           override_grund: overrideGrund || undefined,
         }),
@@ -634,7 +639,6 @@ export default function KundenDetailPage() {
         body: JSON.stringify({
           project_id: zusatzProjectId, customer_name: kunde.name,
           customer_address: kundenAnschrift(kunde) || undefined,
-          due_date: datumPlusTage(14),
           notes: zusatzNotiz.trim() || undefined,
           positions: [{ bezeichnung: zusatzPos.bezeichnung.trim(), menge, einheit: zusatzPos.einheit || 'Stk.', einzelpreis }],
           override_grund: overrideGrund || undefined,
@@ -1225,6 +1229,13 @@ export default function KundenDetailPage() {
                 <select value={kundeForm.kundentyp || 'gewerblich'} onChange={(e) => setKundeForm({ ...kundeForm, kundentyp: e.target.value as 'gewerblich' | 'privat' })} className={inputCls}>
                   <option value="gewerblich">Unternehmen / Gewerbe</option>
                   <option value="privat">Privatperson</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Zahlungsbedingung</label>
+                <select value={kundeForm.zahlungsbedingung_id || ''} onChange={(e) => setKundeForm({ ...kundeForm, zahlungsbedingung_id: e.target.value || null })} className={inputCls} data-testid="kunde-zahlungsbedingung">
+                  <option value="">Standard der Firma</option>
+                  {zahlungsbedingungen.map((b) => <option key={b.id} value={b.id}>{b.name} ({bedingungKurz(b)})</option>)}
                 </select>
               </div>
               <div>

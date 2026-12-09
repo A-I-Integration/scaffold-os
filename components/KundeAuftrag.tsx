@@ -164,7 +164,6 @@ export default function KundeAuftrag({
           project_id: project.id,
           customer_name: kunde.name,
           customer_address: kundenAnschrift(kunde) || undefined,
-          due_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
           notes: notiz.trim() || undefined,
           positions: [{ bezeichnung: pos.bezeichnung.trim(), menge, einheit: pos.einheit || 'Stk.', einzelpreis }],
         }),

@@ -22,3 +22,31 @@ describe('Zahlungsbedingungen', () => {
     expect(pruefeZahlungsbedingungen({ text: 'x'.repeat(2001) })).toContain('zu lang')
   })
 })
+
+import { bedingungenDerFirma, bedingungKurz, normalisiereBedingungen, waehleBedingung } from '../zahlungsbedingungen'
+
+describe('Mehrere Zahlungsbedingungen', () => {
+  it('normalisiert: Namen Pflicht, Grenzen, eindeutige ids, genau ein Standard', () => {
+    const l = normalisiereBedingungen([{ id: 'a', name: ' 14 Tage ', zielTage: 14 }, { id: 'a', name: 'Skonto', zielTage: 500, skontoProzent: 99, skontoTage: 10, standard: true }, { name: '' }, 'x', { id: 'c', name: 'Dritte', standard: true }])
+    expect(l.map((b) => b.name)).toEqual(['14 Tage', 'Skonto', 'Dritte'])
+    expect(new Set(l.map((b) => b.id)).size).toBe(3)
+    expect(l[1]).toMatchObject({ zielTage: 120, skontoProzent: 20, skontoTage: 10 })
+    expect(l.map((b) => b.standard)).toEqual([false, true, false])
+    expect(normalisiereBedingungen([{ name: 'Einzige' }])[0].standard).toBe(true)
+    expect(normalisiereBedingungen(null)).toEqual([])
+  })
+  it('ohne gespeicherte Liste: Standard aus den bisherigen Feldern', () => {
+    const l = bedingungenDerFirma({ default_zahlungsziel_tage: 21, default_zahlungstext: 'T', default_skonto_prozent: 2, default_skonto_tage: 7 })
+    expect(l).toEqual([{ id: 'standard', name: 'Standard', zielTage: 21, skontoProzent: 2, skontoTage: 7, text: 'T', standard: true }])
+    expect(bedingungenDerFirma(null)[0].zielTage).toBe(14)
+    expect(bedingungenDerFirma({ zahlungsbedingungen: [{ id: 'x', name: 'Eigene', zielTage: 30 }], default_zahlungsziel_tage: 21 })[0].name).toBe('Eigene')
+  })
+  it('Auswahl: nach id, sonst Standard', () => {
+    const l = normalisiereBedingungen([{ id: 'a', name: 'A' }, { id: 'b', name: 'B', standard: true }])
+    expect(waehleBedingung(l, 'a')?.name).toBe('A'); expect(waehleBedingung(l, 'gibtsnicht')?.name).toBe('B'); expect(waehleBedingung(l, null)?.name).toBe('B'); expect(waehleBedingung([], 'a')).toBeNull()
+  })
+  it('Kurzbeschreibung', () => {
+    const [a, b, c] = normalisiereBedingungen([{ name: 'A', zielTage: 14 }, { name: 'B', zielTage: 30, skontoProzent: 2.5, skontoTage: 10 }, { name: 'C', zielTage: 0 }])
+    expect(bedingungKurz(a)).toBe('14 Tage netto'); expect(bedingungKurz(b)).toBe('30 Tage, 2,5 % Skonto bei Zahlung in 10 Tagen'); expect(bedingungKurz(c)).toBe('sofort fällig netto')
+  })
+})

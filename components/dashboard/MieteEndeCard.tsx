@@ -69,7 +69,6 @@ export default function MieteEndeCard() {
         project_id: e.id,
         customer_name: e.kunde,
         customer_address: e.adresse || undefined,
-        due_date: plusTageIso(heute, 14),
         notes: `Mietverlängerung: Standzeit „${e.name}“ um ${wochen} Wo. verlängert (${deutsch(e.ende)} bis ${deutsch(neuesEnde)}).`,
         positions: [{ bezeichnung: `Mietverlängerung ${e.name} – ${wochen} Wo. (${deutsch(e.ende)} bis ${deutsch(neuesEnde)})`, menge: wochen, einheit: "Wo.", einzelpreis: e.wochenpreis }],
         override_grund: overrideGrund || undefined,

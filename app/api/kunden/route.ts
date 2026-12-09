@@ -29,7 +29,7 @@ const headers = {
 const ROLES = ['admin', 'disponent'];
 
 // Felder, die angelegt / geändert werden dürfen (Whitelist)
-const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer'];
+const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer', 'zahlungsbedingung_id'];
 
 async function callerRole(): Promise<string | null> {
   try {
@@ -111,7 +111,9 @@ export async function GET(req: NextRequest) {
       : `select=id,name,contact_person,email,phone,street,zip,city,notes,is_active,datev_konto,kundentyp,ust_id,leitweg_id,bauleister_nachweis_bis,preis_modus,festpreis_m2,festpreis_pauschale,fahrt_nach_km,fahrt_satz_pro_km,created_at&order=${sortiert}`;
     // Mit Land (SQL phase-142); fehlt die Spalte noch, läuft die Abfrage ohne Land.
     // Mit Kundenart (SQL phase-148) und Land; fehlen Spalten noch, läuft die Abfrage ohne sie (Kundenart dann überall 'bau').
-    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,created_at')}`, { headers });
+    // Mit Zahlungsbedingung (SQL phase-170); fehlt die Spalte noch, läuft die Abfrage ohne sie.
+    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,zahlungsbedingung_id,created_at')}`, { headers });
+    if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query}`, { headers });
@@ -250,6 +252,7 @@ export async function PATCH(req: NextRequest) {
     if (Object.keys(clean).length === 0) {
       return NextResponse.json({ success: false, error: 'Keine erlaubten Felder dabei.' }, { status: 400 });
     }
+    if (clean.zahlungsbedingung_id !== undefined) clean.zahlungsbedingung_id = /^[a-z0-9-]{1,40}$/.test(String(clean.zahlungsbedingung_id || '')) ? String(clean.zahlungsbedingung_id) : null;
     clean.updated_at = new Date().toISOString();
 
     let res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, {
@@ -258,6 +261,14 @@ export async function PATCH(req: NextRequest) {
       body: JSON.stringify(clean),
     });
     let landWarnung: string | undefined;
+    if (!res.ok && 'zahlungsbedingung_id' in clean) {
+      const t = await res.text();
+      if (/zahlungsbedingung_id/i.test(t)) {
+        delete clean.zahlungsbedingung_id;
+        res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+        landWarnung = 'Die Zahlungsbedingung konnte nicht gespeichert werden: bitte phase-170-zahlungsbedingungen-liste.sql in Supabase ausführen.';
+      } else res = new Response(t, { status: 400 });
+    }
     if (!res.ok && 'kundennummer' in clean) {
       const t = await res.text();
       if (nummerBelegt(t)) return NextResponse.json({ success: false, error: `Die Kundennummer ${clean.kundennummer} ist schon vergeben.` }, { status: 409 });

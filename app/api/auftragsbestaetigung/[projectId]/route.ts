@@ -4,6 +4,7 @@ import { baueRechnungsPositionen, eingabeAusProjektData, summeNetto } from '@/li
 import { bezahltAnteil } from '@/lib/forderung'
 import { abArt, vorlageFuer } from '@/lib/belegvorlage-maker'
 import type { AbDaten } from '@/lib/ab-pdf'
+import { bedingungenDerFirma, bedingungKurz, waehleBedingung } from '@/lib/zahlungsbedingungen'
 
 // ============================================================
 // SCAFFOLD OS – Auftragsbestätigung (Admin + Disposition)
@@ -37,7 +38,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pro
 
     const [firmaZeilen, kundeZeilen, rechnungen] = await Promise.all([
       hole(`company_settings?id=eq.${SINGLETON}&select=*`),
-      projekt.customer_id ? hole(`customers?id=eq.${projekt.customer_id}&select=name,contact_person,street,zip,city,kundennummer,kundentyp`) : Promise.resolve([]),
+      projekt.customer_id ? hole(`customers?id=eq.${projekt.customer_id}&select=*`) : Promise.resolve([]),
       hole(`invoices?project_id=eq.${projectId}&status=neq.storniert&select=invoice_number,invoice_date,net_amount,tax_amount,gross_amount,paid_amount,status,invoice_type&order=invoice_date.asc`).catch(() => []),
     ])
     const firma = firmaZeilen[0] ?? {}
@@ -50,7 +51,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pro
     const ustSatz = 19
     const ustEur = runde(nettoEur * ustSatz / 100)
     const bestellnummer = String(projekt.bestellnummer ?? '').trim() || null
-    const tage = Number(firma.default_zahlungsziel_tage)
+    const bedingung = waehleBedingung(bedingungenDerFirma(firma), kunde?.zahlungsbedingung_id)
 
     const daten: AbDaten = {
       abNummer, bestellnummer,
@@ -61,7 +62,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pro
       ansprechpartner: kunde?.contact_person ?? null,
       kundenadresse: [kunde?.street, [kunde?.zip, kunde?.city].filter(Boolean).join(' ')].filter(Boolean),
       positionen, nettoEur, ustSatz, ustEur, bruttoEur: runde(nettoEur + ustEur),
-      zahlungsziel: Number.isFinite(tage) && tage > 0 ? `${tage} Tage ab Rechnungsdatum` : null,
+      zahlungsziel: bedingung ? bedingungKurz(bedingung) : null,
       rechnungen: rechnungen.filter((r) => r.invoice_type !== 'gutschrift').map((r) => {
         const brutto = Number(r.gross_amount) || 0, bezahlt = runde(bezahltAnteil(r))
         return { nummer: r.invoice_number, datum: r.invoice_date, netto: Number(r.net_amount) || 0, ust: Number(r.tax_amount) || 0, brutto, bezahlt, offen: runde(Math.max(0, brutto - bezahlt)) }

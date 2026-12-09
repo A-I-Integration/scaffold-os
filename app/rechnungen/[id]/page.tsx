@@ -190,7 +190,7 @@ export default function RechnungAktePage() {
     if (!inv) return
     const gueltig = neuePos.filter((p) => p.bezeichnung.trim() && p.menge > 0 && p.einzelpreis > 0)
     if (!gueltig.length) { alert('Mindestens eine Position mit Bezeichnung, Menge und Preis.'); return }
-    const neu = await anlegen({ ...basis(), due_date: datumPlusTage(14), invoice_type: 'standard', reference_invoice_number: inv.invoice_number,
+    const neu = await anlegen({ ...basis(), invoice_type: 'standard', reference_invoice_number: inv.invoice_number,
       notes: `Bestellwerterhöhung zu ${inv.invoice_number}`, positions: gueltig })
     if (neu) { alert(`✅ Rechnung ${neu.invoice_number} (Bestellwerterhöhung) angelegt.`); setNeuePos([{ ...LEER }]); gehZu(neu) }
   })
