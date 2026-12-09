@@ -9,15 +9,15 @@ import { PLATZHALTER, VORLAGE_ARTEN, artLabel, druckHtml, fuelleVorlage, type Pl
 // Die Texte der Vorlagen pflegt der Betrieb selbst; rechtliche Texte bitte vor der Nutzung fachlich prüfen lassen.
 // ============================================================
 
-interface Erstellt { id: string; art: string; titel: string; inhalt: string; created_at: string }
+interface Erstellt { id: string; art: string; titel: string; inhalt: string; created_at: string; fuer_mitarbeiter?: boolean; gesendet_am?: string | null; unterschrift_noetig?: boolean; unterschrieben_am?: string | null; unterschrift?: string | null; unterschrift_hash?: string | null }
 const zeit = (iso: string) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Berlin' })
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm'
 const btn = 'rounded-xl px-4 py-2 text-sm font-semibold'
 
-function drucken(titel: string, text: string) {
+function drucken(titel: string, text: string, unterschrift?: { bild: string; am: string; hash?: string | null }) {
   const w = window.open('', '_blank')
   if (!w) return
-  w.document.open(); w.document.write(druckHtml(titel, text)); w.document.close(); w.focus(); w.print()
+  w.document.open(); w.document.write(druckHtml(titel, text, unterschrift)); w.document.close(); w.focus(); w.print()
 }
 
 export default function AkteErstellen({ employeeId }: { employeeId: string }) {
@@ -31,6 +31,8 @@ export default function AkteErstellen({ employeeId }: { employeeId: string }) {
   const [vorlageText, setVorlageText] = useState('')
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [geladen, setGeladen] = useState(false)
+  const [opt, setOpt] = useState<Record<string, { unt: boolean; mail: boolean }>>({})
+  const o = (id: string) => opt[id] ?? { unt: false, mail: true }
   const vorlageRef = useRef<HTMLTextAreaElement>(null)
 
   const lade = useCallback(async () => {
@@ -70,6 +72,21 @@ export default function AkteErstellen({ employeeId }: { employeeId: string }) {
     const r = await fetch(`/api/dokument-vorlagen?id=${id}`, { method: 'DELETE' })
     const j = await r.json().catch(() => ({}))
     if (!r.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Löschen fehlgeschlagen.' }); return }
+    await lade()
+  }
+  async function freigeben(d: Erstellt) {
+    setMeldung(null)
+    const r = await fetch('/api/dokument-vorlagen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'freigeben', id: d.id, unterschrift_noetig: o(d.id).unt, mail: o(d.id).mail }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Freigeben fehlgeschlagen.' }); return }
+    const mailText: Record<string, string> = { gesendet: ' Die Mail wurde gesendet.', kein_versand: ' Es wurde keine Mail gesendet, weil der Mailversand nicht eingerichtet ist.', fehler: ' Die Mail konnte nicht gesendet werden.', keine_adresse: ' Es wurde keine Mail gesendet, weil beim Mitarbeiter keine E-Mail-Adresse hinterlegt ist.', nicht_gewuenscht: '' }
+    setMeldung({ ok: j.mail !== 'fehler', text: `Für den Mitarbeiter bereitgestellt (unter „Meine Dokumente“).${mailText[j.mail] ?? ''}` }); await lade()
+  }
+  async function zurueckziehen(id: string) {
+    setMeldung(null)
+    const r = await fetch('/api/dokument-vorlagen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'zurueckziehen', id }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Zurückziehen fehlgeschlagen.' }); return }
     await lade()
   }
   function platzhalterEinfuegen(k: string) {
@@ -126,16 +143,32 @@ export default function AkteErstellen({ employeeId }: { employeeId: string }) {
 
       <section className="space-y-2">
         <h3 className="text-sm font-semibold text-[#424245]">Erstellte Dokumente</h3>
+        <p className="text-xs text-[#86868b]">Der Mitarbeiter sieht bereitgestellte Dokumente in seinem Bereich „Meine Dokumente“ und kann sie dort mit einer gezeichneten Unterschrift unterschreiben. Das ist eine einfache elektronische Unterschrift mit Zeitpunkt und Prüfsumme; sie ersetzt keine gesetzlich vorgeschriebene Schriftform (z. B. Kündigung, befristeter Arbeitsvertrag).</p>
         {erstellt.length === 0 ? <p className="text-sm text-[#86868b]">Noch keine Dokumente erstellt.</p> : (
           <ul className="divide-y divide-black/5 rounded-xl border border-black/10 bg-white overflow-hidden">
             {erstellt.map((d) => (
-              <li key={d.id} className="px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-testid="erstellt-zeile">
-                <span className="font-semibold">{d.titel}</span><span className="text-[#86868b]">{zeit(d.created_at)}</span>
-                <span className="flex gap-3 text-xs font-medium ml-auto">
-                  <button type="button" className="underline" onClick={() => { setArt(d.art); setTitel(d.titel); setText(d.inhalt); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>Bearbeiten</button>
-                  <button type="button" className="underline" onClick={() => drucken(d.titel, d.inhalt)}>Drucken</button>
-                  <button type="button" className="text-red-700 underline" onClick={() => loeschen(d.id)}>Löschen</button>
-                </span>
+              <li key={d.id} className="px-3 py-2 space-y-2 text-sm" data-testid="erstellt-zeile">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span className="font-semibold">{d.titel}</span><span className="text-[#86868b]">{zeit(d.created_at)}</span>
+                  {d.unterschrieben_am ? <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-xs font-semibold" data-testid="erstellt-status">Unterschrieben am {zeit(d.unterschrieben_am)}</span>
+                    : d.fuer_mitarbeiter ? <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs font-semibold" data-testid="erstellt-status">{d.unterschrift_noetig ? 'Beim Mitarbeiter, Unterschrift offen' : 'Beim Mitarbeiter bereitgestellt'}</span>
+                    : <span className="rounded-full bg-black/5 text-[#424245] px-2 py-0.5 text-xs font-semibold" data-testid="erstellt-status">Nur im Büro</span>}
+                  <span className="flex gap-3 text-xs font-medium ml-auto">
+                    {!d.unterschrieben_am && <button type="button" className="underline" onClick={() => { setArt(d.art); setTitel(d.titel); setText(d.inhalt); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>In den Entwurf laden</button>}
+                    <button type="button" className="underline" onClick={() => drucken(d.titel, d.inhalt, d.unterschrieben_am && d.unterschrift ? { bild: d.unterschrift, am: zeit(d.unterschrieben_am), hash: d.unterschrift_hash } : undefined)}>Drucken</button>
+                    {!d.unterschrieben_am && <button type="button" className="text-red-700 underline" onClick={() => loeschen(d.id)}>Löschen</button>}
+                  </span>
+                </div>
+                {!d.unterschrieben_am && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#424245]">
+                    {!d.fuer_mitarbeiter && <>
+                      <label className="flex items-center gap-1.5"><input type="checkbox" checked={o(d.id).unt} onChange={(e) => setOpt((x) => ({ ...x, [d.id]: { ...o(d.id), unt: e.target.checked } }))} data-testid="freigabe-unterschrift" /> Unterschrift erforderlich</label>
+                      <label className="flex items-center gap-1.5"><input type="checkbox" checked={o(d.id).mail} onChange={(e) => setOpt((x) => ({ ...x, [d.id]: { ...o(d.id), mail: e.target.checked } }))} data-testid="freigabe-mail" /> Mitarbeiter per Mail informieren</label>
+                      <button type="button" onClick={() => freigeben(d)} className="rounded-lg bg-[#e8590c] hover:bg-[#d9480f] text-white px-3 py-1.5 font-semibold" data-testid="freigabe-senden">An Mitarbeiter bereitstellen</button>
+                    </>}
+                    {d.fuer_mitarbeiter && <button type="button" className="underline" onClick={() => zurueckziehen(d.id)}>Wieder verbergen</button>}
+                  </div>
+                )}
               </li>
             ))}
           </ul>

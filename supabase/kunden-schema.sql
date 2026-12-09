@@ -9362,7 +9362,14 @@ CREATE TABLE IF NOT EXISTS public.employee_erstellte_dokumente (
   titel text NOT NULL CHECK (char_length(titel) BETWEEN 1 AND 200),
   inhalt text NOT NULL CHECK (char_length(inhalt) <= 60000),
   created_by uuid,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  fuer_mitarbeiter boolean NOT NULL DEFAULT false,
+  gesendet_am timestamptz,
+  unterschrift_noetig boolean NOT NULL DEFAULT false,
+  unterschrieben_am timestamptz,
+  unterschrift text,
+  unterschrift_hash text,
+  unterschrieben_von uuid
 );
 ALTER TABLE public.employee_erstellte_dokumente ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS idx_employee_erstellte_dokumente_employee ON public.employee_erstellte_dokumente (employee_id, created_at DESC);

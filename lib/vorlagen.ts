@@ -80,7 +80,11 @@ export function baueWerte(ma: { first_name?: string | null; last_name?: string |
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-/** Druckfertiges HTML (A4, Fließtext mit Zeilenumbrüchen). Text wird maskiert. */
-export function druckHtml(titel: string, text: string): string {
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${esc(titel)}</title><style>@page{size:A4;margin:25mm 20mm}body{font:11pt/1.5 Arial,Helvetica,sans-serif;color:#000}pre{white-space:pre-wrap;font:inherit;margin:0}</style></head><body><pre>${esc(text)}</pre></body></html>`
+/** Druckfertiges HTML (A4, Fließtext mit Zeilenumbrüchen). Text wird maskiert. Mit Unterschrift: Bild, Zeitpunkt und Prüfsumme darunter. */
+export function druckHtml(titel: string, text: string, unterschrift?: { bild: string; am: string; hash?: string | null }): string {
+  const bildOk = unterschrift && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(unterschrift.bild)
+  const fuss = unterschrift && bildOk
+    ? `<div style="margin-top:24pt"><img src="${unterschrift.bild}" alt="Unterschrift" style="height:60pt"><p style="font-size:9pt;margin:4pt 0 0">Digital unterschrieben am ${esc(unterschrift.am)}${unterschrift.hash ? `<br>Prüfsumme (SHA-256) des Textes: ${esc(unterschrift.hash)}` : ''}</p></div>`
+    : ''
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${esc(titel)}</title><style>@page{size:A4;margin:25mm 20mm}body{font:11pt/1.5 Arial,Helvetica,sans-serif;color:#000}pre{white-space:pre-wrap;font:inherit;margin:0}</style></head><body><pre>${esc(text)}</pre>${fuss}</body></html>`
 }
