@@ -176,7 +176,7 @@ export function rechnungAusZeilen(zeilen: AbrechZeile[]): { ok: true; positionen
 export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
   const s = rechne(positionen, ustSatz)
   const mitTitel = s.titel.length > 0
-  const aus: { beschreibung: string; menge: number; einheit: string; einzelpreisEur: number; gesamtpreisEur: number; nr?: string; zeile?: 'titel' | 'summe' }[] = []
+  const aus: { beschreibung: string; menge: number; einheit: string; einzelpreisEur: number; gesamtpreisEur: number; nr?: string; zeile?: 'titel' | 'summe'; eventual?: boolean }[] = []
   const summeZeile = (t: { text: string; summeCent: number }) => aus.push({ beschreibung: `Summe ${t.text}`, menge: 0, einheit: '', einzelpreisEur: 0, gesamtpreisEur: t.summeCent / 100, zeile: 'summe' })
   let titelNr = -1
   positionen.forEach((p, i) => {
@@ -187,7 +187,7 @@ export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
       aus.push({ beschreibung: p.text, menge: 0, einheit: '', einzelpreisEur: 0, gesamtpreisEur: 0, nr: z.nr, zeile: 'titel' })
       return
     }
-    aus.push({ beschreibung: p.eventual ? `${EVENTUAL_TEXT} ${p.text}` : p.text, menge: p.menge, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (z.gesamtCent ?? 0) / 100, ...(mitTitel ? { nr: z.nr } : {}) })
+    aus.push({ beschreibung: p.eventual ? `${EVENTUAL_TEXT} ${p.text}` : p.text, menge: p.menge, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (z.gesamtCent ?? 0) / 100, ...(p.eventual ? { eventual: true } : {}), ...(mitTitel ? { nr: z.nr } : {}) })
   })
   if (titelNr >= 0) summeZeile(s.titel[titelNr])
   return { positionen: aus, nettoEur: s.nettoCent / 100, ustEur: s.ustCent / 100, bruttoEur: s.bruttoCent / 100, ustSatz: s.ustSatz }

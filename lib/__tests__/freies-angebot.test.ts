@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { abrechnungsZeilen, rechnungAusZeilen, rechneEingabe, abPositionen, linkLage, rechnungsPositionen, bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
-import { baueLayoutZeilen } from '@/lib/rechnung-layout'
+import { baueLayoutZeilen, teileInSeiten } from '@/lib/rechnung-layout'
 import { bereinigePosition } from '@/lib/rechnung-position'
 import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
 
@@ -75,7 +75,7 @@ describe('Freies Angebot', () => {
     expect(rechnungsPositionen(pos)).toEqual([{ bezeichnung: pos[0].text, menge: 1, einheit: 'Stk', einzelpreis: 4960.8 }])
     const ab = abPositionen(pos, 17)
     expect([ab.nettoEur, ab.ustEur, ab.bruttoEur, ab.ustSatz]).toEqual([4960.8, 843.34, 5804.14, 17])
-    expect(ab.positionen[1]).toEqual({ beschreibung: 'Eventuell kommt zur Ausführung: Miete nach der Grundstandzeit', menge: 1, einheit: 'Stk/Wo.', einzelpreisEur: 297.65, gesamtpreisEur: 0 })
+    expect(ab.positionen[1]).toEqual({ beschreibung: 'Eventuell kommt zur Ausführung: Miete nach der Grundstandzeit', menge: 1, einheit: 'Stk/Wo.', einzelpreisEur: 297.65, gesamtpreisEur: 0, eventual: true })
   })
   it('Abrechnung: feste Position vorausgewählt, Miete erst mit eingetragener Mietzeit', () => {
     const z = abrechnungsZeilen(pos)
@@ -166,5 +166,19 @@ describe('Freies Angebot', () => {
     // Titel überlebt die Bereinigung der Rechnungsposition
     expect(bereinigePosition({ bezeichnung: 'x', menge: 1, einzelpreis: 1, titel: ' Rechte Seite ' }).titel).toBe('Rechte Seite')
     expect(bereinigePosition({ bezeichnung: 'x', menge: 1, einzelpreis: 1 })).not.toHaveProperty('titel')
+  })
+  it('Eventualposition: Auftragsbestätigung zeigt „nur EP“ statt 0,00, die Summe bleibt', () => {
+    const ab = abPositionen(pos, 17)
+    expect(ab.positionen[1]).toMatchObject({ eventual: true, einzelpreisEur: 297.65 })
+    expect(ab.positionen[0].eventual).toBeUndefined()
+    expect(ab.nettoEur).toBe(4960.8)
+  })
+  it('Seitenumbruch: eine Titelzeile bleibt mit ihrer ersten Position zusammen', () => {
+    // Zeilen 0..4, Zeile 3 ist eine Titelzeile; ohne Regel stünde sie als letzte Zeile der ersten Seite
+    const hoehen = [10, 10, 10, 6, 10]
+    expect(teileInSeiten(hoehen, 36, 100)).toEqual([[0, 1, 2, 3], [4]])
+    expect(teileInSeiten(hoehen, 36, 100, [false, false, false, true, false])).toEqual([[0, 1, 2], [3, 4]])
+    // ohne Titelzeilen bleibt alles wie bisher
+    expect(teileInSeiten([10, 10, 10], 25, 25)).toEqual([[0, 1], [2]])
   })
 })
