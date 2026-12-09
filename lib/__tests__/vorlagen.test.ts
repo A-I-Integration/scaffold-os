@@ -1,0 +1,35 @@
+import { describe, it, expect } from 'vitest'
+import { baueWerte, datumDe, druckHtml, fuelleVorlage, istVorlageArt } from '../vorlagen'
+
+describe('Dokumentvorlagen', () => {
+  it('füllt Platzhalter, auch mit Leerzeichen und Großschreibung', () => {
+    const r = fuelleVorlage('Hallo {{ Name }}, Eintritt {{eintritt}}.', { name: 'Max Muster', eintritt: '03.11.2026' })
+    expect(r.text).toBe('Hallo Max Muster, Eintritt 03.11.2026.'); expect(r.fehlend).toEqual([]); expect(r.unbekannt).toEqual([])
+  })
+  it('fehlende Werte werden zur Lücke und gemeldet', () => {
+    const r = fuelleVorlage('Tätigkeit: {{taetigkeit}}', {})
+    expect(r.text).toBe('Tätigkeit: ________'); expect(r.fehlend).toEqual(['Tätigkeit / Funktion'])
+  })
+  it('unbekannte Platzhalter bleiben stehen und werden gemeldet', () => {
+    const r = fuelleVorlage('Lohn {{stundenlohn}} für {{name}}', { name: 'A' })
+    expect(r.text).toBe('Lohn {{stundenlohn}} für A'); expect(r.unbekannt).toEqual(['{{stundenlohn}}'])
+  })
+  it('Werte mit Klammern werden nicht erneut ersetzt', () => {
+    expect(fuelleVorlage('{{name}}', { name: '{{ort}}' }).text).toBe('{{ort}}')
+  })
+  it('baueWerte: Anschrift, Datum deutsch, Wochenstunden mit Komma', () => {
+    const w = baueWerte({ first_name: 'Max', last_name: 'Muster', weekly_hours: 39.5 }, { strasse: 'Hauptstr. 1', plz: '48691', ort: 'Vreden', eintrittsdatum: '2026-11-03' }, '2026-12-09')
+    expect(w.name).toBe('Max Muster'); expect(w.adresse).toBe('Hauptstr. 1, 48691 Vreden'); expect(w.eintritt).toBe('03.11.2026'); expect(w.wochenstunden).toBe('39,5'); expect(w.heute).toBe('09.12.2026')
+  })
+  it('baueWerte ohne Personaldaten: Lücken statt Fehler', () => {
+    const w = baueWerte({ first_name: 'Max', last_name: 'Muster' }, null, '2026-12-09')
+    expect(w.adresse).toBeNull(); expect(w.eintritt).toBeNull()
+  })
+  it('Druck-HTML maskiert Sonderzeichen', () => {
+    const h = druckHtml('A<b>', '<script>x</script> & "q"')
+    expect(h).not.toContain('<script>'); expect(h).toContain('&lt;script&gt;'); expect(h).toContain('&amp;')
+  })
+  it('Arten und Datum', () => {
+    expect(istVorlageArt('kuendigung')).toBe(true); expect(istVorlageArt('x')).toBe(false); expect(datumDe('2026-01-05')).toBe('05.01.2026'); expect(datumDe(null)).toBeNull()
+  })
+})
