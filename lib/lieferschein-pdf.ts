@@ -94,7 +94,7 @@ export function generateLieferscheinPDF(ln: DeliveryNote, opt: LieferscheinPdfOp
   doc.setDrawColor(100, 116, 139); doc.setLineWidth(0.2); doc.line(L, y + 26, L + 80, y + 26)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100, 116, 139)
   doc.text(ln.signed_by_name ? `Empfang bestätigt: ${ln.signed_by_name}` : 'Unterschrift Kunde / Bauleiter', L, y + 31)
-  if (ln.signature_data_url) doc.text(`Datum: ${tag(ln.performed_date)}`, L + 90, y + 31)
+  if (ln.signature_data_url) doc.text(`Datum: ${tag(ln.signed_at || ln.performed_date)}`, L + 90, y + 31)
   y += 40
   absatz(t(v.fusshinweis))
 
