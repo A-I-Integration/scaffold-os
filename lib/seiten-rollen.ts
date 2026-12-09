@@ -51,6 +51,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/dokumente':        ['admin', 'disponent'],
   '/datenimport':      ['admin', 'disponent'],
   '/gaeb':             ['admin', 'disponent', 'mitarbeiter'],
+  '/ausschreibungen':  ['admin', 'disponent'],  // Ausschreibungsmanagement; gleiche Rollen wie /api/ausschreibungen
   '/gestell-simulator': ['admin', 'disponent', 'lager'],
   '/externe-anfragen': ['admin', 'disponent'],  // Kundenportal: Eingang der Anfragen (Zugangslink ohne Konto, öffentlich unter /portal)
   '/regiebericht':     ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],  // Regieberichte auf der Baustelle (Mitarbeiter ohne Preise)

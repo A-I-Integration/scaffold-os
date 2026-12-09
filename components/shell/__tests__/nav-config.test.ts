@@ -13,7 +13,8 @@ const VORHER: Record<string, string[]> = {
   '/aufgaben': ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'], '/externe-anfragen': BUERO, '/kunden': BUERO, '/meine-email': ALLE,
   '/aufmass/schritt1': ['admin', 'bauleiter', 'mitarbeiter'], '/aufmass/massenermittlung': ['admin', 'disponent', 'bauleiter'], '/aufmass/ki-angebot': BUERO,
   '/cad': BAU, '/cad/maker': BAU, '/cad/bruecke': BAU, '/cad/traggeruest': BAU, '/cad/pylon': BAU,
-  '/mj-katalog': ['admin', 'disponent', 'bauleiter', 'lager'], '/gaeb': ['admin', 'disponent', 'mitarbeiter'],
+  '/mj-katalog': ['admin', 'disponent', 'bauleiter', 'lager'],
+  // „Leistungsverzeichnis“ (/gaeb) steht nicht mehr im Menü: an seiner Stelle steht das Ausschreibungsmanagement, das dorthin verlinkt; die Seite bleibt erreichbar
   '/disposition': BAU, '/kolonnen': BAU, '/nachunternehmer': BUERO, '/dokumentation': ALLE,
   '/regiebericht': ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],
   '/monatsabrechnung': BUERO, '/auftragsliste': BUERO, '/rechnung-erfassen': BUERO, '/buchhaltung': BUERO,
@@ -46,9 +47,9 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
     expect(NAV_UEBERSICHT.roles).toEqual(['admin', 'disponent'])
   })
 
-  it('neu im Menü sind nur die Rechnungsliste und die Genehmigungen; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
+  it('neu im Menü sind nur das Ausschreibungsmanagement, die Genehmigungen und die Rechnungsliste; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
     const neu = NAV_GRUPPEN.flatMap((g) => g.eintraege).filter((e) => !(e.href in VORHER))
-    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/genehmigungen', '/rechnungen'])
+    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/genehmigungen', '/rechnungen'])
     expect(neu.filter((e) => e.href.includes('?')).map((e) => e.href).sort()).toEqual(
       ['/disposition?bereich=baustellen', '/disposition?bereich=plan', '/disposition?bereich=ressourcen', '/einstellungen?bereich=kalkulation#kalkulation', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
   })
@@ -99,7 +100,7 @@ describe('Zuordnung der Bereiche', () => {
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
     expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/kunden', '/auftragsliste', '/meine-email'])
-    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/gaeb', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/einstellungen?bereich=kalkulation#kalkulation'])
+    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/ausschreibungen', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/einstellungen?bereich=kalkulation#kalkulation'])
     expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
