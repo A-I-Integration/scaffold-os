@@ -15,7 +15,7 @@ import type { PositionArt } from './rechnung-position';
 import { regieSummeText } from './rechnung-position';
 import { baueLayoutZeilen, trenneAbzuege, leistungswert } from './rechnung-layout';
 import { zeichnePositionsTabelle } from './rechnung-tabelle';
-import { zeichneKopf, schliesseDokumentAb, akzent, dataUriMitAgb } from './dokument-layout-pdf';
+import { zeichneKopf, zeichneBriefkopf, holeAktivesLayout, schliesseDokumentAb, akzent, dataUriMitAgb } from './dokument-layout-pdf';
 import { stelleLayoutSicher } from './dokument-layout-client';
 import { leistungsdatumFuer, steuerFall, aufbewahrungsHinweis, kundenUstIdZeile } from './rechnung-steuer';
 import { erstelleZahlungstext, skontoAngabe } from './zahlungsbedingungen';
@@ -220,6 +220,27 @@ export function generateInvoicePDF(inv: Invoice) {
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
 
+  const briefbogen = holeAktivesLayout()?.layout.kopf.variante === 'briefbogen';
+  const cs = inv.company_snapshot || {};
+  const csB = cs;
+  let y: number;
+  if (briefbogen) {
+    // Briefbogen (wie das Angebot): Logo, Absenderzeile, Anschrift links, Ort/Datum und Daten rechts, darunter „Rechnung:“
+    zeichneKopf(doc, 'RECHNUNG', csB, 'rechnung', { brief: true });
+    const ld = leistungsdatumFuer(inv);
+    const ustZeile = kundenUstIdZeile(inv);
+    const rechts = [
+      [csB.city, fmtDate(inv.invoice_date)].filter(Boolean).join(', '),
+      ...(inv.customer_number ? [`Kundennummer: ${inv.customer_number}`] : []),
+      ...(inv.projektnummer ? [`Projektnummer: ${inv.projektnummer}`] : []),
+      ...(inv.geruest_nr ? [`Gerüst-Nr.: ${inv.geruest_nr}`] : []),
+      `Leistungsdatum: ${fmtDate(ld.datum)}${ld.eigene ? '' : ' (= Rechnungsdatum)'}`,
+      `Zahlbar bis: ${fmtDate(inv.due_date)}`,
+    ];
+    const anschrift = [inv.customer_name, ...String(inv.customer_address || '').split('\n').map((t) => t.trim()).filter(Boolean), ...(ustZeile ? [ustZeile] : [])];
+    y = zeichneBriefkopf(doc, csB, { empfaenger: anschrift, rechts, titel: [[(TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG').toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ':', inv.invoice_number]] });
+    doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+  } else {
   // Kopf: eigenes Layout aus dem Dokumenten-Maker, sonst der bisherige blaue Kopf wie beim Angebot
   if (!zeichneKopf(doc, TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', inv.company_snapshot || {}, 'rechnung')) {
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
@@ -229,7 +250,6 @@ export function generateInvoicePDF(inv: Invoice) {
   }
 
   // Phase 14: Absenderzeile aus dem Firmen-Snapshot (GoBD)
-  const cs = inv.company_snapshot || {};
   const senderLine = [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • ');
   if (senderLine) {
     doc.setFontSize(7); doc.setTextColor(100, 116, 139);
@@ -237,7 +257,7 @@ export function generateInvoicePDF(inv: Invoice) {
   }
   zeichneProjektnummer(doc, inv.projektnummer, inv.customer_number);
 
-  let y = 45;
+  y = 45;
   // Empfänger-Box
   doc.setFillColor(248, 250, 252); doc.rect(14, y, 90, 30, 'F');
   doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('RECHNUNGSEMPFÄNGER', 18, y + 6);
@@ -266,11 +286,13 @@ export function generateInvoicePDF(inv: Invoice) {
   y = 91;
   doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold');
   doc.text('Leistungen', 14, y);
+  y += 5;
+  }
 
   // Positionen nach LV-Gliederung (Titelsummen), Übertrag/Zwischensumme je Seite; Abzüge früherer Abschläge stehen im Block darunter
   const { leistung, abzuege } = trenneAbzuege(inv.positions as any[]);
   const tabellenEnde = zeichnePositionsTabelle(doc, baueLayoutZeilen(leistung), {
-    startY: y + 5,
+    startY: y,
     folgeSeitenTitel: (n) => `${n}. Seite zur Rechnung ${inv.invoice_number} vom ${fmtDate(inv.invoice_date)}`,
   });
   (doc as any).lastAutoTable = { finalY: tabellenEnde };
@@ -382,13 +404,13 @@ export function generateInvoicePDF(inv: Invoice) {
     // Bemerkungen als eigener Block über volle Breite; bei Platzmangel auf neuer Seite
     const zeilen: string[] = doc.splitTextToSize(bemerkungText, 182);
     let ny = Math.max(cy + 18, 0);
-    if (ny + zeilen.length * 4 + 6 > 272) { doc.addPage(); ny = 30; }
+    if (ny + zeilen.length * 4 + 6 > (briefbogen ? 262 : 272)) { doc.addPage(); ny = 30; }
     doc.setFont('helvetica', 'bold'); doc.text('Bemerkungen', 14, ny); ny += 5;
     doc.setFont('helvetica', 'normal'); doc.text(zeilen, 14, ny);
   }
 
   // Fußzeile: eigenes Layout (Dokumenten-Maker, inkl. AGB-Rückseite als Text), sonst die bisherige § 14-UStG-Fußzeile
-  if (!schliesseDokumentAb(doc, 'rechnung', cs)) {
+  if (!schliesseDokumentAb(doc, 'rechnung', cs, { folgeTitel: (n) => `${n}. Seite zur Rechnung ${inv.invoice_number} vom ${fmtDate(inv.invoice_date)}` })) {
     doc.setTextColor(148, 163, 184); doc.setFontSize(7);
     const footerParts = [
       [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • '),

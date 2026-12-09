@@ -2,7 +2,7 @@
 // SCAFFOLD OS – Dokumenten-Maker (Browser): Layout, Logo und AGB-PDF vom Server holen und für die PDF-Erzeugung bereitstellen.
 // Wird einmal beim Start der App aufgerufen (AppShell). Fehler lassen das bisherige Aussehen bestehen, nichts bricht ab.
 // ============================================================
-import { normalisiereLayout } from '@/lib/dokument-layout'
+import { normalisiereLayout, STANDARD_LAYOUT } from '@/lib/dokument-layout'
 import { setzeAktivesLayout, type LogoAsset } from '@/lib/dokument-layout-pdf'
 
 let laufend: Promise<void> | null = null
@@ -28,7 +28,8 @@ export function ladeDokumentLayout(): Promise<void> {
   laufend = (async () => {
     try {
       const j = await (await fetch('/api/dokument-layout', { cache: 'no-store' })).json()
-      if (!j?.success || !j.layout) { setzeAktivesLayout(null); return }
+      // Noch kein eigenes Layout gespeichert: der Briefbogen ist der Standard (ohne Logo)
+      if (!j?.success || !j.layout) { setzeAktivesLayout({ layout: STANDARD_LAYOUT, logo: null, agbPdf: null }); return }
       const layout = normalisiereLayout(j.layout)
       const [logo, agbPdf] = await Promise.all([
         layout.logo.pfad ? ladeLogo().catch(() => null) : Promise.resolve(null),

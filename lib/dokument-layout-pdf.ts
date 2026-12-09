@@ -7,7 +7,7 @@
 // Ein hochgeladenes AGB-PDF wird erst am Ende angehängt (async: ergaenzeAgbPdf), weil dafür das fertige PDF nötig ist.
 // ============================================================
 import type { jsPDF } from 'jspdf'
-import { hexZuRgb, fussZeilen, agbFuer, type DokumentLayout, type DokumentArt } from '@/lib/dokument-layout'
+import { hexZuRgb, fussZeilen, fussSpalten, agbFuer, type DokumentLayout, type DokumentArt } from '@/lib/dokument-layout'
 
 export interface LogoAsset { dataUrl: string; format: 'PNG' | 'JPEG'; breite: number; hoehe: number }
 export interface AktivesLayout { layout: DokumentLayout; logo: LogoAsset | null; agbPdf: ArrayBuffer | null }
@@ -21,13 +21,15 @@ export const akzent = (): [number, number, number] => (aktiv ? hexZuRgb(aktiv.la
 const MAX_LOGO_BREITE = 60
 
 /** Kopfbereich (0–35 mm). Gibt false zurück, wenn kein Layout aktiv ist: dann zeichnet der Aufrufer den bisherigen Kopf. */
-export function zeichneKopf(doc: jsPDF, titel: string, cs: Record<string, any>, art?: DokumentArt): boolean {
+export function zeichneKopf(doc: jsPDF, titel: string, cs: Record<string, any>, art?: DokumentArt, opts?: { brief?: boolean }): boolean {
   if (!aktiv) return false
   const { layout } = aktiv
+  if (layout.kopf.variante === 'briefbogen' && opts?.brief) return zeichneBriefKopfBild(doc, cs, art)
   // Logo nur auf den Dokumentarten, denen es im Dokumenten-Maker zugeordnet ist
   const logo = art && layout.logo.fuer[art] === false ? null : aktiv.logo
   const B = doc.internal.pageSize.getWidth()
   const [r, g, b] = hexZuRgb(layout.farbe)
+  // Briefbogen: Dokumente, die den Briefkopf noch nicht selbst zeichnen, bekommen die schlichte Variante (Linie und Titel)
   const band = layout.kopf.variante === 'band'
   const name = layout.kopf.firmennameZeigen ? String(cs.company_name || '') : ''
   const h = logo ? layout.logo.hoeheMm : 0
@@ -62,10 +64,75 @@ export function zeichneKopf(doc: jsPDF, titel: string, cs: Record<string, any>, 
   return true
 }
 
+/** Briefbogen: nur das Logo (oder der Firmenname) oben, kein Band, kein Titel – der Titel steht im Briefkopf darunter. */
+function zeichneBriefKopfBild(doc: jsPDF, cs: Record<string, unknown>, art?: DokumentArt): boolean {
+  if (!aktiv) return false
+  const { layout } = aktiv
+  const logo = art && layout.logo.fuer[art] === false ? null : aktiv.logo
+  const B = doc.internal.pageSize.getWidth()
+  const [r, g, b] = hexZuRgb(layout.farbe)
+  const pos = layout.logo.position
+  if (logo) {
+    const h = Math.min(layout.logo.hoeheMm, 30)
+    const w = Math.min(MAX_LOGO_BREITE, (h * logo.breite) / logo.hoehe)
+    const hh = (w * logo.hoehe) / logo.breite
+    const x = pos === 'links' ? 14 : pos === 'mitte' ? (B - w) / 2 : B - 14 - w
+    doc.addImage(logo.dataUrl, logo.format, x, 8, w, hh)
+  } else if (layout.kopf.firmennameZeigen && cs.company_name) {
+    doc.setTextColor(r, g, b); doc.setFont('helvetica', 'bold'); doc.setFontSize(15)
+    const x = pos === 'links' ? 14 : pos === 'mitte' ? B / 2 : B - 14
+    doc.text(String(cs.company_name), x, 20, { align: pos === 'links' ? 'left' : pos === 'mitte' ? 'center' : 'right', maxWidth: B - 28 })
+    doc.setFont('helvetica', 'normal')
+  }
+  return true
+}
+
+export interface BriefkopfEingabe {
+  /** Anschrift des Empfängers, Name zuerst */
+  empfaenger: string[]
+  /** rechts neben der Anschrift: erste Zeile (Ort, Datum) groß, die übrigen klein (z. B. Sachbearbeiter, Kundennummer) */
+  rechts: string[]
+  /** Titelzeilen unter der Anschrift, z. B. [['Angebot:', 'AN26/0285'], ['Objekt:', '…']] */
+  titel: [string, string][]
+}
+/**
+ * Briefkopf unter dem Logo: Absenderzeile über der Anschrift, Anschrift links, Datum und Sachbearbeiter rechts, darunter die fett gesetzten Titelzeilen.
+ * Gibt die Höhe zurück, ab der der Inhalt beginnen kann.
+ */
+export function zeichneBriefkopf(doc: jsPDF, cs: Record<string, unknown>, k: BriefkopfEingabe): number {
+  const B = doc.internal.pageSize.getWidth()
+  const absender = [cs.company_name, cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(' - ')
+  doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42)
+  if (absender) {
+    doc.setFontSize(7); doc.text(absender, 14, 48)
+    doc.setDrawColor(15, 23, 42); doc.setLineWidth(0.15); doc.line(14, 49, 14 + doc.getTextWidth(absender), 49)
+  }
+  doc.setFontSize(10)
+  const links = k.empfaenger.flatMap((l) => doc.splitTextToSize(l, 88) as string[]).slice(0, 8)
+  links.forEach((t, i) => doc.text(t, 14, 55 + i * 4.8))
+  let yR = 55
+  k.rechts.forEach((t, i) => {
+    if (i === 0) { doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.text(t, B - 14, yR, { align: 'right' }); yR += 8 }
+    else { doc.setFontSize(7.5); doc.text(doc.splitTextToSize(t, 60) as string[], B - 74, yR); yR += (doc.splitTextToSize(t, 60) as string[]).length * 3.6 }
+  })
+  let y = Math.max(55 + links.length * 4.8, yR) + 8
+  doc.setFontSize(10)
+  for (const [label, wert] of k.titel) {
+    doc.setFont('helvetica', 'bold'); doc.text(label, 14, y)
+    const zeilen = doc.splitTextToSize(wert, B - 28 - 26) as string[]
+    doc.text(zeilen, 40, y)
+    y += zeilen.length * 4.8 + 1.5
+  }
+  doc.setFont('helvetica', 'normal')
+  return y + 3
+}
+
 /** AGB als Text auf eigenen Seiten am Ende; Rückgabe: erste Seite der AGB (oder null, wenn keine angehängt wurden). */
 function haengeAgbTextAn(doc: jsPDF, layout: DokumentLayout): number | null {
   const roh = layout.agb.text.replace(/\r\n/g, '\n').trim()
   if (!roh) return null
+  // Umbruch mit der Schrift messen, in der gedruckt wird (sonst läuft der Text bis an den Rand)
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5)
   const zeilen: string[] = doc.splitTextToSize(roh, 182)
   const proSeite = 56
   const erste = doc.getNumberOfPages() + 1
@@ -74,7 +141,7 @@ function haengeAgbTextAn(doc: jsPDF, layout: DokumentLayout): number | null {
     const [r, g, b] = hexZuRgb(layout.farbe)
     if (i === 0) { doc.setTextColor(r, g, b); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('Allgemeine Geschäftsbedingungen', 14, 22) }
     doc.setTextColor(51, 65, 85); doc.setFontSize(8.5); doc.setFont('helvetica', 'normal')
-    doc.text(zeilen.slice(i, i + proSeite), 14, i === 0 ? 32 : 20, { lineHeightFactor: 1.35 })
+    doc.text(zeilen.slice(i, i + proSeite), 14, i === 0 ? 32 : 24, { lineHeightFactor: 1.35 })
   }
   return erste
 }
@@ -83,12 +150,34 @@ function haengeAgbTextAn(doc: jsPDF, layout: DokumentLayout): number | null {
  * Abschluss eines Dokuments: AGB-Text anhängen und Fußzeile (mit Seitenzahl) auf alle Seiten des eigentlichen Dokuments setzen.
  * Gibt false zurück, wenn kein Layout aktiv ist (dann bleibt es beim bisherigen Abschluss des Aufrufers).
  */
-export function schliesseDokumentAb(doc: jsPDF, art: DokumentArt, cs: Record<string, any>): boolean {
+export function schliesseDokumentAb(doc: jsPDF, art: DokumentArt, cs: Record<string, any>, opts?: { folgeTitel?: (n: number) => string }): boolean {
   if (!aktiv) return false
   const { layout } = aktiv
   const hauptSeiten = doc.getNumberOfPages()
   if (agbFuer(layout, art) === 'text') haengeAgbTextAn(doc, layout)
   const B = doc.internal.pageSize.getWidth()
+  const brief = layout.kopf.variante === 'briefbogen'
+  if (brief) {
+    // Briefbogen: dreispaltige Fußzeile auf jeder Seite, „Seite X von Y“ zählt auch die angehängten AGB-Seiten, Folgeseiten tragen „N. Seite zum …“
+    const gesamt = doc.getNumberOfPages()
+    const { spalten, frei } = fussSpalten(layout, cs)
+    const zeilenMax = Math.max(0, ...spalten.map((c) => c.length))
+    const breite = (B - 28) / 3
+    for (let s = 1; s <= gesamt; s++) {
+      doc.setPage(s)
+      doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'normal'); doc.setFontSize(7)
+      if (s > 1 && s > hauptSeiten && opts?.folgeTitel) {
+        doc.setFontSize(8); doc.text(opts.folgeTitel(s), 14, 16); doc.setFontSize(7)
+      }
+      const hoehe = 3.3 * (zeilenMax + (frei.length ? frei.length + 1 : 0))
+      let y0 = 289 - hoehe
+      spalten.forEach((c, i) => c.forEach((t, j) => { if (t) doc.text(t, 14 + i * breite, y0 + j * 3.3) }))
+      y0 += 3.3 * zeilenMax + 3.3
+      frei.forEach((t, j) => doc.text(t, 14, y0 + j * 3.3))
+      if (layout.fuss.seitenzahl) doc.text(`Seite ${s} von ${gesamt}`, B - 14, 289, { align: 'right' })
+    }
+    return true
+  }
   const zeilen = fussZeilen(layout, cs)
   for (let s = 1; s <= hauptSeiten; s++) {
     doc.setPage(s)

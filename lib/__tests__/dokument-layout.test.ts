@@ -42,3 +42,17 @@ describe('Dokumenten-Layout', () => {
     expect(dateiArt(new TextEncoder().encode('<script>alert(1)</script>'))).toBeNull()
   })
 })
+
+import { fussSpalten as _fussSpalten, STANDARD_LAYOUT as _STD } from '@/lib/dokument-layout'
+describe('Briefbogen', () => {
+  const cs = { company_name: 'Muster GmbH', street: 'Weg 1', zip: '48691', city: 'Vreden', iban: 'DE00 1', bank_name: 'Bank', bic: 'XX', phone: '123', email: 'a@b.de', steuer_nr: '12/345' }
+  it('ist der Standard', () => { expect(_STD.kopf.variante).toBe('briefbogen') })
+  it('baut drei Spalten Bank, Anschrift, Kontakt', () => {
+    const f = _fussSpalten(_STD, cs)
+    expect(f.spalten).toHaveLength(3)
+    expect(f.spalten[0]).toContain('IBAN: DE00 1')
+    expect(f.spalten[1]).toContain('Steuer-Nr.: 12/345')
+    expect(f.spalten[2]).toContain('Telefon: 123')
+  })
+  it('lässt leere Spalten weg', () => { expect(_fussSpalten(_STD, { company_name: 'X' }).spalten).toHaveLength(1) })
+})
