@@ -3,6 +3,7 @@
 import ZeitKnoepfe from '@/components/ZeitKnoepfe';
 import MeineEinsaetze from '@/components/MeineEinsaetze';
 import MeinStundenzettel from '@/components/MeinStundenzettel';
+import MeineDokumenteInhalt from '@/components/MeineDokumenteInhalt';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { formatUhrzeit, formatDauer, fahrtdauerMinuten, standortErfassungAn } from '@/lib/touren/hof';
 import { getEmployees, createAbsence } from '@/lib/actions/employees';
@@ -10,7 +11,7 @@ import UrlaubskontoKarte from '@/components/UrlaubskontoKarte';
 import type { EmployeeWithSkills } from '@/types/employees';
 import ProjektDokumentation from '@/components/ProjektDokumentation';
 import Link from 'next/link';
-import { Wrench, Navigation, Clock } from 'lucide-react';
+import { Wrench, Navigation, Clock, FileText } from 'lucide-react';
 import { FreigabeBadge, useFreigabeStatus } from '@/components/FreigabeBadge';
 import { gruppiereStopps, routenAdressen, uhrzeitKurz, type StoppGruppe } from '@/lib/touren/stopp-gruppen';
 import { baueTourPackliste, alleKeys } from '@/lib/touren/packliste';
@@ -67,7 +68,7 @@ const ME_KEY = 'scaffold_me_employee';
 const PACK_KEY = 'scaffold_packliste_';
 const DOK_PROJECT_KEY = 'scaffold_dokumentation_project';
 
-type Tab = 'werkzeuge' | 'stundenzettel' | 'mitarbeiter';
+type Tab = 'werkzeuge' | 'stundenzettel' | 'dokumente' | 'mitarbeiter';
 
 function todayISO() { return lokalesDatumIso(); }
 function fmtTime(iso: string | null) {
@@ -609,6 +610,7 @@ export default function MeineTourenPage() {
   const TABS: { key: Tab; label: string; icon: any }[] = [
     { key: 'werkzeuge', label: 'Werkzeuge', icon: Wrench },
     { key: 'stundenzettel', label: 'Stundenzettel', icon: Clock },
+    { key: 'dokumente', label: 'Meine Dokumente', icon: FileText },
     { key: 'mitarbeiter', label: 'Mitarbeiter', icon: Navigation },
   ];
 
@@ -629,9 +631,6 @@ export default function MeineTourenPage() {
             {new Date().toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
           </p>
         </div>
-        <Link href="/meine-dokumente" data-testid="link-meine-dokumente" className="flex items-center gap-3 bg-[#f5f5f7] border border-black/10 rounded-xl px-4 py-3 text-sm hover:border-[#e8590c]/40 transition">
-          <span className="text-xl">📄</span><span><b>Meine Dokumente</b><span className="block text-[#86868b]">Bescheinigungen vom Büro, z. B. Badge Social Luxemburg</span></span>
-        </Link>
 
         {/* Wer bist du? – automatisch erkannt ODER Namenswahl. Bleibt über
             allen Reitern sichtbar, damit immer klar ist, wer gerade
@@ -774,6 +773,9 @@ export default function MeineTourenPage() {
           {dokProjectId && <ProjektDokumentation projectId={dokProjectId} employeeId={meId || null} />}
           </div>
         )}
+
+        {/* ═══ REITER: MEINE DOKUMENTE (Bescheinigungen, Personalfragebogen, bereitgestellte Dokumente) ═══ */}
+        {activeTab === 'dokumente' && <MeineDokumenteInhalt />}
 
         {/* ═══ REITER: STUNDENZETTEL (Tage, Plus/Minus-Stunden, darunter die Lohnabrechnungen) ═══ */}
         {activeTab === 'stundenzettel' && (
