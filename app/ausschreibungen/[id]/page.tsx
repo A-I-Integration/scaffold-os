@@ -11,7 +11,7 @@ import {
 
 // ============================================================
 // SCAFFOLD OS – Ausschreibung bearbeiten (Paket 1): Eckdaten, Fristen, Kennzahlen und die Dateien nach Arbeitsbereich.
-// Je Datei: ansehen, herunterladen, Einordnung und Stand ändern. Das Ausfüllen der Formulare und die Abgabe folgen in den nächsten Paketen.
+// Je Datei: ansehen, herunterladen, Einordnung und Stand ändern; Word-Formblätter lassen sich am Bildschirm ausfüllen (Paket 2).
 // ============================================================
 
 interface Ausschreibung { id: string; titel: string; vergabenummer: string | null; auftraggeber: string | null; massnahme: string | null; leistung: string | null; angebotsfrist: string | null; bindefrist: string | null; status: AusschreibungStatus; notiz: string | null; paket_name: string | null; created_at: string }
@@ -159,6 +159,7 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
                         <select className={`${klein} ${STATUS_FARBE[d.status]}`} value={d.status} onChange={(e) => void aendereDatei(d.id, { status: e.target.value })} aria-label="Stand">{DATEI_STATUS.map((x) => <option key={x} value={x}>{DATEI_STATUS_LABEL[x]}</option>)}</select>
                       </td>}
                       <td className="px-4 py-2 text-right whitespace-nowrap">
+                        {d.behandlung === 'ausfuellen' && /\.docx$/i.test(d.name) && d.felder > 0 && d.hochgeladen && <Link href={`/ausschreibungen/${id}/formular/${d.id}`} className="mr-2 inline-block rounded bg-blue-600 px-2 py-1 text-xs font-semibold text-white hover:bg-blue-700" data-testid="as-ausfuellen">Ausfüllen</Link>}
                         {/\.pdf$/i.test(d.name) && <button type="button" className={klein + ' mr-2 hover:bg-slate-50 disabled:opacity-50'} disabled={!d.hochgeladen} onClick={() => void oeffne(d, false)}>Ansehen</button>}
                         <button type="button" className={klein + ' hover:bg-slate-50 disabled:opacity-50'} disabled={!d.hochgeladen} onClick={() => void oeffne(d, true)}>Herunterladen</button>
                       </td>

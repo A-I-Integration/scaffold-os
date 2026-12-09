@@ -151,6 +151,19 @@ export async function PATCH(req: NextRequest) {
       if (body.status !== undefined) { if (!(DATEI_STATUS as readonly string[]).includes(body.status)) return fehler('Status ungültig.'); w.status = body.status }
       if (body.separat !== undefined) w.separat = body.separat === true
       if (body.hinweis !== undefined) w.hinweis = kurz(body.hinweis, 300) || null
+      if (body.werte !== undefined) {
+        // Formularwerte: Feldnummer → Text bzw. angekreuzt
+        const roh = body.werte && typeof body.werte === 'object' && !Array.isArray(body.werte) ? Object.entries(body.werte as Record<string, unknown>) : null
+        if (!roh || roh.length > 3000) return fehler('Formularwerte ungültig.')
+        const werte: Record<string, string | boolean> = {}
+        for (const [k, v] of roh) {
+          if (!/^\d{1,5}$/.test(k)) return fehler('Formularwerte ungültig.')
+          if (typeof v === 'boolean') werte[k] = v
+          else if (typeof v === 'string') werte[k] = v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, 5000)
+          else return fehler('Formularwerte ungültig.')
+        }
+        w.werte = werte
+      }
       if (!Object.keys(w).length) return fehler('Nichts zu ändern.')
       // „Nur Information“ hat keine Abgabe
       if (w.behandlung === 'lesen') { w.abgabe = 'keine'; w.separat = false }
