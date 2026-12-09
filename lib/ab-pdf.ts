@@ -1,176 +1,192 @@
 // ============================================================
 // SCAFFOLD OS – Auftragsbestätigung (AB) als PDF
 //
-// Zieht die Textbausteine aus company_settings (Phase 168):
-//   ab_begleittext, ab_hinweis_diebstahl, ab_hinweis_parabolspiegel, ab_grussformel
-// Vorlage wird automatisch anhand der Bestellnummer gewählt (mit vs. ohne Zeile „Bestellnummer:").
-// Nummer der AB kommt aus data.auftragsbestaetigungNr (wird gesetzt, sobald das Projekt auf
-// Status „angenommen" gesetzt ist – Nummernkreis „order_confirm" aus Phase 165/166).
+// Aufbau: Kopf (Dokumenten-Maker), Anschrift, Datum und Sachbearbeiter-Zeilen, Nummernblock (mit Bestellnummer, wenn vorhanden),
+// Anrede, Einleitung, Positionen, Summen, wahlweise „Abzüglich Rechnungen“ und „Rechnungs- und Zahlungsaufstellung“,
+// Zahlungsziel, Schlusstext, Hinweistexte, hervorgehobener Satz, Unterschriftszeile, Grußformel, Hinweiszeile.
+// Alle Texte und Schalter kommen aus der Belegvorlage (lib/belegvorlage-maker.ts); Zahlen und Namen aus dem Auftrag.
 // ============================================================
 
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import { zeichneKopf, schliesseDokumentAb, akzent } from './dokument-layout-pdf';
-import { zeichneKopfName } from './invoice-pdf';
-import { einsetzen } from './belegvorlagen';
+import { jsPDF } from 'jspdf'
+import autoTable from 'jspdf-autotable'
+import { zeichneKopf, schliesseDokumentAb, akzent } from './dokument-layout-pdf'
+import { zeichneKopfName } from './invoice-pdf'
+import { setzeEin, type Belegvorlage } from './belegvorlage-maker'
 
-export interface AbPosition {
-  position: string;
-  menge: string;
-  einheit: string;
-  beschreibung: string;
-  einzelpreisEur: number;
-  gesamtpreisEur: number;
-}
-
+export interface AbPosition { beschreibung: string; menge: number; einheit: string; einzelpreisEur: number; gesamtpreisEur: number }
+export interface AbRechnung { nummer: string; datum: string; netto: number; ust: number; brutto: number; bezahlt: number; offen: number }
 export interface AbDaten {
-  abNummer: string;
-  kundenNr?: string | null;
-  bestellnummer?: string | null;
-  objekt?: string | null;
-  datum: string;
-  kundenname: string;
-  kundenadresse: string;
-  anrede?: string | null;
-  sachbearbeiter?: string | null;
-  positionen: AbPosition[];
-  nettoEur: number;
-  ustSatz: number;
-  ustEur: number;
-  bruttoEur: number;
-  zahlungsziel?: string | null;
-  companySnapshot: Record<string, any>;
-  vorlagen: {
-    begleittext: string;
-    hinweisDiebstahl: string;
-    hinweisParabolspiegel: string;
-    grussformel: string;
-  };
-  firmenname: string;
+  abNummer: string
+  bestellnummer: string | null
+  kundenNr: string | null
+  objekt: string | null
+  datum: string
+  kundenname: string
+  ansprechpartner: string | null
+  kundenadresse: string[]
+  positionen: AbPosition[]
+  nettoEur: number
+  ustSatz: number
+  ustEur: number
+  bruttoEur: number
+  zahlungsziel: string | null
+  rechnungen: AbRechnung[]
+  firma: Record<string, any>
+  vorlage: Belegvorlage
 }
 
-const fmtEur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fmtDate = (iso: string) => {
-  if (!iso) return '—';
-  const [y, m, d] = iso.split('-');
-  return `${d}.${m}.${y}`;
-};
+const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const menge = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 2 })
+const tag = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split('-').reverse().join('.') : '—')
+const L = 20, R = 190, BREITE = R - L, UNTEN = 262
 
-/** Baut die Auftragsbestätigung als jsPDF-Dokument. */
-export function generateAbPdf(daten: AbDaten): jsPDF {
-  const doc = new jsPDF('p', 'mm', 'a4');
-  const cs = daten.companySnapshot;
+/** Baut die Auftragsbestätigung. Vorher im Browser `stelleLayoutSicher()` aufrufen, damit Logo und Briefpapier gelten. */
+export function generateAbPdf(d: AbDaten): jsPDF {
+  const doc = new jsPDF('p', 'mm', 'a4')
+  const cs = d.firma || {}
+  const firmenname = String(cs.company_name || '').trim()
+  const v = d.vorlage
+  const werte = {
+    kunde: d.kundenname, anrede: '', bestellnummer: d.bestellnummer || '', ab_nummer: d.abNummer, kundennummer: d.kundenNr || '',
+    datum: tag(d.datum), projekt: d.objekt || '', objekt: d.objekt || '', sachbearbeiter: String(cs.ansprechpartner || ''), firmenname, zahlungsziel: d.zahlungsziel || '',
+  }
+  const t = (s: string) => setzeEin(s, werte).trim()
 
-  if (!zeichneKopf(doc, 'AUFTRAGSBESTÄTIGUNG', cs)) {
-    zeichneKopfName(doc, cs.company_name, 'AUFTRAGSBESTÄTIGUNG', 22);
+  if (!zeichneKopf(doc, 'AUFTRAGSBESTÄTIGUNG', cs, 'auftragsbestaetigung')) {
+    doc.setFillColor(30, 58, 138); doc.rect(0, 0, 210, 35, 'F')
+    zeichneKopfName(doc, cs.company_name, 'AUFTRAGSBESTÄTIGUNG', 16)
+    doc.setFontSize(16); doc.text('AUFTRAGSBESTÄTIGUNG', 196, 18, { align: 'right' })
   }
 
-  // Empfänger-Anschrift (klassische DIN 5008 Position)
-  let y = 50;
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(60, 60, 60);
-  doc.text(`${cs.company_name || ''} · ${cs.street || ''} · ${cs.zip || ''} ${cs.city || ''}`.trim(), 20, y - 4);
-  doc.setFontSize(10); doc.setTextColor(0, 0, 0);
-  const anschrift = [daten.anrede || '', daten.kundenname, ...daten.kundenadresse.split(/[,\n]/).map((s) => s.trim())].filter(Boolean);
-  for (let i = 0; i < Math.min(anschrift.length, 5); i++) doc.text(anschrift[i], 20, y + i * 5);
-
-  // Datum + Sachbearbeiter (rechts)
-  doc.setFontSize(10);
-  doc.text(`${cs.city || ''}, ${fmtDate(daten.datum)}`, 150, y);
-  if (daten.sachbearbeiter) { doc.setFontSize(9); doc.text(daten.sachbearbeiter, 150, y + 5); }
-
-  // Kopfdaten (links, in bold)
-  y += 32;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...akzent());
-  doc.text('Auftragsbestätigung:', 20, y);
-  doc.setTextColor(0, 0, 0); doc.text(daten.abNummer, 70, y); y += 7;
-
-  doc.setFontSize(10);
-  if (daten.kundenNr) { doc.text('Kunden-Nr.:', 20, y); doc.setFont('helvetica', 'normal'); doc.text(daten.kundenNr, 70, y); doc.setFont('helvetica', 'bold'); y += 5; }
-  if (daten.objekt)   { doc.text('Objekt:', 20, y);     doc.setFont('helvetica', 'normal'); doc.text(daten.objekt, 70, y);   doc.setFont('helvetica', 'bold'); y += 5; }
-  if (daten.bestellnummer) {
-    doc.text('Bestellnummer:', 20, y); doc.setFont('helvetica', 'normal'); doc.text(daten.bestellnummer, 70, y); doc.setFont('helvetica', 'bold'); y += 5;
+  let y = 46
+  const neueSeite = () => {
+    doc.addPage(); y = 20
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(0, 0, 0)
+    doc.text(`${doc.getNumberOfPages()}. Seite zur Auftragsbestätigung ${d.abNummer} vom ${tag(d.datum)}`, L, y); y += 12
   }
-  y += 3;
-
-  // Begleittext
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  const platzhalter = {
-    kunde: daten.kundenname, anrede: daten.anrede || '', bestellnummer: daten.bestellnummer || '',
-    ab_nummer: daten.abNummer, datum: fmtDate(daten.datum), objekt: daten.objekt || '',
-    sachbearbeiter: daten.sachbearbeiter || '', firmenname: daten.firmenname,
-  };
-  const begleit = einsetzen(daten.vorlagen.begleittext, platzhalter);
-  if (begleit) { doc.text(doc.splitTextToSize(begleit, 170), 20, y); y += doc.splitTextToSize(begleit, 170).length * 5 + 5; }
-
-  // Positionstabelle
-  autoTable(doc, {
-    startY: y, head: [['Pos.', 'Menge', 'EH', 'Beschreibung', 'Einzelpreis €', 'Gesamt €']],
-    body: daten.positionen.map((p) => [p.position, p.menge, p.einheit, p.beschreibung, fmtEur(p.einzelpreisEur), fmtEur(p.gesamtpreisEur)]),
-    headStyles: { fontSize: 8, fontStyle: 'bold', textColor: akzent() },
-    bodyStyles: { fontSize: 9 }, margin: { left: 20, right: 20 },
-    columnStyles: { 0: { cellWidth: 14 }, 1: { cellWidth: 18, halign: 'right' }, 2: { cellWidth: 14 }, 4: { cellWidth: 24, halign: 'right' }, 5: { cellWidth: 24, halign: 'right' } },
-  });
-  let cy = (doc as any).lastAutoTable.finalY + 4;
-
-  // Summenblock
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
-  const rechts = (label: string, betrag: string) => { doc.text(label, 120, cy); doc.text(`EUR ${betrag}`, 180, cy, { align: 'right' }); cy += 5; };
-  rechts('Nettosumme', fmtEur(daten.nettoEur));
-  doc.setFont('helvetica', 'normal');
-  rechts(`USt. ${daten.ustSatz}%`, fmtEur(daten.ustEur));
-  doc.setFont('helvetica', 'bold');
-  rechts('Bruttosumme inkl. USt.', fmtEur(daten.bruttoEur));
-  cy += 2;
-
-  if (daten.zahlungsziel) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(`Zahlungsziel: ${daten.zahlungsziel}`, 20, cy); cy += 6; }
-
-  // Hinweisseiten – Diebstahl + Parabolspiegel + Grußformel
-  const hinweise: { titel: string; text: string }[] = [];
-  const hd = einsetzen(daten.vorlagen.hinweisDiebstahl, platzhalter); if (hd) hinweise.push({ titel: 'Maßnahmen zur Verhinderung von Diebstählen', text: hd });
-  const hp = einsetzen(daten.vorlagen.hinweisParabolspiegel, platzhalter); if (hp) hinweise.push({ titel: 'Parabolspiegel / Bildübertragung', text: hp });
-
-  if (hinweise.length > 0) {
-    doc.addPage();
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0, 0, 0);
-    doc.text(`2. Seite zur Auftragsbestätigung ${daten.abNummer} vom ${fmtDate(daten.datum)}`, 20, 20);
-    let hy = 32;
-    for (const h of hinweise) {
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...akzent());
-      doc.text(h.titel, 20, hy); hy += 5;
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(0, 0, 0);
-      const zeilen = doc.splitTextToSize(h.text, 170);
-      doc.text(zeilen, 20, hy);
-      hy += zeilen.length * 4 + 6;
-      if (hy > 260) { doc.addPage(); hy = 20; }
+  const platz = (hoehe: number) => { if (y + hoehe > UNTEN) neueSeite() }
+  /** Fließtext mit Seitenumbruch; Absätze durch Leerzeilen getrennt. */
+  const absatz = (text: string, o: { fett?: boolean; kursiv?: boolean; farbe?: [number, number, number]; groesse?: number; unterstrichen?: boolean } = {}) => {
+    if (!text) return
+    const groesse = o.groesse ?? 10, zh = groesse * 0.45
+    doc.setFont('helvetica', o.fett && o.kursiv ? 'bolditalic' : o.fett ? 'bold' : o.kursiv ? 'italic' : 'normal'); doc.setFontSize(groesse); doc.setTextColor(...(o.farbe ?? [0, 0, 0]))
+    for (const zeile of doc.splitTextToSize(text, BREITE) as string[]) {
+      platz(zh)
+      // nach einem Seitenumbruch setzt neueSeite() die Schrift um – hier wieder herstellen
+      doc.setFont('helvetica', o.fett && o.kursiv ? 'bolditalic' : o.fett ? 'bold' : o.kursiv ? 'italic' : 'normal'); doc.setFontSize(groesse); doc.setTextColor(...(o.farbe ?? [0, 0, 0]))
+      doc.text(zeile, L, y)
+      if (o.unterstrichen && zeile.trim()) doc.line(L, y + 0.8, L + doc.getTextWidth(zeile), y + 0.8)
+      y += zh
     }
+    y += 3
   }
 
-  // Grußformel + Unterschrift
-  const gr = einsetzen(daten.vorlagen.grussformel, platzhalter);
-  doc.addPage();
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0, 0, 0);
-  doc.text(`3. Seite zur Auftragsbestätigung ${daten.abNummer} vom ${fmtDate(daten.datum)}`, 20, 20);
-  let gy = 36;
-  if (gr) {
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-    const zeilen = doc.splitTextToSize(gr, 170);
-    doc.text(zeilen, 20, gy); gy += zeilen.length * 5 + 10;
+  // Absenderzeile + Anschrift
+  const absender = [firmenname, cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(' - ')
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(90, 90, 90)
+  if (absender) { doc.text(absender, L, y); doc.line(L, y + 0.8, L + doc.getTextWidth(absender), y + 0.8) }
+  doc.setFontSize(10); doc.setTextColor(0, 0, 0)
+  const anschrift = [d.kundenname, d.ansprechpartner && d.ansprechpartner !== d.kundenname ? d.ansprechpartner : '', ...d.kundenadresse].filter(Boolean) as string[]
+  anschrift.slice(0, 5).forEach((z, i) => doc.text(z, L, y + 8 + i * 4.6))
+
+  // Ort, Datum und Sachbearbeiter-Zeilen rechts
+  doc.text([cs.city, tag(d.datum)].filter(Boolean).join(', '), 150, y + 8)
+  doc.setFontSize(8)
+  t(v.sachbearbeiter).split('\n').map((z) => z.trim()).filter(Boolean).slice(0, 6).forEach((z, i) => doc.text(z, 150, y + 16 + i * 3.6))
+
+  // Nummernblock
+  y += 42
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10)
+  const kopfZeile = (label: string, wert: string | null) => { if (!wert) return; doc.text(label, L, y); doc.text(doc.splitTextToSize(wert, 120)[0], 62, y); y += 5 }
+  kopfZeile('Auftragsbestätigung:', d.abNummer); y += 3
+  kopfZeile('Kunden-Nr.:', d.kundenNr)
+  kopfZeile('Objekt:', d.objekt)
+  kopfZeile('Bestellnummer:', d.bestellnummer)
+  y += 5
+
+  absatz('Sehr geehrte Damen und Herren,')
+  absatz(t(v.einleitung))
+  y += 1
+
+  // Positionen
+  const farbe = akzent()
+  autoTable(doc, {
+    startY: y, margin: { left: L, right: 210 - R, bottom: 297 - UNTEN }, theme: 'plain',
+    head: [['Position', 'Menge', 'EH', 'Beschreibung', 'Einzelpreis €', 'Gesamtpreis €']],
+    body: d.positionen.map((p, i) => [`${i + 1}.0`, menge(p.menge), p.einheit, p.beschreibung, eur(p.einzelpreisEur), eur(p.gesamtpreisEur)]),
+    headStyles: { fontSize: 9, fontStyle: 'bold', textColor: [0, 0, 0], lineWidth: { bottom: 0.6 }, lineColor: [0, 0, 0] },
+    bodyStyles: { fontSize: 9, textColor: [0, 0, 0] },
+    columnStyles: { 0: { cellWidth: 17 }, 1: { cellWidth: 17, halign: 'right' }, 2: { cellWidth: 14 }, 4: { cellWidth: 27, halign: 'right' }, 5: { cellWidth: 28, halign: 'right' } },
+  })
+  y = (doc as any).lastAutoTable.finalY + 2
+
+  // Summen
+  const summe = (label: string, betrag: number, fett = false, linie = false) => {
+    platz(6)
+    doc.setFont('helvetica', fett ? 'bold' : 'normal'); doc.setFontSize(9.5); doc.setTextColor(0, 0, 0)
+    doc.text(label, L, y + 4); doc.text('EUR', 158, y + 4, { align: 'right' }); doc.text(eur(betrag), R, y + 4, { align: 'right' })
+    if (linie) { doc.setLineWidth(0.4); doc.line(150, y + 5.4, R, y + 5.4); doc.setLineWidth(0.2) }
+    y += 5.2
+  }
+  platz(34)
+  doc.setLineWidth(0.6); doc.line(L, y, R, y); doc.setLineWidth(0.2)
+  summe('Nettosumme', d.nettoEur, true)
+  if (v.schalter.aufAbschlaege) { summe('Auf-/Abschläge vor Steuer', 0); summe('Projektsumme netto', d.nettoEur) }
+  summe(`USt. ${menge(d.ustSatz)}%`, d.ustEur, true, true)
+  summe('Bruttosumme inkl. USt.', d.bruttoEur)
+  if (v.schalter.aufAbschlaege) summe('Auf-/Abschläge nach Steuer', 0)
+  summe('Bruttosumme', d.bruttoEur, true, true)
+  y += 6
+
+  // Rechnungen des Auftrags
+  const rot: [number, number, number] = [200, 0, 0]
+  const tabelle = (titel: string, head: string[], body: string[][], fuss: string[]) => {
+    platz(24)
+    autoTable(doc, {
+      startY: y, margin: { left: L, right: 210 - R, bottom: 297 - UNTEN }, theme: 'grid',
+      head: [[{ content: titel, colSpan: head.length, styles: { halign: 'left' } }], head], body, foot: [fuss],
+      styles: { fontSize: 8.5, textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.2, cellPadding: 1.2 },
+      headStyles: { fillColor: [255, 255, 255], fontStyle: 'bold' }, footStyles: { fillColor: [255, 255, 255], textColor: rot, fontStyle: 'bold' },
+      didParseCell: (c) => { if (c.column.index > 0 && c.row.index >= 0 && !(c.section === 'head' && c.row.index === 0)) c.cell.styles.halign = 'right' },
+    })
+    y = (doc as any).lastAutoTable.finalY + 6
+  }
+  const e = (n: number) => `${eur(n)} EUR`
+  const sum = (f: (r: AbRechnung) => number) => d.rechnungen.reduce((s, r) => s + f(r), 0)
+  if (v.schalter.abzueglichRechnungen && d.rechnungen.length) {
+    tabelle('Abzüglich Rechnungen', ['', 'Datum', 'Netto', 'USt.', 'Brutto'],
+      d.rechnungen.map((r) => [r.nummer, tag(r.datum), e(r.netto), e(r.ust), e(r.brutto)]),
+      ['Summen', '', e(sum((r) => r.netto)), e(sum((r) => r.ust)), e(sum((r) => r.brutto))])
+  }
+  if (v.schalter.zahlungsaufstellung && d.rechnungen.length) {
+    tabelle('Rechnungs- und Zahlungsaufstellung', ['Vorgang', 'Datum', 'Brutto', 'Gebucht', 'Enth. USt.', 'Offen'],
+      d.rechnungen.map((r) => [r.nummer, tag(r.datum), e(r.brutto), e(r.bezahlt), e(r.ust), e(r.offen)]),
+      ['Summen/zu zahlender Betrag', '', e(sum((r) => r.brutto)), e(sum((r) => r.bezahlt)), e(sum((r) => r.ust)), e(sum((r) => r.offen))])
   }
 
-  // Unterschrift
-  doc.setFontSize(10);
-  doc.text('Ort: ________________', 20, gy);
-  doc.text('Datum: ___________', 90, gy);
-  doc.line(130, gy, 190, gy); doc.text('Unterschrift Auftraggeber', 130, gy + 4);
-  gy += 25;
-  doc.text('Mit freundlichen Grüßen', 20, gy); gy += 6;
-  doc.text(daten.firmenname, 20, gy);
-
-  if (!schliesseDokumentAb(doc, 'auftragsbestaetigung' as any, cs)) {
-    // Fallback: einfache Fußzeile
-    const pages = (doc as any).internal.getNumberOfPages();
-    for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(7); doc.setTextColor(120, 120, 120); doc.text(`Seite ${i} von ${pages}`, 180, 290, { align: 'right' }); }
+  if (d.zahlungsziel) absatz(`Zahlungsziel: ${d.zahlungsziel}`)
+  absatz(t(v.schluss))
+  for (const h of v.hinweise) {
+    if (h.titel) { platz(14); absatz(t(h.titel), { fett: true, kursiv: true, unterstrichen: true }) }
+    absatz(t(h.text))
   }
+  if (v.hervorgehoben) { y += 3; absatz(t(v.hervorgehoben), { fett: true, farbe: rot }) }
 
-  return doc;
+  if (v.schalter.unterschrift) {
+    platz(22); y += 10
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(0, 0, 0)
+    doc.text('Ort:________________   Datum:___________', L, y); doc.line(112, y, 162, y); doc.text('Unterschrift Auftraggeber', 112, y + 4.5)
+    y += 14
+  }
+  platz(22); y += 4
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(0, 0, 0)
+  doc.text('Mit freundlichen Grüßen', L, y); y += 8
+  if (firmenname) { doc.text(firmenname, L, y); y += 8 }
+  absatz(t(v.fusshinweis))
+
+  if (!schliesseDokumentAb(doc, 'auftragsbestaetigung', cs)) {
+    const seiten = doc.getNumberOfPages()
+    for (let i = 1; i <= seiten; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(110, 110, 110); doc.text(`Seite ${i} von ${seiten}`, R, 290, { align: 'right' }) }
+  }
+  return doc
 }

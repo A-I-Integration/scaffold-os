@@ -21,9 +21,11 @@ export const akzent = (): [number, number, number] => (aktiv ? hexZuRgb(aktiv.la
 const MAX_LOGO_BREITE = 60
 
 /** Kopfbereich (0–35 mm). Gibt false zurück, wenn kein Layout aktiv ist: dann zeichnet der Aufrufer den bisherigen Kopf. */
-export function zeichneKopf(doc: jsPDF, titel: string, cs: Record<string, any>): boolean {
+export function zeichneKopf(doc: jsPDF, titel: string, cs: Record<string, any>, art?: DokumentArt): boolean {
   if (!aktiv) return false
-  const { layout, logo } = aktiv
+  const { layout } = aktiv
+  // Logo nur auf den Dokumentarten, denen es im Dokumenten-Maker zugeordnet ist
+  const logo = art && layout.logo.fuer[art] === false ? null : aktiv.logo
   const B = doc.internal.pageSize.getWidth()
   const [r, g, b] = hexZuRgb(layout.farbe)
   const band = layout.kopf.variante === 'band'

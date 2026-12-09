@@ -67,7 +67,7 @@ export function erzeugeAufmassAngebotPdf(a: AmAngebot, kopf: AngebotKopf): jsPDF
   const B = doc.internal.pageSize.getWidth()
   const cs = kopf.firma ?? {}
   const farbe = akzent()
-  const eigenesLayout = zeichneKopf(doc, 'ANGEBOT', cs)
+  const eigenesLayout = zeichneKopf(doc, 'ANGEBOT', cs, 'angebot')
   if (!eigenesLayout) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.setTextColor(20, 20, 20); doc.text('ANGEBOT', B - 14, 20, { align: 'right' })
     doc.setFontSize(12); doc.text(str(cs.company_name), 14, 20)

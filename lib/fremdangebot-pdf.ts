@@ -36,7 +36,7 @@ export function erzeugeFremdAngebotPdf(e: FremdAngebotPdfEingabe): jsPDF {
   const doc = new jsPDF()
   const B = doc.internal.pageSize.getWidth()
   const cs = (e.firma || {}) as Record<string, string | null | undefined>
-  const eigenesLayout = zeichneKopf(doc, 'ANGEBOT', cs)
+  const eigenesLayout = zeichneKopf(doc, 'ANGEBOT', cs, 'angebot')
   if (!eigenesLayout) {
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, B, 35, 'F')
     doc.setTextColor(255, 255, 255)

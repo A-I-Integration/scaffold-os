@@ -63,7 +63,7 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
   // Kopf: eigenes Layout aus dem Dokumenten-Maker, sonst der bisherige blaue Kopf
-  const eigenesLayout = zeichneKopf(doc, 'ANGEBOT', companyProfile || {});
+  const eigenesLayout = zeichneKopf(doc, 'ANGEBOT', companyProfile || {}, 'angebot');
   if (!eigenesLayout) {
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
     zeichneKopfName(doc, companyProfile?.company_name, 'ANGEBOT', 22);
