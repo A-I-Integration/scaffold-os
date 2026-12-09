@@ -12,7 +12,7 @@ import { bedingungenDerFirma, waehleBedingung, bedingungKurz } from '@/lib/zahlu
 import { abArt, setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
 import { generateAbPdf } from '@/lib/ab-pdf'
 import {
-  EVENTUAL_TEXT, MAIL_PRUEFUNG, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechne, zahlungSatz as satzAus, abPositionen, rechnungsPositionen,
+  EVENTUAL_TEXT, MAIL_PRUEFUNG, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen, rechnungsPositionen,
   type AngebotStatus, type FreiePosition,
 } from '@/lib/freies-angebot'
 
@@ -58,6 +58,22 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [bestellnummer, setBestellnummer] = useState('')
   // Adresse der Vorschau wieder freigeben
   useEffect(() => () => { if (vorschau) URL.revokeObjectURL(vorschau) }, [vorschau])
+  // „Zurück“ im Browser schließt die Vorschau, statt die Seite zu verlassen
+  useEffect(() => {
+    if (!vorschau) return
+    window.history.pushState({ faVorschau: true }, '')
+    const zurueck = () => setVorschau(null)
+    window.addEventListener('popstate', zurueck)
+    return () => window.removeEventListener('popstate', zurueck)
+  }, [vorschau])
+  const schliesseVorschau = () => { if (window.history.state?.faVorschau) window.history.back(); else setVorschau(null) }
+  // Ungespeicherte Änderungen: vor dem Verlassen oder Neuladen der Seite warnen
+  useEffect(() => {
+    if (!geaendert) return
+    const warne = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', warne)
+    return () => window.removeEventListener('beforeunload', warne)
+  }, [geaendert])
 
   const setze = (teil: Partial<typeof kopf>) => { setKopf((k) => ({ ...k, ...teil })); setGeaendert(true) }
   const setzeZeile = (i: number, teil: Partial<Zeile>) => { setZeilen((l) => l.map((z, j) => (j === i ? { ...z, ...teil } : z))); setGeaendert(true) }
@@ -116,9 +132,10 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     return () => { aktuell = false }
   }, [kopf.kundeId])
 
-  const positionen = useMemo(() => bereinigePositionen(zeilen.map((z) => ({ ...z, menge: z.menge.trim() === '' ? '0' : z.menge, ep: z.ep.trim() === '' ? '0' : z.ep }))), [zeilen])
+  const positionen = useMemo(() => bereinigePositionen(zeilen), [zeilen])
   const ustSatz = leseZahl(kopf.ust) ?? 19
-  const summen = useMemo(() => rechne(positionen.ok ? positionen.positionen : [], ustSatz), [positionen, ustSatz])
+  // Summe schon beim Tippen: jede Zeile mit Menge und Preis zählt, auch wenn die Beschreibung noch fehlt
+  const summen = useMemo(() => rechneEingabe(zeilen, ustSatz), [zeilen, ustSatz])
   const gefilterteKunden = useMemo(() => { const s = kundenSuche.trim().toLowerCase(); return s ? kunden.filter((k) => k.name.toLowerCase().includes(s) || (k.kundennummer || '').toLowerCase().includes(s)) : kunden }, [kunden, kundenSuche])
 
   function waehleKunde(kundeId: string) {
@@ -158,7 +175,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   /** Speichert das Angebot; liefert den gespeicherten Stand oder null bei einem Fehler. */
   async function speichere(extra: Record<string, unknown> = {}): Promise<Gespeichert | null> {
     setMeldung(null)
-    if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); return null }
+    if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); window.scrollTo({ top: 0, behavior: 'smooth' }); return null }
     if (!gespeichert && positionen.positionen.length === 0) { setMeldung({ ok: false, text: 'Bitte mindestens eine Position mit Text eintragen.' }); return null }
     setArbeit('Speichert …')
     try {
@@ -188,7 +205,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   /** Vorschau des aktuellen Stands, ohne zu speichern. Ohne Nummer steht „Entwurf“ im Dokument. */
   async function zeigeVorschau() {
     setMeldung(null)
-    if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); return }
+    if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
     setArbeit('Vorschau wird erstellt …')
     try { setVorschau(URL.createObjectURL(await dokumentBlob(await bauePdf(kopf.nummer.trim() || gespeichert?.nummer || 'Entwurf'), 'angebot'))) }
     catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die Vorschau konnte nicht erstellt werden.' }) } finally { setArbeit('') }
@@ -347,7 +364,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
                     <button type="button" className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50" aria-label="Position entfernen" onClick={() => { setZeilen((l) => (l.length > 1 ? l.filter((_, j) => j !== i) : [leereZeile()])); setGeaendert(true) }}>Entfernen</button>
                   </div>
                 </div>
-                <label className="mt-2 block text-xs">Beschreibung<textarea rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} placeholder="z. B. Auf-/Abbau eines Arbeits- und Schutzgerüsts … Grundstandzeit: 4 Wochen" value={z.text} onChange={(e) => setzeZeile(i, { text: e.target.value })} /></label>
+                <label className="mt-2 block text-xs">Beschreibung{!z.text.trim() && z.ep.trim() !== '' && <span className="ml-2 font-semibold text-red-700">fehlt: Ohne Beschreibung kann die Position nicht gespeichert werden.</span>}<textarea rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} placeholder="z. B. Auf-/Abbau eines Arbeits- und Schutzgerüsts … Grundstandzeit: 4 Wochen" value={z.text} onChange={(e) => setzeZeile(i, { text: e.target.value })} /></label>
                 <label className="mt-2 inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={z.eventual} onChange={(e) => setzeZeile(i, { eventual: e.target.checked })} />Eventualposition („{EVENTUAL_TEXT}“): nur Einzelpreis, nicht in der Summe</label>
               </div>
             )
@@ -425,6 +442,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         <button type="button" disabled={!!arbeit} onClick={() => void ladePdf()} className={knopf} data-testid="fa-pdf">Speichern und PDF herunterladen</button>
         <button type="button" disabled={!!arbeit} onClick={() => void oeffneVersand()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-versand">Per E-Mail versenden …</button>
         {geaendert && <span className="text-xs text-amber-700">Ungespeicherte Änderungen</span>}
+        {meldung && !meldung.ok && <span className="text-sm font-semibold text-red-700" data-testid="fa-fehler-unten">{meldung.text}</span>}
         {gespeichert && <button type="button" onClick={() => void loesche()} className="ml-auto rounded-md border border-red-200 px-3 py-2 text-sm text-red-600 hover:bg-red-50">Löschen</button>}
       </div>
 
@@ -433,7 +451,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           <div className="flex h-[92vh] w-full max-w-4xl flex-col rounded-lg bg-white shadow-xl" data-testid="fa-vorschau-dialog">
             <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-2">
               <h2 className="min-w-0 flex-1 text-base font-semibold">Vorschau{geaendert || !gespeichert ? ' (noch nicht gespeichert)' : ''}</h2>
-              <button type="button" className={knopf} onClick={() => setVorschau(null)}>Schließen</button>
+              <button type="button" className={knopf} onClick={schliesseVorschau}>Schließen</button>
             </div>
             <iframe src={vorschau} title="Vorschau des Angebots" className="min-h-0 w-full flex-1" />
           </div>

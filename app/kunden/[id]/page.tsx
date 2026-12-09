@@ -1052,9 +1052,10 @@ export default function KundenDetailPage() {
 
       <div className="flex-1 bg-white border-x border-b mx-0 px-4 sm:px-5 py-4" style={{ borderColor: WIN.rand }}>
 
-        {/* Freie Angebote (ohne Aufmaß): in der Kundenübersicht alle des Kunden, im Reiter Aufmaß die der gewählten Baustelle */}
+        {/* Freie Angebote (ohne Aufmaß): in der Kundenübersicht alle des Kunden; in den Reitern Angebote und Faktura die der gewählten Baustelle (Faktura mit „Rechnung vorbereiten“) */}
         {tabAktiv === 'baustellen' && !baustelle && <FreieAngeboteBlock customerId={kunde.id} />}
-        {tabAktiv === 'aufmass' && baustelle && <FreieAngeboteBlock key={baustelle.id} projectId={baustelle.id} />}
+        {tabAktiv === 'angebote' && !imVerkauf && (baustelle ? <FreieAngeboteBlock key={baustelle.id} projectId={baustelle.id} /> : <FreieAngeboteBlock customerId={kunde.id} />)}
+        {tabAktiv === 'rechnungen' && !imVerkauf && (baustelle ? <FreieAngeboteBlock key={`f-${baustelle.id}`} projectId={baustelle.id} abrechnen /> : <FreieAngeboteBlock customerId={kunde.id} abrechnen />)}
 
         {/* ═══════════ TAB: KUNDE ═══════════ */}
         {tabAktiv === 'baustellen' && (() => {

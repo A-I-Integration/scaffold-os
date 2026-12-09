@@ -82,7 +82,7 @@ export async function GET(req: NextRequest) {
     // Liste, wahlweise nur für einen Kunden oder eine Baustelle (Kundenakte)
     let filter = ''
     for (const f of ['customer_id', 'project_id'] as const) { const v = p.get(f) || ''; if (v) { if (!UUID.test(v)) return fehler('Filter ungültig.'); filter += `&${f}=eq.${v}` } }
-    const liste = await rest(`freie_angebote?select=id,nummer,objekt,datum,netto,ust_satz,status,versendet_am,customer_id,project_id,customers(name),projects(name)${filter}&order=created_at.desc&limit=1000`)
+    const liste = await rest(`freie_angebote?select=*,customers(id,name,street,zip,city),projects(name)${filter}&order=created_at.desc&limit=1000`)
     return NextResponse.json({ success: true, angebote: liste }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) { return antwortFehler(err, 'freie-angebote GET') }
 }

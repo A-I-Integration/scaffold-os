@@ -32,7 +32,10 @@ export function leseZahl(v: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-/** Prüft und bereinigt Positionen (Server und Oberfläche). Leere Zeilen (ohne Text) fallen weg. */
+/**
+ * Prüft und bereinigt Positionen (Server und Oberfläche). Ganz leere Zeilen (ohne Text und ohne Preis) fallen weg.
+ * Eine Zeile mit Preis, aber ohne Beschreibung wird gemeldet und nie stillschweigend weggelassen.
+ */
 export function bereinigePositionen(roh: unknown): { ok: true; positionen: FreiePosition[] } | { ok: false; fehler: string } {
   if (!Array.isArray(roh)) return { ok: false, fehler: 'Positionen ungültig.' }
   if (roh.length > LIMITS.positionen) return { ok: false, fehler: `Zu viele Positionen (höchstens ${LIMITS.positionen}).` }
@@ -40,8 +43,10 @@ export function bereinigePositionen(roh: unknown): { ok: true; positionen: Freie
   for (const [i, r] of roh.entries()) {
     const p = (r ?? {}) as Record<string, unknown>
     const text = String(p.text ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, LIMITS.text)
-    if (!text) continue
-    const menge = leseZahl(p.menge), ep = leseZahl(p.ep)
+    const epLeer = p.ep === null || p.ep === undefined || String(p.ep).trim() === ''
+    if (!text && epLeer) continue
+    if (!text) return { ok: false, fehler: `Position ${i + 1}: Bitte eine Beschreibung eintragen.` }
+    const menge = leseZahl(String(p.menge ?? '').trim() === '' ? 0 : p.menge), ep = leseZahl(p.ep)
     if (menge === null || menge < 0 || menge > 1e7) return { ok: false, fehler: `Position ${i + 1}: Die Menge ist ungültig.` }
     if (ep === null || Math.abs(ep) > 1e8) return { ok: false, fehler: `Position ${i + 1}: Der Einzelpreis ist ungültig.` }
     positionen.push({ text, menge: Math.round(menge * 1000) / 1000, einheit: String(p.einheit ?? '').trim().slice(0, LIMITS.einheit), ep: Math.round(ep * 100) / 100, eventual: p.eventual === true })
@@ -116,4 +121,9 @@ export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
     positionen: positionen.map((p, i) => ({ beschreibung: p.eventual ? `${EVENTUAL_TEXT} ${p.text}` : p.text, menge: p.menge, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (s.zeilen[i].gesamtCent ?? 0) / 100 })),
     nettoEur: s.nettoCent / 100, ustEur: s.ustCent / 100, bruttoEur: s.bruttoCent / 100, ustSatz: s.ustSatz,
   }
+}
+
+/** Summen für die Anzeige beim Bearbeiten: zählt jede Zeile mit gültiger Menge und gültigem Preis, auch wenn die Beschreibung noch fehlt. */
+export function rechneEingabe(zeilen: { menge: unknown; ep: unknown; eventual: boolean }[], ustSatz: number): Summen {
+  return rechne(zeilen.flatMap((z) => { const m = leseZahl(z.menge), e = leseZahl(z.ep); return m === null || e === null ? [] : [{ text: '-', menge: m, einheit: '', ep: e, eventual: z.eventual }] }), ustSatz)
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { abPositionen, linkLage, rechnungsPositionen, bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
+import { rechneEingabe, abPositionen, linkLage, rechnungsPositionen, bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
 import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
 
 describe('Freies Angebot', () => {
@@ -31,6 +31,9 @@ describe('Freies Angebot', () => {
     expect(r).toEqual({ ok: true, positionen: [{ text: 'Gerüst', menge: 1, einheit: 'Stk', ep: 4960.8, eventual: false }, { text: 'Miete', menge: 1, einheit: 'Stk/Wo.', ep: 297.65, eventual: true }] })
     expect(bereinigePositionen([{ text: 'x', menge: 'viel', ep: '1' }])).toEqual({ ok: false, fehler: 'Position 1: Die Menge ist ungültig.' })
     expect(bereinigePositionen([{ text: 'x', menge: '1', ep: '' }])).toEqual({ ok: false, fehler: 'Position 1: Der Einzelpreis ist ungültig.' })
+    // Preis ohne Beschreibung: wird gemeldet, nie stillschweigend weggelassen
+    expect(bereinigePositionen([{ text: '', menge: '1,00', einheit: 'Stk', ep: '2000', eventual: false }, { text: 'Miete', menge: '1', ep: '2333', eventual: true }])).toEqual({ ok: false, fehler: 'Position 1: Bitte eine Beschreibung eintragen.' })
+    expect(rechneEingabe([{ menge: '1,00', ep: '2000', eventual: false }, { menge: '1,00', ep: '', eventual: false }, { menge: '1', ep: '2333', eventual: true }], 19)).toMatchObject({ nettoCent: 200000, ustCent: 38000, bruttoCent: 238000 })
     expect(bereinigePositionen('x')).toEqual({ ok: false, fehler: 'Positionen ungültig.' })
   })
   it('vergibt die nächste Nummer des Jahres', () => {
