@@ -1,4 +1,5 @@
 import { normalisiereSatz } from '@/lib/belegvorlage-maker';
+import { normalisiereBieterprofil } from '@/lib/ausschreibung-vorbelegung';
 import { normalisiereBedingungen, waehleBedingung } from '@/lib/zahlungsbedingungen';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -105,12 +106,15 @@ export async function POST(req: NextRequest) {
       'belegvorlagen',
       // mehrere Zahlungsbedingungen (phase-170)
       'zahlungsbedingungen',
+      // Bieterprofil für Ausschreibungen (phase-172)
+      'bieterprofil',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {
       if (f in body) patch[f] = body[f] === '' ? null : body[f];
     }
     if ('belegvorlagen' in patch && patch.belegvorlagen !== null) patch.belegvorlagen = normalisiereSatz(patch.belegvorlagen);
+    if ('bieterprofil' in patch && patch.bieterprofil !== null) patch.bieterprofil = normalisiereBieterprofil(patch.bieterprofil);
     if ('zahlungsbedingungen' in patch && patch.zahlungsbedingungen !== null) {
       const liste = normalisiereBedingungen(patch.zahlungsbedingungen);
       patch.zahlungsbedingungen = liste;

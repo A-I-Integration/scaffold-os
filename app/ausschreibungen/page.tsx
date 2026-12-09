@@ -9,6 +9,7 @@ import {
   type AusschreibungStatus, type Behandlung, type DateiKurz, type Eckdaten,
 } from '@/lib/ausschreibung'
 import { mimeVon, type Paket, type PaketDatei } from '@/lib/ausschreibung-import'
+import Bieterprofil from '@/components/ausschreibung/Bieterprofil'
 
 // ============================================================
 // SCAFFOLD OS – Ausschreibungsmanagement (Paket 1): Übersicht und Import
@@ -32,6 +33,7 @@ export default function AusschreibungenSeite() {
   }, [])
   useEffect(() => { lade() }, [lade])
 
+  const [profilOffen, setProfilOffen] = useState(false)
   // ─── Import ───
   const dateiRef = useRef<HTMLInputElement>(null)
   const [paketName, setPaketName] = useState('')
@@ -105,12 +107,14 @@ export default function AusschreibungenSeite() {
           <p className="text-sm text-slate-600">Öffentliche Ausschreibungen ohne Papier: Paket der Vergabeplattform importieren, Unterlagen einordnen, Fristen im Blick behalten.</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <button type="button" onClick={() => setProfilOffen((x) => !x)} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" data-testid="as-bieterprofil">{profilOffen ? 'Bieterprofil schließen' : 'Bieterprofil'}</button>
           <Link href="/gaeb" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">Leistungsverzeichnis (GAEB) öffnen</Link>
           <input ref={dateiRef} type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void waehle(f) }} data-testid="as-zip" />
           <button type="button" disabled={!!arbeit} onClick={() => dateiRef.current?.click()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-60" data-testid="as-import">Ausschreibung importieren (ZIP)</button>
         </div>
       </div>
 
+      {profilOffen && <section className="mb-6 rounded-lg border border-slate-300 bg-white p-4"><h2 className="mb-1 text-base font-semibold">Bieterprofil</h2><Bieterprofil /></section>}
       {arbeit && <div className="mb-4 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">{arbeit}{fortschritt ? ` ${fortschritt.fertig} von ${fortschritt.gesamt}` : ''}{fortschritt && <div className="mt-2 h-2 rounded bg-blue-100"><div className="h-2 rounded bg-blue-600" style={{ width: `${Math.round((fortschritt.fertig / Math.max(1, fortschritt.gesamt)) * 100)}%` }} /></div>}</div>}
       {importFehler && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{importFehler}</div>}
 
