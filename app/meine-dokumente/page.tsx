@@ -1,5 +1,6 @@
 'use client'
 
+import MeineErstellteDokumente from '@/components/MeineErstellteDokumente'
 import { useEffect, useState } from 'react'
 import { FileText } from 'lucide-react'
 
@@ -55,6 +56,7 @@ export default function MeineDokumentePage() {
             <p className="text-sm text-[#86868b]">Bescheinigungen, die das Büro für dich hinterlegt hat, zum Ansehen und Herunterladen.</p>
           </div>
         </div>
+        <MeineErstellteDokumente />
         {fehler && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{fehler}</p>}
         {dok === null ? <p className="text-sm text-[#86868b]">Lade …</p>
           : !verknuepft ? <p className="rounded-2xl border border-dashed border-black/15 bg-white p-6 text-sm text-[#6e6e73]" data-testid="md-nicht-verknuepft">Dein Zugang ist noch keinem Mitarbeiter zugeordnet. Bitte im Büro melden.</p>

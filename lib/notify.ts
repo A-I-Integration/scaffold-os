@@ -219,3 +219,36 @@ export async function notifyAngebotRueckmeldung(
     console.error('notifyAngebotRueckmeldung:', e);
   }
 }
+
+// ─── Neues Dokument vom Büro → an den Mitarbeiter (nur Hinweis mit Link, der Dokumenttext steht nicht in der Mail) ───
+export async function notifyDokumentFreigabe(
+  email: string,
+  vorname: string,
+  titel: string,
+  unterschriftNoetig: boolean
+): Promise<'gesendet' | 'kein_versand' | 'fehler'> {
+  try {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) return 'kein_versand';
+    const link = `${process.env.NEXT_PUBLIC_APP_URL || ''}/meine-dokumente`;
+    const { Resend } = await import('resend');
+    const resend = new Resend(apiKey);
+    const { error } = await resend.emails.send({
+      from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
+      to: [email],
+      subject: `[SCAFFOLD OS] Neues Dokument: ${titel}`,
+      html: rahmen(
+        'Neues Dokument für dich',
+        `<p style="margin: 0 0 8px;">Hallo ${esc(vorname)},</p>
+         <p style="margin: 0 0 8px;">das Büro hat für dich das Dokument <strong>${esc(titel)}</strong> bereitgestellt.${unterschriftNoetig ? ' Bitte lies es und unterschreibe es in der App.' : ''}</p>
+         <p style="margin: 0;"><a href="${link}" style="color:#e8590c;">Meine Dokumente öffnen</a></p>`,
+        'Diese E-Mail wurde automatisch von SCAFFOLD OS versendet. Bitte nicht antworten.'
+      ),
+    });
+    if (error) { console.error('notifyDokumentFreigabe:', error.message); return 'fehler'; }
+    return 'gesendet';
+  } catch (e) {
+    console.error('notifyDokumentFreigabe:', e);
+    return 'fehler';
+  }
+}

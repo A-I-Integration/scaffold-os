@@ -29,6 +29,11 @@ describe('Dokumentvorlagen', () => {
     const h = druckHtml('A<b>', '<script>x</script> & "q"')
     expect(h).not.toContain('<script>'); expect(h).toContain('&lt;script&gt;'); expect(h).toContain('&amp;')
   })
+  it('Druck-HTML mit Unterschrift zeigt Bild, Zeitpunkt, Prüfsumme; ungültiges Bild wird nicht eingebettet', () => {
+    const h = druckHtml('T', 'Text', { bild: 'data:image/png;base64,AAAA', am: '09.12.2026, 18:00', hash: 'abc' })
+    expect(h).toContain('<img src="data:image/png;base64,AAAA"'); expect(h).toContain('09.12.2026, 18:00'); expect(h).toContain('abc')
+    expect(druckHtml('T', 'Text', { bild: 'javascript:alert(1)', am: 'x' })).not.toContain('<img')
+  })
   it('Arten und Datum', () => {
     expect(istVorlageArt('kuendigung')).toBe(true); expect(istVorlageArt('x')).toBe(false); expect(datumDe('2026-01-05')).toBe('05.01.2026'); expect(datumDe(null)).toBeNull()
   })
