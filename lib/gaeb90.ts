@@ -89,7 +89,7 @@ export function gaeb90NachXml(text: string): string {
       stapel[stapel.length - 1].kinder.push(pos)
     }
     else if (art === '25' && pos) pos.kurz.push(textteil(z).trim())
-    else if (art === '26' && pos) pos.lang.push(textteil(z).trim())
+    else if (art === '26' && pos) pos.lang.push(textteil(z.slice(0, 2) + z.slice(2, 5).replace(/^\d{2}[A-Z]$/, '   ') + z.slice(5)).trim())
   }
 
   const absatz = (zeilen: string[]) => zeilen.filter((x, i, a) => x !== '' || (i > 0 && a[i - 1] !== '')).map((x) => `<p>${esc(x)}</p>`).join('')
