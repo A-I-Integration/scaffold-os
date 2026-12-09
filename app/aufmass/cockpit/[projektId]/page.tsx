@@ -520,7 +520,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       <header className='flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3 text-white'>
         <div className='min-w-0'>
           <h1 className='truncate text-lg font-semibold' style={{ color: '#ffffff' }} data-testid='cockpit-projekt'><span className='font-normal' style={{ color: '#cbd5e1' }}>Aufmaß – </span>{c.projekt || 'Aufmaß ohne Namen'}</h1>
-          <p className='truncate text-sm' style={{ color: '#cbd5e1' }}>{c.adresse || 'Adresse fehlt'}</p>
+          <p className='truncate text-sm' style={{ color: '#cbd5e1' }}>{c.adresse || 'Adresse fehlt'}{(() => { const d = projekt?.data as { bauvorhabenNr?: string; angebotNr?: string; auftragsbestaetigungNr?: string } | null; if (!d) return null; const teile: string[] = []; if (d.bauvorhabenNr) teile.push(d.bauvorhabenNr); if (d.angebotNr) teile.push('Angebot ' + d.angebotNr); if (d.auftragsbestaetigungNr) teile.push('AB ' + d.auftragsbestaetigungNr); return teile.length > 0 ? <span data-testid='cockpit-nummern'> · {teile.join(' · ')}</span> : null })()}</p>
         </div>
         <div className='flex flex-wrap items-center gap-2'>
           {gesichert && <span className='inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-sm font-medium text-emerald-300' data-testid='cockpit-gesichert'><Check className='h-4 w-4' aria-hidden='true' />Gespeichert</span>}

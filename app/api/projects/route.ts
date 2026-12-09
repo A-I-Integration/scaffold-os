@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from 'next/server';
+import { naechsteNummerServer } from '@/lib/nummernkreise-server';
 import { createClient } from '@/lib/supabase/server';
 import { trackImpact } from '@/lib/impact';
 import { requireAuth, unauthorizedResponse, serverErrorResponse } from '@/lib/auth';
@@ -128,6 +129,9 @@ export async function POST(req: NextRequest) {
       status: status || 'active',
       customer_id: customer_id || null,
     };
+    const sollNummerVergeben = (basis.status || 'active') !== 'entwurf' && !(data as Record<string, unknown> | null | undefined)?.entwurf && !(data as Record<string, unknown> | null | undefined)?.bauvorhabenNr
+    const bvBeimAnlegen = sollNummerVergeben ? await naechsteNummerServer('project') : null
+    if (bvBeimAnlegen) basis.data = { ...(basis.data as Record<string, unknown>), bauvorhabenNr: bvBeimAnlegen }
     let response = await fetch(`${url}/rest/v1/projects`, {
       method: 'POST',
       headers: { ...headers, 'Prefer': 'return=representation' },
@@ -237,6 +241,18 @@ export async function PATCH(req: NextRequest) {
 
       if (data.angebotsStatus === 'angenommen' && bisher.data?.angebotsStatus !== 'angenommen') {
         solltAutomatikAusloesen = true;
+      }
+      if (!autosave) {
+        const v = bisher.data?.angebotsStatus, n = data.angebotsStatus
+        if (n === 'versendet' && v !== 'versendet' && !bisher.data?.angebotNr && !data?.angebotNr) {
+          const nr = await naechsteNummerServer('offer'); if (nr) data.angebotNr = nr
+        }
+        if (n === 'angenommen' && v !== 'angenommen' && !bisher.data?.auftragsbestaetigungNr && !data?.auftragsbestaetigungNr) {
+          const nr = await naechsteNummerServer('order_confirm'); if (nr) data.auftragsbestaetigungNr = nr
+        }
+        if (!bisher.data?.bauvorhabenNr && !data?.bauvorhabenNr && bisher.data?.entwurf === true && data?.entwurf === false) {
+          const bv = await naechsteNummerServer('project'); if (bv) data.bauvorhabenNr = bv
+        }
       }
 
       // Nur sichern, wenn es überhaupt schon einen nennenswerten Stand gab
