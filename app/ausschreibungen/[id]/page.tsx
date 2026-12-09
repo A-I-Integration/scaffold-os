@@ -149,6 +149,15 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
     setDateien((l) => l.map((x) => (x.id === d.id ? j.datei : x)))
     setA((alt) => (alt?.freigabe_am ? { ...alt, freigabe_am: null, freigabe_von: null } : alt))
   }
+  async function entferneDatei(d: Datei) {
+    if (!window.confirm(`Die Datei „${d.name}“ aus dieser Ausschreibung entfernen? Das kann nicht rückgängig gemacht werden.`)) return
+    setMeldung('')
+    const r = await fetch('/api/ausschreibungen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'datei_entfernen', datei_id: d.id }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) { setMeldung(j.error || 'Entfernen fehlgeschlagen.'); return }
+    setDateien((l) => l.filter((x) => x.id !== d.id))
+    setA((alt) => (alt?.freigabe_am ? { ...alt, freigabe_am: null, freigabe_von: null } : alt))
+  }
   async function loesche() {
     if (!a || !window.confirm(`Die Ausschreibung „${a.titel}“ mit allen ${dateien.length} Dateien endgültig löschen? Das kann nicht rückgängig gemacht werden.`)) return
     const r = await fetch(`/api/ausschreibungen?id=${id}`, { method: 'DELETE' })
@@ -262,6 +271,7 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
                         {d.behandlung === 'ausfuellen' && d.hochgeladen && <button type="button" className={klein + ' mr-2 hover:bg-slate-50 disabled:opacity-50'} disabled={ladeId === d.id} onClick={() => { setZiel(d.id); dateiEingabe.current?.click() }} data-testid="as-ausgefuellt-hochladen">{ladeId === d.id ? 'Lädt hoch …' : d.ausgefuellt_name ? 'Ausgefüllte Fassung ersetzen' : 'Ausgefüllte Fassung hochladen'}</button>}
                         {/\.pdf$/i.test(d.name) && <button type="button" className={klein + ' mr-2 hover:bg-slate-50 disabled:opacity-50'} disabled={!d.hochgeladen} onClick={() => void oeffne(d, false)}>Ansehen</button>}
                         <button type="button" className={klein + ' hover:bg-slate-50 disabled:opacity-50'} disabled={!d.hochgeladen} onClick={() => void oeffne(d, true)}>Herunterladen</button>
+                        <button type="button" className={klein + ' ml-2 text-red-700 hover:bg-red-50'} onClick={() => void entferneDatei(d)} data-testid="as-datei-entfernen">Datei entfernen</button>
                       </td>
                     </tr>
                   ))}
