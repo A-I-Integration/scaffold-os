@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import BelegvorlagenEinstellungen from '@/components/BelegvorlagenEinstellungen'
 import { generateInvoicePDF, type Invoice } from '@/lib/invoice-pdf'
 import { DOKUMENT_ART_LABEL, DOKUMENT_ARTEN, LIMITS, STANDARD_LAYOUT, normalisiereLayout, pflichtHinweise, type DokumentLayout } from '@/lib/dokument-layout'
 import { dokumentBlob, holeAktivesLayout, setzeAktivesLayout, type LogoAsset } from '@/lib/dokument-layout-pdf'
@@ -180,6 +181,7 @@ export default function DokumenteMaker() {
           <p className="mt-2 text-xs text-slate-500">Das Angebot verwendet denselben Kopf, dieselbe Fußzeile und dieselben AGB.</p>
         </aside>
       </div>
+      <BelegvorlagenEinstellungen />
     </main>
   )
 }
