@@ -38,6 +38,11 @@ describe('GAEB 90 lesen', () => {
     expect(lv.positionen.map((p) => [p.oz, p.menge, p.einheit, p.kurztext])).toEqual([['31.1.30', 1250.5, 'm2', 'Gerüst Lastklasse 3, bis 12 m Höhe'], ['31.1.40', 4, 'Stck', 'Treppenturm']])
     expect(lv.positionen[0].langtext).toBe('Gerüst nach DIN EN 12811,\ninkl. Auf- und Abbau.')
   })
+  it('lässt die Textmarken (z. B. 61A) in Satz 26 weg, den Text selbst nicht', () => {
+    const roh = beispiel().split('\r\n').map((z) => (z.startsWith('26') && z.includes('inkl. Auf') ? z.slice(0, 2) + '61A ' + z.slice(2, 72) + z.slice(76) : z)).join('\r\n')
+    const lv = leseLv(dekodiereGaeb(bytes(roh)))
+    expect(lv.positionen[0].langtext).toBe('Gerüst nach DIN EN 12811,\ninkl. Auf- und Abbau.')
+  })
   it('Kalkulation und Rückgabe als X84 funktionieren wie bei XML', () => {
     const xml = dekodiereGaeb(bytes(beispiel()))
     const lv = leseLv(xml)
