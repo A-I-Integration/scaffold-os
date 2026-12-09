@@ -568,6 +568,7 @@ export interface DeliveryNote {
   notes: string | null;
   signed_by_name: string | null;
   signature_data_url: string | null;
+  signed_at?: string | null;
   company_snapshot?: any;
   created_at: string;
 }
