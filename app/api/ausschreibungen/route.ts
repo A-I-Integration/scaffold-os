@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
-import { ABGABEN, AUSGEFUELLT_ENDUNGEN, AUSGEFUELLT_MAX, AUSSCHREIBUNG_STATUS, BEHANDLUNGEN, DATEI_STATUS, KATEGORIEN, LIMITS, endung } from '@/lib/ausschreibung'
+import { ABGABEN, AUSGEFUELLT_ENDUNGEN, AUSGEFUELLT_MAX, AUSSCHREIBUNG_STATUS, BEHANDLUNGEN, DATEI_STATUS, KATEGORIEN, LIMITS, endung, ordneEin } from '@/lib/ausschreibung'
 
 // ============================================================
 // SCAFFOLD OS – Ausschreibungsmanagement, Paket 1 (Admin + Disposition)
@@ -15,6 +15,8 @@ import { ABGABEN, AUSGEFUELLT_ENDUNGEN, AUSGEFUELLT_MAX, AUSSCHREIBUNG_STATUS, B
 // DELETE ?id=…             → Ausschreibung mit allen Dateien löschen
 // Paket 5:
 // GET ?beleg=…             → kurzlebige Adresse zum Abgabebeleg
+// POST { aktion: 'datei_hinzu', id, dateien[{name, groesse}] } → weitere Dateien zu einer bestehenden Ausschreibung (Einordnung automatisch);
+//                                                  Antwort wie bei 'anlegen': je Datei Pfad und Upload-Token
 // POST { aktion: 'beleg', id, name, groesse }   → Pfad und Token für den Upload des Abgabebelegs
 // POST { aktion: 'beleg_fertig', id, pfad, name } → Beleg eintragen; die Ausschreibung gilt damit als abgegeben
 // PATCH { id, freigabe: true|false }            → Angebot freigeben bzw. Freigabe zurücknehmen (nur Admin). Jede spätere Änderung
@@ -165,6 +167,44 @@ export async function POST(req: NextRequest) {
       // jede Änderung an einer Unterlage hebt eine erteilte Freigabe auf
       await hebeFreigabeAuf(d.ausschreibung_id)
       return NextResponse.json({ success: true, datei: z[0] })
+    }
+    if (body.aktion === 'datei_hinzu') {
+      if (!UUID.test(String(body.id))) return fehler('Ausschreibung ungültig.')
+      const roh: { name?: unknown; groesse?: unknown }[] = Array.isArray(body.dateien) ? body.dateien : []
+      if (!roh.length) return fehler('Keine Dateien angegeben.')
+      if (roh.length > 20) return fehler('Bitte höchstens 20 Dateien auf einmal hinzufügen.')
+      const vorhanden = await rest(`ausschreibungen?id=eq.${body.id}&select=id`)
+      if (!vorhanden?.[0]) return fehler('Ausschreibung nicht gefunden.', 404)
+      const bisher = await rest(`ausschreibung_dateien?ausschreibung_id=eq.${body.id}&select=sortierung,groesse`)
+      if ((bisher?.length ?? 0) + roh.length > LIMITS.dateien) return fehler(`Zu viele Dateien (höchstens ${LIMITS.dateien} je Ausschreibung).`)
+      let summe = (bisher || []).reduce((t: number, x: { groesse?: unknown }) => t + (Number(x.groesse) || 0), 0)
+      let sort = (bisher || []).reduce((m: number, x: { sortierung?: unknown }) => Math.max(m, Number(x.sortierung) || 0), 0)
+      const zeilen = roh.map((d) => {
+        const name = kurz(d?.name, LIMITS.name), groesse = Math.round(Number(d?.groesse))
+        if (!name || !Number.isFinite(groesse) || groesse <= 0) throw new Error('EINGABE:Eine Datei hat keinen Namen oder keine Größe.')
+        if (groesse > LIMITS.dateiBytes) throw new Error(`EINGABE:„${name}“ ist zu groß (höchstens 50 MB je Datei).`)
+        summe += groesse
+        const o = ordneEin(name, '', 0)
+        return { name, ordner: '', groesse, kategorie: o.kategorie, behandlung: o.behandlung, abgabe: o.abgabe, separat: o.separat, formblatt: o.formblatt, felder: 0, hinweis: kurz(o.hinweis, 300) || null, sortierung: ++sort }
+      })
+      if (summe > LIMITS.gesamtBytes) return fehler('Die Ausschreibung wäre zu groß (höchstens 400 MB insgesamt).')
+      const mitPfad = zeilen.map((z) => { const id = crypto.randomUUID(); const e = endung(z.name).replace(/[^a-z0-9]/g, '').slice(0, 8); return { id, ausschreibung_id: body.id, ...z, pfad: `${body.id}/${id}${e ? '.' + e : ''}` } })
+      await rest('ausschreibung_dateien', { method: 'POST', body: JSON.stringify(mitPfad) })
+      try {
+        const uploads = await Promise.all(mitPfad.map(async (z) => {
+          const r = await fetch(`${url}/storage/v1/object/upload/sign/${BUCKET}/${pfadTeil(z.pfad)}`, { method: 'POST', headers, body: '{}' })
+          if (!r.ok) throw new Error(await r.text())
+          const token = new URL((await r.json()).url, url).searchParams.get('token')
+          if (!token) throw new Error('Kein Upload-Token erhalten')
+          return { id: z.id, pfad: z.pfad, token }
+        }))
+        // neue Unterlage: eine erteilte Freigabe gilt nicht mehr
+        await hebeFreigabeAuf(String(body.id))
+        return NextResponse.json({ success: true, bucket: BUCKET, uploads })
+      } catch (err) {
+        await rest(`ausschreibung_dateien?id=in.(${mitPfad.map((z) => z.id).join(',')})`, { method: 'DELETE' }).catch(() => undefined)
+        throw err
+      }
     }
     if (body.aktion === 'beleg' || body.aktion === 'beleg_fertig') {
       const id = String(body.id || '')

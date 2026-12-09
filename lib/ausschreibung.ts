@@ -84,6 +84,8 @@ export function ordneEin(name: string, ordner = '', felder = 0): Einordnung {
     return { kategorie: 'formular', behandlung: 'ausfuellen', abgabe: 'pflicht', separat: false, formblatt: nr, hinweis: tarif ? 'Erklärung zur Tariftreue' : 'Bitte prüfen, ob dieses Formular mit dem Angebot abzugeben ist' }
   }
 
+  // Laserscans (Punktwolken): Grundlage für Aufmaß und Kalkulation, gehören zu den Plänen
+  if (/^(e57|las|laz|ptx|pts|xyz)$/.test(e)) return lesen('plan', 'Laserscan (Punktwolke): für Aufmaß und Kalkulation')
   if (/statik|standsicherheit|bewehrung|positionsplan/.test(alles)) return lesen('statik')
   if (/bauzeit|terminplan|bauablauf/.test(alles)) return lesen('termine', 'Termine für die Ausführung')
   if (/drohne|drohen|foto|bestandsaufnahme|bild/.test(alles) || /^(jpe?g|png|heic|tiff?)$/.test(e)) return lesen('foto')

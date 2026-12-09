@@ -1,5 +1,5 @@
 import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz';
-import { positionDetailZeilen, regieSummeText } from './rechnung-position';
+import { positionDetailZeilen, regieSummeText, type StrukturPosition } from './rechnung-position';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { readFile } from 'fs/promises';
@@ -101,10 +101,40 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
   });
   y -= 14;
 
-  (inv.positions || []).forEach((p: any, i: number) => {
+  // Mit Titeln (aus dem Angebot): Titelzeile 1.0, Positionen 1.1 …, Summe je Titel (ab zwei Titeln). Ohne Titel wie bisher.
+  type Zeile = { art: 'titel' | 'summe' | 'pos'; nr: string; text: string; p?: StrukturPosition; summe?: number; idx: number };
+  const rohPos = (inv.positions || []) as unknown as StrukturPosition[];
+  const zeilenListe: Zeile[] = [];
+  if (rohPos.some((p) => String(p?.titel || '').trim())) {
+    const namen: string[] = [];
+    rohPos.forEach((p) => { const n = String(p?.titel || '').trim(); if (!namen.includes(n)) namen.push(n); });
+    const mitSumme = namen.filter((n) => n).length >= 2;
+    namen.forEach((n, t) => {
+      if (n) zeilenListe.push({ art: 'titel', nr: `${t + 1}.0`, text: n, idx: -1 });
+      let summe = 0, m = 0;
+      rohPos.forEach((p, i) => {
+        if (String(p?.titel || '').trim() !== n) return;
+        m += 1; summe += Math.round(Number(p.menge) * Number(p.einzelpreis) * 100) / 100;
+        zeilenListe.push({ art: 'pos', nr: n ? `${t + 1}.${m}` : '', text: String(p.bezeichnung), p, idx: i });
+      });
+      if (n && mitSumme) zeilenListe.push({ art: 'summe', nr: '', text: `Summe ${n}`, summe: Math.round(summe * 100) / 100, idx: -1 });
+    });
+  } else {
+    rohPos.forEach((p, i) => zeilenListe.push({ art: 'pos', nr: String(i + 1), text: String(p.bezeichnung), p, idx: i }));
+  }
+  zeilenListe.forEach((z, i) => {
     const rowH = 13;
+    if (z.art !== 'pos') {
+      const fett = fontBold;
+      if (z.art === 'titel') page.drawText(z.nr, { x: spalten[0].x + 2, y: y - rowH + 4, size: 8, font: fett, color: grauDunkel });
+      const label = z.text.slice(0, 70); page.drawText(label, { x: z.art === 'summe' ? spalten[5].x - 10 - fett.widthOfTextAtSize(label, 8) : spalten[1].x + 2, y: y - rowH + 4, size: 8, font: fett, color: grauDunkel });
+      if (z.art === 'summe') { const t = fmtEur(z.summe || 0) + ' €'; page.drawText(t, { x: spalten[5].x + spalten[5].w - 4 - fett.widthOfTextAtSize(t, 8), y: y - rowH + 4, size: 8, font: fett, color: grauDunkel }); }
+      y -= rowH;
+      return;
+    }
+    const p = z.p as StrukturPosition;
     if (i % 2 === 1) page.drawRectangle({ x: 14, y: y - rowH, width: tabelleBreite, height: rowH, color: grauHell });
-    const werte = [String(i + 1), String(p.bezeichnung).slice(0, 55), fmtEur(Number(p.menge)), p.einheit || 'Stk.', fmtEur(Number(p.einzelpreis)) + ' €', fmtEur(Number(p.menge) * Number(p.einzelpreis)) + ' €'];
+    const werte = [z.nr, String(p.bezeichnung).slice(0, 55), fmtEur(Number(p.menge)), p.einheit || 'Stk.', fmtEur(Number(p.einzelpreis)) + ' €', fmtEur(Number(p.menge) * Number(p.einzelpreis)) + ' €'];
     spalten.forEach((s, ci) => {
       const text = werte[ci];
       const tx = s.align === 'right' ? s.x + s.w - 4 - font.widthOfTextAtSize(text, 8) : s.align === 'center' ? s.x + s.w / 2 - font.widthOfTextAtSize(text, 8) / 2 : s.x + 2;

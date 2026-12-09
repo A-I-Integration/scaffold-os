@@ -15,7 +15,7 @@ import type { PositionArt } from './rechnung-position';
 import { regieSummeText } from './rechnung-position';
 import { baueLayoutZeilen, trenneAbzuege, leistungswert } from './rechnung-layout';
 import { zeichnePositionsTabelle } from './rechnung-tabelle';
-import { zeichneKopf, schliesseDokumentAb, akzent, dataUriMitAgb } from './dokument-layout-pdf';
+import { zeichneKopf, zeichneBriefkopf, holeAktivesLayout, schliesseDokumentAb, akzent, dataUriMitAgb } from './dokument-layout-pdf';
 import { stelleLayoutSicher } from './dokument-layout-client';
 import { leistungsdatumFuer, steuerFall, aufbewahrungsHinweis, kundenUstIdZeile } from './rechnung-steuer';
 import { erstelleZahlungstext, skontoAngabe } from './zahlungsbedingungen';
@@ -36,6 +36,7 @@ export interface Position {
   taetigkeit?: string;
   geruestId?: string;
   bemerkung?: string;
+  titel?: string;
 }
 
 export interface Invoice {
@@ -220,6 +221,27 @@ export function generateInvoicePDF(inv: Invoice) {
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
 
+  const briefbogen = holeAktivesLayout()?.layout.kopf.variante === 'briefbogen';
+  const cs = inv.company_snapshot || {};
+  const csB = cs;
+  let y: number;
+  if (briefbogen) {
+    // Briefbogen (wie das Angebot): Logo, Absenderzeile, Anschrift links, Ort/Datum und Daten rechts, darunter „Rechnung:“
+    zeichneKopf(doc, 'RECHNUNG', csB, 'rechnung', { brief: true });
+    const ld = leistungsdatumFuer(inv);
+    const ustZeile = kundenUstIdZeile(inv);
+    const rechts = [
+      [csB.city, fmtDate(inv.invoice_date)].filter(Boolean).join(', '),
+      ...(inv.customer_number ? [`Kundennummer: ${inv.customer_number}`] : []),
+      ...(inv.projektnummer ? [`Projektnummer: ${inv.projektnummer}`] : []),
+      ...(inv.geruest_nr ? [`Gerüst-Nr.: ${inv.geruest_nr}`] : []),
+      `Leistungsdatum: ${fmtDate(ld.datum)}${ld.eigene ? '' : ' (= Rechnungsdatum)'}`,
+      `Zahlbar bis: ${fmtDate(inv.due_date)}`,
+    ];
+    const anschrift = [inv.customer_name, ...String(inv.customer_address || '').split('\n').map((t) => t.trim()).filter(Boolean), ...(ustZeile ? [ustZeile] : [])];
+    y = zeichneBriefkopf(doc, csB, { empfaenger: anschrift, rechts, titel: [[(TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG').toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ':', inv.invoice_number]] });
+    doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+  } else {
   // Kopf: eigenes Layout aus dem Dokumenten-Maker, sonst der bisherige blaue Kopf wie beim Angebot
   if (!zeichneKopf(doc, TYPE_LABEL[inv.invoice_type || 'standard'] || 'RECHNUNG', inv.company_snapshot || {}, 'rechnung')) {
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
@@ -229,7 +251,6 @@ export function generateInvoicePDF(inv: Invoice) {
   }
 
   // Phase 14: Absenderzeile aus dem Firmen-Snapshot (GoBD)
-  const cs = inv.company_snapshot || {};
   const senderLine = [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • ');
   if (senderLine) {
     doc.setFontSize(7); doc.setTextColor(100, 116, 139);
@@ -237,7 +258,7 @@ export function generateInvoicePDF(inv: Invoice) {
   }
   zeichneProjektnummer(doc, inv.projektnummer, inv.customer_number);
 
-  let y = 45;
+  y = 45;
   // Empfänger-Box
   doc.setFillColor(248, 250, 252); doc.rect(14, y, 90, 30, 'F');
   doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('RECHNUNGSEMPFÄNGER', 18, y + 6);
@@ -266,11 +287,13 @@ export function generateInvoicePDF(inv: Invoice) {
   y = 91;
   doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold');
   doc.text('Leistungen', 14, y);
+  y += 5;
+  }
 
   // Positionen nach LV-Gliederung (Titelsummen), Übertrag/Zwischensumme je Seite; Abzüge früherer Abschläge stehen im Block darunter
   const { leistung, abzuege } = trenneAbzuege(inv.positions as any[]);
   const tabellenEnde = zeichnePositionsTabelle(doc, baueLayoutZeilen(leistung), {
-    startY: y + 5,
+    startY: y,
     folgeSeitenTitel: (n) => `${n}. Seite zur Rechnung ${inv.invoice_number} vom ${fmtDate(inv.invoice_date)}`,
   });
   (doc as any).lastAutoTable = { finalY: tabellenEnde };
@@ -382,13 +405,13 @@ export function generateInvoicePDF(inv: Invoice) {
     // Bemerkungen als eigener Block über volle Breite; bei Platzmangel auf neuer Seite
     const zeilen: string[] = doc.splitTextToSize(bemerkungText, 182);
     let ny = Math.max(cy + 18, 0);
-    if (ny + zeilen.length * 4 + 6 > 272) { doc.addPage(); ny = 30; }
+    if (ny + zeilen.length * 4 + 6 > (briefbogen ? 262 : 272)) { doc.addPage(); ny = 30; }
     doc.setFont('helvetica', 'bold'); doc.text('Bemerkungen', 14, ny); ny += 5;
     doc.setFont('helvetica', 'normal'); doc.text(zeilen, 14, ny);
   }
 
   // Fußzeile: eigenes Layout (Dokumenten-Maker, inkl. AGB-Rückseite als Text), sonst die bisherige § 14-UStG-Fußzeile
-  if (!schliesseDokumentAb(doc, 'rechnung', cs)) {
+  if (!schliesseDokumentAb(doc, 'rechnung', cs, { folgeTitel: (n) => `${n}. Seite zur Rechnung ${inv.invoice_number} vom ${fmtDate(inv.invoice_date)}` })) {
     doc.setTextColor(148, 163, 184); doc.setFontSize(7);
     const footerParts = [
       [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • '),
@@ -546,76 +569,7 @@ export interface DeliveryNote {
   notes: string | null;
   signed_by_name: string | null;
   signature_data_url: string | null;
+  signed_at?: string | null;
   company_snapshot?: any;
   created_at: string;
-}
-
-export function generateLieferscheinPDF(ln: DeliveryNote) {
-  const doc = new jsPDF();
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const cs = ln.company_snapshot || {};
-
-  doc.setFillColor(30, 58, 138); doc.rect(0, 0, pageWidth, 35, 'F');
-  zeichneKopfName(doc, cs.company_name, 'LIEFERSCHEIN', 20);
-  doc.setFontSize(20); doc.text('LIEFERSCHEIN', pageWidth - 14, 18, { align: 'right' });
-  doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-  doc.text(ln.type === 'aufbau' ? 'Bestätigung Gerüstaufbau' : 'Bestätigung Gerüstabbau', pageWidth - 14, 26, { align: 'right' });
-
-  const senderLine = [cs.company_name, [cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • ');
-  if (senderLine) { doc.setFontSize(7); doc.setTextColor(100, 116, 139); doc.text(senderLine, 14, 40); }
-
-  let y = 50;
-  doc.setFillColor(248, 250, 252); doc.rect(14, y, 90, 28, 'F');
-  doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('KUNDE / BAUSTELLE', 18, y + 6);
-  doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9);
-  doc.text(ln.customer_name, 18, y + 14);
-  if (ln.customer_address) doc.text(doc.splitTextToSize(ln.customer_address, 80), 18, y + 20);
-
-  doc.setFillColor(248, 250, 252); doc.rect(108, y, 88, 28, 'F');
-  doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('BELEG', 112, y + 6);
-  doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9);
-  doc.text(`Lieferschein: ${ln.ls_number}`, 112, y + 14);
-  doc.text(`Datum: ${fmtDate(ln.performed_date)}`, 112, y + 20);
-
-  y = 92;
-  doc.setTextColor(15, 23, 42); doc.setFontSize(11); doc.setFont('helvetica', 'bold');
-  doc.text(ln.type === 'aufbau' ? 'Hiermit wird bestätigt: Das Gerüst wurde aufgebaut.' : 'Hiermit wird bestätigt: Das Gerüst wurde abgebaut.', 14, y);
-  y += 10;
-
-  if (ln.materials?.length) {
-    doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setFillColor(241, 245, 249);
-    doc.rect(14, y, 182, 8, 'F');
-    doc.text('Material', 18, y + 5.5); doc.text('Menge', 150, y + 5.5); doc.text('Einheit', 175, y + 5.5);
-    y += 10;
-    doc.setFont('helvetica', 'normal');
-    for (const m of ln.materials) {
-      if (y > 250) { doc.addPage(); y = 20; }
-      doc.text(m.name, 18, y);
-      doc.text(String(m.quantity), 150, y);
-      doc.text(m.unit, 175, y);
-      y += 6;
-    }
-    y += 6;
-  }
-
-  if (ln.notes) {
-    doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105);
-    doc.text(doc.splitTextToSize(ln.notes, 180), 14, y);
-    y += 14;
-  }
-
-  // Unterschrift
-  y = Math.max(y, 235);
-  if (ln.signature_data_url) {
-    try { doc.addImage(ln.signature_data_url, 'PNG', 14, y, 60, 25); } catch { /* Bild optional */ }
-  }
-  doc.setDrawColor(148, 163, 184); doc.line(14, y + 27, 90, y + 27);
-  doc.setFontSize(8); doc.setTextColor(100, 116, 139);
-  doc.text(ln.signed_by_name ? `Unterschrift: ${ln.signed_by_name}` : 'Unterschrift Kunde/Bauleiter', 14, y + 32);
-
-  doc.setTextColor(148, 163, 184); doc.setFontSize(7);
-  const footer = [cs.company_name, cs.street, [cs.zip, cs.city].filter(Boolean).join(' ')].filter(Boolean).join(' • ');
-  if (footer) doc.text(footer, pageWidth / 2, 285, { align: 'center' });
-
-  return doc;
 }

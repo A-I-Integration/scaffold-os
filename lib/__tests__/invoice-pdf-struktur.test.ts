@@ -59,3 +59,17 @@ describe('Rechnungs-PDF mit strukturierten Angaben', () => {
     expect(await text({ ...basis, net_amount: 500, tax_rate: 19, tax_amount: 95, gross_amount: 595, notes: null })).not.toContain('TVA')
   })
 })
+
+describe('Rechnungs-PDF (E-Rechnung) mit Titeln', () => {
+  const basis = {
+    id: '1', invoice_number: 'RE-2026-0003', project_id: null, customer_name: 'Test GmbH', customer_address: 'Weg 1',
+    net_amount: 100, tax_rate: 19, tax_amount: 19, gross_amount: 119, status: 'offen', invoice_date: '2026-12-09', due_date: '2026-12-23', created_at: '2026-12-09',
+  }
+  it('erzeugt das PDF mit und ohne Titel', async () => {
+    const mit = await generateInvoicePdfCompliant({ ...basis, positions: [
+      { bezeichnung: 'A', menge: 1, einheit: 'Stk', einzelpreis: 50, titel: 'Linke Haushälfte' }, { bezeichnung: 'B', menge: 1, einheit: 'Stk', einzelpreis: 50, titel: 'Rechte Seite' }] } as any)
+    const ohne = await generateInvoicePdfCompliant({ ...basis, positions: [{ bezeichnung: 'A', menge: 1, einheit: 'Stk', einzelpreis: 100 }] } as any)
+    expect(Buffer.from(mit.slice(0, 5)).toString()).toBe('%PDF-')
+    expect(mit.length).toBeGreaterThan(ohne.length)
+  })
+})

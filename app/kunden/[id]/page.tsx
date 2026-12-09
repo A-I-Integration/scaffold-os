@@ -41,8 +41,11 @@ import {
 } from 'lucide-react'
 import RechnungAktionen from '@/components/RechnungAktionen'
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog'
-import { generateInvoicePDF, generateLieferscheinPDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice-pdf'
+import { generateInvoicePDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice-pdf'
 import { gewerkeVonStep1, starteNeuesAufmass } from '@/lib/aufmass-projekt-session'
+import { generateLieferscheinPDF } from '@/lib/lieferschein-pdf'
+import LieferscheineBereich from '@/components/LieferscheineBereich'
+import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import SignaturePad from '@/components/aufmaß/SignaturePad'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import VersionsHistorie from '@/components/VersionsHistorie'
@@ -288,6 +291,7 @@ export default function KundenDetailPage() {
   const [lsUnterschriftName, setLsUnterschriftName] = useState('')
   const [lsSignatur, setLsSignatur] = useState<string | null>(null)
   const [lsSignaturOffen, setLsSignaturOffen] = useState(false)
+  const [lsNeu, setLsNeu] = useState(0)
 
   // Kunde bearbeiten
   const [kundeForm, setKundeForm] = useState<Partial<Kunde>>({})
@@ -804,10 +808,11 @@ export default function KundenDetailPage() {
       })
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
+      await stelleLayoutSicher()
       const doc = generateLieferscheinPDF(json.delivery_note)
       doc.save(`Lieferschein_${json.delivery_note.ls_number}.pdf`)
       alert(`Lieferschein ${json.delivery_note.ls_number} erstellt und heruntergeladen.`)
-      setLieferscheinOffen(null); setLsUnterschriftName(''); setLsSignatur(null)
+      setLieferscheinOffen(null); setLsUnterschriftName(''); setLsSignatur(null); setLsNeu((n) => n + 1)
     } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
@@ -1671,6 +1676,8 @@ export default function KundenDetailPage() {
                       </div>
                     </div>
                   )}
+
+                  <div className="px-5 py-2 border-b border-black/5"><LieferscheineBereich key={`${project.id}-${lsNeu}`} projectId={project.id} einklappbar /></div>
 
                   {standzeitOffen === project.id && (
                     <div className="px-5 py-3 bg-amber-50 border-b border-amber-200 space-y-2">

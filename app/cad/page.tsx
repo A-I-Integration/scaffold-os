@@ -346,6 +346,8 @@ export default function CADPage() {
   const [aufmassHinweise, setAufmassHinweise] = useState<string[]>([])
   // Projektname aus dem Aufmaß (nur für den Kopf der Gerüstplan-PDF; bleibt nicht über ein Neuladen erhalten)
   const [aufmassProjektName, setAufmassProjektName] = useState<string | undefined>(undefined)
+  // Projekt im Konto, mit dem das CAD verknüpft ist (für die Ablage des Aufbauplans in der Baustellenmappe)
+  const kontoProjektIdRef = useRef<string | null>(null)
   const [aufmassBaustelle, setAufmassBaustelle] = useState<string | undefined>(undefined)
   // Firmenname aus den Einstellungen (für Köpfe der Exporte); fehlt er, bleibt der bisherige Platzhalter
   // Stückliste des Aufmaßes (nur nach Übernahme aus dem Aufmaß): maßgeblich ist je Artikel die größere Menge von Aufmaß und CAD
@@ -1192,6 +1194,16 @@ export default function CADPage() {
       a.download = `Aufbauplan-${new Date().toISOString().split('T')[0]}.pdf`
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+      // Ist das CAD mit einem Projekt im Konto verknüpft, liegt der Aufbauplan danach in der Baustellenmappe der Mitarbeiter
+      const kontoProjektId = kontoProjektIdRef.current
+      if (kontoProjektId) {
+        try {
+          const { uploadVertragsdokument } = await import('@/lib/vertrag-upload-client')
+          const datei = new File([daten as BlobPart], a.download, { type: 'application/pdf' })
+          const h = await uploadVertragsdokument(datei, kontoProjektId, 'aufbauplan')
+          await fetch('/api/project-media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: kontoProjektId, storage_path: h.storage_path, file_name: h.file_name, file_type: h.file_type, metadata: { kind: 'dokument', mappe: true, kategorie: 'Aufbauplan', bezeichnung: `Aufbauplan ${new Date().toLocaleDateString('de-DE')}` } }) })
+        } catch { /* Ablage optional: das PDF wurde bereits heruntergeladen */ }
+      }
     } catch (err) {
       alert('Aufbauplan fehlgeschlagen: ' + (err instanceof Error ? err.message : String(err)))
     } finally {
@@ -1444,6 +1456,7 @@ export default function CADPage() {
   const [kontoOffen, setKontoOffen] = useState(false)
   const [kontoMeldung, setKontoMeldung] = useState<string | null>(null)
   const [kontoProjekt, setKontoProjekt] = useState<KontoProjektStand | null>(null)
+  useEffect(() => { kontoProjektIdRef.current = kontoProjekt?.id ?? null }, [kontoProjekt])
   const [projektdatenOffen, setProjektdatenOffen] = useState(false)
   const ladeNummer = useCallback(async () => {
     if (!kontoProjekt) return null
