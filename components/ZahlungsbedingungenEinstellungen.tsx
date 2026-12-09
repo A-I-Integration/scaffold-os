@@ -1,171 +1,112 @@
 'use client';
 
 // ============================================================
-// SCAFFOLD OS – Einstellungen: Zahlungsbedingungen
+// SCAFFOLD OS – Einstellungen: Zahlungsbedingungen (Phase 170)
 //
-// Zentraler Standardtext und Standard-Zahlungsziel für Rechnungen,
-// Angebote und Mietangebote. Platzhalter:
-//   {faelligkeit}        – Zieldatum
-//   {rechnungsnummer}    – Belegnummer
-//   {betrag}             – Rechnungsbetrag
-//   {skonto_prozent}     – % Skonto
-//   {skonto_tage}        – Skonto-Frist in Tagen
-// Je Beleg kann man den Text weiter überschreiben.
+// Beliebig viele eigene Zahlungsbedingungen (Name, Zahlungsziel, Skonto, Text). Genau eine ist der Standard.
+// Am Kunden kann eine Bedingung zugeordnet werden; neue Rechnungen übernehmen Zahlungsziel und Text daraus.
+// Platzhalter im Text: {faelligkeit}, {rechnungsnummer}, {betrag}, {skonto_prozent}, {skonto_tage}
 // ============================================================
 
 import { useEffect, useState } from 'react';
-import { Save, CreditCard } from 'lucide-react';
-import { STANDARD_TEXT, erstelleZahlungstext } from '@/lib/zahlungsbedingungen';
+import { CreditCard, Plus, Save, Trash2 } from 'lucide-react';
+import { MAX_BEDINGUNGEN, STANDARD_TEXT, bedingungenDerFirma, bedingungKurz, erstelleZahlungstext, neueBedingungId, normalisiereBedingungen, type Zahlungsbedingung } from '@/lib/zahlungsbedingungen';
 
-interface Werte {
-  default_zahlungsziel_tage: number;
-  default_zahlungstext: string;
-  default_skonto_prozent: number;
-  default_skonto_tage: number;
-}
-
-const LEER: Werte = {
-  default_zahlungsziel_tage: 14,
-  default_zahlungstext: '',
-  default_skonto_prozent: 0,
-  default_skonto_tage: 0,
-};
+const feld = 'w-full border border-gray-300 rounded-md px-3 py-2 text-sm';
 
 export default function ZahlungsbedingungenEinstellungen() {
-  const [w, setW] = useState<Werte>(LEER);
+  const [liste, setListe] = useState<Zahlungsbedingung[]>([]);
+  const [offen, setOffen] = useState<string | null>(null);
+  const [geaendert, setGeaendert] = useState(false);
   const [lade, setLade] = useState(true);
   const [speichert, setSpeichert] = useState(false);
-  const [fehler, setFehler] = useState<string | null>(null);
-  const [erfolg, setErfolg] = useState(false);
+  const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    fetch('/api/company')
-      .then((r) => r.json())
-      .then((j) => {
-        const c = j?.company;
-        setW({
-          default_zahlungsziel_tage: c?.default_zahlungsziel_tage ?? 14,
-          default_zahlungstext: c?.default_zahlungstext ?? '',
-          default_skonto_prozent: Number(c?.default_skonto_prozent ?? 0),
-          default_skonto_tage: c?.default_skonto_tage ?? 0,
-        });
-      })
-      .catch(() => setFehler('Konnte die Firmendaten nicht laden.'))
+    fetch('/api/company', { cache: 'no-store' }).then((r) => r.json())
+      .then((j) => { const l = bedingungenDerFirma(j?.company); setListe(l); setOffen(l[0]?.id ?? null); })
+      .catch(() => setMeldung({ ok: false, text: 'Die Firmendaten konnten nicht geladen werden.' }))
       .finally(() => setLade(false));
   }, []);
 
-  const speichern = async () => {
-    setSpeichert(true);
-    setFehler(null);
-    setErfolg(false);
-    try {
-      const r = await fetch('/api/company', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(w),
-      });
-      if (!r.ok) throw new Error((await r.json()).error || 'Speichern fehlgeschlagen');
-      setErfolg(true);
-      setTimeout(() => setErfolg(false), 2500);
-    } catch (e: any) {
-      setFehler(e.message);
-    } finally {
-      setSpeichert(false);
-    }
+  const aendere = (id: string, teil: Partial<Zahlungsbedingung>) => { setListe((l) => l.map((b) => (b.id === id ? { ...b, ...teil } : b))); setGeaendert(true); };
+  const alsStandard = (id: string) => { setListe((l) => l.map((b) => ({ ...b, standard: b.id === id }))); setGeaendert(true); };
+  const neu = () => {
+    const b: Zahlungsbedingung = { id: neueBedingungId(), name: 'Neue Zahlungsbedingung', zielTage: 14, skontoProzent: 0, skontoTage: 0, text: '', standard: liste.length === 0 };
+    setListe((l) => [...l, b]); setOffen(b.id); setGeaendert(true);
+  };
+  const entferne = (id: string) => {
+    if (!window.confirm('Diese Zahlungsbedingung entfernen? Kunden, denen sie zugeordnet ist, bekommen dann den Standard.')) return;
+    setListe((l) => { const rest = l.filter((b) => b.id !== id); if (rest.length && !rest.some((b) => b.standard)) rest[0] = { ...rest[0], standard: true }; return rest; });
+    setGeaendert(true);
   };
 
-  const heute = new Date();
-  const faelligDatum = new Date(heute);
-  faelligDatum.setDate(heute.getDate() + (w.default_zahlungsziel_tage || 0));
-  const vorschau = erstelleZahlungstext(w.default_zahlungstext, {
-    faelligkeit: faelligDatum.toLocaleDateString('de-DE'),
-    rechnungsnummer: 'RE-2026-0042',
-    betrag: '1.234,56 EUR',
-    skontoProzent: String(w.default_skonto_prozent || 0),
-    skontoTage: String(w.default_skonto_tage || 0),
-  });
+  async function speichern() {
+    setMeldung(null);
+    if (liste.some((b) => !b.name.trim())) { setMeldung({ ok: false, text: 'Jede Zahlungsbedingung braucht einen Namen.' }); return; }
+    if (!liste.length) { setMeldung({ ok: false, text: 'Mindestens eine Zahlungsbedingung muss bleiben.' }); return; }
+    setSpeichert(true);
+    try {
+      const r = await fetch('/api/company', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zahlungsbedingungen: normalisiereBedingungen(liste) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.success === false) throw new Error(j.error || 'Speichern fehlgeschlagen (SQL phase-170 ausgeführt?).');
+      setListe(bedingungenDerFirma(j.company)); setGeaendert(false); setMeldung({ ok: true, text: 'Zahlungsbedingungen gespeichert.' });
+    } catch (e: any) { setMeldung({ ok: false, text: e?.message || 'Speichern fehlgeschlagen.' }); }
+    finally { setSpeichert(false); }
+  }
 
   if (lade) return <div className="mt-8 text-sm text-gray-500">Lade Zahlungsbedingungen …</div>;
 
+  const beispielDatum = (tage: number) => { const d = new Date(); d.setDate(d.getDate() + tage); return d.toLocaleDateString('de-DE'); };
+
   return (
-    <div className="mt-8 bg-white rounded-lg shadow p-6">
+    <div className="mt-8 bg-white rounded-lg shadow p-6" data-testid="zahlungsbedingungen">
       <div className="flex items-center gap-2 mb-1">
         <CreditCard className="h-5 w-5 text-gray-600" />
         <h2 className="text-lg font-semibold">Zahlungsbedingungen</h2>
       </div>
       <p className="text-sm text-gray-600 mb-4">
-        Standard-Zahlungsziel und ‑Text für neue Rechnungen, Angebote und Mietangebote. Je Beleg kann der Text weiter angepasst werden.
+        Eigene Zahlungsbedingungen anlegen. Der Standard gilt für alle Kunden ohne eigene Zuordnung; in der Kundenakte (Stammdaten) kann jedem Kunden eine andere Bedingung zugeordnet werden.
+        Neue Rechnungen übernehmen Zahlungsziel und Text.
       </p>
+      {meldung && <div className={`mb-4 px-4 py-2 rounded text-sm border ${meldung.ok ? 'bg-green-50 border-green-200 text-green-700' : 'bg-red-50 border-red-200 text-red-700'}`}>{meldung.text}</div>}
 
-      {fehler && <div className="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded text-sm">{fehler}</div>}
-      {erfolg && <div className="mb-4 bg-green-50 border border-green-200 text-green-700 px-4 py-2 rounded text-sm">Gespeichert.</div>}
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Zahlungsziel in Tagen</label>
-          <input
-            type="number"
-            min={0}
-            max={120}
-            value={w.default_zahlungsziel_tage}
-            onChange={(e) => setW({ ...w, default_zahlungsziel_tage: Number(e.target.value) || 0 })}
-            className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
-          />
-          <p className="text-xs text-gray-500 mt-1">Fälligkeit = Rechnungsdatum + Tage.</p>
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Skonto in %</label>
-          <input
-            type="number"
-            min={0}
-            max={20}
-            step={0.1}
-            value={w.default_skonto_prozent}
-            onChange={(e) => setW({ ...w, default_skonto_prozent: Number(e.target.value) || 0 })}
-            className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
-          />
-          <p className="text-xs text-gray-500 mt-1">0 = kein Skonto.</p>
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Skonto-Frist in Tagen</label>
-          <input
-            type="number"
-            min={0}
-            max={60}
-            value={w.default_skonto_tage}
-            onChange={(e) => setW({ ...w, default_skonto_tage: Number(e.target.value) || 0 })}
-            className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
-          />
-        </div>
+      <div className="space-y-2 mb-4">
+        {liste.map((b) => (
+          <div key={b.id} className="border border-gray-200 rounded-md" data-testid="zb-zeile">
+            <div className="flex flex-wrap items-center gap-3 px-3 py-2">
+              <button type="button" className="flex-1 min-w-[12rem] text-left" onClick={() => setOffen(offen === b.id ? null : b.id)}>
+                <span className="font-medium text-sm">{b.name || 'Ohne Namen'}</span>
+                <span className="ml-2 text-xs text-gray-500">{bedingungKurz(b)}</span>
+              </button>
+              <label className="inline-flex items-center gap-1.5 text-xs"><input type="radio" name="zb-standard" checked={b.standard} onChange={() => alsStandard(b.id)} /> Standard</label>
+              <button type="button" title="Entfernen" disabled={liste.length <= 1} onClick={() => entferne(b.id)} className="p-1.5 rounded border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-40"><Trash2 className="h-4 w-4" /></button>
+            </div>
+            {offen === b.id && (
+              <div className="border-t border-gray-200 p-3">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-3">
+                  <label className="text-sm md:col-span-1">Name<input className={feld} maxLength={80} value={b.name} onChange={(e) => aendere(b.id, { name: e.target.value })} /></label>
+                  <label className="text-sm">Zahlungsziel in Tagen<input type="number" min={0} max={120} className={feld} value={b.zielTage} onChange={(e) => aendere(b.id, { zielTage: Number(e.target.value) || 0 })} /></label>
+                  <label className="text-sm">Skonto in %<input type="number" min={0} max={20} step={0.1} className={feld} value={b.skontoProzent} onChange={(e) => aendere(b.id, { skontoProzent: Number(e.target.value) || 0 })} /></label>
+                  <label className="text-sm">Skonto-Frist in Tagen<input type="number" min={0} max={60} className={feld} value={b.skontoTage} onChange={(e) => aendere(b.id, { skontoTage: Number(e.target.value) || 0 })} /></label>
+                </div>
+                <label className="block text-sm mb-1">Text auf der Rechnung</label>
+                <textarea rows={3} maxLength={2000} className={feld} value={b.text} placeholder={STANDARD_TEXT} onChange={(e) => aendere(b.id, { text: e.target.value })} />
+                <p className="text-xs text-gray-500 mt-1">Platzhalter: {'{faelligkeit}'}, {'{rechnungsnummer}'}, {'{betrag}'}, {'{skonto_prozent}'}, {'{skonto_tage}'}. Leer = Standardsatz.</p>
+                <div className="mt-2 bg-gray-50 border border-gray-200 rounded p-2 text-sm whitespace-pre-wrap">
+                  {erstelleZahlungstext(b.text, { faelligkeit: beispielDatum(b.zielTage), rechnungsnummer: 'RE-2026-0042', betrag: '1.234,56 €', skontoProzent: String(b.skontoProzent).replace('.', ','), skontoTage: String(b.skontoTage) })}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
       </div>
 
-      <div className="mb-4">
-        <label className="block text-sm font-medium text-gray-700 mb-1">Zahlungstext</label>
-        <textarea
-          rows={4}
-          value={w.default_zahlungstext}
-          placeholder={STANDARD_TEXT}
-          onChange={(e) => setW({ ...w, default_zahlungstext: e.target.value })}
-          className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm font-mono"
-        />
-        <p className="text-xs text-gray-500 mt-1">
-          Platzhalter: <code>{'{faelligkeit}'}</code>, <code>{'{rechnungsnummer}'}</code>, <code>{'{betrag}'}</code>, <code>{'{skonto_prozent}'}</code>, <code>{'{skonto_tage}'}</code>. Leer lassen = Standard verwenden.
-        </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={neu} disabled={liste.length >= MAX_BEDINGUNGEN} className="inline-flex items-center gap-2 px-3 py-2 rounded-md border border-gray-300 text-sm hover:bg-gray-50 disabled:opacity-50" data-testid="zb-neu"><Plus className="h-4 w-4" /> Zahlungsbedingung hinzufügen</button>
+        <button type="button" onClick={speichern} disabled={speichert} className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 disabled:opacity-60" data-testid="zb-speichern"><Save className="h-4 w-4" /> {speichert ? 'Speichert …' : 'Speichern'}</button>
+        {geaendert && <span className="text-xs text-amber-700">Nicht gespeicherte Änderungen</span>}
       </div>
-
-      <div className="mb-5 bg-gray-50 border border-gray-200 rounded p-3">
-        <p className="text-xs font-semibold text-gray-600 mb-1">Vorschau mit Beispiel­daten</p>
-        <p className="text-sm text-gray-800 whitespace-pre-wrap">{vorschau}</p>
-      </div>
-
-      <button
-        onClick={speichern}
-        disabled={speichert}
-        className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 disabled:opacity-60"
-      >
-        <Save className="h-4 w-4" />
-        {speichert ? 'Speichert …' : 'Speichern'}
-      </button>
     </div>
   );
 }

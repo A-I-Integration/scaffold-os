@@ -121,7 +121,7 @@ export async function GET(req: NextRequest) {
             tax_rate: 19, tax_amount: tax, gross_amount: gross,
             status: 'offen',
             invoice_date: heute,
-            due_date: plusTageIso(heute, 14),
+            due_date: plusTageIso(heute, Number.isFinite(Number(companySnapshot?.default_zahlungsziel_tage)) && companySnapshot?.default_zahlungsziel_tage != null ? Number(companySnapshot.default_zahlungsziel_tage) : 14),
             notes: `Automatische Miet-Nachberechnung: Standzeit „${p.name}" war am ${isoNachDeutsch(abgerechnetBis)} überschritten.`,
             company_snapshot: companySnapshot,
             invoice_type: 'standard',
