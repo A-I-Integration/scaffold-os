@@ -25,9 +25,9 @@ import {
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null }
 interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean }
-interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null }
+interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[] }
 /** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
-const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null })
+const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [] })
 
 const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
 const knopf = 'rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50'
@@ -420,6 +420,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
               <label className="text-sm">Bestellnummer des Kunden (falls vorhanden)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => setBestellnummer(e.target.value)} /></label>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde} onClick={() => void erstelleAb()} className={knopf + ' w-full'} data-testid="fa-ab">Auftragsbestätigung erstellen{gespeichert.ab_nummer ? ` (${gespeichert.ab_nummer})` : ''}</button></div>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde || geaendert} onClick={() => setAbrechnen(true)} className={knopf + ' w-full'} data-testid="fa-rechnung">Abrechnen / Rechnung vorbereiten</button></div>
+              {!!gespeichert.rechnungen?.length && <p className="text-sm md:col-span-3" data-testid="fa-rechnungen">Erstellte Rechnungen: {gespeichert.rechnungen.map((r) => <Link key={r.id} href={`/rechnungen/${r.id}`} className="mr-2 text-blue-700 underline">{r.nummer}</Link>)}</p>}
               <p className="text-xs text-slate-500 md:col-span-3">{gespeichert.ab_erstellt_am ? `Auftragsbestätigung zuletzt erstellt am ${new Date(gespeichert.ab_erstellt_am).toLocaleDateString('de-DE')}. ` : ''}„Abrechnen“ öffnet eine Auswahl: feste Positionen sind vorausgewählt, bei Eventualpositionen (z. B. Miete) trägst du die tatsächliche Mietzeit ein. Danach öffnet sich das Rechnungsformular; Steuersatz und Steuerfall (z. B. Luxemburg) wählst und prüfst du dort.{geaendert ? ' Bitte zuerst speichern.' : ''}</p>
             </div>
           )}
@@ -437,7 +438,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       </div>
 
       {abrechnen && gespeichert && positionen.ok && (
-        <FreiesAngebotAbrechnung onClose={() => setAbrechnen(false)} angebot={{ nummer: gespeichert.nummer, ab_nummer: gespeichert.ab_nummer, bestellnummer: bestellnummer.trim() || null, objekt: kopf.objekt.trim() || null, project_id: kopf.projektId || null, positionen: positionen.positionen, customers: kunde ? { name: kunde.name, street: kunde.street, zip: kunde.zip, city: kunde.city } : null }} />
+        <FreiesAngebotAbrechnung onClose={() => setAbrechnen(false)} angebot={{ id: gespeichert.id, nummer: gespeichert.nummer, ab_nummer: gespeichert.ab_nummer, bestellnummer: bestellnummer.trim() || null, objekt: kopf.objekt.trim() || null, project_id: kopf.projektId || null, positionen: positionen.positionen, customers: kunde ? { name: kunde.name, street: kunde.street, zip: kunde.zip, city: kunde.city } : null }} />
       )}
 
       {vorschau && (

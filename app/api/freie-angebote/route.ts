@@ -10,7 +10,7 @@ import { naechsteNummerServer } from '@/lib/nummernkreise-server'
 // GET ?id=…           → ein Angebot mit Kunde und Baustelle
 // GET ?projekte_von=… → Baustellen eines Kunden (zum Zuordnen)
 // POST { … }          → anlegen; ohne Nummer wird die nächste freie des Jahres vergeben (Muster AN26/0001)
-// PATCH { id, … }     → ändern
+// PATCH { id, … }     → ändern; { id, rechnung_hinzu: { id, nummer } } merkt eine aus dem Angebot erstellte Rechnung
 // DELETE ?id=…        → löschen
 // Die Angebotsnummer kommt aus dem Nummernkreis für Angebote (Einstellungen); ist keiner eingerichtet, zählt die Software je Jahr selbst.
 // Wird ein Angebot angenommen, bekommt es Datum und – falls noch keine da ist – die Nummer der Auftragsbestätigung aus dem Nummernkreis.
@@ -119,6 +119,16 @@ export async function PATCH(req: NextRequest) {
     if (!UUID.test(id)) return fehler('Angebot ungültig.')
     const f = felder(b)
     if (f.fehler) return fehler(f.fehler)
+    // Aus dem Angebot wurde eine Rechnung erstellt: Nummer merken (ein Angebot kann mehrere haben, z. B. Pauschale und später die Miete)
+    const rh = b.rechnung_hinzu as { id?: unknown; nummer?: unknown } | undefined
+    if (rh) {
+      if (!UUID.test(String(rh.id || ''))) return fehler('Rechnung ungültig.')
+      const alt = (await rest(`freie_angebote?id=eq.${id}&select=rechnungen`))[0]
+      if (!alt) return fehler('Angebot nicht gefunden.', 404)
+      const liste = Array.isArray(alt.rechnungen) ? alt.rechnungen as { id: string; nummer: string; datum: string }[] : []
+      if (!liste.some((r) => r.id === String(rh.id))) liste.push({ id: String(rh.id), nummer: text(rh.nummer, 40), datum: new Date().toISOString().slice(0, 10) })
+      f.werte.rechnungen = liste
+    }
     if (!Object.keys(f.werte).length) return fehler('Nichts zu ändern.')
     if ('nummer' in f.werte) {
       if (!f.werte.nummer) return fehler('Die Angebotsnummer darf nicht leer sein.')

@@ -6,7 +6,7 @@ import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { berechneForderung, statusJe, FORDERUNGSSTATUS_LABEL, type ForderungsStatus } from '@/lib/forderung';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { WIN } from '@/components/win/Win';
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog';
@@ -170,6 +170,9 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
   const eingebettet = !!umfang;
   const [filter, setFilter] = useState<'alle' | 'offen' | 'bezahlt' | 'ueberfaellig' | 'entwuerfe'>('alle');
   const searchParams = useSearchParams();
+  const router = useRouter();
+  // Kommt der Entwurf aus einem freien Angebot, wird die Rechnung dort vermerkt und nach dem Anlegen direkt geöffnet
+  const freiesAngebotId = useRef<string | null>(null);
   const [alleInvoices, setInvoices] = useState<Invoice[]>([]);
   // Offener Betrag je Rechnung zentral (lib/forderung.ts), identisch zu Kundenakte, Auftragsstand, Faktura-Übersicht und Zahlungsabgleich
   // Gutschriften werden über ihre Bezugsnummer über ALLE geladenen Rechnungen aufgelöst, nicht nur über die gerade sichtbaren
@@ -339,6 +342,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
   // Eingebettet: „Neue Rechnung“ aus der Faktura-Übersicht öffnet das Formular hier, mit dem Kunden schon eingetragen.
   const kundeVorbelegen = useCallback(() => {
     if (!umfang) return;
+    freiesAngebotId.current = null;
     entwurfGeladen.current = false; steuerManuell.current = false; setRegieIds([]); setAbzPosten([]);
     setEntwurfId(null); setKundeId(umfang.kundeId); setCustomerName(umfang.kundeName); setCustomerAddress(umfang.kundeAdresse);
     setProjectId(umfang.projektId ?? null); setShowForm(true);
@@ -362,6 +366,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
       }
       setProjectId(draft.project_id || null);
       setLvId(draft.lv_id || null);
+      freiesAngebotId.current = typeof draft.freies_angebot_id === 'string' ? draft.freies_angebot_id : null;
       setShowForm(true);
       sessionStorage.removeItem('scaffold_invoice_draft');
     } catch {
@@ -560,8 +565,18 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
       setCustomerName(''); setCustomerAddress(''); setNotes(''); setSteuerbehandlung('regel'); setProjectId(null); setGeruestNr(''); setLeistungsdatum(''); setDetailOffen({}); setRegieIds([]); setAbzPosten([]);
       setInvoiceType('standard');
       setPositions([{ bezeichnung: '', menge: 1, einheit: 'Stk.', einzelpreis: 0 }]);
+      let angebotRest = '';
+      const angebotId = freiesAngebotId.current;
+      if (angebotId && json.invoice?.id) {
+        // Rechnung am freien Angebot vermerken (Fehler hier verhindern die Rechnung nicht)
+        try { const pr = await fetch('/api/freie-angebote', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: angebotId, rechnung_hinzu: { id: json.invoice.id, nummer: json.invoice.invoice_number } }) }); const pj = await pr.json(); if (!pj.success) throw new Error('x'); }
+        catch { angebotRest = '\n\nHinweis: Die Rechnung konnte am Angebot nicht vermerkt werden. Sie ist trotzdem angelegt.'; }
+        freiesAngebotId.current = null;
+      }
       await load();
-      alert('✅ Rechnung ' + json.invoice.invoice_number + ' angelegt!' + entwurfRest + abzRest + (json.warnung ? '\n\n⚠️ ' + json.warnung : '') + (json.regie_warnung ? '\n\n⚠️ ' + json.regie_warnung : '') + (json.regie_hinweis ? '\n\nHinweis: ' + json.regie_hinweis : '') + (json.steuer_warnungen?.length ? '\n\n⚠️ Steuer prüfen:\n• ' + json.steuer_warnungen.join('\n• ') : ''));
+      alert('✅ Rechnung ' + json.invoice.invoice_number + ' angelegt!' + entwurfRest + abzRest + angebotRest + (json.warnung ? '\n\n⚠️ ' + json.warnung : '') + (json.regie_warnung ? '\n\n⚠️ ' + json.regie_warnung : '') + (json.regie_hinweis ? '\n\nHinweis: ' + json.regie_hinweis : '') + (json.steuer_warnungen?.length ? '\n\n⚠️ Steuer prüfen:\n• ' + json.steuer_warnungen.join('\n• ') : ''));
+      // Rechnung aus einem freien Angebot: direkt die Rechnungsansicht öffnen (Vorschau, Bearbeiten, PDF, Versand, E-Rechnung)
+      if (angebotId && json.invoice?.id) router.push('/rechnungen/' + json.invoice.id);
     } catch (err: any) {
       alert('❌ ' + err.message);
     } finally {

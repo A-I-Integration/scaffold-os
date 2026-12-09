@@ -11,6 +11,7 @@ import { abrechnungsZeilen, rechnungAusZeilen, type AbrechZeile, type FreiePosit
 // ============================================================
 
 export interface AbrechnungAngebot {
+  id: string
   nummer: string
   ab_nummer?: string | null
   bestellnummer?: string | null
@@ -36,7 +37,7 @@ export default function FreiesAngebotAbrechnung({ angebot, onClose }: { angebot:
       sessionStorage.setItem('scaffold_invoice_draft', JSON.stringify({
         customer_name: k?.name || '', customer_address: [k?.street || '', [k?.zip, k?.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
         notes: `Zu Angebot ${angebot.nummer}${angebot.ab_nummer ? `, Auftragsbestätigung ${angebot.ab_nummer}` : ''}${angebot.bestellnummer ? `, Ihre Bestellnummer ${angebot.bestellnummer}` : ''}${angebot.objekt ? `\nObjekt: ${angebot.objekt}` : ''}`,
-        positions: r.positionen, project_id: angebot.project_id || null,
+        positions: r.positionen, project_id: angebot.project_id || null, freies_angebot_id: angebot.id,
       }))
     } catch { setFehler('Der Rechnungsentwurf konnte nicht zwischengespeichert werden.'); return }
     router.push('/rechnungen?neu=1')
