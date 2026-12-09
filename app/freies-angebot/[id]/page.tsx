@@ -2,6 +2,7 @@
 
 import { use, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import FreiesAngebotAbrechnung from '@/components/FreiesAngebotAbrechnung'
 import { useRouter } from 'next/navigation'
 import AbsenderWahl from '@/components/AbsenderWahl'
 import { absenderFeld } from '@/lib/mail-absender-wahl'
@@ -12,7 +13,7 @@ import { bedingungenDerFirma, waehleBedingung, bedingungKurz } from '@/lib/zahlu
 import { abArt, setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
 import { generateAbPdf } from '@/lib/ab-pdf'
 import {
-  EVENTUAL_TEXT, MAIL_PRUEFUNG, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen, rechnungsPositionen,
+  EVENTUAL_TEXT, MAIL_PRUEFUNG, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
   type AngebotStatus, type FreiePosition,
 } from '@/lib/freies-angebot'
 
@@ -258,19 +259,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die Auftragsbestätigung konnte nicht erstellt werden.' }) } finally { setArbeit('') }
   }
   /** Übergibt die festen Positionen an das Rechnungsformular. Dort werden Steuerfall, Datum und Zahlungsziel geprüft und die Rechnung angelegt. */
-  function bereiteRechnungVor() {
-    if (!gespeichert || !kunde || !positionen.ok) return
-    const pos = rechnungsPositionen(positionen.positionen)
-    if (!pos.length) { setMeldung({ ok: false, text: 'Das Angebot hat keine feste Position, die berechnet werden kann.' }); return }
-    try {
-      sessionStorage.setItem('scaffold_invoice_draft', JSON.stringify({
-        customer_name: kunde.name, customer_address: [kunde.street || '', [kunde.zip, kunde.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
-        notes: `Zu Angebot ${gespeichert.nummer}${gespeichert.ab_nummer ? `, Auftragsbestätigung ${gespeichert.ab_nummer}` : ''}${bestellnummer.trim() ? `, Ihre Bestellnummer ${bestellnummer.trim()}` : ''}${kopf.objekt.trim() ? `\nObjekt: ${kopf.objekt.trim()}` : ''}`,
-        positions: pos, project_id: kopf.projektId || null,
-      }))
-    } catch { setMeldung({ ok: false, text: 'Der Rechnungsentwurf konnte nicht zwischengespeichert werden.' }); return }
-    router.push('/rechnungen?neu=1')
-  }
+  const [abrechnen, setAbrechnen] = useState(false)
   const annahmeLink = gespeichert?.annahme_token && typeof window !== 'undefined' ? `${window.location.origin}/angebot/frei/${gespeichert.annahme_token}` : ''
   async function loesche() {
     if (!gespeichert || !window.confirm(`Das Angebot ${gespeichert.nummer} endgültig löschen?`)) return
@@ -365,7 +354,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
                   </div>
                 </div>
                 <label className="mt-2 block text-xs">Beschreibung{!z.text.trim() && z.ep.trim() !== '' && <span className="ml-2 font-semibold text-red-700">fehlt: Ohne Beschreibung kann die Position nicht gespeichert werden.</span>}<textarea rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} placeholder="z. B. Auf-/Abbau eines Arbeits- und Schutzgerüsts … Grundstandzeit: 4 Wochen" value={z.text} onChange={(e) => setzeZeile(i, { text: e.target.value })} /></label>
-                <label className="mt-2 inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={z.eventual} onChange={(e) => setzeZeile(i, { eventual: e.target.checked })} />Eventualposition („{EVENTUAL_TEXT}“): nur Einzelpreis, nicht in der Summe</label>
+                <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={z.eventual} onChange={(e) => setzeZeile(i, { eventual: e.target.checked })} data-testid="fa-eventual" /><span>Eventualposition, zum Beispiel Miete nach der Grundstandzeit<span className="block text-xs text-slate-600">{z.eventual ? `Im Angebot steht „${EVENTUAL_TEXT}“ nur mit Einzelpreis; die Position zählt nicht in die Summe. Die tatsächliche Mietzeit trägst du später beim Abrechnen ein.` : 'Nicht angekreuzt: Die Position zählt voll in die Summe.'}</span></span></label>
               </div>
             )
           })}
@@ -392,6 +381,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <div className="flex justify-between"><span>Nettosumme</span><span>{eur(summen.nettoCent)} €</span></div>
             <div className="flex justify-between"><span>USt. {summen.ustSatz.toLocaleString('de-DE')} %</span><span>{eur(summen.ustCent)} €</span></div>
             <div className="flex justify-between font-bold"><span>Bruttosumme</span><span>{eur(summen.bruttoCent)} €</span></div>
+            {zeilen.some((z) => z.eventual && z.ep.trim() !== '') && <p className="mt-2 border-t border-slate-200 pt-2 text-xs text-slate-600" data-testid="fa-eventual-hinweis">Nicht in der Summe: {zeilen.filter((z) => z.eventual && z.ep.trim() !== '').length} Eventualposition(en), die nur mit Einzelpreis im Angebot stehen.</p>}
           </div>
         </div>
       </section>
@@ -429,8 +419,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <label className="text-sm">Bestellnummer des Kunden (falls vorhanden)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => setBestellnummer(e.target.value)} /></label>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde} onClick={() => void erstelleAb()} className={knopf + ' w-full'} data-testid="fa-ab">Auftragsbestätigung erstellen{gespeichert.ab_nummer ? ` (${gespeichert.ab_nummer})` : ''}</button></div>
-              <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde || geaendert} onClick={bereiteRechnungVor} className={knopf + ' w-full'} data-testid="fa-rechnung">Rechnung vorbereiten</button></div>
-              <p className="text-xs text-slate-500 md:col-span-3">{gespeichert.ab_erstellt_am ? `Auftragsbestätigung zuletzt erstellt am ${new Date(gespeichert.ab_erstellt_am).toLocaleDateString('de-DE')}. ` : ''}„Rechnung vorbereiten“ öffnet das Rechnungsformular mit den festen Positionen dieses Angebots. Steuersatz und Steuerfall (z. B. Luxemburg) wählst und prüfst du dort; Eventualpositionen werden nicht übernommen.{geaendert ? ' Bitte zuerst speichern.' : ''}</p>
+              <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde || geaendert} onClick={() => setAbrechnen(true)} className={knopf + ' w-full'} data-testid="fa-rechnung">Abrechnen / Rechnung vorbereiten</button></div>
+              <p className="text-xs text-slate-500 md:col-span-3">{gespeichert.ab_erstellt_am ? `Auftragsbestätigung zuletzt erstellt am ${new Date(gespeichert.ab_erstellt_am).toLocaleDateString('de-DE')}. ` : ''}„Abrechnen“ öffnet eine Auswahl: feste Positionen sind vorausgewählt, bei Eventualpositionen (z. B. Miete) trägst du die tatsächliche Mietzeit ein. Danach öffnet sich das Rechnungsformular; Steuersatz und Steuerfall (z. B. Luxemburg) wählst und prüfst du dort.{geaendert ? ' Bitte zuerst speichern.' : ''}</p>
             </div>
           )}
         </section>
@@ -445,6 +435,10 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         {meldung && !meldung.ok && <span className="text-sm font-semibold text-red-700" data-testid="fa-fehler-unten">{meldung.text}</span>}
         {gespeichert && <button type="button" onClick={() => void loesche()} className="ml-auto rounded-md border border-red-200 px-3 py-2 text-sm text-red-600 hover:bg-red-50">Löschen</button>}
       </div>
+
+      {abrechnen && gespeichert && positionen.ok && (
+        <FreiesAngebotAbrechnung onClose={() => setAbrechnen(false)} angebot={{ nummer: gespeichert.nummer, ab_nummer: gespeichert.ab_nummer, bestellnummer: bestellnummer.trim() || null, objekt: kopf.objekt.trim() || null, project_id: kopf.projektId || null, positionen: positionen.positionen, customers: kunde ? { name: kunde.name, street: kunde.street, zip: kunde.zip, city: kunde.city } : null }} />
+      )}
 
       {vorschau && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Vorschau des Angebots">

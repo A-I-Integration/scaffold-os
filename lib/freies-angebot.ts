@@ -114,6 +114,25 @@ export function linkLage(a: { status: string; annahme_ablauf?: string | null }, 
 export function rechnungsPositionen(positionen: FreiePosition[]): { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }[] {
   return positionen.filter((p) => !p.eventual).map((p) => ({ bezeichnung: p.text, menge: p.menge, einheit: p.einheit || 'Stk', einzelpreis: p.ep }))
 }
+/** Eine Zeile im Abrechnungsfenster: feste Positionen mit der Menge des Angebots, Eventualpositionen leer (Menge = tatsächliche Mietzeit). */
+export interface AbrechZeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; aktiv: boolean }
+const zahlAnzeige = (n: number) => String(n).replace('.', ',')
+export function abrechnungsZeilen(positionen: FreiePosition[]): AbrechZeile[] {
+  return positionen.map((p) => ({ text: p.text, menge: p.eventual ? '' : zahlAnzeige(p.menge), einheit: p.einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual }))
+}
+/** Rechnungspositionen aus dem Abrechnungsfenster: nur angehakte Zeilen, jede mit gültiger Menge über 0 und gültigem Preis. */
+export function rechnungAusZeilen(zeilen: AbrechZeile[]): { ok: true; positionen: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }[] } | { ok: false; fehler: string } {
+  const positionen: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }[] = []
+  for (const [i, z] of zeilen.entries()) {
+    if (!z.aktiv) continue
+    const menge = leseZahl(z.menge), ep = leseZahl(z.ep)
+    if (menge === null || menge <= 0) return { ok: false, fehler: `Position ${i + 1}: Bitte die Menge eintragen${z.eventual ? ' (zum Beispiel die Wochen der Mietzeit)' : ''}.` }
+    if (ep === null) return { ok: false, fehler: `Position ${i + 1}: Der Einzelpreis ist ungültig.` }
+    positionen.push({ bezeichnung: z.text, menge: Math.round(menge * 1000) / 1000, einheit: z.einheit.trim() || 'Stk', einzelpreis: Math.round(ep * 100) / 100 })
+  }
+  if (!positionen.length) return { ok: false, fehler: 'Bitte mindestens eine Position zum Abrechnen ankreuzen.' }
+  return { ok: true, positionen }
+}
 /** Positionen und Summen für die Auftragsbestätigung (Euro). Eventualpositionen stehen mit Einzelpreis und Gesamtpreis 0 als Hinweis dabei. */
 export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
   const s = rechne(positionen, ustSatz)

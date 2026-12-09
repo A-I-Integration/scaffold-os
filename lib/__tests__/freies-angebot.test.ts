@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rechneEingabe, abPositionen, linkLage, rechnungsPositionen, bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
+import { abrechnungsZeilen, rechnungAusZeilen, rechneEingabe, abPositionen, linkLage, rechnungsPositionen, bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
 import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
 
 describe('Freies Angebot', () => {
@@ -74,5 +74,20 @@ describe('Freies Angebot', () => {
     const ab = abPositionen(pos, 17)
     expect([ab.nettoEur, ab.ustEur, ab.bruttoEur, ab.ustSatz]).toEqual([4960.8, 843.34, 5804.14, 17])
     expect(ab.positionen[1]).toEqual({ beschreibung: 'Eventuell kommt zur Ausführung: Miete nach der Grundstandzeit', menge: 1, einheit: 'Stk/Wo.', einzelpreisEur: 297.65, gesamtpreisEur: 0 })
+  })
+  it('Abrechnung: feste Position vorausgewählt, Miete erst mit eingetragener Mietzeit', () => {
+    const z = abrechnungsZeilen(pos)
+    expect(z.map((x) => x.aktiv)).toEqual([true, false])
+    expect(z[0].menge).toBe('1') ; expect(z[1].menge).toBe('')
+    // ohne Menge bei angekreuzter Miete: Fehler
+    expect(rechnungAusZeilen(z.map((x, i) => (i === 1 ? { ...x, aktiv: true } : x)))).toEqual({ ok: false, fehler: 'Position 2: Bitte die Menge eintragen (zum Beispiel die Wochen der Mietzeit).' })
+    // 6 Wochen Miete eingetragen: beide Positionen auf der Rechnung
+    const r = rechnungAusZeilen(z.map((x, i) => (i === 1 ? { ...x, menge: '6', aktiv: true } : x)))
+    expect(r).toEqual({ ok: true, positionen: [
+      { bezeichnung: pos[0].text, menge: 1, einheit: 'Stk', einzelpreis: 4960.8 },
+      { bezeichnung: 'Miete nach der Grundstandzeit', menge: 6, einheit: 'Stk/Wo.', einzelpreis: 297.65 },
+    ] })
+    // nur die Miete ohne feste Position und nichts angekreuzt
+    expect(rechnungAusZeilen(z.map((x) => ({ ...x, aktiv: false })))).toEqual({ ok: false, fehler: 'Bitte mindestens eine Position zum Abrechnen ankreuzen.' })
   })
 })

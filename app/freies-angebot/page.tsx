@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { STATUS_TEXT, type AngebotStatus } from '@/lib/freies-angebot'
 
 // ============================================================
@@ -14,6 +15,7 @@ const FARBE: Record<AngebotStatus, string> = { entwurf: 'bg-slate-100 text-slate
 const tag = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`
 
 export default function FreieAngeboteSeite() {
+  const router = useRouter()
   const [liste, setListe] = useState<Zeile[] | null>(null)
   const [fehler, setFehler] = useState('')
   const [suche, setSuche] = useState('')
@@ -40,18 +42,19 @@ export default function FreieAngeboteSeite() {
       <input className="mb-3 w-full max-w-sm rounded-md border border-slate-300 bg-white px-3 py-2 text-sm" placeholder="Suchen: Nummer, Kunde, Objekt" value={suche} onChange={(e) => setSuche(e.target.value)} aria-label="Angebote durchsuchen" />
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="w-full text-sm" data-testid="fa-liste">
-          <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th className="px-4 py-2">Nummer</th><th className="px-2 py-2">Datum</th><th className="px-2 py-2">Kunde</th><th className="px-2 py-2">Objekt / Baustelle</th><th className="px-2 py-2 text-right">Netto</th><th className="px-4 py-2">Stand</th></tr></thead>
+          <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th className="px-4 py-2">Nummer</th><th className="px-2 py-2">Datum</th><th className="px-2 py-2">Kunde</th><th className="px-2 py-2">Objekt / Baustelle</th><th className="px-2 py-2 text-right">Netto</th><th className="px-4 py-2">Stand</th><th className="px-2 py-2"></th></tr></thead>
           <tbody>
-            {liste === null && !fehler && <tr><td colSpan={6} className="px-4 py-3 text-slate-500">Lade Angebote …</td></tr>}
-            {liste !== null && gefiltert.length === 0 && <tr><td colSpan={6} className="px-4 py-3 text-slate-500">{liste.length ? 'Kein Angebot passt zur Suche.' : 'Noch kein freies Angebot angelegt.'}</td></tr>}
+            {liste === null && !fehler && <tr><td colSpan={7} className="px-4 py-3 text-slate-500">Lade Angebote …</td></tr>}
+            {liste !== null && gefiltert.length === 0 && <tr><td colSpan={7} className="px-4 py-3 text-slate-500">{liste.length ? 'Kein Angebot passt zur Suche.' : 'Noch kein freies Angebot angelegt.'}</td></tr>}
             {gefiltert.map((a) => (
-              <tr key={a.id} className="border-t border-slate-100 hover:bg-slate-50">
-                <td className="px-4 py-2"><Link href={`/freies-angebot/${a.id}`} className="font-medium text-blue-700 hover:underline">{a.nummer}</Link></td>
+              <tr key={a.id} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50" onClick={() => router.push(`/freies-angebot/${a.id}`)} data-testid="fa-zeile-liste">
+                <td className="px-4 py-2"><Link href={`/freies-angebot/${a.id}`} className="font-medium text-blue-700 underline" style={{ color: '#1d4ed8' }} onClick={(e) => e.stopPropagation()}>{a.nummer}</Link></td>
                 <td className="px-2 py-2 whitespace-nowrap">{tag(a.datum)}</td>
                 <td className="px-2 py-2">{a.customers?.name || <span className="text-slate-400">ohne Kunde</span>}</td>
                 <td className="px-2 py-2">{a.objekt || a.projects?.name || ''}{a.projects?.name && a.objekt ? <span className="block text-xs text-slate-500">Baustelle: {a.projects.name}</span> : null}</td>
                 <td className="px-2 py-2 text-right whitespace-nowrap">{Number(a.netto).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</td>
                 <td className="px-4 py-2"><span className={`rounded px-2 py-0.5 text-xs ${FARBE[a.status]}`}>{STATUS_TEXT[a.status]}</span>{a.versendet_am && <span className="ml-2 text-xs text-slate-500">{tag(a.versendet_am.slice(0, 10))}</span>}</td>
+                <td className="px-2 py-2 text-right"><Link href={`/freies-angebot/${a.id}`} className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 hover:bg-slate-50" onClick={(e) => e.stopPropagation()} data-testid="fa-oeffnen">Öffnen</Link></td>
               </tr>
             ))}
           </tbody>
