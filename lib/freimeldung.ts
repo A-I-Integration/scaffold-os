@@ -52,3 +52,10 @@ export function mitAbmeldung(data: unknown, f: Pick<Freimeldung, 'bereich' | 'fr
   if (!istIso(f.frei_ab)) return { hinweis: 'Das Datum der Freimeldung fehlt.' }
   return { vorhaltung: { ...v, abbauAbmeldung: f.frei_ab } }
 }
+
+const deDatum = (iso: string) => (istIso(iso) ? iso.split('-').reverse().join('.') : iso)
+/** Text der Aufgabe für die Disposition, sobald eine Freimeldung bestätigt ist (der Abbau-Einsatz wird dort geplant). */
+export function abbauAufgabeText(f: Pick<Freimeldung, 'name' | 'bereich' | 'frei_ab' | 'bemerkung'>): string {
+  const was = f.bereich ? `Bereich „${f.bereich}“` : 'gesamtes Gerüst'
+  return `Abbau planen: ${was} frei ab ${deDatum(f.frei_ab)} (Freimeldung von ${f.name}).${f.bemerkung ? ` Bemerkung: ${f.bemerkung}` : ''}`.slice(0, 1000)
+}

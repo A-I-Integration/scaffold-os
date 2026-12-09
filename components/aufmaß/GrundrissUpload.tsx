@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   uploadGrundrissClient,
   getGrundrisseClient,
@@ -26,9 +26,17 @@ interface Props {
   // sonst verschwinden bereits hochgeladene Grundrisse beim Wiederöffnen
   // eines Projekts (neue sessionId pro Browser-Besuch, siehe media-client.ts).
   projectId?: string | null;
+  /**
+   * Cockpit-Betrieb: das Ergebnis wird nur gemeldet. Der Zwischenspeicher des Assistenten (scaffold_…) wird dann weder
+   * gelesen noch geleert – das Übernehmen in das Aufmaß entscheidet der Aufrufer.
+   */
+  onDaten?: (daten: Record<string, any>) => void;
 }
 
-export default function GrundrissUpload({ sessionId, projectId }: Props) {
+export default function GrundrissUpload({ sessionId, projectId, onDaten }: Props) {
+  // Cockpit-Betrieb: Plan und Werte nur im Speicher dieser Ansicht halten
+  const planRef = useRef<PlanImport | null>(null);
+  const datenRef = useRef<Record<string, any>>({});
   const [files, setFiles] = useState<ProjectMedia[]>([]);
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -44,6 +52,7 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
 
   // Gespeicherte Ergebnisse wiederherstellen (z. B. nach Zurück-Navigation)
   useEffect(() => {
+    if (onDaten) return;
     const saved = localStorage.getItem('scaffold_grundriss_analyse');
     if (saved) setResult(saved);
     const savedP = localStorage.getItem('scaffold_plan_import');
@@ -54,6 +63,7 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
     if (savedS) {
       try { setStructured(JSON.parse(savedS)); } catch { /* ignore */ }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -69,8 +79,10 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
     const haupt = p.geschosse.find((g) => g.ebene === p.hauptEbene);
     if (!haupt) return;
     let alt: Record<string, unknown> = {};
-    try { alt = JSON.parse(localStorage.getItem('scaffold_grundriss_daten') || '{}') || {}; } catch { /* ignore */ }
+    if (onDaten) alt = datenRef.current;
+    else try { alt = JSON.parse(localStorage.getItem('scaffold_grundriss_daten') || '{}') || {}; } catch { /* ignore */ }
     const neu = { ...alt, laenge: haupt.laengeM, breite: haupt.breiteM, ...(p.dachform ? { dachform: p.dachform } : {}), ...(p.firstKoteM ? { hoehe: p.firstKoteM } : {}), ...(p.traufKoteM ? { traufhoehe: p.traufKoteM } : {}) };
+    if (onDaten) { planRef.current = p; datenRef.current = neu; setPlan(p); setStructured(neu); onDaten(neu); return; }
     localStorage.setItem('scaffold_plan_import', JSON.stringify(p));
     localStorage.setItem('scaffold_grundriss_daten', JSON.stringify(neu));
     ['scaffold_step2', 'scaffold_step3', 'scaffold_step4', 'scaffold_step5',
@@ -79,7 +91,7 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
     localStorage.setItem('scaffold_grundriss_fresh', '1');
     setPlan(p);
     setStructured(neu);
-  }, []);
+  }, [onDaten]);
 
   const handleFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files;
@@ -142,7 +154,7 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
       // Maße aus den Zeichenlinien des Plans schlagen die Werte der KI (die mischt gern Geschosse)
       let strukt = json.structured || null;
       try {
-        const pl: PlanImport | null = JSON.parse(localStorage.getItem('scaffold_plan_import') || 'null');
+        const pl: PlanImport | null = onDaten ? planRef.current : JSON.parse(localStorage.getItem('scaffold_plan_import') || 'null');
         const haupt = pl?.geschosse.find((g) => g.ebene === pl.hauptEbene);
         if (haupt && pl) {
           strukt = { ...(strukt || {}), laenge: haupt.laengeM, breite: haupt.breiteM, ...(pl.dachform ? { dachform: pl.dachform } : {}), ...(pl.firstKoteM ? { hoehe: pl.firstKoteM } : {}), ...(pl.traufKoteM ? { traufhoehe: pl.traufKoteM } : {}) };
@@ -158,6 +170,12 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
       setResult(json.analysis);
       setStructured(strukt);
       setDiscarded(json.verworfen || []);
+      if (onDaten) {
+        datenRef.current = strukt || {};
+        onDaten(strukt || {});
+        if (json.pdfErrors?.length) alert('⚠️ Hinweis: ' + json.pdfErrors.join(' | '));
+        return;
+      }
       localStorage.setItem('scaffold_grundriss_analyse', json.analysis);
       localStorage.setItem('scaffold_grundriss_daten', JSON.stringify(json.structured || {}));
       // Neue Analyse = frischer Start: alte Wizard-Eingaben und Vorbefüllungen
@@ -175,7 +193,7 @@ export default function GrundrissUpload({ sessionId, projectId }: Props) {
     } finally {
       setAnalyzing(false);
     }
-  }, [sessionId, projectId]);
+  }, [sessionId, projectId, onDaten]);
 
   const getPublicUrl = (path: string) =>
     `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/project-media/${path}`;
