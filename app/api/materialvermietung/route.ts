@@ -1,0 +1,108 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
+import { ROLLEN } from '@/lib/rollen'
+import { bereinigePositionen, centZuEuro, mietTage, pruefeVermietung, vermietungSummen, STATUS_LABEL, type VermietungStatus } from '@/lib/materialvermietung'
+
+// ============================================================
+// SCAFFOLD OS – Materialvermietung (Bundle 1: Datenmodell, Liste, Entwurf)
+// GET    ?id=…                → eine Vermietung
+// GET    ?kunde=…             → Liste je Kunde (neueste zuerst)
+// POST   { aktion: 'speichern', id?, customer_id?, customer_name, …, positions }
+// POST   { aktion: 'verwerfen', id }   (nur Entwürfe)
+// ============================================================
+
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
+const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const DATUM = /^\d{4}-\d{2}-\d{2}$/
+const SPALTEN = 'id,nummer,status,customer_id,customer_name,customer_address,ansprechpartner,mietbeginn,mietende_vorgesehen,mietende_tatsaechlich,lagerort_id,uebergabe,zahlungsziel_tage,bemerkung,tax_rate,positions,netto_vorschau,invoice_id,invoice_number,angebot_path,angeboten_am,aktiviert_am,zurueckgegeben_am,abgerechnet_am,created_at,updated_at'
+const fehler = (m: string, status = 400, extra: object = {}) => NextResponse.json({ success: false, error: m, ...extra }, { status })
+const tabelleFehlt = (t: string) => /material_rentals|materialvermietung|PGRST205|42P01|does not exist|schema cache/i.test(t)
+const MIGRATION = 'Die Datenbank-Erweiterung für die Materialvermietung fehlt noch (supabase/phase-164-materialvermietung.sql im Supabase SQL-Editor ausführen).'
+
+const alsFehler = (err: unknown) => {
+  const t = err instanceof Error ? err.message : String(err)
+  if (tabelleFehlt(t)) return fehler(MIGRATION, 503)
+  return null
+}
+
+async function lade(id: string) {
+  const r = await fetch(`${url}/rest/v1/material_rentals?id=eq.${id}&select=${SPALTEN}`, { headers, cache: 'no-store' })
+  if (!r.ok) throw Object.assign(new Error(await r.text()), { roh: true })
+  return (await r.json())[0] ?? null
+}
+
+export async function GET(req: NextRequest) {
+  const r = await pruefeRolle(ROLLEN.ADMIN_DISPO)
+  if (!r.ok) return r.response
+  try {
+    const id = req.nextUrl.searchParams.get('id')
+    if (id) {
+      if (!UUID.test(id)) return fehler('Vermietung ungültig.')
+      const v = await lade(id)
+      return v ? NextResponse.json({ success: true, vermietung: v, status_label: STATUS_LABEL }) : fehler('Vermietung nicht gefunden.', 404)
+    }
+    const kunde = req.nextUrl.searchParams.get('kunde')
+    if (kunde && !UUID.test(kunde)) return fehler('Kunde ungültig.')
+    const filter = kunde ? `&customer_id=eq.${kunde}` : ''
+    const res = await fetch(`${url}/rest/v1/material_rentals?select=${SPALTEN}${filter}&order=created_at.desc&limit=200`, { headers })
+    if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true })
+    return NextResponse.json({ success: true, vermietungen: await res.json(), status_label: STATUS_LABEL }, { headers: { 'Cache-Control': 'no-store' } })
+  } catch (err) { return alsFehler(err) ?? serverErrorResponse(err, 'materialvermietung GET') }
+}
+
+export async function POST(req: NextRequest) {
+  const r = await pruefeRolle(ROLLEN.ADMIN_DISPO)
+  if (!r.ok) return r.response
+  try {
+    const body = await req.json()
+    const aktion = String(body?.aktion || '')
+    if (aktion === 'speichern') {
+      const positions = bereinigePositionen(body.positions)
+      const taxRate = body.tax_rate === undefined ? 19 : Number(body.tax_rate)
+      const lagerort = body.lagerort_id ? String(body.lagerort_id) : null
+      const kunde = String(body.customer_name ?? '').trim().slice(0, 200)
+      const beginn = body.mietbeginn ? String(body.mietbeginn) : new Date().toISOString().slice(0, 10)
+      const ende = body.mietende_vorgesehen ? String(body.mietende_vorgesehen) : null
+      const f = pruefeVermietung({ customer_name: kunde, mietbeginn: beginn, mietende_vorgesehen: ende, tax_rate: taxRate, positions }, false)
+      if (lagerort && !UUID.test(lagerort)) f.push('Lagerort ungültig.')
+      if (body.customer_id && !UUID.test(String(body.customer_id))) f.push('Kunde ungültig.')
+      if (!DATUM.test(beginn)) f.push('Mietbeginn ungültig.')
+      const ziel = body.zahlungsziel_tage === undefined ? 14 : Number(body.zahlungsziel_tage)
+      if (!Number.isInteger(ziel) || ziel < 0 || ziel > 120) f.push('Das Zahlungsziel muss zwischen 0 und 120 Tagen liegen.')
+      if (f.length) return fehler(f[0], 400, { fehler: f })
+      const s = vermietungSummen(positions, mietTage(beginn, ende), taxRate)
+      const werte = {
+        customer_id: body.customer_id || null, customer_name: kunde, customer_address: String(body.customer_address ?? '').trim().slice(0, 400) || null,
+        ansprechpartner: String(body.ansprechpartner ?? '').trim().slice(0, 120) || null,
+        mietbeginn: beginn, mietende_vorgesehen: ende, lagerort_id: lagerort,
+        uebergabe: body.uebergabe === 'lieferung' ? 'lieferung' : 'abholung', zahlungsziel_tage: ziel, bemerkung: String(body.bemerkung ?? '').trim().slice(0, 500) || null,
+        tax_rate: taxRate, positions, netto_vorschau: centZuEuro(s.nettoCent),
+      }
+      if (body.id) {
+        if (!UUID.test(String(body.id))) return fehler('Vermietung ungültig.')
+        const vorher = await lade(String(body.id))
+        if (!vorher) return fehler('Vermietung nicht gefunden.', 404)
+        if ((vorher.status as VermietungStatus) !== 'entwurf') return fehler('Diese Vermietung ist kein Entwurf mehr und kann (in diesem Bundle) nicht geändert werden.', 409)
+        const res = await fetch(`${url}/rest/v1/material_rentals?id=eq.${body.id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(werte) })
+        if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true })
+        return NextResponse.json({ success: true, vermietung: (await res.json())[0] })
+      }
+      const res = await fetch(`${url}/rest/v1/material_rentals`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ ...werte, created_by: r.userId }) })
+      if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true })
+      return NextResponse.json({ success: true, vermietung: (await res.json())[0] })
+    }
+    if (aktion === 'verwerfen') {
+      const id = String(body.id || '')
+      if (!UUID.test(id)) return fehler('Vermietung ungültig.')
+      const vorher = await lade(id)
+      if (!vorher) return fehler('Vermietung nicht gefunden.', 404)
+      if ((vorher.status as VermietungStatus) !== 'entwurf') return fehler('Nur Entwürfe können verworfen werden.', 409)
+      const res = await fetch(`${url}/rest/v1/material_rentals?id=eq.${id}`, { method: 'DELETE', headers })
+      if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true })
+      return NextResponse.json({ success: true })
+    }
+    return fehler('Aktion unbekannt.')
+  } catch (err) { return alsFehler(err) ?? serverErrorResponse(err, 'materialvermietung POST') }
+}

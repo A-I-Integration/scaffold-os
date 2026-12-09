@@ -17,6 +17,7 @@ import FremdAngebotBlock from '@/components/FremdAngebotBlock'
 import GenehmigungenBlock from '@/components/GenehmigungenBlock'
 import LieferantenBestellungen from '@/components/baustelle/LieferantenBestellungen'
 import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab'
+import MaterialvermietungTab from '@/components/kunden/MaterialvermietungTab'
 import MaterialAngebotPanel from '@/components/kunden/MaterialAngebotPanel'
 import LandAuswahl from '@/components/LandAuswahl';
 import { kundenAnschrift } from '@/lib/land';
@@ -170,18 +171,18 @@ const fmtTimestamp = (d: string | null) => (d ? new Date(d).toLocaleDateString('
 
 const LEER_POSITION = { bezeichnung: '', menge: '1', einheit: 'Stk.', einzelpreis: '' }
 // Der Reiter heißt jetzt „Faktura“ (Schlüssel bleibt 'rechnungen', damit alte Links ?tab=rechnungen weiter funktionieren).
-const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'mverkauf'] as const
+const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'mverkauf', 'mvermietung'] as const
 type Tab = typeof TABS[number]
 // Zwei Ebenen: Kunde (Übersicht aller Baustellen, Stammdaten, alle Rechnungen/Mails) und Baustelle (alles zu genau diesem Projekt)
 // Alle Reiter gibt es auch auf Kundenebene: Reiter, die zu genau einer Baustelle gehören (Leistungsverzeichnis, Mappe, Zeiten), fragen dort die Baustelle ab.
-const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'emails']
+const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'mvermietung', 'emails']
 // Materialkunden haben keine Projekte: statt Baustellen gibt es Materialverkäufe, Rechnungen (mit Zahlungen) und E-Mails.
 const MATERIAL_TABS: Tab[] = ['baustellen', 'kunde', 'rechnungen', 'emails']
 // Ebene eines einzelnen Materialverkaufs (wie die Baustelle): Verkauf bearbeiten, Angebot, Rechnung samt Abwicklung.
 const VERKAUF_TABS: Tab[] = ['mverkauf', 'angebote', 'rechnungen']
 const BAUSTELLEN_TABS: Tab[] = ['kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails']
 const TAB_LABEL: Record<Tab, string> = {
-  mverkauf: 'Materialverkauf', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', subangebote: 'Sub-Angebote', lv: 'Leistungsverzeichnis', regie: 'Regieberichte', genehmigungen: 'Genehmigungen', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails',
+  mverkauf: 'Materialverkauf', mvermietung: 'Materialvermietung', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', subangebote: 'Sub-Angebote', lv: 'Leistungsverzeichnis', regie: 'Regieberichte', genehmigungen: 'Genehmigungen', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails',
 }
 
 // Gleicher Namensabgleich wie auf der Kunden-Übersicht (app/kunden/page.tsx):
@@ -1126,6 +1127,17 @@ export default function KundenDetailPage() {
           </div>
           )
         })()}
+
+        {/* ═══════════ MATERIALVERMIETUNG (Bundle 1 von 5) ═══════════ */}
+        {tabAktiv === 'mvermietung' && (
+          <MaterialvermietungTab
+            einbettung={{
+              vermietungId: null,
+              kunde: { id: kunde.id, name: kunde.name, adresse: kundenAnschrift(kunde), ansprech: (kunde as { contact_person?: string | null }).contact_person ?? null },
+              onGeaendert: () => { void ladeDaten(true) },
+            }}
+          />
+        )}
 
         {/* ═══════════ MATERIALVERKAUF-EBENE ═══════════ */}
         {tabAktiv === 'mverkauf' && imVerkauf && (

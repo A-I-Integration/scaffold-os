@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest'
+import { bereinigePositionen, mietTage, mietWochen, mietMonate, positionNettoCent, pruefeVermietung, vermietungSummen, zeitFaktor } from '../materialvermietung'
+const uuid = '11111111-1111-4111-8111-111111111111'
+
+describe('Materialvermietung – reine Logik', () => {
+  it('Mietzeit in Tagen, Wochen und Monaten (inklusive)', () => {
+    expect(mietTage('2026-12-01', '2026-12-07')).toBe(7)
+    expect(mietTage('2026-12-01', '2026-12-08')).toBe(8)
+    expect(mietTage('2026-12-01', null)).toBeNull()
+    expect(mietTage('2026-12-08', '2026-12-01')).toBe(0)
+    expect(mietWochen(7)).toBe(1); expect(mietWochen(8)).toBe(2); expect(mietWochen(0)).toBe(0)
+    expect(mietMonate(30)).toBe(1); expect(mietMonate(31)).toBe(2)
+  })
+  it('Zeitfaktor je Preismodell; Pauschale ist immer 1', () => {
+    expect(zeitFaktor('pauschale', null)).toBe(1)
+    expect(zeitFaktor('tag', 5)).toBe(5)
+    expect(zeitFaktor('woche', 8)).toBe(2)
+    expect(zeitFaktor('monat', 45)).toBe(2)
+    expect(zeitFaktor('tag', null)).toBeNull()
+  })
+  it('Position Netto je Modell, Pauschale unabhängig von der Mietzeit', () => {
+    expect(positionNettoCent({ menge: 20, einzelpreis: 1.2, preismodell: 'woche' }, 14)).toBe(4800)
+    expect(positionNettoCent({ menge: 1, einzelpreis: 150, preismodell: 'pauschale' }, null)).toBe(15000)
+    expect(positionNettoCent({ menge: 20, einzelpreis: 1.2, preismodell: 'woche' }, null)).toBeNull()
+  })
+  it('Vorschau-Summen zählen offene Positionen', () => {
+    const t = mietTage('2026-12-01', '2026-12-14')
+    const s = vermietungSummen([
+      { menge: 20, einzelpreis: 1.2, preismodell: 'woche' },
+      { menge: 1, einzelpreis: 150, preismodell: 'pauschale' },
+    ], t, 19)
+    expect(s.nettoCent).toBe(4800 + 15000)
+    expect(s.ustCent).toBe(Math.round(19800 * 0.19))
+    expect(s.offenePositionen).toBe(0)
+    const s2 = vermietungSummen([{ menge: 20, einzelpreis: 1.2, preismodell: 'woche' }], null, 19)
+    expect(s2.nettoCent).toBe(0); expect(s2.offenePositionen).toBe(1)
+  })
+  it('Bereinigung: unbekannte Modelle → woche, Fremdmaterial ohne SKU zulässig', () => {
+    const p = bereinigePositionen([{ kategorie: 'fremd', bezeichnung: ' Werkzeug ', menge: 2, einzelpreis: '5,50', preismodell: 'blau' }])
+    expect(p[0]).toMatchObject({ kategorie: 'fremd', bezeichnung: 'Werkzeug', menge: 2, einzelpreis: 5.5, preismodell: 'woche' })
+    expect(bereinigePositionen(null)).toEqual([])
+  })
+  it('Prüfung: Kunde, Mietbeginn, Mietende nach Beginn, Lagerartikel mit UUID, keine Doppelten', () => {
+    const basis = { customer_name: 'K', mietbeginn: '2026-12-01', tax_rate: 19 }
+    expect(pruefeVermietung({ ...basis, positions: [] }, true)).toContain('Bitte mindestens eine Position hinzufügen.')
+    expect(pruefeVermietung({ ...basis, mietende_vorgesehen: '2026-11-30', positions: [] }, false)).toContain('Das Mietende liegt vor dem Mietbeginn.')
+    const doppelt = pruefeVermietung({ ...basis, positions: [
+      { kategorie: 'lager', inventory_id: uuid, sku: 'X', bezeichnung: 'Rahmen', einheit: 'Stk.', menge: 20, preismodell: 'woche', einzelpreis: 1.2 },
+      { kategorie: 'lager', inventory_id: uuid, sku: 'X', bezeichnung: 'Rahmen', einheit: 'Stk.', menge: 5, preismodell: 'woche', einzelpreis: 1.2 },
+    ] }, true)
+    expect(doppelt.some((f) => f.includes('schon in einer'))).toBe(true)
+    expect(pruefeVermietung({ ...basis, positions: [
+      { kategorie: 'fremd', inventory_id: '', sku: '', bezeichnung: '', einheit: '', menge: 1, preismodell: 'tag', einzelpreis: 10 },
+    ] }, true)).toContain('Position 1: Bitte die Bezeichnung des Fremdmaterials eintragen.')
+    expect(pruefeVermietung({ ...basis, positions: [
+      { kategorie: 'lager', inventory_id: uuid, sku: 'X', bezeichnung: 'Rahmen', einheit: 'Stk.', menge: 20, preismodell: 'woche', einzelpreis: 1.2 },
+    ] }, true)).toEqual([])
+  })
+})
