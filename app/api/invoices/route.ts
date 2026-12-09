@@ -384,10 +384,12 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
     // (/rechnungen, dort clientseitig vorbelegt): Rechnungsdatum + 14 Tage,
     // wenn kein due_date übergeben wurde.
     const resolvedInvoiceDate = invoice_date || new Date().toISOString().slice(0, 10);
+    // Zahlungsziel: zuerst was der Client sendet, sonst das zentrale Firmen-Default
+    // (Einstellungen → Zahlungsbedingungen, phase-167), Fallback 14 Tage.
+    const defaultZielTage = Number(companySnapshot?.default_zahlungsziel_tage ?? 14) || 14;
     const resolvedDueDate = due_date || (() => {
-      // UTC rechnen: lokale Zeit + toISOString verschob das Datum je nach Zeitzone des Servers um einen Tag.
       const d = new Date(resolvedInvoiceDate + 'T00:00:00Z');
-      d.setUTCDate(d.getUTCDate() + 14);
+      d.setUTCDate(d.getUTCDate() + defaultZielTage);
       return d.toISOString().slice(0, 10);
     })();
 
