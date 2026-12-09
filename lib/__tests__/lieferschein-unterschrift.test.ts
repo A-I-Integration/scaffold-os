@@ -35,3 +35,11 @@ describe('Lieferschein-Verdrahtung', () => {
   it('Kundenakte zeigt die Lieferscheine je Baustelle', () => { expect(q('app/kunden/[id]/page.tsx')).toContain('<LieferscheineBereich') })
   it('CAD legt den Aufbauplan in der Mappe ab', () => { expect(q('app/cad/page.tsx')).toContain("kategorie: 'Aufbauplan'") })
 })
+
+describe('Unterschriftsfeld', () => {
+  it('Zeichenfläche folgt der Feldbreite und die Knöpfe brechen um', () => {
+    const t = readFileSync('components/aufmaß/SignaturePad.tsx', 'utf8')
+    expect(t).toContain('width: breite')
+    expect(t).toContain('flex flex-wrap')
+  })
+})
