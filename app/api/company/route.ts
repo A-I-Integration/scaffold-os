@@ -92,6 +92,9 @@ export async function POST(req: NextRequest) {
       'tour_fahrt_dauer_min', 'tour_letzter_start_min',
       // Leistungsverzeichnis: Firmenwerte und Standardpreise (gelten auf allen Geräten)
       'lv_firmenwerte', 'lv_standardpreise',
+      // Zahlungsbedingungen (phase-167): zentraler Standard für Rechnungen, Angebote, Mietangebote
+      'default_zahlungsziel_tage', 'default_zahlungstext',
+      'default_skonto_prozent', 'default_skonto_tage',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {

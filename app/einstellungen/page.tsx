@@ -1,6 +1,7 @@
 'use client';
 
 import NummernkreiseEinstellungen from '@/components/NummernkreiseEinstellungen';
+import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
 
 import { useState, useEffect } from 'react';
 import { Settings, Save } from 'lucide-react';
@@ -277,6 +278,7 @@ export default function EinstellungenPage() {
         </div>
 
         {/* ─── Nummernkreise ─── */}
+        {!loading && !error && <ZahlungsbedingungenEinstellungen />}
         {!loading && !error && <NummernkreiseEinstellungen />}
 
         {/* ─── Kalkulations-Grundlagen (Angebots-Kalkulation) ─── */}
