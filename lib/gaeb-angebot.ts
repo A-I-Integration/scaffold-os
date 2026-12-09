@@ -10,6 +10,8 @@
 // nicht geprüft gegen die amtlichen Schemadateien des GAEB.
 // ============================================================
 
+import { dekodiereGaeb90, gaeb90NachXml, istGaeb90 } from '@/lib/gaeb90'
+
 export interface LvPosition {
   /** laufende Nummer der Position in der Datei (0, 1, 2 …): Schlüssel für die Preise */
   index: number
@@ -72,7 +74,7 @@ function gliedere(xml: string): Knoten[] {
 
 /** Liest das Leistungsverzeichnis. Wirft, wenn die Datei keine GAEB-XML-Datei mit Positionen ist. */
 export function leseLv(xml: string): Lv {
-  if (!/<GAEB\b/.test(xml)) throw new Error('Das ist keine GAEB-Datei im XML-Format (X83). Ältere Formate (D83, P83) können nicht gelesen werden.')
+  if (!/<GAEB\b/.test(xml)) throw new Error('Das ist keine lesbare GAEB-Datei (X83 oder D83).')
   const alle = gliedere(xml)
   // Stellen je Gliederungsebene (BoQBkdn): Titel-Ebenen und Position
   const stufen = [...xml.matchAll(/<BoQBkdn>([\s\S]*?)<\/BoQBkdn>/g)].map((b) => ({ typ: (inhalt(b[1], 'Type') ?? '').trim(), laenge: Number(inhalt(b[1], 'Length')) || 0 }))
@@ -189,10 +191,13 @@ export function zeichensatzVon(anfang: Uint8Array): string {
 }
 /** Bytes → Text und zurück. Die Angebotsdatei wird immer als UTF-8 geschrieben; die Kopfzeile wird dazu angepasst. */
 export function dekodiereGaeb(daten: Uint8Array): string {
+  // GAEB 90 (D83): zeilenorientiertes Altformat, wird in GAEB-XML umgewandelt (siehe lib/gaeb90.ts)
+  const kopf = String.fromCharCode(...daten.slice(0, 200))
+  if (!/<\?xml|<GAEB\b/.test(kopf) && istGaeb90(daten)) return gaeb90NachXml(dekodiereGaeb90(daten))
   let satz = zeichensatzVon(daten)
   try { return new TextDecoder(satz).decode(daten) } catch { satz = 'windows-1252'; return new TextDecoder(satz).decode(daten) }
 }
 export function kodiereGaeb(xml: string): Uint8Array {
   return new TextEncoder().encode(xml.replace(/^(﻿?<\?xml[^>]*encoding=["'])[A-Za-z0-9._-]+(["'])/, '$1UTF-8$2'))
 }
-export const x84Name = (name: string): string => name.replace(/\.(x8\d|xml)$/i, '') + '.X84'
+export const x84Name = (name: string): string => name.replace(/\.(x8\d|d8\d|xml)$/i, '') + '.X84'
