@@ -28,6 +28,7 @@ import { kalkulationAus } from '@/lib/aufmass-kalkulation'
 import { baueScaffoldInput, eingabeFingerabdruck, kalkulationVeraltet } from '@/lib/aufmass-scaffold-input'
 import { blattAus } from '@/lib/aufmass-blatt'
 import { grundrissVorschau, uebernimmGrundriss } from '@/lib/aufmass-grundriss'
+import { leseFreigabe, setzeFreigabe, freigabeInfo, vorschlagZuordnung, type GeruestAbschnittKurz } from '@/lib/aufmass-freigabe'
 import GrundrissUpload from '@/components/aufmaß/GrundrissUpload'
 import { uebergabeStand, uebernimmUebergabe, type UebergabeWahl } from '@/lib/aufmass-uebergabe'
 import Uebergabeprotokoll from '@/components/Uebergabeprotokoll'
@@ -394,6 +395,21 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     if (await speichere(r.step2, 0)) { setGrundrissMeldung({ ok: true, text: `${r.geaendert} ${r.geaendert === 1 ? 'Angabe' : 'Angaben'} übernommen. Bitte die Hauptfassade prüfen und speichern.` }); setPlanAuswertung(false) }
     else setGrundrissMeldung({ ok: false, text: 'Die Übernahme konnte nicht gespeichert werden.' })
   }
+  // ── Gerüstabschnitte (Baustellenmappe): Fassade mit Nutzungsfreigabe verbinden ──
+  const [geruestAbschnitte, setGeruestAbschnitte] = useState<GeruestAbschnittKurz[]>([])
+  useEffect(() => {
+    let aktiv = true
+    fetch(`/api/geruest-abschnitte?project_id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json())
+      .then((j) => { if (aktiv && j?.success && Array.isArray(j.abschnitte)) setGeruestAbschnitte(j.abschnitte.map((a: { id: string; bezeichnung: string; status: string }) => ({ id: a.id, bezeichnung: a.bezeichnung, status: a.status as GeruestAbschnittKurz['status'] }))) })
+      .catch(() => { /* keine Verknüpfung möglich, wenn die Baustellenmappe noch leer ist */ })
+    return () => { aktiv = false }
+  }, [projektId])
+  async function freigabeSpeichern(id: string) {
+    if (offen === null) return
+    const r = setzeFreigabe(step2, offen, id)
+    if ('fehler' in r) { setMeldung(r.fehler); return }
+    await speichere(r.step2, offen)
+  }
   function bereichOeffnen(nr: 2 | 3 | 4 | 5) {
     const d = mitAbgeleitetenSchritten(projekt?.data)
     if (nr === 2) {
@@ -480,6 +496,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const baNamen = vorhandeneBauabschnitte(step2, c.fassaden.length)
   const mitAmpel = c.art !== 'bruecke'
   const punkt = (id: StandId, gross?: boolean) => <span title={standVon(id).name} className={`inline-block shrink-0 rounded-full ring-2 ring-white ${gross ? 'h-3 w-3' : 'h-2.5 w-2.5'}`} style={{ background: standVon(id).farbe }} data-testid='cockpit-ampel' data-stand={id}><span className='sr-only'>{standVon(id).name}</span></span>
+  const freigabeFarbe: Record<'gruen' | 'orange' | 'rot' | 'grau', string> = { gruen: '#16a34a', orange: '#f59e0b', rot: '#dc2626', grau: '#94a3b8' }
   const blatt = blattAus(step2, c.fassaden.map((f) => f.name))
   const pins = offen !== null ? lesePins(step2, offen) : []
   const pinAktiv = pins.find((p) => p.id === pinId) ?? null
@@ -531,6 +548,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                   <button type='button' onClick={() => (c.art === 'bruecke' ? undefined : oeffne(i))} aria-pressed={offen === i} data-testid='cockpit-fassade'
                     className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${offen === i ? 'text-white' : 'text-slate-800 hover:bg-slate-50'}`} style={offen === i ? { background: AKZENT } : undefined}>
                     {mitAmpel && punkt(leseAbschnitt(step2, i).stand)}
+                    {mitAmpel && (() => { const fi = freigabeInfo(step2, i, geruestAbschnitte); return fi ? <span title={`Nutzungsfreigabe: ${fi.label}`} className='inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white' style={{ background: freigabeFarbe[fi.ton] }} data-testid='cockpit-freigabe-punkt'><span className='sr-only'>Nutzungsfreigabe: {fi.label}</span></span> : null })()}
                     <span className='min-w-0 flex-1'>
                       <span className='block truncate font-medium'>{f.name}{i === 0 && c.art !== 'bruecke' ? ' · Vorderseite' : ''}</span>
                       <span className={`block text-[11px] ${offen === i ? 'text-white/85' : 'text-slate-500'}`}>{f.erfasst ? `${zahl(f.laengeM as number)} × ${zahl(f.hoeheM as number)} m · ${zahl(f.flaecheM2 as number)} m²` : f.fehlt}</span>
@@ -546,7 +564,9 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             </ul>
             {mitAmpel && (
               <p className='flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500' data-testid='cockpit-ampel-legende'>
+                <span className='w-full text-[10px] uppercase tracking-wide text-slate-400'>Abrechnung (Aufmaß)</span>
                 {STAENDE.map((st) => <span key={st.id} className='inline-flex items-center gap-1'><span className='inline-block h-2 w-2 rounded-full' style={{ background: st.farbe }} aria-hidden='true' />{st.id === 'rot' ? 'Angebot' : st.id === 'gelb' ? 'In Aufbau' : 'Abgenommen'}</span>)}
+                {geruestAbschnitte.length > 0 && <><span className='w-full text-[10px] uppercase tracking-wide text-slate-400'>Nutzungsfreigabe (Baustellenmappe)</span><span className='inline-flex items-center gap-1'><span className='inline-block h-2 w-2 rounded-full' style={{ background: freigabeFarbe.gruen }} aria-hidden='true' />Freigegeben</span><span className='inline-flex items-center gap-1'><span className='inline-block h-2 w-2 rounded-full' style={{ background: freigabeFarbe.orange }} aria-hidden='true' />Aufbau / Umbau</span><span className='inline-flex items-center gap-1'><span className='inline-block h-2 w-2 rounded-full' style={{ background: freigabeFarbe.rot }} aria-hidden='true' />Gesperrt / Abbau</span></>}
               </p>
             )}
             {c.art !== 'bruecke' ? (
@@ -884,6 +904,26 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                   <button type='button' onClick={() => bereichOeffnen(2)} className='mt-1 block text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-balkone-bearbeiten'>Balkone bearbeiten</button>
                   <label className='mt-3 block text-xs font-medium text-slate-600'>Notiz<textarea className='mt-1 block min-h-[72px] w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none' maxLength={1000} value={extra.notiz} onChange={(e) => setExtra({ ...extra, notiz: e.target.value })} placeholder='z. B. Balkon rechts, Ausladung 1,20 m' data-testid='cockpit-notiz' /></label>
                   <p className='mt-1 text-[11px] text-slate-500'>Hinweise für Planung und Kalkulation. Sie ändern keine Menge und stehen nicht im Angebot.</p>
+                </fieldset>
+                <fieldset className='border-t border-slate-100 pt-3' data-testid='cockpit-freigabe'>
+                  <legend className='text-xs font-semibold text-slate-900'>Nutzungsfreigabe</legend>
+                  {(() => { const aktuell = offen !== null ? leseFreigabe(step2, offen) : ''; const fi = offen !== null ? freigabeInfo(step2, offen, geruestAbschnitte) : null; const name = c.fassaden[offen ?? 0]?.name || ''; const vorschlag = aktuell || vorschlagZuordnung(name, geruestAbschnitte); return (
+                    <>
+                      <label className='mt-2 block text-xs font-medium text-slate-600'>Gerüstabschnitt (Baustellenmappe)
+                        <select className={feld} value={aktuell} onChange={(e) => void freigabeSpeichern(e.target.value)} disabled={laeuft || geruestAbschnitte.length === 0} data-testid='cockpit-freigabe-waehlen'>
+                          <option value=''>— nicht verknüpft —</option>
+                          {geruestAbschnitte.map((a) => <option key={a.id} value={a.id}>{a.bezeichnung}</option>)}
+                        </select>
+                      </label>
+                      {fi ? (
+                        <p className='mt-2 flex items-center gap-2 text-xs text-slate-700' data-testid='cockpit-freigabe-stand'><span className='inline-block h-2.5 w-2.5 rounded-full' style={{ background: freigabeFarbe[fi.ton] }} aria-hidden='true' />Stand laut Baustellenmappe: <span className='font-semibold'>{fi.label}</span></p>
+                      ) : !aktuell && vorschlag ? (
+                        <p className='mt-2 text-[11px] text-slate-500'>Vorschlag: der gleichnamige Abschnitt „{geruestAbschnitte.find((a) => a.id === vorschlag)?.bezeichnung}". <button type='button' className='font-semibold hover:underline' style={{ color: AKZENT }} onClick={() => void freigabeSpeichern(vorschlag)} data-testid='cockpit-freigabe-vorschlag'>übernehmen</button></p>
+                      ) : geruestAbschnitte.length === 0 ? (
+                        <p className='mt-2 text-[11px] text-slate-500'>Gerüstabschnitte gibt es noch keine. <Link href={`/kunden/${(projekt?.data as { customer_id?: string } | null)?.customer_id ?? ''}?baustelle=${projektId}&tab=mappe`} className='font-semibold hover:underline' style={{ color: AKZENT }}>In der Baustellenmappe anlegen</Link></p>
+                      ) : <p className='mt-2 text-[11px] text-slate-500'>Verknüpfung noch nicht gesetzt. Status, Freigabe und befähigte Person pflegst du in der Baustellenmappe.</p>}
+                    </>
+                  ) })()}
                 </fieldset>
                 <fieldset className='border-t border-slate-100 pt-3'>
                   <legend className='text-xs font-semibold text-slate-900'>Bauabschnitt und Stand</legend>
