@@ -11,7 +11,8 @@ import UrlaubskontoKarte from '@/components/UrlaubskontoKarte';
 import type { EmployeeWithSkills } from '@/types/employees';
 import ProjektDokumentation from '@/components/ProjektDokumentation';
 import Link from 'next/link';
-import { Wrench, Navigation, Clock, FileText } from 'lucide-react';
+import { Wrench, Navigation, Clock, FolderOpen, FileText } from 'lucide-react';
+import BaustellenmappeMitarbeiter from '@/components/BaustellenmappeMitarbeiter';
 import { FreigabeBadge, useFreigabeStatus } from '@/components/FreigabeBadge';
 import { gruppiereStopps, routenAdressen, uhrzeitKurz, type StoppGruppe } from '@/lib/touren/stopp-gruppen';
 import { baueTourPackliste, alleKeys } from '@/lib/touren/packliste';
@@ -68,7 +69,7 @@ const ME_KEY = 'scaffold_me_employee';
 const PACK_KEY = 'scaffold_packliste_';
 const DOK_PROJECT_KEY = 'scaffold_dokumentation_project';
 
-type Tab = 'werkzeuge' | 'stundenzettel' | 'dokumente' | 'mitarbeiter';
+type Tab = 'werkzeuge' | 'baustelle' | 'stundenzettel' | 'dokumente' | 'mitarbeiter';
 
 function todayISO() { return lokalesDatumIso(); }
 function fmtTime(iso: string | null) {
@@ -277,7 +278,7 @@ export default function MeineTourenPage() {
   }, [heutigerEinsatz]);
 
   useEffect(() => {
-    if (activeTab === 'werkzeuge' && dokProjects.length === 0) loadDokProjects();
+    if ((activeTab === 'werkzeuge' || activeTab === 'baustelle') && dokProjects.length === 0) loadDokProjects();
   }, [activeTab, dokProjects.length, loadDokProjects]);
 
   function selectDokProject(id: string) {
@@ -609,6 +610,7 @@ export default function MeineTourenPage() {
 
   const TABS: { key: Tab; label: string; icon: any }[] = [
     { key: 'werkzeuge', label: 'Werkzeuge', icon: Wrench },
+    { key: 'baustelle', label: 'Baustellenmappe', icon: FolderOpen },
     { key: 'stundenzettel', label: 'Stundenzettel', icon: Clock },
     { key: 'dokumente', label: 'Meine Dokumente', icon: FileText },
     { key: 'mitarbeiter', label: 'Mitarbeiter', icon: Navigation },
@@ -674,6 +676,11 @@ export default function MeineTourenPage() {
             </button>
           ))}
         </div>
+
+        {/* ═══ REITER: BAUSTELLENMAPPE (Aufbauplan, Lieferscheine zum Unterschreiben, Fotos) ═══ */}
+        {activeTab === 'baustelle' && (
+          <BaustellenmappeMitarbeiter projekte={dokProjects} vorgewaehlt={dokProjectId} onWahl={selectDokProject} />
+        )}
 
         {/* ═══ REITER 1: WERKZEUGE (inkl. Baustellen-Dokumentation) ═══ */}
         {activeTab === 'werkzeuge' && (

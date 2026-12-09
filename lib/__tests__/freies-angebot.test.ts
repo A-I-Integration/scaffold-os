@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { abrechnungsZeilen, rechnungAusZeilen, rechneEingabe, abPositionen, linkLage, rechnungsPositionen, bereinigePositionen, eur, leseZahl, mailEntwurf, naechsteNummer, pdfName, rechne, zahlungSatz } from '@/lib/freies-angebot'
+import { baueLayoutZeilen, teileInSeiten } from '@/lib/rechnung-layout'
+import { bereinigePosition } from '@/lib/rechnung-position'
 import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
 
 describe('Freies Angebot', () => {
@@ -73,7 +75,7 @@ describe('Freies Angebot', () => {
     expect(rechnungsPositionen(pos)).toEqual([{ bezeichnung: pos[0].text, menge: 1, einheit: 'Stk', einzelpreis: 4960.8 }])
     const ab = abPositionen(pos, 17)
     expect([ab.nettoEur, ab.ustEur, ab.bruttoEur, ab.ustSatz]).toEqual([4960.8, 843.34, 5804.14, 17])
-    expect(ab.positionen[1]).toEqual({ beschreibung: 'Eventuell kommt zur Ausführung: Miete nach der Grundstandzeit', menge: 1, einheit: 'Stk/Wo.', einzelpreisEur: 297.65, gesamtpreisEur: 0 })
+    expect(ab.positionen[1]).toEqual({ beschreibung: 'Eventuell kommt zur Ausführung: Miete nach der Grundstandzeit', menge: 1, einheit: 'Stk/Wo.', einzelpreisEur: 297.65, gesamtpreisEur: 0, eventual: true })
   })
   it('Abrechnung: feste Position vorausgewählt, Miete erst mit eingetragener Mietzeit', () => {
     const z = abrechnungsZeilen(pos)
@@ -89,5 +91,94 @@ describe('Freies Angebot', () => {
     ] })
     // nur die Miete ohne feste Position und nichts angekreuzt
     expect(rechnungAusZeilen(z.map((x) => ({ ...x, aktiv: false })))).toEqual({ ok: false, fehler: 'Bitte mindestens eine Position zum Abrechnen ankreuzen.' })
+  })
+
+  // Nachbau des Angebots AN26/0499 (zwei Titel, Miete als Eventualposition mit eigener Nummer)
+  const titelPos = [
+    { text: 'Linke Haushälfte', menge: 0, einheit: '', ep: 0, eventual: false, titel: true },
+    { text: 'Gerüst LK3', menge: 439.47, einheit: 'm²', ep: 9.98, eventual: false },
+    { text: 'Miete nach der Grundstandzeit', menge: 1, einheit: 'm²/Wo', ep: 0.35, eventual: true },
+    { text: 'Dachdeckerfangnetz', menge: 32, einheit: 'LFM', ep: 13.5, eventual: false },
+    { text: 'Rechte Seite', menge: 0, einheit: '', ep: 0, eventual: false, titel: true },
+    { text: 'Gerüst LK3', menge: 373.64, einheit: 'm²', ep: 9.98, eventual: false },
+    { text: 'Miete nach der Grundstandzeit', menge: 1, einheit: 'm²/Wo', ep: 0.35, eventual: true },
+  ]
+  it('Titel: Nummern 1.0, 1.1 …, Titelsummen ohne Eventualpositionen, Gesamtsumme bleibt dieselbe', () => {
+    const s = rechne(titelPos, 19)
+    expect(s.zeilen.map((z) => z.nr)).toEqual(['1.0', '1.1', '1.2', '1.3', '2.0', '2.1', '2.2'])
+    expect(s.titel).toEqual([{ nr: '1.0', text: 'Linke Haushälfte', summeCent: 438591 + 43200 }, { nr: '2.0', text: 'Rechte Seite', summeCent: 372893 }])
+    expect(s.nettoCent).toBe(438591 + 43200 + 372893)
+    // dieselben Positionen ohne Titelzeilen ergeben dieselbe Nettosumme
+    expect(rechne(titelPos.filter((p) => !p.titel), 19).nettoCent).toBe(s.nettoCent)
+  })
+  it('ohne Titel bleibt die Nummerierung wie bisher', () => {
+    expect(rechne(pos, 17).zeilen.map((z) => z.nr)).toEqual(['1.', ''])
+    expect(rechne(pos, 17).titel).toEqual([])
+  })
+  it('Titel: bereinigen verlangt Überschrift und den Titel vor der ersten Position', () => {
+    expect(bereinigePositionen([{ titel: true, text: '' }])).toMatchObject({ ok: false })
+    expect(bereinigePositionen([{ text: 'Gerüst', menge: 1, ep: 5 }, { titel: true, text: 'Seite' }])).toMatchObject({ ok: false })
+    const r = bereinigePositionen([{ titel: true, text: ' Linke Haushälfte ' }, { text: 'Gerüst', menge: 1, ep: 5 }])
+    expect(r).toMatchObject({ ok: true })
+    if (r.ok) expect(r.positionen[0]).toMatchObject({ titel: true, text: 'Linke Haushälfte', menge: 0, ep: 0 })
+  })
+  it('Titel: Rechnung, Abrechnung und Auftragsbestätigung bekommen keine Titelzeilen', () => {
+    expect(rechnungsPositionen(titelPos).map((p) => p.bezeichnung)).toEqual(['Gerüst LK3', 'Dachdeckerfangnetz', 'Gerüst LK3'])
+    expect(rechnungsPositionen(titelPos).map((p) => p.titel)).toEqual(['Linke Haushälfte', 'Linke Haushälfte', 'Rechte Seite'])
+    expect(rechnungsPositionen(pos)[0]).not.toHaveProperty('titel')
+    expect(abrechnungsZeilen(titelPos)).toHaveLength(5)
+    const ab = abPositionen(titelPos, 19)
+    // Auftragsbestätigung: Titelzeilen und Titelsummen stehen dazwischen, die Positionen tragen ihre Nummer
+    expect(ab.positionen.map((p) => p.zeile ?? 'pos')).toEqual(['titel', 'pos', 'pos', 'pos', 'summe', 'titel', 'pos', 'pos', 'summe'])
+    expect(ab.positionen.filter((p) => p.zeile !== 'summe').map((p) => p.nr)).toEqual(['1.0', '1.1', '1.2', '1.3', '2.0', '2.1', '2.2'])
+    expect(ab.positionen.filter((p) => p.zeile === 'summe').map((p) => p.gesamtpreisEur)).toEqual([4817.91, 3728.93])
+    // ohne Titel unverändert: keine Nummern, keine Zusatzzeilen
+    expect(abPositionen(pos, 17).positionen).toHaveLength(2)
+    expect(abPositionen(pos, 17).positionen.some((p) => p.nr || p.zeile)).toBe(false)
+    expect(ab.nettoEur).toBe((438591 + 43200 + 372893) / 100)
+  })
+  it('Titel: Editor-Summe zählt Titelzeilen nicht', () => {
+    const z = rechneEingabe([{ titel: true, text: 'A', menge: '', ep: '', eventual: false }, { menge: '2', ep: '10,00', eventual: false }], 19)
+    expect(z.nettoCent).toBe(2000)
+    expect(z.zeilen.map((x) => x.nr)).toEqual(['1.0', '1.1'])
+  })
+  it('Titel: PDF zeigt Titel, Titelsummen und die Titelzusammenstellung', () => {
+    const doc = erzeugeFreiesAngebotPdf({
+      nummer: 'AN26/0499', datum: '2026-12-08', gueltigBis: null, kundeName: 'Joh. Peter Lay', kundeAnschrift: ['Walramsneustr. 6', '54290 Trier'], kundennummer: null, objekt: 'Bleischmelz 12',
+      sachbearbeiter: null, einleitung: null, positionen: titelPos, ustSatz: 19, zahlungsbedingung: null, schlusstext: null, firma: { company_name: 'Muster Gerüstbau' },
+    })
+    const roh = doc.output()
+    for (const t of ['Linke Haush', 'Rechte Seite', 'Summe Linke Haush', 'Summe Rechte Seite', 'Titelzusammenstellung', '1.0', '2.0', '1.3', '4.817,91', '3.728,93']) expect(roh).toContain(t)
+  })
+  it('Rechnung: Titel kommen über die Abrechnung bis in die Gliederung mit Titelsummen', () => {
+    const z = abrechnungsZeilen(titelPos).map((x) => ({ ...x, aktiv: true, menge: x.menge || '1' }))
+    const r = rechnungAusZeilen(z)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.positionen.map((p) => p.titel)).toEqual(['Linke Haushälfte', 'Linke Haushälfte', 'Linke Haushälfte', 'Rechte Seite', 'Rechte Seite'])
+    const zeilen = baueLayoutZeilen(r.positionen)
+    expect(zeilen.map((x) => `${x.typ}:${x.oz}`)).toEqual(['titel:1.0', 'position:1.1', 'position:1.2', 'position:1.3', 'summe:', 'titel:2.0', 'position:2.1', 'position:2.2', 'summe:'])
+    expect(zeilen.filter((x) => x.typ === 'summe').map((x) => x.text)).toEqual(['Summe Linke Haushälfte', 'Summe Rechte Seite'])
+    // Summen und Seitenübertrag zählen die Titelzeilen nicht
+    expect(zeilen.reduce((a, x) => a + x.additiv, 0)).toBeCloseTo(r.positionen.reduce((a, p) => a + p.menge * p.einzelpreis, 0), 2)
+    // Rechnung ohne Titel bleibt bei der bisherigen Gliederung
+    expect(baueLayoutZeilen([{ bezeichnung: 'Gerüst', menge: 1, einheit: 'Stk', einzelpreis: 5 }]).map((x) => x.typ)).toEqual(['position'])
+    // Titel überlebt die Bereinigung der Rechnungsposition
+    expect(bereinigePosition({ bezeichnung: 'x', menge: 1, einzelpreis: 1, titel: ' Rechte Seite ' }).titel).toBe('Rechte Seite')
+    expect(bereinigePosition({ bezeichnung: 'x', menge: 1, einzelpreis: 1 })).not.toHaveProperty('titel')
+  })
+  it('Eventualposition: Auftragsbestätigung zeigt „nur EP“ statt 0,00, die Summe bleibt', () => {
+    const ab = abPositionen(pos, 17)
+    expect(ab.positionen[1]).toMatchObject({ eventual: true, einzelpreisEur: 297.65 })
+    expect(ab.positionen[0].eventual).toBeUndefined()
+    expect(ab.nettoEur).toBe(4960.8)
+  })
+  it('Seitenumbruch: eine Titelzeile bleibt mit ihrer ersten Position zusammen', () => {
+    // Zeilen 0..4, Zeile 3 ist eine Titelzeile; ohne Regel stünde sie als letzte Zeile der ersten Seite
+    const hoehen = [10, 10, 10, 6, 10]
+    expect(teileInSeiten(hoehen, 36, 100)).toEqual([[0, 1, 2, 3], [4]])
+    expect(teileInSeiten(hoehen, 36, 100, [false, false, false, true, false])).toEqual([[0, 1, 2], [3, 4]])
+    // ohne Titelzeilen bleibt alles wie bisher
+    expect(teileInSeiten([10, 10, 10], 25, 25)).toEqual([[0, 1], [2]])
   })
 })

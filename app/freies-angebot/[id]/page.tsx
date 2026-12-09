@@ -24,7 +24,7 @@ import {
 
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null }
-interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean }
+interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean }
 interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[] }
 /** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
 const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [] })
@@ -34,6 +34,7 @@ const knopf = 'rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-sla
 const heuteIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
 const zahlText = (n: number, stellen = 2) => n.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: 3 })
 const leereZeile = (): Zeile => ({ text: '', menge: '1,00', einheit: 'Stk', ep: '', eventual: false })
+const leererTitel = (): Zeile => ({ text: '', menge: '', einheit: '', ep: '', eventual: false, titel: true })
 const anschrift = (k: Kunde | null): string[] => (k ? [k.contact_person || '', k.street || '', [k.zip, k.city].filter(Boolean).join(' '), k.land && k.land !== 'Deutschland' ? k.land : ''].filter(Boolean) : [])
 
 export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: string }> }) {
@@ -115,7 +116,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           setGespeichert(alsGespeichert(a)); setBestellnummer(a.bestellnummer || '')
           setKopf({ nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis || '', kundeId: a.customer_id || '', projektId: a.project_id || '', objekt: a.objekt || '', sachbearbeiter: a.sachbearbeiter || '', einleitung: a.einleitung || '', schlusstext: a.schlusstext || '', zahlungsbedingung: a.zahlungsbedingung || '', ust: String(a.ust_satz).replace('.', ',') })
           const pos = (a.positionen || []) as FreiePosition[]
-          setZeilen(pos.length ? pos.map((p) => ({ text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), eventual: p.eventual })) : [leereZeile()])
+          setZeilen(pos.length ? pos.map((p) => (p.titel ? { text: p.text, menge: '', einheit: '', ep: '', eventual: false, titel: true } : { text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), eventual: p.eventual })) : [leereZeile()])
         }
         setBereit(true)
       } catch (e) { if (aktuell) setLadeFehler((e as Error).message) }
@@ -177,7 +178,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   async function speichere(extra: Record<string, unknown> = {}): Promise<Gespeichert | null> {
     setMeldung(null)
     if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); window.scrollTo({ top: 0, behavior: 'smooth' }); return null }
-    if (!gespeichert && positionen.positionen.length === 0) { setMeldung({ ok: false, text: 'Bitte mindestens eine Position mit Text eintragen.' }); return null }
+    if (!gespeichert && positionen.positionen.filter((p) => !p.titel).length === 0) { setMeldung({ ok: false, text: 'Bitte mindestens eine Position mit Text eintragen.' }); return null }
     setArbeit('Speichert …')
     try {
       const daten = {
@@ -340,18 +341,32 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         <div className="space-y-3">
           {zeilen.map((z, i) => {
             const menge = leseZahl(z.menge), ep = leseZahl(z.ep)
+            const reihe = (
+              <div className="col-span-2 flex items-end justify-end gap-2 md:col-span-2">
+                <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-40" disabled={i === 0} aria-label="Position nach oben" onClick={() => { setZeilen((l) => { const n = [...l]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n }); setGeaendert(true) }}>↑</button>
+                <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-40" disabled={i === zeilen.length - 1} aria-label="Position nach unten" onClick={() => { setZeilen((l) => { const n = [...l]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; return n }); setGeaendert(true) }}>↓</button>
+                <button type="button" className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50" aria-label="Position entfernen" onClick={() => { setZeilen((l) => (l.length > 1 ? l.filter((_, j) => j !== i) : [leereZeile()])); setGeaendert(true) }}>Entfernen</button>
+              </div>
+            )
+            if (z.titel) {
+              return (
+                <div key={i} className="rounded-md border border-slate-400 bg-slate-100 p-3" data-testid="fa-titelzeile">
+                  <div className="grid grid-cols-2 gap-2 md:grid-cols-12">
+                    <label className="col-span-2 text-xs font-semibold md:col-span-10">Titel (Überschrift, zum Beispiel „Linke Haushälfte“)<input className={feld} maxLength={300} value={z.text} placeholder="z. B. Linke Haushälfte" onChange={(e) => setzeZeile(i, { text: e.target.value })} data-testid="fa-titel-text" /></label>
+                    {reihe}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">Die Positionen darunter gehören zu diesem Titel. Am Ende des Titels steht im Angebot seine Summe.</p>
+                </div>
+              )
+            }
             return (
               <div key={i} className={`rounded-md border p-3 ${z.eventual ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`} data-testid="fa-zeile">
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-12">
                   <label className="text-xs md:col-span-2">Menge<input className={feld} inputMode="decimal" value={z.menge} onChange={(e) => setzeZeile(i, { menge: e.target.value })} /></label>
                   <label className="text-xs md:col-span-2">Einheit<input className={feld} maxLength={20} list="fa-einheiten" value={z.einheit} onChange={(e) => setzeZeile(i, { einheit: e.target.value })} /></label>
                   <label className="text-xs md:col-span-3">Einzelpreis netto €<input className={feld} inputMode="decimal" placeholder="z. B. 4.960,80" value={z.ep} onChange={(e) => setzeZeile(i, { ep: e.target.value })} /></label>
-                  <div className="text-xs md:col-span-3">Gesamt<p className="px-1 py-2 text-sm font-semibold">{z.eventual ? 'nur Einzelpreis' : menge !== null && ep !== null ? `${eur(Math.round(menge * ep * 100))} €` : '–'}</p></div>
-                  <div className="col-span-2 flex items-end justify-end gap-2 md:col-span-2">
-                    <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-40" disabled={i === 0} aria-label="Position nach oben" onClick={() => { setZeilen((l) => { const n = [...l]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n }); setGeaendert(true) }}>↑</button>
-                    <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-40" disabled={i === zeilen.length - 1} aria-label="Position nach unten" onClick={() => { setZeilen((l) => { const n = [...l]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; return n }); setGeaendert(true) }}>↓</button>
-                    <button type="button" className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50" aria-label="Position entfernen" onClick={() => { setZeilen((l) => (l.length > 1 ? l.filter((_, j) => j !== i) : [leereZeile()])); setGeaendert(true) }}>Entfernen</button>
-                  </div>
+                  <div className="text-xs md:col-span-3">Gesamt<p className="px-1 py-2 text-sm font-semibold">{menge !== null && ep !== null ? `${eur(Math.round(menge * ep * 100))} €` : '–'}{z.eventual && <span className="block text-xs font-normal text-amber-800">nicht in der Summe</span>}</p></div>
+                  {reihe}
                 </div>
                 <label className="mt-2 block text-xs">Beschreibung{!z.text.trim() && z.ep.trim() !== '' && <span className="ml-2 font-semibold text-red-700">fehlt: Ohne Beschreibung kann die Position nicht gespeichert werden.</span>}<textarea rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} placeholder="z. B. Auf-/Abbau eines Arbeits- und Schutzgerüsts … Grundstandzeit: 4 Wochen" value={z.text} onChange={(e) => setzeZeile(i, { text: e.target.value })} /></label>
                 <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={z.eventual} onChange={(e) => setzeZeile(i, { eventual: e.target.checked })} data-testid="fa-eventual" /><span>Eventualposition, zum Beispiel Miete nach der Grundstandzeit<span className="block text-xs text-slate-600">{z.eventual ? `Im Angebot steht „${EVENTUAL_TEXT}“ nur mit Einzelpreis; die Position zählt nicht in die Summe. Die tatsächliche Mietzeit trägst du später beim Abrechnen ein.` : 'Nicht angekreuzt: Die Position zählt voll in die Summe.'}</span></span></label>
@@ -361,6 +376,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         </div>
         <datalist id="fa-einheiten">{['Stk', 'psch', 'm²', 'm', 'lfm', 'Std', 'Wo.', 'Stk/Wo.', 'm²/Wo.', 'Tag', 't'].map((e) => <option key={e} value={e} />)}</datalist>
         <div className="mt-3 flex flex-wrap gap-3">
+          <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leererTitel()]); setGeaendert(true) }} data-testid="fa-titel-neu">Titel hinzufügen</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leereZeile()]); setGeaendert(true) }} data-testid="fa-zeile-neu">Position hinzufügen</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, { text: 'Miete nach der Grundstandzeit', menge: '1,00', einheit: 'Stk/Wo.', ep: '', eventual: true }]); setGeaendert(true) }} data-testid="fa-miete-neu">Miete nach Grundstandzeit hinzufügen</button>
         </div>

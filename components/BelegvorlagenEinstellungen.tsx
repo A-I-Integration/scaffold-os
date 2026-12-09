@@ -18,6 +18,8 @@ import {
 
 const feld = 'w-full border border-gray-300 rounded-md px-3 py-2 text-sm';
 const istAb = (a: VorlageArt) => a === 'ab_mit_bestellnr' || a === 'ab_ohne_bestellnr';
+// Vorschau gibt es für Auftragsbestätigung und Lieferschein
+const hatVorschau = (a: VorlageArt) => istAb(a) || a === 'lieferschein';
 
 export default function BelegvorlagenEinstellungen() {
   const [cs, setCs] = useState<Record<string, any>>({});
@@ -35,13 +37,18 @@ export default function BelegvorlagenEinstellungen() {
 
   // Vorschau: Auftragsbestätigung mit Beispieldaten und dem aktuellen (auch ungespeicherten) Stand der Vorlage
   useEffect(() => {
-    if (!vorschauOffen || !istAb(art)) return;
+    if (!vorschauOffen || !hatVorschau(art)) return;
     let aktuell = true; let url: string | null = null;
     const timer = setTimeout(async () => {
       try {
-        const [{ generateAbPdf }, { stelleLayoutSicher }] = await Promise.all([import('@/lib/ab-pdf'), import('@/lib/dokument-layout-client')]);
+        const [{ generateAbPdf }, { stelleLayoutSicher }, { generateLieferscheinPDF }] = await Promise.all([import('@/lib/ab-pdf'), import('@/lib/dokument-layout-client'), import('@/lib/lieferschein-pdf')]);
         await stelleLayoutSicher();
-        const doc = generateAbPdf({
+        const heute = new Date().toISOString().slice(0, 10);
+        const doc = art === 'lieferschein' ? generateLieferscheinPDF({
+          id: 'vorschau', ls_number: 'LS-2026-0001', type: 'aufbau', performed_date: heute, customer_name: 'Mustermann Bau GmbH', customer_address: 'Musterweg 1\n12345 Musterstadt',
+          materials: [{ name: 'Gerüstrahmen 2,00 m', quantity: 24, unit: 'Stk.' }, { name: 'Belagboden 3,07 m', quantity: 36, unit: 'Stk.' }, { name: 'Geländer', quantity: 18, unit: 'Stk.' }],
+          notes: null, signed_by_name: null, signature_data_url: null, created_at: heute,
+        } as never, { vorlage: normalisiereVorlage(v), firma: cs }) : generateAbPdf({
           abNummer: 'AB-2026-00042', bestellnummer: art === 'ab_mit_bestellnr' ? 'B-2026/0815' : null, kundenNr: '10042', objekt: 'Musterstraße 12, 12345 Musterstadt',
           datum: new Date().toISOString().slice(0, 10), kundenname: 'Mustermann Bau GmbH', ansprechpartner: 'Max Mustermann', kundenadresse: ['Musterweg 1', '12345 Musterstadt'],
           positionen: [
@@ -156,7 +163,7 @@ export default function BelegvorlagenEinstellungen() {
       </div>
 
       {meldung && <div className={`mb-4 px-4 py-2 rounded text-sm border ${meldung.ok ? 'bg-green-50 border-green-200 text-green-700' : 'bg-red-50 border-red-200 text-red-700'}`}>{meldung.text}</div>}
-      {!istAb(art) && <div className="mb-4 px-4 py-2 rounded text-sm border bg-amber-50 border-amber-200 text-amber-800">Diese Vorlage wird gespeichert. Im PDF verwendet wird derzeit die Vorlage der Auftragsbestätigung.</div>}
+      {!hatVorschau(art) && <div className="mb-4 px-4 py-2 rounded text-sm border bg-amber-50 border-amber-200 text-amber-800">Diese Vorlage wird gespeichert. Im PDF verwendet wird derzeit die Vorlage der Auftragsbestätigung.</div>}
 
       <div className="mb-4 border border-gray-200 rounded-md p-3" data-testid="bv-einsatz">
         <label className="block text-sm font-medium text-gray-700 mb-1">Wann soll diese Vorlage verwendet werden?</label>
@@ -228,10 +235,10 @@ export default function BelegvorlagenEinstellungen() {
           <Save className="h-4 w-4" /> {arbeitet === 'speichern' ? 'Speichert …' : 'Vorlage speichern'}
         </button>
         {satz[art] && <button type="button" onClick={zuruecksetzen} disabled={!!arbeitet} className="text-sm text-red-600 underline disabled:opacity-60">Gespeicherte Vorlage entfernen</button>}
-        {istAb(art) && <button type="button" onClick={() => setVorschauOffen((x) => !x)} className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-gray-300 text-sm hover:bg-gray-50" data-testid="bv-vorschau-knopf"><Eye className="h-4 w-4" /> {vorschauOffen ? 'Vorschau schließen' : 'Vorschau'}</button>}
+        {hatVorschau(art) && <button type="button" onClick={() => setVorschauOffen((x) => !x)} className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-gray-300 text-sm hover:bg-gray-50" data-testid="bv-vorschau-knopf"><Eye className="h-4 w-4" /> {vorschauOffen ? 'Vorschau schließen' : 'Vorschau'}</button>}
         {geaendert && <span className="text-xs text-amber-700">Nicht gespeicherte Änderungen</span>}
       </div>
-      {vorschauOffen && istAb(art) && (
+      {vorschauOffen && hatVorschau(art) && (
         <div ref={vorschauRef} className="mt-4 scroll-mt-4">
           <p className="mb-1 text-xs text-gray-500">Vorschau mit Beispieldaten. Sie zeigt den aktuellen Stand im Formular, auch wenn er noch nicht gespeichert ist.</p>
           {vorschauFehler ? <div className="px-4 py-2 rounded text-sm border bg-red-50 border-red-200 text-red-700">{vorschauFehler}</div>
@@ -256,7 +263,7 @@ export default function BelegvorlagenEinstellungen() {
                     <td className="py-2 pr-3 text-gray-700">{!g ? '—' : g.einsatz === 'immer' ? 'immer' : g.einsatz === 'nie' ? 'nie' : `automatisch: ${REGEL_TEXT[a]}`}</td>
                     <td className="py-2 text-right whitespace-nowrap">
                       <button type="button" className="ml-2 px-2 py-1 text-xs rounded-md border border-gray-300 hover:bg-gray-50" onClick={() => oeffne(a, false)}>{g ? 'Bearbeiten' : 'Anlegen'}</button>
-                      {istAb(a) && <button type="button" className="ml-2 px-2 py-1 text-xs rounded-md border border-gray-300 hover:bg-gray-50" onClick={() => oeffne(a, true)}>Vorschau</button>}
+                      {hatVorschau(a) && <button type="button" className="ml-2 px-2 py-1 text-xs rounded-md border border-gray-300 hover:bg-gray-50" onClick={() => oeffne(a, true)}>Vorschau</button>}
                       {g && <button type="button" disabled={!!arbeitet} className="ml-2 px-2 py-1 text-xs rounded-md border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50" onClick={() => void entferne(a)}>Entfernen</button>}
                     </td>
                   </tr>

@@ -28,6 +28,7 @@ type Zelle = string
 
 function zeilenZellen(z: LayoutZeile): Zelle[] {
   if (z.typ === 'summe') return ['', '', z.text, '', fmt(z.gp ?? 0)]
+  if (z.typ === 'titel') return [z.oz, '', z.text, '', '']
   return [
     z.oz,
     z.menge != null ? `${fmtMenge(z.menge)} ${z.einheit}`.trim() : '',
@@ -66,7 +67,7 @@ export function zeichnePositionsTabelle(doc: jsPDF, zeilen: LayoutZeile[], opt: 
   // Nicht-letzte Seiten brauchen Platz für die Zwischensumme; letzte nicht. Zuerst mit Reserve planen.
   const erste = untenY - opt.startY - KOPF - ZEILE_SUMMEN
   const folge = untenY - folgeStart - KOPF - ZEILE_SUMMEN - ZEILE_UEBERTRAG
-  let seiten = teileInSeiten(hoehen, erste, folge)
+  let seiten = teileInSeiten(hoehen, erste, folge, zeilen.map((z) => z.typ === 'titel'))
   // Auf der letzten Seite entfällt die Zwischensumme-Reserve: ggf. passt dann mehr auf die vorletzte Seite nicht – das ist unkritisch.
 
   let lfd = 0
@@ -86,6 +87,8 @@ export function zeichnePositionsTabelle(doc: jsPDF, zeilen: LayoutZeile[], opt: 
     if (!letzte) body.push(['', '', 'Zwischensumme:', '', fmt(lfd)])
     const summenZeilen = new Set<number>()
     idx.forEach((i, k) => { if (zeilen[i].typ === 'summe') summenZeilen.add(k + (s > 0 ? 1 : 0)) })
+    const titelZeilen = new Set<number>()
+    idx.forEach((i, k) => { if (zeilen[i].typ === 'titel') titelZeilen.add(k + (s > 0 ? 1 : 0)) })
     const randZeilen = new Set<number>([...(s > 0 ? [0] : []), ...(!letzte ? [body.length - 1] : [])])
     autoTable(doc, {
       startY: y,
@@ -98,7 +101,7 @@ export function zeichnePositionsTabelle(doc: jsPDF, zeilen: LayoutZeile[], opt: 
       margin: { ...RAND, top: folgeStart, bottom: 20 },
       didParseCell: (d) => {
         if (d.section === 'head' && d.column.index >= 3) d.cell.styles.halign = 'right'
-        if (d.section === 'body' && (summenZeilen.has(d.row.index) || (!letzte && d.row.index === body.length - 1))) d.cell.styles.fontStyle = 'bold'
+        if (d.section === 'body' && (summenZeilen.has(d.row.index) || titelZeilen.has(d.row.index) || (!letzte && d.row.index === body.length - 1))) d.cell.styles.fontStyle = 'bold'
         if (d.section === 'body' && randZeilen.has(d.row.index) && d.column.index === 2) d.cell.styles.halign = 'right'
       },
       didDrawCell: (d) => {

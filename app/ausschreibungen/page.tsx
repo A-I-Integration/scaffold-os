@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import {
-  ABGABE_LABEL, AUSSCHREIBUNG_STATUS_LABEL, BEHANDLUNG_LABEL, BEHANDLUNGEN, KATEGORIE_LABEL, fristLage, fristText, groesseText, kennzahlen, titelAus,
+  ABGABE_LABEL, AUSSCHREIBUNG_STATUS_LABEL, BEHANDLUNG_LABEL, BEHANDLUNGEN, KATEGORIE_LABEL, fristLage, fristText, groesseText, kennzahlen, ordneEin, titelAus, LEERE_ECKDATEN, LIMITS,
   type AusschreibungStatus, type Behandlung, type DateiKurz, type Eckdaten,
 } from '@/lib/ausschreibung'
 import { mimeVon, type Paket, type PaketDatei } from '@/lib/ausschreibung-import'
@@ -43,9 +43,25 @@ export default function AusschreibungenSeite() {
   const [importFehler, setImportFehler] = useState('')
   const [fortschritt, setFortschritt] = useState<{ fertig: number; gesamt: number } | null>(null)
 
+  /** Einzelne Dateien (z. B. ein Laserscan .e57) ohne ZIP: legen eine neue Ausschreibung nur mit diesen Dateien an. */
+  async function waehleDateien(dateien: File[]) {
+    setImportFehler(''); setPaket(null)
+    const zuGross = dateien.find((d) => d.size > LIMITS.dateiBytes)
+    if (zuGross) { setImportFehler(`„${zuGross.name}“ ist zu groß (höchstens 50 MB je Datei).`); return }
+    if (dateien.reduce((t, d) => t + d.size, 0) > LIMITS.gesamtBytes) { setImportFehler('Die Dateien sind zu groß (höchstens 400 MB insgesamt).'); return }
+    setArbeit('Dateien werden gelesen …')
+    try {
+      const liste: PaketDatei[] = []
+      for (const f of dateien) liste.push({ ...ordneEin(f.name, '', 0), name: f.name, ordner: '', groesse: f.size, felder: 0, daten: new Uint8Array(await f.arrayBuffer()) })
+      setPaket({ dateien: liste, eckdaten: { ...LEERE_ECKDATEN }, uebersprungen: [] })
+      setPaketName(dateien.length === 1 ? dateien[0].name : `${dateien.length} Dateien`)
+      setKopf({ ...LEERE_ECKDATEN, titel: dateien[0].name.replace(/\.[^.]+$/, '') })
+    } catch (e) { setImportFehler((e as Error)?.message || 'Die Dateien konnten nicht gelesen werden.') }
+    finally { setArbeit(''); if (dateiRef.current) dateiRef.current.value = '' }
+  }
   async function waehle(zip: File) {
     setImportFehler(''); setPaket(null)
-    if (!/\.zip$/i.test(zip.name)) { setImportFehler('Bitte die ZIP-Datei der Vergabeplattform wählen.'); return }
+    if (!/\.zip$/i.test(zip.name)) { await waehleDateien([zip]); return }
     if (zip.size > 400 * 1024 * 1024) { setImportFehler('Die ZIP-Datei ist zu groß (höchstens 400 MB).'); return }
     setArbeit('Paket wird entpackt und eingeordnet …')
     try {
@@ -109,8 +125,8 @@ export default function AusschreibungenSeite() {
         <div className="ml-auto flex items-center gap-2">
           <button type="button" onClick={() => setProfilOffen((x) => !x)} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" data-testid="as-bieterprofil">{profilOffen ? 'Bieterprofil schließen' : 'Bieterprofil'}</button>
           <Link href="/gaeb" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">Leistungsverzeichnis (GAEB) öffnen</Link>
-          <input ref={dateiRef} type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void waehle(f) }} data-testid="as-zip" />
-          <button type="button" disabled={!!arbeit} onClick={() => dateiRef.current?.click()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-60" data-testid="as-import">Ausschreibung importieren (ZIP)</button>
+          <input ref={dateiRef} type="file" multiple className="hidden" onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length === 1) void waehle(fs[0]); else if (fs.length > 1) { if (fs.some((f) => /\.zip$/i.test(f.name))) setImportFehler('Bitte die ZIP-Datei einzeln wählen.'); else void waehleDateien(fs) } }} data-testid="as-zip" />
+          <button type="button" disabled={!!arbeit} onClick={() => dateiRef.current?.click()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-60" data-testid="as-import">Ausschreibung importieren (ZIP oder Datei)</button>
         </div>
       </div>
 

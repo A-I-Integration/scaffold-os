@@ -12,6 +12,8 @@ export interface FreiePosition {
   ep: number
   /** kommt nur bei Bedarf zur Ausführung: nicht in der Summe */
   eventual: boolean
+  /** Titelzeile („Linke Haushälfte“): nur Überschrift, ohne Menge und Preis; die folgenden Positionen gehören dazu */
+  titel?: boolean
 }
 export const STATUS = ['entwurf', 'versendet', 'angenommen', 'abgelehnt'] as const
 export type AngebotStatus = (typeof STATUS)[number]
@@ -43,6 +45,11 @@ export function bereinigePositionen(roh: unknown): { ok: true; positionen: Freie
   for (const [i, r] of roh.entries()) {
     const p = (r ?? {}) as Record<string, unknown>
     const text = String(p.text ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, LIMITS.text)
+    if (p.titel === true) {
+      if (!text) return { ok: false, fehler: `Zeile ${i + 1}: Bitte die Überschrift des Titels eintragen.` }
+      positionen.push({ text: text.replace(/\n+/g, ' ').slice(0, LIMITS.kurz), menge: 0, einheit: '', ep: 0, eventual: false, titel: true })
+      continue
+    }
     const epLeer = p.ep === null || p.ep === undefined || String(p.ep).trim() === ''
     if (!text && epLeer) continue
     if (!text) return { ok: false, fehler: `Position ${i + 1}: Bitte eine Beschreibung eintragen.` }
@@ -51,24 +58,43 @@ export function bereinigePositionen(roh: unknown): { ok: true; positionen: Freie
     if (ep === null || Math.abs(ep) > 1e8) return { ok: false, fehler: `Position ${i + 1}: Der Einzelpreis ist ungültig.` }
     positionen.push({ text, menge: Math.round(menge * 1000) / 1000, einheit: String(p.einheit ?? '').trim().slice(0, LIMITS.einheit), ep: Math.round(ep * 100) / 100, eventual: p.eventual === true })
   }
+  const erste = positionen.find(() => true)
+  if (positionen.some((p) => p.titel) && erste && !erste.titel) return { ok: false, fehler: 'Sobald es einen Titel gibt, muss er vor der ersten Position stehen. Bitte die Titelzeile nach oben schieben.' }
   return { ok: true, positionen }
 }
 
-export interface Zeile { nr: string; gesamtCent: number | null; epCent: number }
-export interface Summen { zeilen: Zeile[]; nettoCent: number; ustCent: number; bruttoCent: number; ustSatz: number }
-/** Summen des Angebots. Eventualpositionen haben keinen Gesamtpreis und keine Positionsnummer. */
+export interface Zeile { nr: string; gesamtCent: number | null; epCent: number; titel?: boolean }
+export interface TitelSumme { nr: string; text: string; summeCent: number }
+export interface Summen { zeilen: Zeile[]; nettoCent: number; ustCent: number; bruttoCent: number; ustSatz: number; titel: TitelSumme[] }
+/**
+ * Summen des Angebots. Ohne Titel: nur feste Positionen sind nummeriert (1., 2., …), Eventualpositionen haben keine Nummer.
+ * Mit Titeln: Titel 1.0, 2.0 …; die Positionen darunter 1.1, 1.2 … (auch Eventualpositionen, wie im Angebot der Praxis).
+ * Die Summe eines Titels zählt nur feste Positionen. `titel` listet die Titelsummen für die Titelzusammenstellung.
+ */
 export function rechne(positionen: FreiePosition[], ustSatz: number): Summen {
-  let nr = 0, netto = 0
+  const mitTitel = positionen.some((p) => p.titel)
+  let nr = 0, netto = 0, t = 0, m = 0
+  const titel: TitelSumme[] = []
+  let offen: TitelSumme | null = null
   const zeilen = positionen.map((p): Zeile => {
+    if (p.titel) {
+      t += 1; m = 0
+      offen = { nr: `${t}.0`, text: p.text, summeCent: 0 }
+      titel.push(offen)
+      return { nr: `${t}.0`, gesamtCent: null, epCent: 0, titel: true }
+    }
     const epCent = Math.round(p.ep * 100)
-    if (p.eventual) return { nr: '', gesamtCent: null, epCent }
+    if (mitTitel) m += 1
+    const nummer = mitTitel ? `${t}.${m}` : ''
+    if (p.eventual) return { nr: nummer, gesamtCent: null, epCent }
     const g = Math.round(p.menge * p.ep * 100 + (p.menge * p.ep >= 0 ? 1e-7 : -1e-7))
     netto += g; nr += 1
-    return { nr: `${nr}.`, gesamtCent: g, epCent }
+    if (offen) offen.summeCent += g
+    return { nr: mitTitel ? nummer : `${nr}.`, gesamtCent: g, epCent }
   })
   const satz = Number.isFinite(ustSatz) ? Math.min(30, Math.max(0, ustSatz)) : 19
   const ust = Math.round(netto * satz / 100)
-  return { zeilen, nettoCent: netto, ustCent: ust, bruttoCent: netto + ust, ustSatz: satz }
+  return { zeilen, nettoCent: netto, ustCent: ust, bruttoCent: netto + ust, ustSatz: satz, titel }
 }
 export const eur = (cent: number): string => (cent / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
@@ -110,25 +136,38 @@ export function linkLage(a: { status: string; annahme_ablauf?: string | null }, 
   if (a.annahme_ablauf) { const ende = new Date(a.annahme_ablauf).getTime(); if (!Number.isFinite(ende) || ende <= jetzt.getTime()) return 'abgelaufen' }
   return 'offen'
 }
-/** Positionen für die Rechnung: nur feste Positionen (Eventualpositionen werden erst berechnet, wenn sie anfallen). */
-export function rechnungsPositionen(positionen: FreiePosition[]): { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }[] {
-  return positionen.filter((p) => !p.eventual).map((p) => ({ bezeichnung: p.text, menge: p.menge, einheit: p.einheit || 'Stk', einzelpreis: p.ep }))
+/** Positionen für die Rechnung: nur feste Positionen (Eventualpositionen werden erst berechnet, wenn sie anfallen). Mit Titeln trägt jede Position den Namen ihres Titels. */
+export function rechnungsPositionen(positionen: FreiePosition[]): { bezeichnung: string; menge: number; einheit: string; einzelpreis: number; titel?: string }[] {
+  let titel = ''
+  const aus: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number; titel?: string }[] = []
+  for (const p of positionen) {
+    if (p.titel) { titel = p.text; continue }
+    if (p.eventual) continue
+    aus.push({ bezeichnung: p.text, menge: p.menge, einheit: p.einheit || 'Stk', einzelpreis: p.ep, ...(titel ? { titel } : {}) })
+  }
+  return aus
 }
 /** Eine Zeile im Abrechnungsfenster: feste Positionen mit der Menge des Angebots, Eventualpositionen leer (Menge = tatsächliche Mietzeit). */
-export interface AbrechZeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; aktiv: boolean }
+export interface AbrechZeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; aktiv: boolean; /** Titel, zu dem die Position im Angebot gehört */ titel?: string }
 const zahlAnzeige = (n: number) => String(n).replace('.', ',')
 export function abrechnungsZeilen(positionen: FreiePosition[]): AbrechZeile[] {
-  return positionen.map((p) => ({ text: p.text, menge: p.eventual ? '' : zahlAnzeige(p.menge), einheit: p.einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual }))
+  let titel = ''
+  const aus: AbrechZeile[] = []
+  for (const p of positionen) {
+    if (p.titel) { titel = p.text; continue }
+    aus.push({ text: p.text, menge: p.eventual ? '' : zahlAnzeige(p.menge), einheit: p.einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual, ...(titel ? { titel } : {}) })
+  }
+  return aus
 }
 /** Rechnungspositionen aus dem Abrechnungsfenster: nur angehakte Zeilen, jede mit gültiger Menge über 0 und gültigem Preis. */
-export function rechnungAusZeilen(zeilen: AbrechZeile[]): { ok: true; positionen: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }[] } | { ok: false; fehler: string } {
-  const positionen: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }[] = []
+export function rechnungAusZeilen(zeilen: AbrechZeile[]): { ok: true; positionen: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number; titel?: string }[] } | { ok: false; fehler: string } {
+  const positionen: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number; titel?: string }[] = []
   for (const [i, z] of zeilen.entries()) {
     if (!z.aktiv) continue
     const menge = leseZahl(z.menge), ep = leseZahl(z.ep)
     if (menge === null || menge <= 0) return { ok: false, fehler: `Position ${i + 1}: Bitte die Menge eintragen${z.eventual ? ' (zum Beispiel die Wochen der Mietzeit)' : ''}.` }
     if (ep === null) return { ok: false, fehler: `Position ${i + 1}: Der Einzelpreis ist ungültig.` }
-    positionen.push({ bezeichnung: z.text, menge: Math.round(menge * 1000) / 1000, einheit: z.einheit.trim() || 'Stk', einzelpreis: Math.round(ep * 100) / 100 })
+    positionen.push({ bezeichnung: z.text, menge: Math.round(menge * 1000) / 1000, einheit: z.einheit.trim() || 'Stk', einzelpreis: Math.round(ep * 100) / 100, ...(z.titel ? { titel: z.titel } : {}) })
   }
   if (!positionen.length) return { ok: false, fehler: 'Bitte mindestens eine Position zum Abrechnen ankreuzen.' }
   return { ok: true, positionen }
@@ -136,13 +175,28 @@ export function rechnungAusZeilen(zeilen: AbrechZeile[]): { ok: true; positionen
 /** Positionen und Summen für die Auftragsbestätigung (Euro). Eventualpositionen stehen mit Einzelpreis und Gesamtpreis 0 als Hinweis dabei. */
 export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
   const s = rechne(positionen, ustSatz)
-  return {
-    positionen: positionen.map((p, i) => ({ beschreibung: p.eventual ? `${EVENTUAL_TEXT} ${p.text}` : p.text, menge: p.menge, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (s.zeilen[i].gesamtCent ?? 0) / 100 })),
-    nettoEur: s.nettoCent / 100, ustEur: s.ustCent / 100, bruttoEur: s.bruttoCent / 100, ustSatz: s.ustSatz,
-  }
+  const mitTitel = s.titel.length > 0
+  const aus: { beschreibung: string; menge: number; einheit: string; einzelpreisEur: number; gesamtpreisEur: number; nr?: string; zeile?: 'titel' | 'summe'; eventual?: boolean }[] = []
+  const summeZeile = (t: { text: string; summeCent: number }) => aus.push({ beschreibung: `Summe ${t.text}`, menge: 0, einheit: '', einzelpreisEur: 0, gesamtpreisEur: t.summeCent / 100, zeile: 'summe' })
+  let titelNr = -1
+  positionen.forEach((p, i) => {
+    const z = s.zeilen[i]
+    if (p.titel) {
+      if (titelNr >= 0) summeZeile(s.titel[titelNr])
+      titelNr += 1
+      aus.push({ beschreibung: p.text, menge: 0, einheit: '', einzelpreisEur: 0, gesamtpreisEur: 0, nr: z.nr, zeile: 'titel' })
+      return
+    }
+    aus.push({ beschreibung: p.eventual ? `${EVENTUAL_TEXT} ${p.text}` : p.text, menge: p.menge, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (z.gesamtCent ?? 0) / 100, ...(p.eventual ? { eventual: true } : {}), ...(mitTitel ? { nr: z.nr } : {}) })
+  })
+  if (titelNr >= 0) summeZeile(s.titel[titelNr])
+  return { positionen: aus, nettoEur: s.nettoCent / 100, ustEur: s.ustCent / 100, bruttoEur: s.bruttoCent / 100, ustSatz: s.ustSatz }
 }
 
 /** Summen für die Anzeige beim Bearbeiten: zählt jede Zeile mit gültiger Menge und gültigem Preis, auch wenn die Beschreibung noch fehlt. */
-export function rechneEingabe(zeilen: { menge: unknown; ep: unknown; eventual: boolean }[], ustSatz: number): Summen {
-  return rechne(zeilen.flatMap((z) => { const m = leseZahl(z.menge), e = leseZahl(z.ep); return m === null || e === null ? [] : [{ text: '-', menge: m, einheit: '', ep: e, eventual: z.eventual }] }), ustSatz)
+export function rechneEingabe(zeilen: { menge: unknown; ep: unknown; eventual: boolean; titel?: boolean; text?: string }[], ustSatz: number): Summen {
+  return rechne(zeilen.flatMap((z) => {
+    if (z.titel) return [{ text: z.text || '-', menge: 0, einheit: '', ep: 0, eventual: false, titel: true }]
+    const m = leseZahl(z.menge), e = leseZahl(z.ep); return m === null || e === null ? [] : [{ text: '-', menge: m, einheit: '', ep: e, eventual: z.eventual }]
+  }), ustSatz)
 }

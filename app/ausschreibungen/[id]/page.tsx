@@ -4,9 +4,11 @@ import { use, useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import AbgabeBereich from '@/components/ausschreibung/Abgabe'
 import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
+import { mimeVon } from '@/lib/ausschreibung-import'
 import {
   ABGABE_LABEL, ABGABEN, AUSSCHREIBUNG_STATUS, AUSSCHREIBUNG_STATUS_LABEL, BEHANDLUNG_LABEL, BEHANDLUNGEN, DATEI_STATUS, DATEI_STATUS_LABEL, KATEGORIE_LABEL,
-  fristLage, fristText, groesseText, kennzahlen,
+  LIMITS, fristLage, fristText, groesseText, kennzahlen,
   type Abgabe, type AusschreibungStatus, type Behandlung, type DateiStatus, type Kategorie,
 } from '@/lib/ausschreibung'
 
@@ -33,6 +35,7 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
   const [meldung, setMeldung] = useState('')
   const [bearbeiten, setBearbeiten] = useState(false)
   const [rolle, setRolle] = useState('')
+  const [hochlade, setHochlade] = useState('')
   const [form, setForm] = useState({ titel: '', vergabenummer: '', auftraggeber: '', angebotsfrist: '', bindefrist: '', notiz: '' })
 
   const lade = useCallback(() => {
@@ -65,6 +68,35 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
     if (grund === null) return
     if (grund.trim().length < 3) { setMeldung('Bitte kurz begründen, warum diese Unterlage nicht nötig ist.'); return }
     void aendereDatei(d.id, { status, nicht_noetig_grund: grund.trim() })
+  }
+  async function dateienHinzu(liste: FileList | null) {
+    const dateien = Array.from(liste || [])
+    if (!dateien.length) return
+    setMeldung('')
+    const zuGross = dateien.find((d) => d.size > LIMITS.dateiBytes)
+    if (zuGross) { setMeldung(`„${zuGross.name}“ ist zu groß (höchstens 50 MB je Datei).`); return }
+    try {
+      setHochlade('Dateien werden vorbereitet …')
+      const r = await fetch('/api/ausschreibungen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'datei_hinzu', id, dateien: dateien.map((d) => ({ name: d.name, groesse: d.size })) }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Die Dateien konnten nicht hinzugefügt werden.')
+      const speicher = createClient().storage.from(j.bucket)
+      const uploads = j.uploads as { id: string; pfad: string; token: string }[]
+      const misslungen: string[] = []
+      for (let i = 0; i < uploads.length; i++) {
+        const u = uploads[i], d = dateien[i]
+        setHochlade(`Datei ${i + 1} von ${uploads.length} wird hochgeladen: ${d.name}`)
+        let ok = false
+        for (let versuch = 0; versuch < 2 && !ok; versuch++) {
+          const { error } = await speicher.uploadToSignedUrl(u.pfad, u.token, d, { contentType: mimeVon(d.name), upsert: true })
+          ok = !error
+        }
+        if (ok) await fetch('/api/ausschreibungen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'hochgeladen', ids: [u.id] }) }).catch(() => undefined)
+        else misslungen.push(d.name)
+      }
+      if (misslungen.length) setMeldung(`Diese Dateien konnten nicht hochgeladen werden: ${misslungen.join(', ')}. Bitte erneut versuchen.`)
+    } catch (e) { setMeldung((e as Error).message) }
+    finally { setHochlade(''); lade() }
   }
   async function oeffne(d: Datei, laden: boolean) {
     setMeldung('')
@@ -108,10 +140,13 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
           <h1 className="text-xl font-bold" data-testid="as-kopf-titel">{a.titel}</h1>
           <p className="text-sm text-slate-600">{[a.vergabenummer ? `Vergabenummer ${a.vergabenummer}` : '', a.auftraggeber].filter(Boolean).join(' · ') || 'Vergabenummer und Auftraggeber fehlen noch'}</p>
         </div>
+        <input id="as-datei-input" data-testid="as-datei-input" type="file" multiple className="hidden" onChange={(e) => { const f = e.target.files; void dateienHinzu(f).finally(() => { e.target.value = '' }) }} />
+        <button type="button" data-testid="as-datei-hinzu" disabled={!!hochlade} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50" onClick={() => document.getElementById('as-datei-input')?.click()}>Datei hinzufügen</button>
         <select className={feld + ' !w-auto'} value={a.status} onChange={(e) => void aendereKopf({ status: e.target.value })} aria-label="Stand der Ausschreibung">{AUSSCHREIBUNG_STATUS.map((s) => <option key={s} value={s}>{AUSSCHREIBUNG_STATUS_LABEL[s]}</option>)}</select>
         <button type="button" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => { setForm({ titel: a.titel, vergabenummer: a.vergabenummer || '', auftraggeber: a.auftraggeber || '', angebotsfrist: (a.angebotsfrist || '').slice(0, 16), bindefrist: a.bindefrist || '', notiz: a.notiz || '' }); setBearbeiten(!bearbeiten) }}>{bearbeiten ? 'Schließen' : 'Eckdaten bearbeiten'}</button>
       </div>
 
+      {hochlade && <div data-testid="as-hochlade" className="mb-4 rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800">{hochlade}</div>}
       {meldung && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{meldung}</div>}
       {fehlend.length > 0 && <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">{fehlend.length} Datei(en) wurden beim Import nicht vollständig hochgeladen: {fehlend.slice(0, 5).map((d) => d.name).join(', ')}{fehlend.length > 5 ? ' …' : ''}. Diese Ausschreibung bitte löschen und das Paket erneut importieren.</div>}
 
