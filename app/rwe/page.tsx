@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FELD, KNOPF, KNOPF_HAUPT, LABEL, Feldgruppe, Fehlerzeile, Seitenkopf, eur } from '@/components/fachtabelle/dicht'
 import { leseAnforderung, leistungZurGeruestart, datumIso, type UnterschriftFeld } from '@/lib/rwe-anforderung'
+import { zeitraumErweitern, zettelVorschlaege, type ZettelVorschlag } from '@/lib/rwe-zeiten'
 import { leseIses, pruefeIses } from '@/lib/rwe-ises'
 import { rechnungsEntwurf, bruttoVorschau } from '@/lib/rwe-rechnung'
 import ProjektVerknuepfung, { type AblageDatei } from '@/components/rwe/ProjektVerknuepfung'
@@ -69,8 +70,46 @@ export default function RweSeite() {
       const j = await aufruf({ aktion: 'einsatz_speichern', ...aktiv, positionen: aktiv.positionen })
       if (terminFuerEinsatz && j.id) { await aufruf({ aktion: 'termin_speichern', id: terminFuerEinsatz, einsatz_id: j.id }); setTerminFuerEinsatz(null) }
       if (isesInfo && j.id) { try { await aufruf({ aktion: 'einsatz_ises', id: j.id, ises_status: isesInfo.status, ises_netto: isesInfo.netto }) } catch (e) { setFehler(e instanceof Error ? e.message : 'iSES-Angaben konnten nicht gespeichert werden.') } }
-      setMeldung('Gespeichert.'); await lade(j.id)
+      let zusatz = ''
+      if (aktiv.projekt_id && (aktiv.zeitraum_von || aktiv.zeitraum_bis)) {
+        try { zusatz = await projektZeitraumAbgleichen(aktiv.projekt_id, [...einsaetze.filter((x) => x.id !== j.id && x.projekt_id === aktiv.projekt_id), aktiv]) } catch { zusatz = 'Der Projektzeitraum konnte nicht gesetzt werden. Bitte im Aufmaß (Schritt 1) Projektbeginn und -ende eintragen, sonst lässt sich das Projekt in der Disposition nicht planen.' }
+      }
+      setMeldung(`Gespeichert.${zusatz ? ' ' + zusatz : ''}`); await lade(j.id)
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') } finally { setArbeitet(false) }
+  }
+  /** Die Disposition plant nur innerhalb von Projektbeginn und -ende. Der Zeitraum der RWE-Einsätze wird dort eingetragen, nur erweitert, nie verkürzt. */
+  const projektZeitraumAbgleichen = async (projektId: string, liste: { zeitraum_von: string; zeitraum_bis: string }[]): Promise<string> => {
+    const pj = await fetch(`/api/projects?id=${projektId}`, { cache: 'no-store' }).then((r) => r.json())
+    if (!pj?.project) throw new Error('Projekt nicht gefunden.')
+    const step1 = (pj.project.data?.step1 && typeof pj.project.data.step1 === 'object' ? pj.project.data.step1 : {}) as Record<string, unknown>
+    const z = zeitraumErweitern(step1, liste.map((e) => ({ von: e.zeitraum_von, bis: e.zeitraum_bis })))
+    if (!z.geaendert) return ''
+    const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, autosave: true, data: { step1: { ...step1, projektbeginn: z.beginn, projektende: z.ende } } }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || j.success === false) throw new Error(j.error || 'Fehler')
+    const de = (t: string | null) => (t ? t.split('-').reverse().join('.') : '')
+    return `Projektzeitraum für die Disposition: ${de(z.beginn)} bis ${de(z.ende)}.`
+  }
+  const [zeitVorschlag, setZeitVorschlag] = useState<{ items: (ZettelVorschlag & { an: boolean })[]; offen: number; meldung: string } | null>(null)
+  useEffect(() => { setZeitVorschlag(null) }, [aktiv?.id])
+  const zeitenLaden = async () => {
+    if (!aktiv?.id || !aktiv.projekt_id) { setFehler('Bitte den Einsatz speichern und mit einem Projekt verknüpfen.'); return }
+    if (!aktiv.zeitraum_von && !aktiv.zeitraum_bis) { setFehler('Bitte zuerst den Zeitraum des Einsatzes eintragen.'); return }
+    setFehler('')
+    try {
+      const von = aktiv.zeitraum_von || aktiv.zeitraum_bis, bis = aktiv.zeitraum_bis || aktiv.zeitraum_von
+      const j = await fetch(`/api/time-entries?from=${von}&to=${bis}`, { cache: 'no-store' }).then((r) => r.json())
+      if (!j.success) throw new Error(j.error || 'Zeiten konnten nicht geladen werden.')
+      const r = zettelVorschlaege(j.entries || [], aktiv.projekt_id, von, bis, aktiv.zettel)
+      setZeitVorschlag({ items: r.vorschlaege.map((v) => ({ ...v, an: true })), offen: r.offen, meldung: r.vorschlaege.length ? '' : 'Keine neuen Stunden mit diesem Projekt im Zeitraum gefunden. Stunden zählen nur, wenn beim Stempeln dieses Projekt gewählt war.' })
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') }
+  }
+  const zeitenUebernehmen = async () => {
+    if (!aktiv?.id || !zeitVorschlag) return
+    try {
+      for (const v of zeitVorschlag.items.filter((x) => x.an)) await aufruf({ aktion: 'zettel_speichern', einsatz_id: aktiv.id, datum: v.datum, mitarbeiter: v.mitarbeiter, stunden: String(v.stunden), anfahrten: '0' })
+      setZeitVorschlag(null); setMeldung('Stunden aus der Zeiterfassung als Regiezettel übernommen. Die An-/Abfahrten bitte selbst eintragen.'); await lade(aktiv.id)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') }
   }
   const loeschen = async () => {
     if (!aktiv?.id || !window.confirm('Diesen Einsatz mit allen Regiezetteln löschen?')) return
@@ -357,6 +396,20 @@ export default function RweSeite() {
                   <label className={LABEL}>Stunden<input className={`${FELD} w-20 text-right`} inputMode="decimal" value={neuZettel.stunden} onChange={(e) => setNeuZettel({ ...neuZettel, stunden: e.target.value })} /></label>
                   <label className={LABEL}>An-/Abfahrten<input className={`${FELD} w-20 text-right`} inputMode="decimal" value={neuZettel.anfahrten} onChange={(e) => setNeuZettel({ ...neuZettel, anfahrten: e.target.value })} /></label>
                   <button className={KNOPF} onClick={zettelSpeichern}>Zettel hinzufügen</button>
+                </div>
+                <div className="space-y-1" data-testid="rwe-zeiten">
+                  <button className={KNOPF} disabled={!aktiv.id || !aktiv.projekt_id} data-testid="rwe-zeiten-laden" onClick={zeitenLaden}>Stunden aus der Zeiterfassung vorschlagen</button>
+                  {zeitVorschlag && (
+                    <div className="border px-3 py-2 space-y-1" style={{ borderColor: '#d0d3d6' }}>
+                      {zeitVorschlag.meldung && <div>{zeitVorschlag.meldung}</div>}
+                      {zeitVorschlag.items.map((v, i) => (
+                        <label key={`${v.datum}${v.mitarbeiter}`} className="flex items-center gap-2"><input type="checkbox" checked={v.an} onChange={(e) => setZeitVorschlag({ ...zeitVorschlag, items: zeitVorschlag.items.map((x, j) => (j === i ? { ...x, an: e.target.checked } : x)) })} />{v.datum.split('-').reverse().join('.')} · {v.mitarbeiter} · {zahlText(v.stunden)} Std.</label>
+                      ))}
+                      {zeitVorschlag.offen > 0 && <div className="text-slate-600">{zeitVorschlag.offen} Eintrag/Einträge sind noch nicht ausgestempelt und fehlen hier.</div>}
+                      {zeitVorschlag.items.length > 0 && <><div className="text-slate-600">Die An-/Abfahrten werden mit 0 übernommen und müssen von Hand eingetragen werden.</div><button className={KNOPF_HAUPT} style={{ background: '#d9622b' }} data-testid="rwe-zeiten-uebernehmen" onClick={zeitenUebernehmen}>Ausgewählte als Regiezettel übernehmen</button></>}
+                    </div>
+                  )}
+                  {aktiv.projekt_id && <div className="text-slate-500">Mitarbeiter und Fahrzeuge für diesen Einsatz planst du in der <a className="underline" href="/disposition">Disposition</a>; Material wird im Lager auf das Projekt gebucht.</div>}
                 </div>
               </Feldgruppe>
 
