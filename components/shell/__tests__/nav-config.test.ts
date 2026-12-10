@@ -49,7 +49,7 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
 
   it('neu im Menü sind nur das Ausschreibungsmanagement, die Genehmigungen und die Rechnungsliste; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
     const neu = NAV_GRUPPEN.flatMap((g) => g.eintraege).filter((e) => !(e.href in VORHER))
-    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/freies-angebot', '/genehmigungen', '/rechnungen'])
+    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/freies-angebot', '/genehmigungen', '/rechnungen', '/rwe'])
     expect(neu.filter((e) => e.href.includes('?')).map((e) => e.href).sort()).toEqual(
       ['/disposition?bereich=baustellen', '/disposition?bereich=plan', '/disposition?bereich=ressourcen', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
   })
@@ -104,7 +104,7 @@ describe('Zuordnung der Bereiche', () => {
     expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
-    expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/buchhaltung'])
+    expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/rwe', '/buchhaltung'])
     expect(gruppe('verwaltung')).toEqual(['/fahrzeuge', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/hilfe'])
   })
   it('Personal je Rolle wie bisher', () => {
@@ -137,6 +137,13 @@ describe('aktive Seite', () => {
     expect(findeAktuell('admin', '/disposition')?.eintrag.href).toBe('/disposition')
     expect(findeAktuell('admin', '/disposition')?.gruppe.key).toBe('baustellen')
     expect(findeAktuell('admin', '/lager')?.eintrag.href).toBe('/lager')
+  })
+  it('RWE-Modul erscheint nur in freigeschalteten Instanzen und nur für das Büro', () => {
+    const links = (r: Rolle, f: string[] = []) => sichtbareGruppen(r, f).flatMap((g) => g.eintraege.map((e) => e.href))
+    for (const r of ROLLEN) expect(links(r)).not.toContain('/rwe')
+    expect(links('admin', ['rwe'])).toContain('/rwe')
+    expect(links('disponent', ['rwe'])).toContain('/rwe')
+    expect(links('bauleiter', ['rwe'])).not.toContain('/rwe')
   })
   it('Dokumente (Briefpapier) und Einstellungen sind getrennt markiert', () => {
     expect(findeAktuell('admin', '/einstellungen/dokumente')?.eintrag.label).toBe('Dokumente')

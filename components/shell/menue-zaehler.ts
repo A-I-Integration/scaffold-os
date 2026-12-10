@@ -43,6 +43,7 @@ export function freigabenAusAntwort(q: ZaehlerQuelle, j: unknown): string[] {
 export function useMenueZaehler(rolle: Rolle, pathname: string | null): { zahlen: Record<string, MenueZaehler>; freigaben: string[] } {
   const [zahlen, setZahlen] = useState<Record<string, number>>({})
   const [freigaben, setFreigaben] = useState<string[]>([])
+  const [rweAktiv, setRweAktiv] = useState(false)
   const lade = (q: ZaehlerQuelle, lebt: () => boolean) =>
     fetch(q.url, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
       if (!lebt()) return
@@ -57,6 +58,14 @@ export function useMenueZaehler(rolle: Rolle, pathname: string | null): { zahlen
     return () => { lebt = false; uhren.forEach(clearInterval) }
   }, [rolle])
 
+  // RWE-Modul: Menüpunkt nur, wenn die Instanz es freigeschaltet hat (einmal je Sitzung abfragen; Fehler = nicht sichtbar)
+  useEffect(() => {
+    if (rolle !== 'admin' && rolle !== 'disponent') return
+    let lebt = true
+    fetch('/api/rwe?aktiv=1', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (lebt) setRweAktiv(j?.success === true && j.aktiv === true) }).catch(() => {})
+    return () => { lebt = false }
+  }, [rolle])
+
   // leichte Quellen zusätzlich nach jedem Seitenwechsel (z. B. Aufgabe abgehakt → Zahl stimmt gleich wieder)
   useEffect(() => {
     let lebt = true
@@ -66,5 +75,5 @@ export function useMenueZaehler(rolle: Rolle, pathname: string | null): { zahlen
 
   const aus: Record<string, MenueZaehler> = {}
   for (const q of quellenFuer(rolle)) { const n = zahlen[q.href] || 0; if (n > 0) aus[q.href] = { n, text: q.text(n) } }
-  return { zahlen: aus, freigaben }
+  return { zahlen: aus, freigaben: rweAktiv ? [...freigaben, 'rwe'] : freigaben }
 }

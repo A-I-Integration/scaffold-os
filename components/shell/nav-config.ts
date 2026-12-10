@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Users, Ruler, Sparkles, Box, FileText, Handshake, Euro, Mail, CalendarClock, CalendarDays, CalendarCheck,
   Truck, Timer, Navigation, ClipboardList, ClipboardCheck, Warehouse, TrendingUp, BookOpen, KeyRound, Settings, Database,
   Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2, BookOpenCheck, ListChecks, HardHat,
-  PackageCheck, ShoppingCart, FileCheck, BarChart3,
+  PackageCheck, ShoppingCart, FileCheck, BarChart3, Factory,
 } from 'lucide-react'
 
 // ============================================================
@@ -21,7 +21,7 @@ export interface NavEintrag {
   icon: typeof LayoutDashboard
   roles?: Rolle[] // ohne Angabe: alle Rollen
   neuAufmass?: boolean // Link startet bewusst ein leeres Aufmaß
-  nurMit?: 'cockpit' // Punkt erscheint nur, wenn die Person diese Freigabe hat (z. B. Umsatz-Cockpit)
+  nurMit?: 'cockpit' | 'rwe' // Punkt erscheint nur, wenn die Person diese Freigabe hat (z. B. Umsatz-Cockpit)
   stichwoerter?: string // zusätzliche Suchbegriffe für die Suche (Strg K)
 }
 export interface NavGruppe {
@@ -109,6 +109,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/rechnung-erfassen', label: 'Rechnung erfassen', icon: FilePlus2, roles: BUERO, stichwoerter: 'rechnung erfassen neu faktura positionen basispreis' },
       { href: '/monatsabrechnung', label: 'Monatsabrechnung', icon: Receipt, roles: BUERO, stichwoerter: 'monatsende monatsrechnung miete abschlag controlling umsatz cockpit' },
       { href: '/monatsabrechnung?bereich=cockpit#cockpit', label: 'Umsatz-Cockpit', icon: BarChart3, roles: BUERO, nurMit: 'cockpit', stichwoerter: 'umsatz cockpit monatsumsatz fakturiert controlling' },
+      { href: '/rwe', label: 'RWE', icon: Factory, roles: BUERO, nurMit: 'rwe', stichwoerter: 'rwe ises ses lab regiezettel rahmenvertrag erfassungsblatt optimus lmra' },
       { href: '/buchhaltung', label: 'Buchhaltung', icon: BookOpenCheck, roles: BUERO, stichwoerter: 'buchungen konten journal saldenliste kontenplan soll haben storno' },
     ],
   },
