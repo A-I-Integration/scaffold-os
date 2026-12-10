@@ -42,6 +42,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/buchhaltung':      ['admin', 'disponent'],
   '/mietabrechnung':   ['admin', 'disponent'],
   '/auftragsliste':    ['admin', 'disponent'],
+  '/rwe':          ['admin', 'disponent'],  // RWE-Modul (nur in freigeschalteten Instanzen sichtbar; API prüft zusätzlich)
   '/monatsabrechnung': ['admin', 'disponent'],  // Rechnungen zum Monatsende; das Umsatz-Cockpit darin liefert die API nur an Admin aus
   '/rechnung-erfassen': ['admin', 'disponent'],
   // Bisher nur im Menü versteckt, per Adresse für jeden Eingeloggten offen (Prüfung 4): gleiche Rollen wie im Menü
