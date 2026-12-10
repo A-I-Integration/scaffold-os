@@ -149,7 +149,7 @@ export default function GaebPage() {
             // Alle Positionen des LV (OZ, Text, Menge, Einheit, Preis) stehen im Angebot und im PDF; Preisart „LV-Preise“
             step1: { name: ausgewaehlterKunde.name, adresse: '', gewerke: ['allgemein'], dauer: '30', lvPositionen: lvPositionenAusGaeb(xml || '', positionen) },
             kiResult, angebotsStatus: 'erstellt', preisModus: 'lv',
-            gaeb: { dateiname, quelle_xml: xml },
+            gaeb: { dateiname, quelle_xml: xml, lvMigriert: true },
           },
           status: 'active',
         }),
