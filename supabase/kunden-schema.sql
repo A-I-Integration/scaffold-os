@@ -9348,7 +9348,7 @@ alter table public.number_series enable row level security;
 
 -- Dokumentvorlagen und erstellte Dokumente je Mitarbeiter (aus phase-dokumentvorlagen)
 CREATE TABLE IF NOT EXISTS public.dokument_vorlagen (
-  art text PRIMARY KEY CHECK (art IN ('arbeitsvertrag_befristet', 'arbeitsvertrag_unbefristet', 'unterweisung', 'kuendigung', 'arbeitgeberdarlehen', 'abmahnung')),
+  art text PRIMARY KEY CHECK (art IN ('arbeitsvertrag_befristet', 'arbeitsvertrag_unbefristet', 'unterweisung', 'kuendigung', 'arbeitgeberdarlehen', 'abmahnung', 'anlage_arbeitsvertrag')),
   inhalt text NOT NULL DEFAULT '' CHECK (char_length(inhalt) <= 60000),
   updated_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -9358,7 +9358,7 @@ ALTER TABLE public.dokument_vorlagen ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS public.employee_erstellte_dokumente (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   employee_id uuid NOT NULL REFERENCES public.employees(id) ON DELETE CASCADE,
-  art text NOT NULL CHECK (art IN ('arbeitsvertrag_befristet', 'arbeitsvertrag_unbefristet', 'unterweisung', 'kuendigung', 'arbeitgeberdarlehen', 'abmahnung')),
+  art text NOT NULL CHECK (art IN ('arbeitsvertrag_befristet', 'arbeitsvertrag_unbefristet', 'unterweisung', 'kuendigung', 'arbeitgeberdarlehen', 'abmahnung', 'anlage_arbeitsvertrag')),
   titel text NOT NULL CHECK (char_length(titel) BETWEEN 1 AND 200),
   inhalt text NOT NULL CHECK (char_length(inhalt) <= 60000),
   created_by uuid,

@@ -38,3 +38,18 @@ describe('Dokumentvorlagen', () => {
     expect(istVorlageArt('kuendigung')).toBe(true); expect(istVorlageArt('x')).toBe(false); expect(datumDe('2026-01-05')).toBe('05.01.2026'); expect(datumDe(null)).toBeNull()
   })
 })
+
+describe('Vorlagenart Anlage zum Arbeitsvertrag', () => {
+  it('ist als Vorlagenart bekannt und hat eine Beschriftung', async () => {
+    const { istVorlageArt, artLabel } = await import('../vorlagen')
+    expect(istVorlageArt('anlage_arbeitsvertrag')).toBe(true)
+    expect(artLabel('anlage_arbeitsvertrag')).toBe('Anlage zum Arbeitsvertrag')
+    expect(istVorlageArt('unbekannt')).toBe(false)
+  })
+  it('füllt die Anschrift aus den Platzhaltern der Vorlagen', async () => {
+    const { fuelleVorlage } = await import('../vorlagen')
+    const r = fuelleVorlage('{{name}}\n{{strasse}}\n{{plz}} {{ort}}\n{{heute}}', { name: 'Max Mustermann', strasse: 'Musterweg 1', plz: '01234', ort: 'Musterstadt', heute: '10.12.2026' })
+    expect(r.text).toBe('Max Mustermann\nMusterweg 1\n01234 Musterstadt\n10.12.2026')
+    expect(r.fehlend).toEqual([])
+  })
+})
