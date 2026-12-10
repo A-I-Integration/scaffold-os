@@ -35,7 +35,7 @@ const ROLES = [
   { value: 'lager', label: 'Lager – Lager + Stempeln + Krank/Urlaub' },
   { value: 'bauleiter', label: 'Bauleiter – Aufmaß, Lager, Übersicht, Stempeln' },
   { value: 'disponent', label: 'Dispo – Mitarbeiter, Touren, Verwaltung' },
-  { value: 'admin', label: 'CEO/Admin – alles' },
+  { value: 'admin', label: 'Geschäftsführer / CEO (Admin) – alles' },
   { value: 'tagesplan', label: 'Tagesplan (Bildschirm) – zeigt nur den Plan des Tages, sonst nichts' },
   { value: 'statiker', label: 'Statiker (extern) – sieht nur freigegebene CAD-Projekte, ohne Preise' },
 ];
