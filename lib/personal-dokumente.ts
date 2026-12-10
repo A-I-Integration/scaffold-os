@@ -12,8 +12,13 @@ export const DOKUMENT_KATEGORIEN = [
   { value: 'fuehrerschein', label: 'Führer- und Kranscheine', beispiel: 'Führerschein, Kranschein, Staplerschein' },
   { value: 'a1', label: 'A1-Bescheinigung (Entsendung)', beispiel: 'A1-Bescheinigung, Gültig bis = Ablaufdatum' },
   { value: 'geschenk', label: 'Geschenk (z. B. zum Geburtstag)', beispiel: 'Gutschein mit Grußkarte' },
+  { value: 'sachbezug', label: 'Monatlicher Sachbezug (z. B. Tankgutschein)', beispiel: 'Tankgutschein mit Gutscheincode' },
   { value: 'sonstiges', label: 'Sonstiges', beispiel: '' },
 ] as const;
+
+/** Kategorien mit Gutscheincode, Grußtext und „sichtbar ab“ (Karte im Zugang des Mitarbeiters). */
+export const GUTSCHEIN_KATEGORIEN: readonly string[] = ['geschenk', 'sachbezug'];
+export const istGutscheinKategorie = (k: unknown): boolean => typeof k === 'string' && GUTSCHEIN_KATEGORIEN.includes(k);
 
 export type DokumentKategorie = typeof DOKUMENT_KATEGORIEN[number]['value'];
 
@@ -27,6 +32,7 @@ export const DOKUMENT_VORSCHLAEGE: Record<DokumentKategorie, string[]> = {
   fuehrerschein: ['Führerschein (Foto)', 'Fahrerkarte (Foto)', 'Staplerschein', 'Kranschein', 'Fahrerqualifikation (Code 95)'],
   a1: ['A1-Bescheinigung'],
   geschenk: ['Alles Gute zum Geburtstag!', 'Geburtstagsgutschein', 'Dankeschön'],
+  sachbezug: ['Tankgutschein', 'Sachbezug'],
   sonstiges: ['Badge Social Luxemburg (e-Détachement)', 'A1-Bescheinigung'],
 };
 
@@ -94,7 +100,7 @@ export function pruefeDokumentEingabe(e: DokumentEingabe):
   if (a.wert && g.wert && g.wert < a.wert) return { ok: false, fehler: '„Gültig bis“ liegt vor „Ausgestellt am“.' };
   const notiz = e.notiz === undefined || e.notiz === null || String(e.notiz).trim() === '' ? null : String(e.notiz).trim().slice(0, 500);
   const kurz = (v: unknown, max: number) => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim().slice(0, max));
-  // Gruß, Gutscheincode und „sichtbar ab“ gibt es nur beim Geschenk
-  const geschenk = kat === 'geschenk';
+  // Gruß, Gutscheincode und „sichtbar ab“ gibt es nur beim Geschenk und beim Sachbezug
+  const geschenk = istGutscheinKategorie(kat);
   return { ok: true, kategorie: kat as DokumentKategorie, bezeichnung: bez.slice(0, 120), ausgestellt_am: a.wert, gueltig_bis: g.wert, notiz, gruss: geschenk ? kurz(e.gruss, 600) : null, gutschein_code: geschenk ? kurz(e.gutschein_code, 120) : null, sichtbar_ab: geschenk ? sa.wert : null };
 }

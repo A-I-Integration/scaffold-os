@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { geschenkSichtbar } from '@/lib/geburtstage'
+import { istGutscheinKategorie } from '@/lib/personal-dokumente'
 
 // ============================================================
 // SCAFFOLD OS – Meine Dokumente (Mitarbeiter-Zugang)
@@ -36,7 +37,7 @@ export async function GET() {
     type Zeile = { kategorie: string; file_name: string | null; gruss?: string | null; gutschein_code?: string | null; sichtbar_ab?: string | null }
     const dokumente = ((await r.json()) as Zeile[])
       // Ein Geschenk darf auch ohne Datei da sein (nur Gutscheincode und Gruß) und erscheint erst ab dem eingetragenen Tag
-      .filter((d) => (d.kategorie === 'geschenk' ? geschenkSichtbar(d.sichtbar_ab, heute) : !!d.file_name))
+      .filter((d) => (istGutscheinKategorie(d.kategorie) ? geschenkSichtbar(d.sichtbar_ab, heute) : !!d.file_name))
       .map(({ sichtbar_ab: _ab, ...d }) => d)
     return NextResponse.json({ success: true, dokumente, verknuepft: true })
   } catch (err) {

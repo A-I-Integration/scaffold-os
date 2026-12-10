@@ -2302,7 +2302,10 @@ CREATE TABLE public.employee_documents (
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     fuer_mitarbeiter boolean DEFAULT false NOT NULL,
-    CONSTRAINT employee_documents_kategorie_check CHECK ((kategorie = ANY (ARRAY['personalien'::text, 'lehrgang'::text, 'g_untersuchung'::text, 'fuehrerschein'::text, 'sonstiges'::text, 'vertrag'::text, 'unterweisung'::text])))
+    gutschein_code text,
+    gruss text,
+    sichtbar_ab date,
+    CONSTRAINT employee_documents_kategorie_check CHECK ((kategorie = ANY (ARRAY['personalien'::text, 'lehrgang'::text, 'g_untersuchung'::text, 'fuehrerschein'::text, 'sonstiges'::text, 'vertrag'::text, 'unterweisung'::text, 'geschenk'::text, 'a1'::text, 'sachbezug'::text])))
 );
 
 CREATE TABLE public.employee_notes (
@@ -9388,3 +9391,18 @@ CREATE TABLE IF NOT EXISTS public.personalfragebogen (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.personalfragebogen ENABLE ROW LEVEL SECURITY;
+
+-- Dauerhafte monatliche Sachbezüge je Mitarbeiter (aus phase-190-sachbezuege)
+CREATE TABLE IF NOT EXISTS public.employee_sachbezuege (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  employee_id uuid NOT NULL REFERENCES public.employees(id) ON DELETE CASCADE,
+  bezeichnung text NOT NULL,
+  betrag numeric(10,2) NOT NULL CHECK (betrag > 0),
+  ab_monat text NOT NULL CHECK (ab_monat ~ '^\d{4}-\d{2}$'),
+  bis_monat text CHECK (bis_monat IS NULL OR bis_monat ~ '^\d{4}-\d{2}$'),
+  notiz text,
+  created_by uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.employee_sachbezuege ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_employee_sachbezuege_employee ON public.employee_sachbezuege (employee_id, ab_monat);

@@ -4,6 +4,7 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { baueMonatspaket } from '@/lib/steuerberater-paket';
 import { neuesToken, hashToken, GUELTIG_TAGE } from '@/lib/steuerberater-token';
 import { SONDERZAHLUNG_LABEL } from '@/lib/konditionen';
+import { sachbezuegeImMonat } from '@/lib/sachbezuege';
 import { satzAm, auszahlungsMonat } from '@/lib/spesen';
 
 // ============================================================
@@ -49,15 +50,17 @@ export async function POST(req: NextRequest) {
   try {
     const [y, m] = monat.split('-').map(Number);
     const bis = `${monat}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
-    const [employees, eintraege, spesenTage, saetze, sonder, abwesenheiten, rechnungen] = await Promise.all([
+    const [employees, eintraege, spesenTage, saetze, sonderRoh, sachRoh, abwesenheiten, rechnungen] = await Promise.all([
       leseMitPersonalnummer('employees?select=id,first_name,last_name&order=last_name.asc,first_name.asc', (e) => lesen(e)),
       lesen(`time_entries?select=employee_id,work_date,hours,note,spesen_euro&work_date=gte.${monat}-01&work_date=lte.${bis}&order=work_date.asc`),
       lesen(`spesen_tage?select=*&work_date=gte.${monat}-01&work_date=lte.${bis}&order=work_date.asc`, false),
       lesen('spesen_saetze?select=regelwerk,schluessel,wert,gueltig_ab,bemerkung,id', false),
       lesen(`employee_sonderzahlungen?monat=eq.${monat}&select=employee_id,art,bezeichnung,betrag,monat,notiz,menge,satz`, false),
+      lesen('employee_sachbezuege?select=employee_id,bezeichnung,betrag,ab_monat,bis_monat,notiz', false),
       lesen(`absences?end_date=gte.${monat}-01&start_date=lte.${bis}&select=employee_id,start_date,end_date,type,status,reason&order=start_date.asc`, false),
       lesen(`invoices?invoice_date=gte.${monat}-01&invoice_date=lte.${bis}&select=invoice_number,invoice_date,invoice_type,customer_name,net_amount,tax_rate,tax_amount,gross_amount,status,reference_invoice_number&order=invoice_date.asc`, false),
     ]);
+    const sonder = [...((sonderRoh as any[]) || []), ...sachbezuegeImMonat(sachRoh as any, monat)];
     const versatz = satzAm(saetze, 'betrieb', 'auszahlung_monate_versatz', `${monat}-01`) ?? 1;
     const paket = baueMonatspaket({ monat, employees, eintraege, spesenTage, auszahlung: auszahlungsMonat(monat, versatz), sonder, sonderLabel: SONDERZAHLUNG_LABEL as Record<string, string>, abwesenheiten, rechnungen });
     if (paket.dateien.length === 0) return fehler(`Für ${m}/${y} gibt es keine Daten zum Senden (keine Rechnungen, Stunden, Spesen, Zulagen oder Abwesenheiten).`);

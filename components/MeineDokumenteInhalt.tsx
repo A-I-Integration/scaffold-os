@@ -1,6 +1,7 @@
 'use client'
 
 import GeschenkKarte from '@/components/GeschenkKarte'
+import { istGutscheinKategorie } from '@/lib/personal-dokumente'
 import MeineErstellteDokumente from '@/components/MeineErstellteDokumente'
 import MeinPersonalfragebogen from '@/components/MeinPersonalfragebogen'
 import { useEffect, useState } from 'react'
@@ -19,8 +20,8 @@ export default function MeineDokumenteInhalt() {
   const [verknuepft, setVerknuepft] = useState(true)
   const [fehler, setFehler] = useState('')
   const [bilder, setBilder] = useState<Record<string, string>>({})
-  const geschenke = (dok || []).filter((d) => d.kategorie === 'geschenk')
-  const papiere = (dok || []).filter((d) => d.kategorie !== 'geschenk')
+  const geschenke = (dok || []).filter((d) => istGutscheinKategorie(d.kategorie))
+  const papiere = (dok || []).filter((d) => !istGutscheinKategorie(d.kategorie))
 
   useEffect(() => {
     let ok = true

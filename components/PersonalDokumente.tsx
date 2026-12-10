@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { naechsterGeburtstag } from '@/lib/geburtstage';
 import DateiDrop from '@/components/DateiDrop';
-import { DOKUMENT_KATEGORIEN, DOKUMENT_VORSCHLAEGE, faelligkeit, faelligkeitText, sortiereNachFaelligkeit } from '@/lib/personal-dokumente';
+import { DOKUMENT_KATEGORIEN, DOKUMENT_VORSCHLAEGE, istGutscheinKategorie, faelligkeit, faelligkeitText, sortiereNachFaelligkeit } from '@/lib/personal-dokumente';
 
 // ============================================================
 // SCAFFOLD OS – Reiter „Dokumente“
@@ -112,7 +112,7 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
         fd.set('ausgestellt_am', ausgestellt); fd.set('gueltig_bis', gueltigBis); fd.set('notiz', notiz);
         if (datei) fd.set('file', datei);
         if (sichtbar) fd.set('fuer_mitarbeiter', '1');
-        if (kategorie === 'geschenk') { fd.set('gruss', gruss); fd.set('gutschein_code', gutscheinCode); fd.set('sichtbar_ab', sichtbarAb); }
+        if (istGutscheinKategorie(kategorie)) { fd.set('gruss', gruss); fd.set('gutschein_code', gutscheinCode); fd.set('sichtbar_ab', sichtbarAb); }
         let fehlerText = '';
         try {
           const res = await fetch('/api/mitarbeiter-dokumente', { method: 'POST', body: fd });
@@ -198,12 +198,12 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
           <p className="font-semibold">{d.bezeichnung}</p>
           <p className="text-xs">{faelligkeitText(d.gueltig_bis, tag)}</p>
           {d.notiz && <p className="text-xs opacity-80">{d.notiz}</p>}
-          {d.kategorie === 'geschenk' && <p className="text-xs" data-testid="dok-geschenk-status">🎁 {d.sichtbar_ab ? `Für den Mitarbeiter sichtbar ab ${d.sichtbar_ab.split('-').reverse().join('.')}` : 'Für den Mitarbeiter sichtbar'}{d.gutschein_code ? ` · Code: ${d.gutschein_code}` : ''}</p>}
-          {hatDatei && d.kategorie !== 'geschenk' && <p className="text-xs" data-testid="dok-sichtbar-status">{d.fuer_mitarbeiter ? '👁️ Für den Mitarbeiter sichtbar' : 'Nur im Büro sichtbar'}</p>}
+          {istGutscheinKategorie(d.kategorie) && <p className="text-xs" data-testid="dok-geschenk-status">{d.kategorie === 'sachbezug' ? '⛽' : '🎁'} {d.sichtbar_ab ? `Für den Mitarbeiter sichtbar ab ${d.sichtbar_ab.split('-').reverse().join('.')}` : 'Für den Mitarbeiter sichtbar'}{d.gutschein_code ? ` · Code: ${d.gutschein_code}` : ''}</p>}
+          {hatDatei && !istGutscheinKategorie(d.kategorie) && <p className="text-xs" data-testid="dok-sichtbar-status">{d.fuer_mitarbeiter ? '👁️ Für den Mitarbeiter sichtbar' : 'Nur im Büro sichtbar'}</p>}
         </div>
         <div className="px-3 pb-2 flex gap-3 text-xs font-medium">
           {hatDatei && <button onClick={() => oeffnen(d.id)} className="underline">Ansehen</button>}
-          {hatDatei && d.kategorie !== 'geschenk' && <button onClick={() => sichtbarSetzen(d.id, !d.fuer_mitarbeiter)} className="underline" data-testid="dok-sichtbar-toggle">{d.fuer_mitarbeiter ? 'Für Mitarbeiter verbergen' : 'Für Mitarbeiter freigeben'}</button>}
+          {hatDatei && !istGutscheinKategorie(d.kategorie) && <button onClick={() => sichtbarSetzen(d.id, !d.fuer_mitarbeiter)} className="underline" data-testid="dok-sichtbar-toggle">{d.fuer_mitarbeiter ? 'Für Mitarbeiter verbergen' : 'Für Mitarbeiter freigeben'}</button>}
           {!d.id.includes(':') && <button onClick={() => bearbeiten(d)} className="underline" data-testid="dok-bearbeiten">Bearbeiten</button>}
           {!d.id.includes(':') && <button onClick={() => loeschen(d.id)} className="text-red-700 underline">Löschen</button>}
         </div>
@@ -256,21 +256,23 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
                 {kategorien.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
               </select></div>
             <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung *</label>
-              <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" list={kategorie === 'geschenk' ? undefined : 'dok-vorschlaege'} />
-              {kategorie === 'geschenk'
-                ? <div className="mt-1 flex flex-wrap gap-1">{(DOKUMENT_VORSCHLAEGE.geschenk || []).map(v => <button key={v} type="button" onClick={() => setBezeichnung(v)} className="rounded-full border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-100" data-testid="dok-vorschlag">{v}</button>)}</div>
+              <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" list={istGutscheinKategorie(kategorie) ? undefined : 'dok-vorschlaege'} />
+              {istGutscheinKategorie(kategorie)
+                ? <div className="mt-1 flex flex-wrap gap-1">{(DOKUMENT_VORSCHLAEGE[kategorie as keyof typeof DOKUMENT_VORSCHLAEGE] || []).map(v => <button key={v} type="button" onClick={() => setBezeichnung(v)} className="rounded-full border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-100" data-testid="dok-vorschlag">{v}</button>)}</div>
                 : <datalist id="dok-vorschlaege">{(DOKUMENT_VORSCHLAEGE[kategorie as keyof typeof DOKUMENT_VORSCHLAEGE] || []).map(v => <option key={v} value={v} />)}</datalist>}</div>
-            {kategorie !== 'geschenk' && <>
+            {!istGutscheinKategorie(kategorie) && <>
             <div><label className="block text-xs text-[#86868b] mb-1">Ausgestellt am</label>
               <input type="date" value={ausgestellt} onChange={e => setAusgestellt(e.target.value)} className={inputCls} /></div>
             <div><label className="block text-xs text-[#86868b] mb-1">{kategorie === 'a1' ? 'Gültig bis (Ablaufdatum) *' : 'Gültig bis (leer = unbefristet)'}</label>
               <input type="date" value={gueltigBis} onChange={e => setGueltigBis(e.target.value)} className={inputCls} data-testid="dok-gueltig-bis" /></div></>}
-            {kategorie === 'geschenk' && <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="dok-geschenk-felder">
+            {istGutscheinKategorie(kategorie) && <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="dok-geschenk-felder">
               <div><label className="block text-xs text-[#86868b] mb-1">Gutscheincode (wird dem Mitarbeiter angezeigt)</label>
                 <input value={gutscheinCode} onChange={e => setGutscheinCode(e.target.value)} className={inputCls} maxLength={120} data-testid="dok-gutschein-code" /></div>
               <div><label className="block text-xs text-[#86868b] mb-1">Sichtbar ab (leer = sofort)</label>
                 <div className="flex gap-2"><input type="date" value={sichtbarAb} onChange={e => setSichtbarAb(e.target.value)} className={inputCls} data-testid="dok-sichtbar-ab" />
-                  <button type="button" onClick={geburtstagUebernehmen} disabled={!empId} className="shrink-0 rounded-lg bg-black/10 hover:bg-black/15 disabled:opacity-50 px-3 text-xs font-medium" data-testid="dok-geburtstag-uebernehmen">Nächster Geburtstag</button></div></div>
+                  {kategorie === 'sachbezug'
+                    ? <button type="button" onClick={() => { const d = new Date(); setSichtbarAb(new Date(d.getFullYear(), d.getMonth() + 1, 2).toISOString().slice(0, 10).slice(0, 8) + '01') }} className="shrink-0 rounded-lg bg-black/10 hover:bg-black/15 px-3 text-xs font-medium" data-testid="dok-monatserster">Nächster Monatserster</button>
+                    : <button type="button" onClick={geburtstagUebernehmen} disabled={!empId} className="shrink-0 rounded-lg bg-black/10 hover:bg-black/15 disabled:opacity-50 px-3 text-xs font-medium" data-testid="dok-geburtstag-uebernehmen">Nächster Geburtstag</button>}</div></div>
               <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Grußkarte (Text für den Mitarbeiter)</label>
                 <textarea value={gruss} onChange={e => setGruss(e.target.value)} rows={3} maxLength={600} className={inputCls} placeholder="Alles Gute zum Geburtstag! …" data-testid="dok-gruss" /></div>
             </div>}
@@ -284,7 +286,7 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
           </div>
           <div><label className="block text-xs text-[#86868b] mb-1">Notiz</label>
             <input value={notiz} onChange={e => setNotiz(e.target.value)} className={inputCls} /></div>
-          {kategorie !== 'geschenk' && !bearbeiteId && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sichtbar} onChange={e => setSichtbar(e.target.checked)} className="mt-1" data-testid="dok-sichtbar" /><span>Im Zugang des Mitarbeiters sichtbar machen <span className="block text-xs text-[#86868b]">Der Mitarbeiter sieht die Datei unter „Meine Dokumente“ und kann sie herunterladen, z. B. das Badge Social für Luxemburg. Nur mit Datei möglich.</span></span></label>}
+          {!istGutscheinKategorie(kategorie) && !bearbeiteId && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sichtbar} onChange={e => setSichtbar(e.target.checked)} className="mt-1" data-testid="dok-sichtbar" /><span>Im Zugang des Mitarbeiters sichtbar machen <span className="block text-xs text-[#86868b]">Der Mitarbeiter sieht die Datei unter „Meine Dokumente“ und kann sie herunterladen, z. B. das Badge Social für Luxemburg. Nur mit Datei möglich.</span></span></label>}
           {kategorie === 'g_untersuchung' && <p className="text-xs text-[#86868b]">Bitte nur die Bescheinigung (Eignung, nächster Termin) ablegen, keine medizinischen Befunde.</p>}
           <div className="flex items-center gap-3">
             <button onClick={speichern} disabled={laeuft} data-testid="dok-speichern" className="rounded-xl bg-[#e8590c] hover:bg-[#d9480f] text-white disabled:opacity-50 px-5 py-2.5 font-semibold transition">{laeuft ? '⏳ Speichere…' : bearbeiteId ? 'Änderung speichern' : 'Speichern'}</button>

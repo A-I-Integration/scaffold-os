@@ -6,6 +6,7 @@ import type { Stundenlohn } from '@/lib/stundenlohn';
 import { verteileSpesen } from '@/lib/spesen-zentral';
 import { ladeSpesenTage } from '@/lib/spesen-server';
 import { SONDERZAHLUNG_LABEL } from '@/lib/konditionen';
+import { sachbezuegeImMonat } from '@/lib/sachbezuege';
 import { bruttoVorschau } from '@/lib/brutto-vorschau';
 
 // ============================================================
@@ -34,12 +35,14 @@ export async function GET(req: NextRequest) {
     try { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours,spesen_euro'), headers); }
     catch { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours'), headers); }
 
-    const [emp, wages, sonder, abw] = await Promise.all([
+    const [emp, wages, sonderRoh, sachRoh, abw] = await Promise.all([
       lies('employees?select=id,first_name,last_name&order=last_name.asc,first_name.asc'),
       lies('employee_wages?select=employee_id,stundenlohn,gueltig_ab'),
       lies(`employee_sonderzahlungen?monat=eq.${monat}&select=employee_id,art,bezeichnung,betrag`, false),
+      lies('employee_sachbezuege?select=employee_id,bezeichnung,betrag,ab_monat,bis_monat', false),
       lies(`absences?end_date=gte.${g.von}&start_date=lte.${g.bis}&select=employee_id,start_date,end_date,type,status`, false),
     ]);
+    const sonder = [...((sonderRoh || []) as any[]), ...sachbezuegeImMonat(sachRoh as any, monat)];
     const loehne: Record<string, Pick<Stundenlohn, 'stundenlohn' | 'gueltig_ab'>[]> = {};
     for (const l of wages as any[]) (loehne[l.employee_id] ??= []).push({ stundenlohn: Number(l.stundenlohn), gueltig_ab: l.gueltig_ab });
 

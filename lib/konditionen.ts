@@ -64,8 +64,8 @@ export interface Sonderzeile { art: string; betrag: number | null; monat: string
 export function lohnHinweise(zeilen: Sonderzeile[], monat: string): string[] {
   const h: string[] = [];
   const imMonat = zeilen.filter(z => z.monat === monat);
-  const sach = imMonat.filter(z => z.art === 'gutschein' || z.art === 'tankrabatt').reduce((s, z) => s + (z.betrag || 0), 0);
-  if (sach > 50) h.push(`Gutschein und Tankrabatt zusammen ${sach.toFixed(2).replace('.', ',')} € im Monat: über der Sachbezugs-Freigrenze von 50 €. Mit dem Steuerberater klären, ob Steuer und Sozialversicherung anfallen.`);
+  const sach = imMonat.filter(z => z.art === 'gutschein' || z.art === 'tankrabatt' || z.art === 'sachbezug').reduce((s, z) => s + (z.betrag || 0), 0);
+  if (sach > 50) h.push(`Gutschein, Tankrabatt und Sachbezug zusammen ${sach.toFixed(2).replace('.', ',')} € im Monat: über der Sachbezugs-Freigrenze von 50 €. Mit dem Steuerberater klären, ob Steuer und Sozialversicherung anfallen.`);
   for (const z of imMonat) if ((z.art === 'geburt' || z.art === 'geburtstag') && (z.betrag || 0) > 60) h.push(`Geschenk über 60 € (${(z.betrag || 0).toFixed(2).replace('.', ',')} €): über der Grenze für Aufmerksamkeiten. Mit dem Steuerberater klären.`);
   return h;
 }
