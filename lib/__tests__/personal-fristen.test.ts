@@ -20,6 +20,16 @@ describe('Fristen aus Stamm und Dokumenten', () => {
   })
 })
 
+describe('Fahrerkarte', () => {
+  it('erscheint als Frist neben dem Führerschein, nur für aktive Mitarbeiter', () => {
+    const f = sammleStammFristen([
+      { id: 'a', first_name: 'Max', last_name: 'Muster', status: 'active', license_expires: '2026-12-10', fahrerkarte_gueltig_bis: '2027-03-01' },
+      { id: 'b', first_name: 'Ina', last_name: 'Alt', status: 'inactive', fahrerkarte_gueltig_bis: '2026-12-01' },
+    ], [])
+    expect(f.map(x => [x.schluessel, x.was, x.gueltig_bis])).toEqual([['fuehrerschein:a', 'Führerschein', '2026-12-10'], ['fahrerkarte:a', 'Fahrerkarte', '2027-03-01']])
+  })
+})
+
 describe('Erinnerung einen Monat vorher', () => {
   const fr = (schluessel: string, gueltig_bis: string) => ({ schluessel, employee_id: 'a', mitarbeiter: 'Max Muster', was: 'X', gueltig_bis })
   it('meldet 0 bis 30 Tage vor Ablauf, nicht früher und nicht überfällige', () => {

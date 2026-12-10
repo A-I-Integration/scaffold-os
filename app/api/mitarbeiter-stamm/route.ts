@@ -25,6 +25,8 @@ const MA_FELDER = 'id,first_name,last_name,email,phone,role,status,weekly_hours,
 // zeitkonto_ab kommt per SQL (phase-zeitkonto.sql); fehlt die Spalte noch, wird ohne sie gelesen
 const mitKonto = async (pfad: (felder: string) => string) => {
   // befaehigte_person kommt per SQL (phase-befaehigte-person.sql). Fehlt eine Spalte, wird schrittweise ohne sie gelesen.
+  const r00 = await fetch(pfad(`${MA_FELDER},zeitkonto_ab,befaehigte_person,personalnummer,fahrerkarte_gueltig_bis`), { headers });
+  if (r00.ok) return r00;
   const r0 = await fetch(pfad(`${MA_FELDER},zeitkonto_ab,befaehigte_person,personalnummer`), { headers });
   if (r0.ok) return r0;
   const r = await fetch(pfad(`${MA_FELDER},zeitkonto_ab,befaehigte_person`), { headers });
@@ -41,8 +43,10 @@ export async function GET(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('employee_id');
   try {
     if (!id && new URL(req.url).searchParams.get('faellig') === '1') {
+      // fahrerkarte_gueltig_bis kommt per SQL (phase-180); fehlt die Spalte noch, wird ohne sie gelesen
+      const mRoh = await fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,status,license_expires,fahrerkarte_gueltig_bis`, { headers });
       const [m, p] = await Promise.all([
-        fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,status,license_expires`, { headers }),
+        mRoh.ok ? mRoh : fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,status,license_expires`, { headers }),
         fetch(`${url}/rest/v1/employee_personal?select=employee_id,ausweisart,ausweis_gueltig_bis,reisepass_gueltig_bis`, { headers }),
       ]);
       if (!m.ok) throw new Error(await m.text());
@@ -140,6 +144,12 @@ export async function POST(req: NextRequest) {
         if (t.includes('employees_personalnummer_eindeutig') || t.includes('duplicate')) return fehler('Diese Personalnummer ist schon an einen anderen Mitarbeiter vergeben.', 409);
         if (pn.wert) kontoHinweis = [kontoHinweis, 'Personalnummer konnte nicht gespeichert werden (SQL phase-158 fehlt noch).'].filter(Boolean).join(' ');
       }
+    }
+    if (b.fahrerkarte_gueltig_bis !== undefined) {
+      const fk = String(b.fahrerkarte_gueltig_bis || '').trim();
+      if (fk && !istIsoDatum(fk)) return fehler('Fahrerkarte „gültig bis“ ist kein gültiges Datum.');
+      const fr = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}`, { method: 'PATCH', headers, body: JSON.stringify({ fahrerkarte_gueltig_bis: fk || null }) });
+      if (!fr.ok && fk) kontoHinweis = [kontoHinweis, 'Fahrerkarte konnte nicht gespeichert werden (SQL phase-180-fahrerkarte.sql fehlt noch).'].filter(Boolean).join(' ');
     }
     if (b.befaehigte_person !== undefined) {
       const bp = b.befaehigte_person === true || b.befaehigte_person === 'ja'

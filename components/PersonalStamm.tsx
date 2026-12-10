@@ -16,7 +16,7 @@ type Form = Record<string, string> & { fuehrerschein_klassen_liste?: never };
 
 const FELDER = ['land', 'ausweisart', 'ausweis_gueltig_bis', 'reisepass_gueltig_bis', 'geburtsname', 'geburtsdatum', 'geburtsort', 'staatsangehoerigkeit', 'strasse', 'plz', 'ort', 'telefon_privat', 'notfall_name', 'notfall_telefon', 'sv_nummer', 'steuer_id', 'steuerklasse', 'kinderfreibetraege', 'konfession', 'krankenkasse', 'iban', 'bic', 'eintrittsdatum', 'austrittsdatum', 'beschaeftigungsart', 'taetigkeit', 'notiz'] as const;
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#e8590c] focus:outline-none';
-const leereForm = (): Form => Object.fromEntries([['first_name', ''], ['last_name', ''], ['phone', ''], ['role', 'monteur'], ['status', 'active'], ['weekly_hours', ''], ['zeitkonto_ab', ''], ['personalnummer', ''], ['befaehigte_person', ''], ['license_expires', ''], ...FELDER.map(f => [f, ''])]) as Form;
+const leereForm = (): Form => Object.fromEntries([['first_name', ''], ['last_name', ''], ['phone', ''], ['role', 'monteur'], ['status', 'active'], ['weekly_hours', ''], ['zeitkonto_ab', ''], ['personalnummer', ''], ['befaehigte_person', ''], ['license_expires', ''], ['fahrerkarte_gueltig_bis', ''], ...FELDER.map(f => [f, ''])]) as Form;
 
 export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter?: string } = {}) {
   const [liste, setListe] = useState<MaListe[]>([]);
@@ -52,7 +52,7 @@ export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter
       const f = leereForm();
       f.first_name = m.first_name || ''; f.last_name = m.last_name || ''; f.phone = m.phone || '';
       f.role = m.role || 'monteur'; f.status = m.status || 'active';
-      f.weekly_hours = m.weekly_hours != null ? String(m.weekly_hours) : ''; f.license_expires = m.license_expires || ''; f.zeitkonto_ab = m.zeitkonto_ab || ''; f.personalnummer = m.personalnummer || ''; f.befaehigte_person = m.befaehigte_person ? 'ja' : '';
+      f.weekly_hours = m.weekly_hours != null ? String(m.weekly_hours) : ''; f.license_expires = m.license_expires || ''; f.fahrerkarte_gueltig_bis = m.fahrerkarte_gueltig_bis || ''; f.zeitkonto_ab = m.zeitkonto_ab || ''; f.personalnummer = m.personalnummer || ''; f.befaehigte_person = m.befaehigte_person ? 'ja' : '';
       for (const k of FELDER) f[k] = p[k] != null ? String(p[k]) : '';
       setSkills(j.skills || []);
       setForm(f); setKlassen(Array.isArray(m.fuehrerschein_klassen) ? m.fuehrerschein_klassen : []);
@@ -70,7 +70,7 @@ export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter
   async function speichern() {
     setLaeuft(true); setMeldung(null);
     try {
-      const body = { ...form, employee_id: auswahl === 'neu' ? undefined : auswahl, fuehrerschein_klassen: klassen, license_expires: form.license_expires || null };
+      const body = { ...form, employee_id: auswahl === 'neu' ? undefined : auswahl, fuehrerschein_klassen: klassen, license_expires: form.license_expires || null, fahrerkarte_gueltig_bis: form.fahrerkarte_gueltig_bis || null };
       const res = await fetch('/api/mitarbeiter-stamm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Speichern fehlgeschlagen' }); return; }
@@ -178,7 +178,7 @@ export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter
             <label className="flex items-center gap-2 text-sm text-[#1d1d1f]" data-testid="stamm-befaehigte-person"><input type="checkbox" checked={form.befaehigte_person === 'ja'} onChange={(e) => set('befaehigte_person')({ target: { value: e.target.checked ? 'ja' : '' } })} /> Befähigte Person (darf Gerüste freigeben)</label>
           </>)}
           <fieldset className="space-y-3" data-testid="stamm-fuehrerschein">
-            <legend className="text-sm font-semibold text-[#424245] mb-1">Führerschein</legend>
+            <legend className="text-sm font-semibold text-[#424245] mb-1">Führerschein und Fahrerkarte</legend>
             <div className="flex flex-wrap gap-3 items-end">
               {FUEHRERSCHEIN_KLASSEN.map(k => (
                 <label key={k} className="flex items-center gap-1.5 text-sm">
@@ -186,6 +186,7 @@ export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter
                 </label>
               ))}
               <div className="w-44">{feld('license_expires', 'Führerschein „gültig bis“', { type: 'date' })}</div>
+              <div className="w-44">{feld('fahrerkarte_gueltig_bis', 'Fahrerkarte „gültig bis“', { type: 'date' })}</div>
             </div>
             <p className="text-xs text-[#86868b]">Kranschein, Staplerschein und weitere Bescheinigungen mit Ablaufdatum bitte im Reiter „Dokumente“ eintragen.</p>
           </fieldset>

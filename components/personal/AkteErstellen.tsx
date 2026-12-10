@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { textAusDatei } from '@/lib/vorlage-datei'
+import DateiDrop from '@/components/DateiDrop'
 import { PLATZHALTER, VORLAGE_ARTEN, artLabel, druckHtml, fuelleVorlage, type PlatzhalterWerte } from '@/lib/vorlagen'
 
 // ============================================================
@@ -147,9 +148,11 @@ export default function AkteErstellen({ employeeId }: { employeeId: string }) {
               {PLATZHALTER.map((p) => <button key={p.key} type="button" onClick={() => platzhalterEinfuegen(p.key)} title={p.label} className="rounded-full bg-black/5 hover:bg-black/10 px-2.5 py-1 text-xs" data-testid={`ph-${p.key}`}>{p.label}</button>)}
             </div>
             <div className="flex flex-wrap items-center gap-3 text-sm">
-              <label className="rounded-xl bg-black/5 hover:bg-black/10 px-4 py-2 font-semibold cursor-pointer">Aus Datei einlesen (Word, PDF, Text)
-                <input type="file" accept=".docx,.pdf,.txt" className="hidden" onChange={(e) => { void dateiEinlesen(e.target.files?.[0]); e.target.value = '' }} data-testid="vorlage-datei" />
-              </label>
+              <DateiDrop accept=".docx,.pdf,.txt" mehrere={false} testId="vorlage-drop" onFiles={(f) => { void dateiEinlesen(f[0]) }}>
+                <label className="rounded-xl bg-black/5 hover:bg-black/10 px-4 py-2 font-semibold cursor-pointer inline-block">Aus Datei einlesen (Word, PDF, Text)
+                  <input type="file" accept=".docx,.pdf,.txt" className="hidden" onChange={(e) => { void dateiEinlesen(e.target.files?.[0]); e.target.value = '' }} data-testid="vorlage-datei" />
+                </label>
+              </DateiDrop>
               <span className="text-xs text-[#86868b]">Übernommen wird nur der Text. Formatierung, Kopf- und Fußzeilen und Bilder gehen verloren. Die Datei bleibt auf deinem Gerät.</span>
             </div>
             <textarea ref={vorlageRef} value={vorlageText} onChange={(e) => setVorlageText(e.target.value)} rows={14} className={`${inputCls} font-mono`} data-testid="vorlage-text" />
