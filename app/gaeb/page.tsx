@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Upload, FileText, Download, ArrowRight } from 'lucide-react';
-import { dekodiereGaeb } from '@/lib/gaeb-angebot';
+import { dekodiereGaeb, lesePreis, preisText } from '@/lib/gaeb-angebot';
 
 // ============================================================
 // SCAFFOLD OS – GAEB-Ausschreibungen bepreisen (Phase 40, MVP)
@@ -28,6 +28,8 @@ interface Position {
   einheit: string;
   text: string;
   einzelpreis: number | null;
+  /** Text im Preisfeld, genau wie getippt (sonst verschwindet das Komma beim Tippen von 8,5) */
+  eingabe?: string;
   vorschlagQuelle: 'lv' | 'muster' | null;
 }
 
@@ -77,7 +79,7 @@ export default function GaebPage() {
 
   function updatePreis(idx: number, wert: string) {
     const neu = [...positionen];
-    neu[idx] = { ...neu[idx], einzelpreis: wert === '' ? null : Number(wert.replace(',', '.')) };
+    neu[idx] = { ...neu[idx], eingabe: wert, einzelpreis: wert.trim() === '' ? null : lesePreis(wert) };
     setPositionen(neu);
   }
 
@@ -208,10 +210,13 @@ export default function GaebPage() {
                       <td className="py-2 pr-2 text-xs">{p.einheit}</td>
                       <td className="py-2 pr-2">
                         <input
-                          value={p.einzelpreis ?? ''}
+                          inputMode="decimal"
+                          value={p.eingabe ?? p.einzelpreis ?? ''}
                           onChange={(e) => updatePreis(idx, e.target.value)}
+                          onBlur={(e) => { const n = lesePreis(e.target.value); if (n !== null) updatePreis(idx, preisText(n)); }}
+                          aria-invalid={p.eingabe != null && p.eingabe.trim() !== '' && p.einzelpreis == null}
                           placeholder="—"
-                          className={`w-24 text-right px-2 py-1 rounded-lg border text-sm ${p.vorschlagQuelle === 'lv' && p.einzelpreis != null ? 'bg-sky-50 border-sky-300' : p.vorschlagQuelle === 'muster' && p.einzelpreis != null ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-black/10'}`}
+                          className={`w-24 text-right px-2 py-1 rounded-lg border text-sm aria-invalid:border-red-500 aria-invalid:bg-red-50 ${p.vorschlagQuelle === 'lv' && p.einzelpreis != null ? 'bg-sky-50 border-sky-300' : p.vorschlagQuelle === 'muster' && p.einzelpreis != null ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-black/10'}`}
                         />
                         {p.vorschlagQuelle === 'lv' && <div className="text-[9px] text-sky-700 text-right">Preis aus LV</div>}
                         {p.vorschlagQuelle === 'muster' && <div className="text-[9px] text-emerald-700 text-right">Vorschlag</div>}
