@@ -173,3 +173,12 @@ export function zeilenAlsCsv(z: AuftragsZeile[]): string {
   const zeilen = z.map((x) => [x.name, x.kunde, x.einsatzort, stText[x.status], phaseText(x.phase), ja(x.angebot), ja(x.aufmass), ja(x.aufbau), ja(x.miete), ja(x.abbau), dat(x.vhBeginn), dat(x.gvhEnde), dat(x.freimeldung), de(x.angebotNetto), de(x.fakturiert), de(x.vorhaltungNetto), de(x.offen)].map(feld).join(';'))
   return [kopf.join(';'), ...zeilen].join('\r\n')
 }
+
+
+/** Text der Sicherheitsabfrage vor dem Löschen mehrerer Projekte; warnt besonders bei Angebot oder Rechnung. */
+export function loeschBestaetigung(ziel: Pick<AuftragsZeile, 'name' | 'angebotNetto' | 'fakturiert'>[]): string {
+  const namen = ziel.slice(0, 8).map((z) => `• ${z.name || 'Ohne Bezeichnung'}`).join('\n') + (ziel.length > 8 ? `\n… und ${ziel.length - 8} weitere` : '')
+  const mitGeld = ziel.filter((z) => z.angebotNetto > 0 || z.fakturiert > 0).length
+  const warnung = mitGeld > 0 ? `\n\nAchtung: ${mitGeld} davon ${mitGeld === 1 ? 'hat' : 'haben'} ein Angebot oder eine Rechnung.` : ''
+  return `${ziel.length === 1 ? 'Dieses Projekt wirklich löschen?' : `Diese ${ziel.length} Projekte wirklich löschen?`}\n\n${namen}${warnung}\n\nDas kann nicht rückgängig gemacht werden. Verknüpfte Projekte (z. B. mit Touren, Zeiten) werden von der Datenbank abgelehnt und bleiben stehen.`
+}

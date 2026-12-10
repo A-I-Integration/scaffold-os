@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
 import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
-import { filtereZeilen, istAnfragePhase, LEERER_FILTER, sortiereZeilen, summiereListe, zeilenAlsCsv, type AuftragsZeile, type ListenFilter, type SortSchluessel } from '@/lib/auftragsliste'
+import { filtereZeilen, istAnfragePhase, loeschBestaetigung, LEERER_FILTER, sortiereZeilen, summiereListe, zeilenAlsCsv, type AuftragsZeile, type ListenFilter, type SortSchluessel } from '@/lib/auftragsliste'
 
 // Dichte Auftragsliste. Bedienung: Klick auf Spaltenkopf sortiert, Pfeil auf/ab wählt eine Zeile, Enter oder Doppelklick öffnet das Projekt, „/“ springt in die Suche.
 type Haken = 'angebot' | 'aufmass' | 'aufbau' | 'miete' | 'abbau'
@@ -28,6 +28,9 @@ export default function AuftragslisteSeite() {
   const suche = useRef<HTMLInputElement>(null)
   const [meldung, setMeldung] = useState('')
   const [speichert, setSpeichert] = useState(false)
+  // Reiter „Löschen“: Zeilen links ankreuzen, dann „Ausgewählte löschen“
+  const [loeschModus, setLoeschModus] = useState(false)
+  const [markiert, setMarkiert] = useState<Set<string>>(new Set())
 
   const lade = useCallback(async () => {
     setLaedt(true); setFehler('')
@@ -58,6 +61,32 @@ export default function AuftragslisteSeite() {
       setMeldung(`„${aktivZeile.name}“ ist jetzt beauftragt.`)
       await lade()
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    setSpeichert(false)
+  }
+  const wechsleReiter = (loeschen: boolean) => { setLoeschModus(loeschen); setMarkiert(new Set()); setMeldung(''); setFehler('') }
+  const umschalten = (id: string) => setMarkiert((alt) => { const neu = new Set(alt); if (neu.has(id)) neu.delete(id); else neu.add(id); return neu })
+  const alleSichtbarMarkiert = sichtbar.length > 0 && sichtbar.every((z) => markiert.has(z.id))
+  const alleUmschalten = () => setMarkiert(alleSichtbarMarkiert ? new Set() : new Set(sichtbar.map((z) => z.id)))
+  // Löscht die angekreuzten Projekte einzeln; was die Datenbank wegen Verknüpfungen ablehnt, bleibt stehen und wird gemeldet
+  async function ausgewaehlteLoeschen() {
+    const ziel = zeilen.filter((z) => markiert.has(z.id))
+    if (ziel.length === 0) return
+    if (!window.confirm(loeschBestaetigung(ziel))) return
+    setSpeichert(true); setMeldung(''); setFehler('')
+    const geloescht: string[] = []
+    const abgelehnt: string[] = []
+    for (const z of ziel) {
+      try {
+        const r = await fetch(`/api/projects?id=${encodeURIComponent(z.id)}`, { method: 'DELETE' })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+        geloescht.push(z.id)
+      } catch (e) { abgelehnt.push(`„${z.name}“: ${e instanceof Error ? e.message : 'Löschen fehlgeschlagen.'}`) }
+    }
+    await lade()
+    setMarkiert(new Set(ziel.filter((z) => !geloescht.includes(z.id)).map((z) => z.id)))
+    if (geloescht.length > 0) setMeldung(`${geloescht.length} ${geloescht.length === 1 ? 'Projekt' : 'Projekte'} gelöscht.`)
+    if (abgelehnt.length > 0) setFehler(`${abgelehnt.length} nicht gelöscht: ${abgelehnt.join(' · ')}`)
     setSpeichert(false)
   }
   // Ein Auftrag öffnet sich in der Aufmaß-Übersicht (Cockpit); von dort geht es in die einzelnen Schritte
@@ -98,6 +127,16 @@ export default function AuftragslisteSeite() {
   return (
     <div className="p-3 flex flex-col gap-2">
       <Seitenkopf titel="Aufträge" hinweis="Klick auf Spaltenkopf sortiert · Pfeile wählen · Enter oder Doppelklick öffnet · „/“ sucht" />
+      <div className="flex gap-1 border-b" style={{ borderColor: '#b8b8b8' }} role="tablist" data-testid="auftraege-reiter">
+        <button type="button" role="tab" aria-selected={!loeschModus} onClick={() => wechsleReiter(false)} className={`px-3 py-1 text-[12.5px] border border-b-0 ${!loeschModus ? 'bg-white font-semibold' : 'bg-[#e9ecef]'}`} style={{ borderColor: '#b8b8b8' }} data-testid="reiter-liste">Liste</button>
+        <button type="button" role="tab" aria-selected={loeschModus} onClick={() => wechsleReiter(true)} className={`px-3 py-1 text-[12.5px] border border-b-0 ${loeschModus ? 'bg-white font-semibold text-red-700' : 'bg-[#e9ecef]'}`} style={{ borderColor: '#b8b8b8' }} data-testid="reiter-loeschen">Löschen</button>
+      </div>
+      {loeschModus && (
+        <div className="flex flex-wrap items-center gap-3 border px-3 py-2 bg-[#fff5f5]" style={{ borderColor: '#e0b4b4' }} data-testid="loesch-leiste">
+          <span className="text-[12.5px]">Links die Aufträge ankreuzen, die gelöscht werden sollen. Gelöschtes kann nicht zurückgeholt werden. Was noch verknüpft ist (Touren, Zeiten, Rechnungen …), wird nicht gelöscht.</span>
+          <button type="button" className={`${KNOPF} text-red-700`} onClick={ausgewaehlteLoeschen} disabled={speichert || markiert.size === 0} data-testid="ausgewaehlte-loeschen">{speichert ? 'Löscht …' : `Ausgewählte löschen (${markiert.size})`}</button>
+        </div>
+      )}
       <div className="flex flex-wrap items-end gap-3 border bg-white px-3 py-2" style={{ borderColor: '#b8b8b8' }}>
         <label className="text-[12px] flex flex-col gap-0.5">Suche (Bezeichnung, Kunde, Einsatzort)
           <input ref={suche} className={`${FELD} w-[260px]`} value={filter.suche} onChange={(e) => setFilter({ ...filter, suche: e.target.value })} />
@@ -133,6 +172,7 @@ export default function AuftragslisteSeite() {
           <table className="border-collapse text-[12.5px] w-full">
             <thead>
               <tr>
+                {loeschModus && <th className={`${TH_C}`} style={{ width: 34 }}><input type="checkbox" checked={alleSichtbarMarkiert} onChange={alleUmschalten} aria-label="Alle sichtbaren auswählen" data-testid="alle-markieren" /></th>}
                 {kopf('name', 'Bezeichnung')}
                 {kopf('kunde', 'Kunde')}
                 {kopf('einsatzort', 'Einsatzort')}
@@ -150,11 +190,12 @@ export default function AuftragslisteSeite() {
               </tr>
             </thead>
             <tbody>
-              {laedt && <tr><td colSpan={18} className="px-3 py-6 text-center">Lade …</td></tr>}
-              {!laedt && sichtbar.length === 0 && <tr><td colSpan={18} className="px-3 py-6 text-center">{zeilen.length === 0 ? 'Noch keine Projekte.' : 'Kein Projekt passt zu den Filtern.'}</td></tr>}
+              {laedt && <tr><td colSpan={loeschModus ? 19 : 18} className="px-3 py-6 text-center">Lade …</td></tr>}
+              {!laedt && sichtbar.length === 0 && <tr><td colSpan={loeschModus ? 19 : 18} className="px-3 py-6 text-center">{zeilen.length === 0 ? 'Noch keine Projekte.' : 'Kein Projekt passt zu den Filtern.'}</td></tr>}
               {sichtbar.map((z) => (
                 <tr key={z.id} data-zeile={z.id} onClick={() => setAktiv(z.id)} onDoubleClick={() => oeffne(z.id)}
                   style={{ background: z.id === aktiv ? '#fdeee5' : z.status === 'completed' ? '#f6f6f6' : undefined, outline: z.id === aktiv ? '1.5px solid #f07832' : undefined, outlineOffset: -1.5 }}>
+                  {loeschModus && <td className={`${TD_TEXT} text-center`} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={markiert.has(z.id)} onChange={() => umschalten(z.id)} aria-label={`„${z.name}“ zum Löschen auswählen`} data-testid="zeile-markieren" /></td>}
                   <td className={TD_TEXT} style={{ maxWidth: 280 }} title={z.name}>{z.name}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.kunde}>{z.kunde}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.einsatzort}>{z.einsatzort}</td>
