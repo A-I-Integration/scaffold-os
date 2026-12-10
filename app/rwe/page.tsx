@@ -1,23 +1,25 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FELD, KNOPF, KNOPF_HAUPT, LABEL, Feldgruppe, Fehlerzeile, Seitenkopf, eur } from '@/components/fachtabelle/dicht'
+import { leseAnforderung, leistungZurGeruestart, datumIso, type UnterschriftFeld } from '@/lib/rwe-anforderung'
 import { RWE_ARTEN, RWE_ART_LABEL, erfassungsZeilen, leseZahl, nettoSumme, positionAusLeistung, rweHinweise, type RweArt, type RweZettel } from '@/lib/rwe'
 
 // RWE-Modul: Rahmenpreisliste pflegen, Einsatz anlegen (Daten der Anforderung), Regiezettel erfassen, Erfassungsblatt für iSES/OPTIMUS drucken.
-interface Leistung { id: string; leistungsnr: string; leistungstext: string; einheit: string; einzelpreis: number | string; art: RweArt; aktiv: boolean }
-interface PosEingabe { leistungsnr: string; leistungstext: string; einheit: string; einzelpreis: string; art: RweArt; menge_manuell: string }
+interface Leistung { id: string; leistungsnr: string; ises_nr?: string | null; leistungstext: string; einheit: string; einzelpreis: number | string; art: RweArt; aktiv: boolean }
+interface PosEingabe { leistungsnr: string; ises_nr: string; leistungstext: string; einheit: string; einzelpreis: string; art: RweArt; menge_manuell: string }
 interface Zettel { id: string; datum: string; mitarbeiter: string | null; stunden: number; anfahrten: number }
 interface Einsatz {
-  id?: string; ses_nr: string; bestellposition: string; werk: string; zeitraum_von: string; zeitraum_bis: string; kontierung: string; bemerkung: string
+  id?: string; scaffeye: string; sachkonto: string; geruestart: string; lastklasse: string; angefordert_durch: string; angefordert_am: string
+  ses_nr: string; bestellposition: string; werk: string; zeitraum_von: string; zeitraum_bis: string; kontierung: string; bemerkung: string
   status: 'offen' | 'erfasst' | 'abgerechnet'; positionen: PosEingabe[]; zettel: Zettel[]
 }
 const zahlText = (n: unknown) => (n === null || n === undefined || n === '' ? '' : String(n).replace('.', ','))
-const leer = (): Einsatz => ({ ses_nr: '', bestellposition: '', werk: '', zeitraum_von: '', zeitraum_bis: '', kontierung: '', bemerkung: '', status: 'offen', positionen: [], zettel: [] })
+const leer = (): Einsatz => ({ scaffeye: '', sachkonto: '', geruestart: '', lastklasse: '', angefordert_durch: '', angefordert_am: '', ses_nr: '', bestellposition: '', werk: '', zeitraum_von: '', zeitraum_bis: '', kontierung: '', bemerkung: '', status: 'offen', positionen: [], zettel: [] })
 const vonServer = (e: any): Einsatz => ({
-  id: e.id, ses_nr: e.ses_nr || '', bestellposition: e.bestellposition || '', werk: e.werk || '', zeitraum_von: e.zeitraum_von || '', zeitraum_bis: e.zeitraum_bis || '',
+  id: e.id, scaffeye: e.scaffeye || '', sachkonto: e.sachkonto || '', geruestart: e.geruestart || '', lastklasse: e.lastklasse || '', angefordert_durch: e.angefordert_durch || '', angefordert_am: e.angefordert_am || '', ses_nr: e.ses_nr || '', bestellposition: e.bestellposition || '', werk: e.werk || '', zeitraum_von: e.zeitraum_von || '', zeitraum_bis: e.zeitraum_bis || '',
   kontierung: e.kontierung || '', bemerkung: e.bemerkung || '', status: e.status || 'offen', zettel: e.zettel || [],
-  positionen: (e.positionen || []).map((p: any) => ({ leistungsnr: p.leistungsnr, leistungstext: p.leistungstext, einheit: p.einheit, einzelpreis: zahlText(p.einzelpreis), art: p.art, menge_manuell: zahlText(p.menge_manuell) })),
+  positionen: (e.positionen || []).map((p: any) => ({ leistungsnr: p.leistungsnr, ises_nr: p.ises_nr || '', leistungstext: p.leistungstext, einheit: p.einheit, einzelpreis: zahlText(p.einzelpreis), art: p.art, menge_manuell: zahlText(p.menge_manuell) })),
 })
 const STATUS_LABEL = { offen: 'Offen', erfasst: 'In iSES erfasst', abgerechnet: 'Abgerechnet' } as const
 
@@ -28,7 +30,7 @@ export default function RweSeite() {
   const [aktiv, setAktiv] = useState<Einsatz | null>(null)
   const [fehler, setFehler] = useState(''); const [meldung, setMeldung] = useState(''); const [laedt, setLaedt] = useState(true); const [arbeitet, setArbeitet] = useState(false)
   const [neuZettel, setNeuZettel] = useState({ datum: new Date().toISOString().slice(0, 10), mitarbeiter: '', stunden: '', anfahrten: '1' })
-  const [neuL, setNeuL] = useState({ leistungsnr: '', leistungstext: '', einheit: 'STD', einzelpreis: '', art: 'sonstige' as RweArt })
+  const [neuL, setNeuL] = useState({ leistungsnr: '', ises_nr: '', leistungstext: '', einheit: 'STD', einzelpreis: '', art: 'sonstige' as RweArt })
 
   const aufruf = async (body: Record<string, unknown>) => {
     const r = await fetch('/api/rwe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -74,13 +76,59 @@ export default function RweSeite() {
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') }
   }
   const zettelLoeschen = async (id: string) => { try { await aufruf({ aktion: 'zettel_loeschen', id }); await lade(aktiv?.id) } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') } }
+  const [anf, setAnf] = useState<{ bytes: Uint8Array; name: string; feld: UnterschriftFeld | null } | null>(null)
+  const [anfInfo, setAnfInfo] = useState('')
+  const [gezeichnet, setGezeichnet] = useState(false)
+  const pad = useRef<HTMLCanvasElement>(null)
+  const malt = useRef(false)
+
+  const einlesen = async (datei: File) => {
+    setFehler(''); setMeldung(''); setAnfInfo('')
+    try {
+      const bytes = new Uint8Array(await datei.arrayBuffer())
+      const pdfjs = await import('pdfjs-dist')
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
+      const dok = await pdfjs.getDocument({ data: bytes.slice() }).promise
+      const inhalt = await (await dok.getPage(1)).getTextContent()
+      const items = (inhalt.items as unknown as { str?: string; transform?: number[] }[]).filter((i) => typeof i.str === 'string' && i.transform).map((i) => ({ str: i.str as string, x: i.transform![4], y: i.transform![5] }))
+      const { daten, erkannt, feld } = leseAnforderung(items)
+      if (!erkannt) { setFehler('Das ist keine RWE-Anforderung (Gerüstbauarbeiten). Es wurde nichts übernommen.'); return }
+      const l = leistungZurGeruestart(daten.geruestart, leistungen.filter((x) => x.aktiv))
+      const e: Einsatz = {
+        ...leer(), scaffeye: daten.scaffeye, werk: daten.baustelle, zeitraum_von: datumIso(daten.aufbaudatum), kontierung: daten.kontierung, sachkonto: daten.sachkonto,
+        geruestart: daten.geruestart, lastklasse: daten.lastklasse, angefordert_durch: daten.angefordert_durch, angefordert_am: datumIso(daten.angefordert_am),
+        bemerkung: [daten.breiten ? `Breiten: ${daten.breiten}` : '', daten.bemerkung].filter(Boolean).join(' | '),
+        positionen: l ? [{ ...(({ menge_manuell: _m, ...rest }) => rest)(positionAusLeistung({ ...l, einzelpreis: Number(l.einzelpreis) })), ises_nr: l.ises_nr || '', einzelpreis: zahlText(l.einzelpreis), menge_manuell: '1' }] : [],
+      }
+      setAktiv(e); setBereich('einsaetze'); setAnf({ bytes, name: datei.name, feld }); setGezeichnet(false)
+      setAnfInfo(l ? `Vorgeschlagene Leistung: ${l.leistungsnr} ${l.leistungstext} (Menge 1). Bitte prüfen.` : 'Zur Gerüstart wurde keine eindeutige Leistung gefunden. Bitte die Positionen von Hand wählen.')
+    } catch (err) { setFehler(err instanceof Error ? `PDF konnte nicht gelesen werden: ${err.message}` : 'PDF konnte nicht gelesen werden.') }
+  }
+  const punkt = (ev: React.PointerEvent<HTMLCanvasElement>) => { const c = pad.current!; const r = c.getBoundingClientRect(); return { x: (ev.clientX - r.left) * (c.width / r.width), y: (ev.clientY - r.top) * (c.height / r.height) } }
+  const padStart = (ev: React.PointerEvent<HTMLCanvasElement>) => { const c = pad.current!; c.setPointerCapture(ev.pointerId); malt.current = true; const ctx = c.getContext('2d')!; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.strokeStyle = '#0a0f1e'; const p = punkt(ev); ctx.beginPath(); ctx.moveTo(p.x, p.y) }
+  const padZug = (ev: React.PointerEvent<HTMLCanvasElement>) => { if (!malt.current) return; const ctx = pad.current!.getContext('2d')!; const p = punkt(ev); ctx.lineTo(p.x, p.y); ctx.stroke(); setGezeichnet(true) }
+  const padEnde = () => { malt.current = false }
+  const padLeeren = () => { const c = pad.current; if (c) c.getContext('2d')!.clearRect(0, 0, c.width, c.height); setGezeichnet(false) }
+  const unterschreiben = async () => {
+    if (!anf?.feld || !pad.current) return
+    try {
+      const blob: Blob | null = await new Promise((res) => pad.current!.toBlob(res, 'image/png'))
+      if (!blob) throw new Error('Unterschrift konnte nicht gelesen werden.')
+      const { unterschreibeAnforderung } = await import('@/lib/rwe-signatur')
+      const heute = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+      const aus = await unterschreibeAnforderung(anf.bytes, new Uint8Array(await blob.arrayBuffer()), anf.feld, heute)
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([aus as unknown as BlobPart], { type: 'application/pdf' }))
+      a.download = anf.name.replace(/\.pdf$/i, '') + '-unterschrieben.pdf'; a.click(); URL.revokeObjectURL(a.href)
+      setMeldung('Die unterschriebene Anforderung wurde heruntergeladen. Sie ist noch nicht an RWE versendet.')
+    } catch (err) { setFehler(err instanceof Error ? err.message : 'Unterschreiben fehlgeschlagen.') }
+  }
   const pdf = async () => {
     if (!aktiv) return
     const { erzeugeErfassungsblatt } = await import('@/lib/rwe-pdf')
     erzeugeErfassungsblatt(aktiv, zeilen, aktiv.zettel as RweZettel[]).save(`RWE-Erfassungsblatt-${aktiv.ses_nr || 'Einsatz'}.pdf`)
   }
   const leistungSpeichern = async () => {
-    try { await aufruf({ aktion: 'leistung_speichern', ...neuL }); setNeuL({ leistungsnr: '', leistungstext: '', einheit: 'STD', einzelpreis: '', art: 'sonstige' }); setFehler(''); await lade(aktiv?.id) } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') }
+    try { await aufruf({ aktion: 'leistung_speichern', ...neuL }); setNeuL({ leistungsnr: '', ises_nr: '', leistungstext: '', einheit: 'STD', einzelpreis: '', art: 'sonstige' }); setFehler(''); await lade(aktiv?.id) } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') }
   }
   const leistungAendern = async (l: Leistung, patch: Partial<Leistung>) => {
     try { await aufruf({ aktion: 'leistung_speichern', ...l, ...patch }); await lade(aktiv?.id) } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') }
@@ -102,20 +150,21 @@ export default function RweSeite() {
       {bereich === 'preise' && (
         <Feldgruppe className="space-y-2">
           <table className="w-full border-collapse" data-testid="rwe-preisliste">
-            <thead><tr className="text-left"><th className="p-1">Leistungsnr.</th><th className="p-1">Leistungstext</th><th className="p-1">ME</th><th className="p-1">Art</th><th className="p-1 text-right">Einzelpreis</th><th /></tr></thead>
+            <thead><tr className="text-left"><th className="p-1">Leistungsnr.</th><th className="p-1">iSES-Nr.</th><th className="p-1">Leistungstext</th><th className="p-1">ME</th><th className="p-1">Art</th><th className="p-1 text-right">Einzelpreis</th><th /></tr></thead>
             <tbody>
               {leistungen.map((l) => (
-                <tr key={l.id} className="border-t"><td className="p-1">{l.leistungsnr}</td><td className="p-1">{l.leistungstext}</td><td className="p-1">{l.einheit}</td>
+                <tr key={l.id} className="border-t"><td className="p-1">{l.leistungsnr}</td><td className="p-1">{l.ises_nr || ''}</td><td className="p-1">{l.leistungstext}</td><td className="p-1">{l.einheit}</td>
                   <td className="p-1">{RWE_ART_LABEL[l.art]}</td>
                   <td className="p-1 text-right"><input className={`${FELD} w-24 text-right`} defaultValue={zahlText(Number(l.einzelpreis).toFixed(2))} inputMode="decimal" aria-label={`Preis ${l.leistungsnr}`}
                     onBlur={(e) => { if (e.target.value !== zahlText(Number(l.einzelpreis).toFixed(2))) void leistungAendern(l, { einzelpreis: e.target.value }) }} /></td>
                   <td className="p-1"><button className={KNOPF} onClick={() => leistungLoeschen(l.id)}>Entfernen</button></td></tr>
               ))}
-              {!leistungen.length && !laedt && <tr><td colSpan={6} className="p-2 text-slate-500">Noch keine Leistungen. Unten die erste anlegen.</td></tr>}
+              {!leistungen.length && !laedt && <tr><td colSpan={7} className="p-2 text-slate-500">Noch keine Leistungen. Unten die erste anlegen.</td></tr>}
             </tbody>
           </table>
           <div className="flex flex-wrap items-end gap-2 border-t pt-2">
             <label className={LABEL}>Leistungsnr.<input className={`${FELD} w-32`} value={neuL.leistungsnr} onChange={(e) => setNeuL({ ...neuL, leistungsnr: e.target.value })} /></label>
+            <label className={LABEL}>iSES-Nr. (falls anders)<input className={`${FELD} w-32`} value={neuL.ises_nr} onChange={(e) => setNeuL({ ...neuL, ises_nr: e.target.value })} /></label>
             <label className={LABEL}>Leistungstext<input className={`${FELD} w-64`} value={neuL.leistungstext} onChange={(e) => setNeuL({ ...neuL, leistungstext: e.target.value })} /></label>
             <label className={LABEL}>ME<input className={`${FELD} w-16`} value={neuL.einheit} onChange={(e) => setNeuL({ ...neuL, einheit: e.target.value })} /></label>
             <label className={LABEL}>Art<select className={FELD} value={neuL.art} onChange={(e) => setNeuL({ ...neuL, art: e.target.value as RweArt })}>{RWE_ARTEN.map((a) => <option key={a} value={a}>{RWE_ART_LABEL[a]}</option>)}</select></label>
@@ -128,7 +177,8 @@ export default function RweSeite() {
       {bereich === 'einsaetze' && (
         <div className="grid gap-3 lg:grid-cols-[260px_1fr]">
           <Feldgruppe className="space-y-1">
-            <button className={`${KNOPF_HAUPT} w-full`} style={{ background: '#d9622b' }} onClick={() => { setAktiv(leer()); setMeldung('') }}>Neuer Einsatz</button>
+            <label className={`${KNOPF} w-full text-center cursor-pointer inline-flex items-center justify-center`}>Anforderung (PDF) einlesen<input type="file" accept="application/pdf" className="hidden" data-testid="rwe-anforderung-datei" onChange={(e) => { const f = e.target.files?.[0]; if (f) void einlesen(f); e.target.value = '' }} /></label>
+            <button className={`${KNOPF_HAUPT} w-full`} style={{ background: '#d9622b' }} onClick={() => { setAktiv(leer()); setAnf(null); setAnfInfo(''); setMeldung('') }}>Neuer Einsatz</button>
             {einsaetze.map((e) => (
               <button key={e.id} className={`${KNOPF} w-full text-left ${aktiv?.id === e.id ? 'bg-[#fdeee5]' : ''}`} onClick={() => { setAktiv(e); setMeldung('') }}>
                 {e.ses_nr || e.bestellposition || 'Ohne Nummer'} · {e.werk || '-'}<br /><span className="text-slate-500">{STATUS_LABEL[e.status]}</span>
@@ -138,6 +188,23 @@ export default function RweSeite() {
 
           {aktiv && (
             <div className="space-y-3" data-testid="rwe-einsatz">
+              {anfInfo && <div className="border px-3 py-2" style={{ background: '#e8efff', borderColor: '#d0d3d6' }} data-testid="rwe-anf-info">Aus der Anforderung übernommen. {anfInfo} Der Einsatz ist noch nicht gespeichert.</div>}
+              {anf && (
+                <Feldgruppe className="space-y-2" >
+                  <div className="font-semibold">Anforderung unterschreiben (Feld „Für AN“)</div>
+                  {anf.feld ? (
+                    <>
+                      <canvas ref={pad} width={540} height={120} data-testid="rwe-unterschrift" className="border bg-white touch-none w-full max-w-[540px]" style={{ borderColor: '#b8b8b8' }}
+                        onPointerDown={padStart} onPointerMove={padZug} onPointerUp={padEnde} onPointerLeave={padEnde} />
+                      <div className="flex gap-2">
+                        <button className={KNOPF} onClick={padLeeren}>Löschen</button>
+                        <button className={KNOPF_HAUPT} style={{ background: '#d9622b' }} disabled={!gezeichnet} onClick={unterschreiben}>Unterschrift einsetzen und PDF herunterladen</button>
+                      </div>
+                      <div className="text-slate-500">Datum: heute. Die Datei wird nur auf deinen Rechner geladen und nicht automatisch versendet.</div>
+                    </>
+                  ) : <div>Das Unterschriftsfeld „Für AN“ wurde in dieser PDF nicht gefunden. Bitte von Hand unterschreiben.</div>}
+                </Feldgruppe>
+              )}
               <Feldgruppe className="grid gap-2 sm:grid-cols-3">
                 <label className={LABEL}>SES-Nr.<input className={FELD} value={aktiv.ses_nr} onChange={(e) => setze({ ses_nr: e.target.value })} /></label>
                 <label className={LABEL}>Bestellposition<input className={FELD} value={aktiv.bestellposition} onChange={(e) => setze({ bestellposition: e.target.value })} /></label>
@@ -146,7 +213,13 @@ export default function RweSeite() {
                 <label className={LABEL}>Zeitraum bis<input type="date" className={FELD} value={aktiv.zeitraum_bis} onChange={(e) => setze({ zeitraum_bis: e.target.value })} /></label>
                 <label className={LABEL}>Kontierung<input className={FELD} value={aktiv.kontierung} onChange={(e) => setze({ kontierung: e.target.value })} /></label>
                 <label className={LABEL}>Status<select className={FELD} value={aktiv.status} onChange={(e) => setze({ status: e.target.value as Einsatz['status'] })}>{Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-                <label className={`${LABEL} sm:col-span-2`}>Bemerkung (nur intern)<input className={FELD} value={aktiv.bemerkung} onChange={(e) => setze({ bemerkung: e.target.value })} /></label>
+                <label className={LABEL}>Scaffeye-Bezeichnung<input className={FELD} value={aktiv.scaffeye} onChange={(e) => setze({ scaffeye: e.target.value })} /></label>
+                <label className={LABEL}>Sachkonto<input className={FELD} value={aktiv.sachkonto} onChange={(e) => setze({ sachkonto: e.target.value })} /></label>
+                <label className={LABEL}>Gerüstart<input className={FELD} value={aktiv.geruestart} onChange={(e) => setze({ geruestart: e.target.value })} /></label>
+                <label className={LABEL}>Lastklasse<input className={FELD} value={aktiv.lastklasse} onChange={(e) => setze({ lastklasse: e.target.value })} /></label>
+                <label className={LABEL}>Angefordert durch<input className={FELD} value={aktiv.angefordert_durch} onChange={(e) => setze({ angefordert_durch: e.target.value })} /></label>
+                <label className={LABEL}>Angefordert am<input type="date" className={FELD} value={aktiv.angefordert_am} onChange={(e) => setze({ angefordert_am: e.target.value })} /></label>
+                <label className={`${LABEL} sm:col-span-3`}>Bemerkung (nur intern)<input className={FELD} value={aktiv.bemerkung} onChange={(e) => setze({ bemerkung: e.target.value })} /></label>
               </Feldgruppe>
 
               <Feldgruppe className="space-y-2">
@@ -168,7 +241,7 @@ export default function RweSeite() {
                   <tfoot><tr className="border-t font-semibold"><td colSpan={6} className="p-1 text-right">Nettowert EUR</td><td className="p-1 text-right tabular-nums" data-testid="rwe-netto">{eur(nettoSumme(zeilen))}</td><td /></tr></tfoot>
                 </table>
                 <div className="text-slate-500">Leere Menge: wird aus den Regiezetteln berechnet (Stunden bzw. An-/Abfahrten). Eine eingetragene Menge hat Vorrang.</div>
-                <select className={FELD} aria-label="Leistung hinzufügen" value="" onChange={(e) => { const l = leistungen.find((x) => x.id === e.target.value); if (l) { const p = positionAusLeistung({ ...l, einzelpreis: Number(l.einzelpreis) }); setze({ positionen: [...aktiv.positionen, { ...p, einzelpreis: zahlText(p.einzelpreis), menge_manuell: '' }] }) } }}>
+                <select className={FELD} aria-label="Leistung hinzufügen" value="" onChange={(e) => { const l = leistungen.find((x) => x.id === e.target.value); if (l) { const p = positionAusLeistung({ ...l, einzelpreis: Number(l.einzelpreis) }); setze({ positionen: [...aktiv.positionen, { ...p, ises_nr: p.ises_nr || '', einzelpreis: zahlText(p.einzelpreis), menge_manuell: '' }] }) } }}>
                   <option value="">+ Leistung aus Rahmenpreisliste hinzufügen</option>
                   {leistungen.filter((l) => l.aktiv).map((l) => <option key={l.id} value={l.id}>{l.leistungsnr} {l.leistungstext}</option>)}
                 </select>

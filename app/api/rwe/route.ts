@@ -16,7 +16,7 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const nein = (m: string, status = 400) => NextResponse.json({ success: false, error: m }, { status })
-const SQL_HINWEIS = 'Die Datenbank ist für das RWE-Modul noch nicht vorbereitet (Phase 184 fehlt).'
+const SQL_HINWEIS = 'Die Datenbank ist für das RWE-Modul noch nicht vorbereitet (Phase 184 oder 185 fehlt).'
 
 async function rest(pfad: string, init?: RequestInit) {
   const r = await fetch(`${url}/rest/v1/${pfad}`, { ...init, headers: { ...headers, ...(init?.headers || {}) }, cache: 'no-store' })
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
       const nr = text(b.leistungsnr, 40), tx = text(b.leistungstext, 200), preis = leseZahl(b.einzelpreis)
       if (!nr || !tx) return nein('Leistungsnummer und Text sind Pflicht.')
       if (preis === null) return nein('Der Einzelpreis ist keine gültige Zahl.')
-      const zeile = { leistungsnr: nr, leistungstext: tx, einheit: text(b.einheit, 12) || 'STD', einzelpreis: preis, art: art(b.art), aktiv: b.aktiv !== false }
+      const zeile = { leistungsnr: nr, ises_nr: text(b.ises_nr, 40), leistungstext: tx, einheit: text(b.einheit, 12) || 'STD', einzelpreis: preis, art: art(b.art), aktiv: b.aktiv !== false }
       const id = uuid(b.id)
       if (id) await rest(`rwe_leistungen?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(zeile) })
       else await post('rwe_leistungen?on_conflict=leistungsnr', zeile, 'resolution=merge-duplicates,return=minimal')
@@ -81,6 +81,7 @@ export async function POST(req: NextRequest) {
     }
     if (aktion === 'einsatz_speichern') {
       const zeile = {
+        scaffeye: text(b.scaffeye, 120), sachkonto: text(b.sachkonto, 40), geruestart: text(b.geruestart, 160), lastklasse: text(b.lastklasse, 60), angefordert_durch: text(b.angefordert_durch, 120), angefordert_am: datum(b.angefordert_am),
         projekt_id: uuid(b.projekt_id), ses_nr: text(b.ses_nr, 40), bestellposition: text(b.bestellposition, 60), werk: text(b.werk, 120),
         zeitraum_von: datum(b.zeitraum_von), zeitraum_bis: datum(b.zeitraum_bis), kontierung: text(b.kontierung, 60), bemerkung: text(b.bemerkung, 500),
         status: ['offen', 'erfasst', 'abgerechnet'].includes(b.status) ? b.status : 'offen',
@@ -91,7 +92,7 @@ export async function POST(req: NextRequest) {
       if (Array.isArray(b.positionen)) {
         const pos = (b.positionen as any[]).slice(0, 60).map((p, i) => {
           const preis = leseZahl(p.einzelpreis); const m = p.menge_manuell === null || p.menge_manuell === '' || p.menge_manuell === undefined ? null : leseZahl(p.menge_manuell)
-          return { einsatz_id: id, sort: i, leistungsnr: text(p.leistungsnr, 40) || '', leistungstext: text(p.leistungstext, 200) || '', einheit: text(p.einheit, 12) || 'STD', einzelpreis: preis ?? 0, art: art(p.art), menge_manuell: m }
+          return { einsatz_id: id, sort: i, leistungsnr: text(p.leistungsnr, 40) || '', ises_nr: text(p.ises_nr, 40), leistungstext: text(p.leistungstext, 200) || '', einheit: text(p.einheit, 12) || 'STD', einzelpreis: preis ?? 0, art: art(p.art), menge_manuell: m }
         }).filter((p) => p.leistungsnr)
         await rest(`rwe_einsatz_positionen?einsatz_id=eq.${id}`, { method: 'DELETE' })
         if (pos.length) await post('rwe_einsatz_positionen', pos, 'return=minimal')

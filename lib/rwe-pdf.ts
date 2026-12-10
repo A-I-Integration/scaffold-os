@@ -26,8 +26,8 @@ export function erzeugeErfassungsblatt(kopf: RweBlattKopf, zeilen: RweZeile[], z
   for (const [l, w] of k) { doc.setFont('helvetica', 'bold'); doc.text(l, 15, y); doc.setFont('helvetica', 'normal'); doc.text(w || '-', 55, y); y += 5.5 }
   autoTable(doc, {
     startY: y + 3,
-    head: [['Pos.', 'Leistungsnr.', 'Leistungstext', 'Menge', 'ME', 'Einzelpreis', 'Wert']],
-    body: zeilen.map((z) => [String(z.pos), z.leistungsnr, z.leistungstext, zahl(z.menge), z.einheit, eur(z.einzelpreis), eur(z.wert)]),
+    head: [['Pos.', 'iSES-Leistungsnr.', 'Leistungstext', 'Menge', 'ME', 'Einzelpreis', 'Wert']],
+    body: zeilen.map((z) => [String(z.pos), z.ises_nr, z.leistungstext, zahl(z.menge), z.einheit, eur(z.einzelpreis), eur(z.wert)]),
     foot: [['', '', 'Nettowert (EUR)', '', '', '', eur(nettoSumme(zeilen))]],
     styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.8 },
     headStyles: { fillColor: [10, 15, 30], textColor: 255 },
