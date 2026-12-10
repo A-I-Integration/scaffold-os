@@ -10,11 +10,11 @@ export const RWE_ARTEN: RweArt[] = ['stunden', 'anfahrt', 'sonstige']
 export const RWE_ART_LABEL: Record<RweArt, string> = { stunden: 'Stunden', anfahrt: 'An-/Abfahrt', sonstige: 'Sonstiges' }
 
 export interface RwePosition {
-  leistungsnr: string; leistungstext: string; einheit: string; einzelpreis: number; art: RweArt
+  leistungsnr: string; ises_nr?: string | null; leistungstext: string; einheit: string; einzelpreis: number; art: RweArt
   menge_manuell?: number | null
 }
 export interface RweZettel { datum?: string; mitarbeiter?: string | null; stunden: number; anfahrten: number }
-export interface RweZeile { pos: number; leistungsnr: string; leistungstext: string; einheit: string; menge: number; einzelpreis: number; wert: number; manuell: boolean }
+export interface RweZeile { pos: number; leistungsnr: string; ises_nr: string; leistungstext: string; einheit: string; menge: number; einzelpreis: number; wert: number; manuell: boolean }
 
 export const runde2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100
 
@@ -46,7 +46,7 @@ export function erfassungsZeilen(positionen: RwePosition[], zettel: RweZettel[])
     const menge = positionsMenge(p, zettel)
     const preis = runde2(Number(p.einzelpreis) || 0)
     return {
-      pos: (i + 1) * 10, leistungsnr: p.leistungsnr, leistungstext: p.leistungstext, einheit: p.einheit,
+      pos: (i + 1) * 10, leistungsnr: p.leistungsnr, ises_nr: (p.ises_nr || '').trim() || p.leistungsnr, leistungstext: p.leistungstext, einheit: p.einheit,
       menge, einzelpreis: preis, wert: runde2(menge * preis), manuell: p.menge_manuell != null,
     }
   })
@@ -69,6 +69,6 @@ export function rweHinweise(e: { ses_nr?: string | null; bestellposition?: strin
 }
 
 /** Neue Positionen für einen Einsatz aus der Rahmenpreisliste (Preis und Art werden kopiert, spätere Preisänderungen verändern alte Einsätze nicht). */
-export function positionAusLeistung(l: { leistungsnr: string; leistungstext: string; einheit: string; einzelpreis: number; art: RweArt }): RwePosition {
-  return { leistungsnr: l.leistungsnr, leistungstext: l.leistungstext, einheit: l.einheit, einzelpreis: Number(l.einzelpreis), art: l.art, menge_manuell: null }
+export function positionAusLeistung(l: { leistungsnr: string; ises_nr?: string | null; leistungstext: string; einheit: string; einzelpreis: number; art: RweArt }): RwePosition {
+  return { leistungsnr: l.leistungsnr, ises_nr: l.ises_nr || null, leistungstext: l.leistungstext, einheit: l.einheit, einzelpreis: Number(l.einzelpreis), art: l.art, menge_manuell: null }
 }
