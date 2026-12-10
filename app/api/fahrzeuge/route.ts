@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { UUID_MUSTER } from '@/lib/ansicht-link'
 import { importHeaders as headers, importPruefeRolle } from '@/lib/import-auth'
 import { dateiLoeschen } from '@/lib/anhang-storage'
+import { terminAufraeumen } from '@/lib/fahrzeug-termine-server'
 import { FAHRZEUG_ARTEN, FRIST_ARTEN, KATEGORIEN, pruefeFristEingabe } from '@/lib/fahrzeug-fristen'
 
 // ============================================================
@@ -50,14 +51,18 @@ function fahrzeugFelder(b: Record<string, unknown>, neu: boolean): { felder?: Re
 export async function GET() {
   const denied = await importPruefeRolle(); if (denied) return denied
   try {
-    const [f, fr, d] = await Promise.all([
+    const [f, fr, d, ma] = await Promise.all([
       rest('fahrzeuge?select=*&order=kennzeichen.asc'),
       rest('fahrzeug_fristen?select=*&order=faellig_am.asc'),
       // art kommt per SQL (phase-182); fehlt die Spalte noch, wird ohne sie gelesen
       rest('fahrzeug_dokumente?select=id,fahrzeug_id,frist_id,file_name,file_type,size_bytes,created_at,art&bestaetigt_am=not.is.null&order=created_at.asc')
         .catch(() => rest('fahrzeug_dokumente?select=id,fahrzeug_id,frist_id,file_name,file_type,size_bytes,created_at&bestaetigt_am=not.is.null&order=created_at.asc')),
+      // Fahrer für Prüftermine: aktive Mitarbeiter (hat_konto = bekommt eine Aufgabe); Fehler hier dürfen das Laden nicht verhindern
+      rest('employees?select=id,first_name,last_name,user_id,status&or=(status.is.null,status.eq.active)&order=last_name.asc&limit=1000').catch(() => null),
     ])
-    return NextResponse.json({ success: true, fahrzeuge: await f.json(), fristen: await fr.json(), dokumente: await d.json() })
+    const mitarbeiter = ma ? ((await ma.json()) as { id: string; first_name: string; last_name: string; user_id: string | null }[])
+      .map((e) => ({ id: e.id, name: `${e.first_name || ''} ${e.last_name || ''}`.trim() || 'Ohne Namen', hat_konto: !!e.user_id })) : []
+    return NextResponse.json({ success: true, fahrzeuge: await f.json(), fristen: await fr.json(), dokumente: await d.json(), mitarbeiter })
   } catch (e) { console.error('fahrzeuge GET:', e); return tabelleFehlt(e) ? sqlHinweis(e) : fehler('Laden fehlgeschlagen', 500) }
 }
 
@@ -100,6 +105,8 @@ export async function PATCH(req: NextRequest) {
       if (b.letzte_pruefung !== undefined) { if (leer(b.letzte_pruefung)) felder.letzte_pruefung = null; else if (typeof b.letzte_pruefung === 'string' && datum.test(b.letzte_pruefung)) felder.letzte_pruefung = b.letzte_pruefung; else return fehler('Datum der letzten Prüfung ist ungültig.') }
       if (b.intervall_monate !== undefined) { if (leer(b.intervall_monate)) felder.intervall_monate = null; else { const n = Number(b.intervall_monate); if (!Number.isInteger(n) || n < 1 || n > 120) return fehler('Intervall in Monaten muss zwischen 1 und 120 liegen.'); felder.intervall_monate = n } }
       if (b.faellig_am !== undefined) { if (typeof b.faellig_am !== 'string' || !datum.test(b.faellig_am)) return fehler('Fälligkeitsdatum ist ungültig.'); felder.faellig_am = b.faellig_am }
+      // Neue Fälligkeit = die Prüfung wurde gemacht: Termin samt Sperre und Fahrer-Aufgabe abschließen (vergangene Sperren bleiben als Historie)
+      if (b.faellig_am !== undefined) await terminAufraeumen(`id=eq.${b.id}`, { heute: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()), felderLeeren: true })
       await rest(`fahrzeug_fristen?id=eq.${b.id}`, { method: 'PATCH', body: JSON.stringify(felder) })
       return NextResponse.json({ success: true })
     }
@@ -115,6 +122,7 @@ export async function DELETE(req: NextRequest) {
   try {
     const filter = typ === 'frist' ? `frist_id=eq.${id}` : typ === 'fahrzeug' ? `fahrzeug_id=eq.${id}` : ''
     if (!filter) return fehler('Unbekannter Typ.')
+    await terminAufraeumen(typ === 'frist' ? `id=eq.${id}` : `fahrzeug_id=eq.${id}`)
     const docs = await (await rest(`fahrzeug_dokumente?${filter}&select=storage_path`)).json()
     for (const d of docs as { storage_path: string }[]) await dateiLoeschen(d.storage_path)
     await rest(`${typ === 'frist' ? 'fahrzeug_fristen' : 'fahrzeuge'}?id=eq.${id}`, { method: 'DELETE' })
