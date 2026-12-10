@@ -19,6 +19,7 @@ import dynamic from 'next/dynamic';
 import { jsPDF } from 'jspdf';
 import { bereinigeLvPositionen, hatLvPreise, lvUebersicht } from '@/lib/lv-preise';
 import { lvPositionenAusMaterialliste } from '@/lib/gaeb-projekt';
+import { lesePreis, preisText } from '@/lib/gaeb-angebot';
 import GaebDateien from '@/components/GaebDateien';
 import { erzeugeAngebotPdf, gewerkeAnzeige, systemUebersicht } from '@/lib/angebot-pdf';
 import AbsenderWahl from '@/components/AbsenderWahl';
@@ -204,6 +205,16 @@ function Schritt6Content() {
     lvStandardGesetzt.current = true;
     setPreisModus('lv');
   }, [lvVorhanden, preisAusProjekt, vorbelegtVonKunde, preisModus]);
+  // Preise der Positionen einer GAEB-Ausschreibung hier nachtragen; das Feld behält das Komma beim Tippen
+  const [lvEingabe, setLvEingabe] = useState<Record<number, string>>({});
+  function lvPreisSetzen(i: number, text: string) {
+    setLvEingabe((alt) => ({ ...alt, [i]: text }));
+    const roh = (stepData as any)?.step1?.lvPositionen;
+    if (!Array.isArray(roh) || roh.length !== lvPositionen.length) return;
+    const preis = text.trim() === '' ? null : lesePreis(text);
+    if (text.trim() !== '' && preis == null) return;
+    setStepData((sd: any) => ({ ...sd, step1: { ...(sd.step1 || {}), lvPositionen: (sd.step1?.lvPositionen || []).map((x: any, k: number) => (k === i ? { ...x, einzelpreis: preis } : x)) } }));
+  }
   function calcAngebot() {
     // Eine gemeinsame Rechnung (lib/schlussrechnung): Anzeige, PDF, Rechnung und Dashboard dürfen nie auseinanderlaufen
     // (früher: parseFloat ohne Komma-Behandlung → „1,5 Wochen“ wurde als 1 gerechnet, die Rechnung aber mit 1,5).
@@ -355,10 +366,16 @@ function Schritt6Content() {
         // Frontend step2/3 nicht mitschrieb - z. B. veraltetes Bundle).
         Object.assign(steps as any, leiteStepsAusKiResultAb(steps as any, savedKi));
         // Ältere GAEB-Angebote haben ihre Positionen nur in der Materialliste: daraus das Leistungsverzeichnis für Angebot und PDF herstellen
+        let umstellungGaebLv = false;
+        if ((d as any).gaeb && !(d as any).gaeb.lvMigriert && (!savedPreisModus || savedPreisModus === 'ki')) {
+          umstellungGaebLv = true;
+          (steps as any).gaeb = { ...(d as any).gaeb, lvMigriert: true };
+        }
         if ((d as any).gaeb && !bereinigeLvPositionen((steps as any).step1?.lvPositionen).length) {
           const aus = lvPositionenAusMaterialliste(savedKi?.materialList);
           if (aus.length) (steps as any).step1 = { ...((steps as any).step1 || {}), lvPositionen: aus };
         }
+        if (umstellungGaebLv && !hatLvPreise(bereinigeLvPositionen((steps as any).step1?.lvPositionen))) { umstellungGaebLv = false; }
         setStepData(steps);
         // Phase 68 (Fix Ruecknavigation): Schritte 1-5 auch in den lokalen
         // Zwischenspeicher spiegeln. Vorher landeten sie nur im React-State.
@@ -379,8 +396,9 @@ function Schritt6Content() {
         setAngebotRueckmeldungen(savedRueckmeldungen ?? null);
         // NEU (Phase 30): gewählte Preisbasis wiederherstellen
         if (savedPreisModus) setPreisModus(savedPreisModus);
-        // Angebot aus einer GAEB-Ausschreibung: alle Positionen des LV mit ihren Preisen (nicht als eine Pauschale)
-        if ((d as any).gaeb && (!savedPreisModus || savedPreisModus === 'ki') && hatLvPreise((steps as any).step1?.lvPositionen ? bereinigeLvPositionen((steps as any).step1.lvPositionen) : [])) setPreisModus('lv');
+        // Älteres Angebot aus einer GAEB-Ausschreibung: einmalig auf „LV-Preise“ umstellen (alle Positionen mit Preisen statt einer Pauschale).
+        // Danach gilt, was gewählt und gespeichert wird; die Umstellung wiederholt sich nicht.
+        if (umstellungGaebLv) setPreisModus('lv');
         if (savedFestpreis) setFestpreisProM2(savedFestpreis);
         if (savedPauschale) setPauschale(String(savedPauschale));
         // Ein schon gespeichertes/versendetes Angebot behält seine Preisart – die Vorbelegung aus dem Kunden gilt nur für neue
@@ -1499,7 +1517,13 @@ function Schritt6Content() {
                                   <tr key={i} className={z.quelle === 'lager' ? 'bg-amber-50' : z.quelle === 'offen' ? 'bg-red-50' : ''}>
                                     <td className="py-0.5 pr-2 align-top">{p.nr} {p.text}</td>
                                     <td className="py-0.5 pr-2 text-right whitespace-nowrap">{p.menge.toLocaleString('de-DE')} {p.einheit}</td>
-                                    <td className="py-0.5 pr-2 text-right whitespace-nowrap">{z.ep != null ? eur(z.ep) : '–'}</td>
+                                    <td className="py-0.5 pr-2 text-right whitespace-nowrap">
+                                      {(stepData as any)?.gaeb?.quelle_xml
+                                        ? <input inputMode="decimal" placeholder="Preis" data-testid={`lv-preis-${i}`} value={lvEingabe[i] ?? (p.einzelpreis != null ? preisText(p.einzelpreis) : '')}
+                                            onChange={(e) => lvPreisSetzen(i, e.target.value)} aria-invalid={(lvEingabe[i] ?? '').trim() !== '' && lesePreis(lvEingabe[i]) == null}
+                                            className="w-20 text-right px-1 py-0.5 rounded border border-black/20 aria-invalid:border-red-500 aria-invalid:bg-red-50" />
+                                        : (z.ep != null ? eur(z.ep) : '–')}
+                                    </td>
                                     <td className="py-0.5 pr-2 text-right whitespace-nowrap font-semibold">{z.quelle === 'offen' ? '–' : eur(z.gesamt)}</td>
                                     <td className="py-0.5 text-[10px] whitespace-nowrap">{z.quelle === 'lv' ? 'LV-Preis' : z.quelle === 'lager' ? 'aus Lager kalkuliert' : 'kein Preis'}</td>
                                   </tr>

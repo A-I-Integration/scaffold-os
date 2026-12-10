@@ -19,8 +19,9 @@ export default function GaebDateien({ data, klein = false }: { data: any; klein?
   const x84 = () => {
     setFehler(''); setHinweis('')
     try {
-      const r = gaebAngebotDatei(data); lade(r.datei)
-      if (r.offen > 0) setHinweis(`${r.offen} Position(en) haben keinen Preis und stehen ohne Preis in der Datei.`)
+      const r = gaebAngebotDatei(data)
+      if (r.offen > 0 && !window.confirm(`${r.offen} Position(en) haben noch keinen Preis. Das Angebot ist dann für die Vergabestelle unvollständig. Trotzdem herunterladen?`)) { setHinweis(`${r.offen} Position(en) ohne Preis: bitte in der Tabelle „Preise aus dem Leistungsverzeichnis“ eintragen.`); return }
+      lade(r.datei)
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Datei konnte nicht erstellt werden.') }
   }
   const x83 = () => { setFehler(''); try { lade(gaebAusschreibungDatei(data)) } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Datei konnte nicht erstellt werden.') } }
