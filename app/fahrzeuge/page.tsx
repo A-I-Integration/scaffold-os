@@ -138,11 +138,28 @@ async function dateiHochladen(datei: File, fahrzeugId: string, fristId: string |
   }
 }
 
+/** Ablagefeld im Anlegeformular. Mit nurArt (Standard) zeigt/bearbeitet es nur Dateien seiner Art; sonst alle. */
+function FormularAblage({ titel, art, dateien, setDateien, nurArt = true }: { titel: string; art: DokArt; dateien: { datei: File; art: DokArt }[]; setDateien: React.Dispatch<React.SetStateAction<{ datei: File; art: DokArt }[]>>; nurArt?: boolean }) {
+  const meine = nurArt ? dateien.filter((d) => d.art === art) : dateien
+  const hinzu = (neu: File[]) => setDateien((alt) => [...alt, ...neu.filter((n) => !alt.some((x) => x.datei.name === n.name && x.datei.size === n.size)).map((datei) => ({ datei, art }))])
+  const id = art ?? 'weitere'
+  return (
+    <DateiDrop testId={`fz-form-drop-${id}`} onFiles={hinzu} className="!p-2">
+      <div className="text-xs">
+        <p className="font-semibold text-[#424245]">{titel}</p>
+        <label className="inline-flex items-center gap-1 font-semibold text-[#e8590c] cursor-pointer hover:underline"><Paperclip className="h-3.5 w-3.5" /> Dateien wählen
+          <input type="file" multiple className="hidden" onChange={(e) => { hinzu(Array.from(e.target.files || [])); e.target.value = '' }} data-testid={`fz-form-datei-${id}`} /></label>
+        {meine.length > 0 ? <ul className="mt-1 space-y-0.5" data-testid={`fz-form-dateiliste-${id}`}>{meine.map((d) => <li key={`${d.datei.name}-${d.datei.size}`} className="flex items-center gap-1.5"><FileText className="h-3 w-3 text-[#86868b]" /><span className="truncate">{d.datei.name}</span> <span className="text-[#86868b]">{groesseText(d.datei.size)}</span><button type="button" onClick={() => setDateien((alt) => alt.filter((x) => x !== d))} aria-label={`${d.datei.name} entfernen`} className="text-[#86868b] hover:text-red-600"><X className="h-3 w-3" /></button></li>)}</ul> : null}
+      </div>
+    </DateiDrop>
+  )
+}
+
 function FahrzeugFormular({ kategorie, onClose, onGespeichert, setMeldung }: { kategorie: Kategorie; onClose: () => void; onGespeichert: () => void; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
   const [f, setF] = useState({ kennzeichen: '', bezeichnung: '', art: 'lkw' as FahrzeugArt, gesamtgewicht_kg: '', erstzulassung: '' })
   const [laeuft, setLaeuft] = useState(false)
   const [auswahl, setAuswahl] = useState('')
-  const [dateien, setDateien] = useState<File[]>([])
+  const [dateien, setDateien] = useState<{ datei: File; art: DokArt }[]>([])
   const [dokArt, setDokArt] = useState<DokArt>(kategorie === 'betrieb' ? 'versicherung' : null)
   // Erste Prüfung gleich mit anlegen (optional): Art, zuletzt geprüft, Intervall, nächster Termin
   const [pArt, setPArt] = useState<FristArt>(KATEGORIE_FRISTEN[kategorie][0])
@@ -181,7 +198,7 @@ function FahrzeugFormular({ kategorie, onClose, onGespeichert, setMeldung }: { k
       }
       // Dokumente gleich mit ablegen (z. B. Versicherungspolice, Leasingvertrag)
       const fehlgeschlagen: string[] = []
-      for (const d of dateien) { try { await dateiHochladen(d, angelegt.eintrag.id, null, dokArt) } catch (e) { fehlgeschlagen.push(e instanceof Error ? e.message : d.name) } }
+      for (const d of dateien) { try { await dateiHochladen(d.datei, angelegt.eintrag.id, null, kategorie === 'fahrzeug' ? d.art : dokArt) } catch (e) { fehlgeschlagen.push(e instanceof Error ? e.message : d.datei.name) } }
       if (fehlgeschlagen.length) hinweisUpload = [hinweisUpload, `Eintrag angelegt, aber nicht alle Dokumente hochgeladen – bitte in der Karte nachladen. ${fehlgeschlagen.join(' · ')}`].filter(Boolean).join(' ')
       if (hinweisUpload) setMeldung({ ok: false, text: hinweisUpload })
       onGespeichert()
@@ -225,20 +242,25 @@ function FahrzeugFormular({ kategorie, onClose, onGespeichert, setMeldung }: { k
         </div>
         <p className="text-[11px] text-[#86868b]">{richt.hinweis} Der nächste Termin wird aus „zuletzt geprüft“ + Intervall vorgeschlagen; bitte mit der Plakette bzw. dem Prüfbericht abgleichen. 30, 14 und 7 Tage vorher kommt die E-Mail-Erinnerung.</p>
       </div>
-      <div className="space-y-1.5" data-testid="fz-form-uploads">
-        <p className="text-xs font-semibold text-[#424245]">Dokumente gleich hochladen (optional, z. B. Versicherungspolice, Leasingvertrag)</p>
-        <DateiDrop testId="fz-form-drop" onFiles={(neu) => setDateien((alt) => [...alt, ...neu.filter((n) => !alt.some((x) => x.name === n.name && x.size === n.size))])}>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <label className="inline-flex items-center gap-1 font-semibold text-[#e8590c] cursor-pointer hover:underline"><Paperclip className="h-3.5 w-3.5" /> Dateien wählen
-              <input type="file" multiple className="hidden" onChange={(e) => { const neu = Array.from(e.target.files || []); setDateien((alt) => [...alt, ...neu.filter((n) => !alt.some((x) => x.name === n.name && x.size === n.size))]); e.target.value = '' }} data-testid="fz-form-datei" /></label>
-            <label className="inline-flex items-center gap-1">Art
-              <select aria-label="Art der Dokumente" className={`${feld} w-auto`} value={dokArt ?? ''} onChange={(e) => setDokArt((e.target.value || null) as DokArt)}>
-                <option value="">Weitere Dokumente</option><option value="vertrag">{DOK_ART_LABEL.vertrag}</option><option value="versicherung">{DOK_ART_LABEL.versicherung}</option>
-              </select></label>
+      {kategorie === 'fahrzeug' ? (
+        <div className="space-y-1.5" data-testid="fz-form-uploads">
+          <p className="text-xs font-semibold text-[#424245]">Fahrzeug-Paket: Dokumente gleich ablegen (optional, kann auch später ergänzt werden)</p>
+          <div className="grid gap-2 md:grid-cols-3">
+            <FormularAblage titel="Fahrzeugschein / Weitere" art={null} dateien={dateien} setDateien={setDateien} />
+            <FormularAblage titel="Leasingvertrag" art="vertrag" dateien={dateien} setDateien={setDateien} />
+            <FormularAblage titel="Versicherung" art="versicherung" dateien={dateien} setDateien={setDateien} />
           </div>
-          {dateien.length > 0 && <ul className="mt-1.5 space-y-0.5" data-testid="fz-form-dateiliste">{dateien.map((d) => <li key={`${d.name}-${d.size}`} className="flex items-center gap-2 text-xs"><FileText className="h-3 w-3 text-[#86868b]" />{d.name} <span className="text-[#86868b]">{groesseText(d.size)}</span><button type="button" onClick={() => setDateien((alt) => alt.filter((x) => x !== d))} aria-label={`${d.name} entfernen`} className="text-[#86868b] hover:text-red-600"><X className="h-3 w-3" /></button></li>)}</ul>}
-        </DateiDrop>
-      </div>
+        </div>
+      ) : (
+        <div className="space-y-1.5" data-testid="fz-form-uploads">
+          <p className="text-xs font-semibold text-[#424245]">Dokumente gleich hochladen (optional, z. B. Versicherungspolice, Vertrag)</p>
+          <label className="text-xs inline-flex items-center gap-1">Art
+            <select aria-label="Art der Dokumente" className={`${feld} w-auto`} value={dokArt ?? ''} onChange={(e) => setDokArt((e.target.value || null) as DokArt)}>
+              <option value="">Weitere Dokumente</option><option value="vertrag">{DOK_ART_LABEL.vertrag}</option><option value="versicherung">{DOK_ART_LABEL.versicherung}</option>
+            </select></label>
+          <FormularAblage titel="Dateien" art={dokArt} dateien={dateien} setDateien={setDateien} nurArt={false} />
+        </div>
+      )}
       <div className="flex justify-end gap-2"><button onClick={onClose} className={`${KNOPF} border border-black/10`}>Abbrechen</button><button disabled={laeuft} onClick={speichern} className={`${KNOPF} bg-[#1d1d1f] text-white disabled:opacity-50`}>{laeuft ? 'Speichert …' : 'Speichern'}</button></div>
     </div>
   )
