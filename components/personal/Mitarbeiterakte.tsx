@@ -18,7 +18,7 @@ import type { AkteInfo } from '@/lib/akte'
 // ============================================================
 
 interface Ma { id: string; first_name: string; last_name: string }
-type Tab = 'fragebogen' | 'erstellen' | 'vertraege' | 'urlaub' | 'notizen' | 'g' | 'unterweisung' | 'papiere' | 'info'
+type Tab = 'fragebogen' | 'erstellen' | 'vertraege' | 'urlaub' | 'notizen' | 'g' | 'unterweisung' | 'papiere' | 'geschenk' | 'info'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'erstellen', label: 'Dokument erstellen' },
   { key: 'fragebogen', label: 'Personalfragebogen' },
@@ -28,6 +28,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'g', label: 'G-Untersuchungen' },
   { key: 'unterweisung', label: 'Unterweisungen' },
   { key: 'papiere', label: 'Persönliche Papiere' },
+  { key: 'geschenk', label: 'Geschenke' },
   { key: 'info', label: 'Info' },
 ]
 
@@ -89,6 +90,7 @@ export default function Mitarbeiterakte({ employees }: { employees: Ma[] }) {
             {tab === 'g' && <PersonalDokumente key={`g${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['g_untersuchung']} />}
             {tab === 'unterweisung' && <PersonalDokumente key={`w${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['unterweisung', 'lehrgang']} />}
             {tab === 'papiere' && <PersonalDokumente key={`p${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['personalien', 'fuehrerschein']} />}
+            {tab === 'geschenk' && <PersonalDokumente key={`s${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['geschenk']} />}
             {tab === 'info' && <AkteInfoTab key={`i${id}`} employeeId={id} eintritt={daten?.eintritt ?? null} info={daten?.info ?? null} istChef={!!istChef} neuLaden={lade} />}
           </section>
         </>

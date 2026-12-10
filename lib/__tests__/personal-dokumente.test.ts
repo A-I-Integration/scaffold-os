@@ -28,4 +28,11 @@ describe('Fälligkeit von Dokumenten', () => {
     expect(pruefeDokumentEingabe({ kategorie: 'lehrgang', bezeichnung: 'a', ausgestellt_am: '2026-05-01', gueltig_bis: '2026-04-01' }).ok).toBe(false)
     expect(pruefeDokumentEingabe({ kategorie: 'g_untersuchung', bezeichnung: ' G 41 ', gueltig_bis: '2027-05-01' })).toMatchObject({ ok: true, bezeichnung: 'G 41', gueltig_bis: '2027-05-01', ausgestellt_am: null })
   })
+  it('übernimmt Geschenk-Felder nur für die Kategorie geschenk', () => {
+    const g = pruefeDokumentEingabe({ kategorie: 'geschenk', bezeichnung: 'Gutschein', gruss: ' Alles Gute! ', gutschein_code: 'ABC-123', sichtbar_ab: '2026-12-24' })
+    expect(g).toMatchObject({ ok: true, gruss: 'Alles Gute!', gutschein_code: 'ABC-123', sichtbar_ab: '2026-12-24' })
+    expect(pruefeDokumentEingabe({ kategorie: 'geschenk', bezeichnung: 'x', sichtbar_ab: '2026-02-30' }).ok).toBe(false)
+    const a = pruefeDokumentEingabe({ kategorie: 'lehrgang', bezeichnung: 'x', gruss: 'hi', gutschein_code: 'c', sichtbar_ab: '2026-12-24' })
+    expect(a).toMatchObject({ ok: true, sichtbar_ab: null })
+  })
 })

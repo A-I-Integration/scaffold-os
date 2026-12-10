@@ -10,6 +10,7 @@ export const DOKUMENT_KATEGORIEN = [
   { value: 'unterweisung', label: 'Unterweisungen', beispiel: 'Sicherheitsunterweisung, Brandschutz, Gefahrstoffe' },
   { value: 'g_untersuchung', label: 'G-Untersuchungen', beispiel: 'G 41 Arbeiten mit Absturzgefahr (nur Bescheinigung, keine Befunde)' },
   { value: 'fuehrerschein', label: 'Führer- und Kranscheine', beispiel: 'Führerschein, Kranschein, Staplerschein' },
+  { value: 'geschenk', label: 'Geschenk (z. B. zum Geburtstag)', beispiel: 'Gutschein mit Grußkarte' },
   { value: 'sonstiges', label: 'Sonstiges', beispiel: '' },
 ] as const;
 
@@ -23,6 +24,7 @@ export const DOKUMENT_VORSCHLAEGE: Record<DokumentKategorie, string[]> = {
   lehrgang: ['Erste-Hilfe-Kurs', 'Gerüstbauer-Qualifikation', 'Absturzsicherung (PSAgA)', 'Unterweisung', 'Brandschutzhelfer'],
   g_untersuchung: ['AMD – Arbeitsmedizinische Vorsorge', 'G 41 Arbeiten mit Absturzgefahr', 'G 25 Fahr-, Steuer- und Überwachungstätigkeiten'],
   fuehrerschein: ['Führerschein', 'Staplerschein', 'Kranschein', 'Fahrerqualifikation (Code 95)'],
+  geschenk: ['Alles Gute zum Geburtstag!', 'Geburtstagsgutschein', 'Dankeschön'],
   sonstiges: ['Badge Social Luxemburg (e-Détachement)', 'A1-Bescheinigung'],
 };
 
@@ -67,10 +69,10 @@ export function sortiereNachFaelligkeit<T extends { gueltig_bis: string | null }
   });
 }
 
-export type DokumentEingabe = { employee_id?: unknown; kategorie?: unknown; bezeichnung?: unknown; ausgestellt_am?: unknown; gueltig_bis?: unknown; notiz?: unknown };
+export type DokumentEingabe = { employee_id?: unknown; kategorie?: unknown; bezeichnung?: unknown; ausgestellt_am?: unknown; gueltig_bis?: unknown; notiz?: unknown; gruss?: unknown; gutschein_code?: unknown; sichtbar_ab?: unknown };
 
 export function pruefeDokumentEingabe(e: DokumentEingabe):
-  | { ok: true; kategorie: DokumentKategorie; bezeichnung: string; ausgestellt_am: string | null; gueltig_bis: string | null; notiz: string | null }
+  | { ok: true; kategorie: DokumentKategorie; bezeichnung: string; ausgestellt_am: string | null; gueltig_bis: string | null; notiz: string | null; gruss: string | null; gutschein_code: string | null; sichtbar_ab: string | null }
   | { ok: false; fehler: string } {
   const kat = String(e.kategorie || '');
   if (!DOKUMENT_KATEGORIEN.some(k => k.value === kat)) return { ok: false, fehler: 'Bitte eine Kategorie wählen.' };
@@ -82,10 +84,14 @@ export function pruefeDokumentEingabe(e: DokumentEingabe):
     const gueltig = /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
     return gueltig ? { wert: s } : { fehler: `${name} ist kein gültiges Datum.` };
   };
-  const a = iso(e.ausgestellt_am, 'Ausgestellt am'), g = iso(e.gueltig_bis, 'Gültig bis');
+  const a = iso(e.ausgestellt_am, 'Ausgestellt am'), g = iso(e.gueltig_bis, 'Gültig bis'), sa = iso(e.sichtbar_ab, 'Sichtbar ab');
   if ('fehler' in a) return { ok: false, fehler: a.fehler! };
+  if ('fehler' in sa) return { ok: false, fehler: sa.fehler! };
   if ('fehler' in g) return { ok: false, fehler: g.fehler! };
   if (a.wert && g.wert && g.wert < a.wert) return { ok: false, fehler: '„Gültig bis“ liegt vor „Ausgestellt am“.' };
   const notiz = e.notiz === undefined || e.notiz === null || String(e.notiz).trim() === '' ? null : String(e.notiz).trim().slice(0, 500);
-  return { ok: true, kategorie: kat as DokumentKategorie, bezeichnung: bez.slice(0, 120), ausgestellt_am: a.wert, gueltig_bis: g.wert, notiz };
+  const kurz = (v: unknown, max: number) => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim().slice(0, max));
+  // Gruß, Gutscheincode und „sichtbar ab“ gibt es nur beim Geschenk
+  const geschenk = kat === 'geschenk';
+  return { ok: true, kategorie: kat as DokumentKategorie, bezeichnung: bez.slice(0, 120), ausgestellt_am: a.wert, gueltig_bis: g.wert, notiz, gruss: geschenk ? kurz(e.gruss, 600) : null, gutschein_code: geschenk ? kurz(e.gutschein_code, 120) : null, sichtbar_ab: geschenk ? sa.wert : null };
 }

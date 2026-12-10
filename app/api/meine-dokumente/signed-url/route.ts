@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
+import { geschenkSichtbar } from '@/lib/geburtstage'
 
 // GET ?id=<employee_documents.id>[&download=1] → kurzlebige (60 s) signierte URL, nur für ein eigenes, freigegebenes Dokument.
 
@@ -20,10 +21,15 @@ export async function GET(req: NextRequest) {
     const ids: string[] = (await m.json()).map((e: { id: string }) => e.id)
     const nichtGefunden = NextResponse.json({ success: false, error: 'Nicht gefunden.' }, { status: 404 })
     if (!ids.length) return nichtGefunden
-    const res = await fetch(`${url}/rest/v1/employee_documents?id=eq.${id}&employee_id=in.(${ids.join(',')})&fuer_mitarbeiter=eq.true&select=file_path,file_name`, { headers })
+    const lese = (felder: string) => fetch(`${url}/rest/v1/employee_documents?id=eq.${id}&employee_id=in.(${ids.join(',')})&fuer_mitarbeiter=eq.true&select=${felder}`, { headers })
+    // „sichtbar ab“ gibt es erst nach dem SQL phase-179
+    let res = await lese('file_path,file_name,sichtbar_ab')
+    if (!res.ok) res = await lese('file_path,file_name')
     if (!res.ok) return nichtGefunden
     const doc = (await res.json())[0]
     if (!doc?.file_path) return nichtGefunden
+    // Ein Geschenk ist vor dem eingetragenen Tag auch per Link nicht abrufbar
+    if (!geschenkSichtbar(doc.sichtbar_ab, new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()))) return nichtGefunden
     const sign = await fetch(`${url}/storage/v1/object/sign/employee-documents/${doc.file_path}`, {
       method: 'POST', headers,
       body: JSON.stringify(params.get('download') === '1' ? { expiresIn: 60, download: doc.file_name } : { expiresIn: 60 }),
