@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
       const t = await ins.text();
       // Die Datei ist schon im Speicher: bei einem Fehler wieder entfernen, damit nichts liegen bleibt
       if (filePath) await fetch(`${url}/storage/v1/object/employee-documents/${filePath}`, { method: 'DELETE', headers }).catch(() => undefined);
-      if (geschenk && (SPALTE_FEHLT.test(t) || /employee_documents_kategorie_check|23514/i.test(t))) return fehler(MELDUNG_GESCHENK, 503);
+      if (geschenk && (SPALTE_FEHLT.test(t) || /employee_documents_kategorie_check|23514/i.test(t))) { console.error('[mitarbeiter-dokumente/POST] Geschenk-Eintrag', ins.status, t); return fehler(`${MELDUNG_GESCHENK} Datenbankantwort: ${t.slice(0, 300)}`, 503); }
       if (sichtbar && SPALTE_FEHLT.test(t)) return fehler(MIGRATION_SICHTBAR, 503);
       if (/employee_documents_kategorie_check|23514/i.test(t)) return fehler(MELDUNG_KATEGORIE, 503);
       console.error('[mitarbeiter-dokumente/POST] Eintrag fehlgeschlagen', ins.status, t);
