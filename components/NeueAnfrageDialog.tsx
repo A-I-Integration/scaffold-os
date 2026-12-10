@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AnfrageBaustelleFelder from '@/components/AnfrageBaustelleFelder'
-import { LEERE_BAUSTELLE, legeAnfrageBaustelleAn } from '@/lib/anfrage-neu'
+import { LEERE_BAUSTELLE, haengeAnfrageDateienAn, legeAnfrageBaustelleAn } from '@/lib/anfrage-neu'
 
 interface KundeKurz { id: string; name: string }
 const inputCls = 'w-full px-3 py-2 bg-white border border-black/10 rounded-lg text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]'
@@ -16,6 +16,8 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
   const [kundeId, setKundeId] = useState('')
   const [k, setK] = useState({ name: '', contact_person: '', email: '', phone: '' })
   const [b, setB] = useState(LEERE_BAUSTELLE())
+  const [dateien, setDateien] = useState<File[]>([])
+  const [weiter, setWeiter] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [fehler, setFehler] = useState<string | null>(null)
 
@@ -36,7 +38,15 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
         kunde = { id: j.kunde.id, name: j.kunde.name || k.name.trim() }
       }
       const projektId = await legeAnfrageBaustelleAn(b, kunde)
-      router.push(`/kunden/${kunde.id}?baustelle=${projektId}`)
+      const ziel = `/kunden/${kunde.id}?baustelle=${projektId}${dateien.length ? '&tab=dokumente' : ''}`
+      if (dateien.length) {
+        const r = await haengeAnfrageDateienAn(projektId, dateien)
+        if (r.fehlgeschlagen.length) {
+          setFehler(`Die Anfrage ist angelegt. Nicht hochgeladen: ${r.fehlgeschlagen.map(x => `${x.name} (${x.grund})`).join('; ')}. Bitte in der Baustelle im Reiter „Dokumente“ nachladen.`)
+          setWeiter(ziel); setBusy(false); return
+        }
+      }
+      router.push(ziel)
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler beim Anlegen.'); setBusy(false) }
   }
 
@@ -61,12 +71,13 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
         )}
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-[#424245]">Baustelle / Anfrage</h3>
-          <AnfrageBaustelleFelder wert={b} onChange={setB} />
+          <AnfrageBaustelleFelder wert={b} onChange={setB} dateien={dateien} onDateien={setDateien} />
         </div>
         {fehler && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-800">{fehler}</p>}
         <div className="flex justify-end gap-2">
+          {weiter ? <button type="button" onClick={() => router.push(weiter)} className="rounded-lg bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white" data-testid="anfrage-weiter">Zur Baustelle</button> : <>
           <button type="button" onClick={onZu} className="rounded-lg border border-black/10 px-4 py-2 text-sm" disabled={busy}>Abbrechen</button>
-          <button type="button" onClick={anlegen} disabled={busy} className="rounded-lg bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" data-testid="anfrage-anlegen">{busy ? 'Legt an …' : 'Anfrage anlegen'}</button>
+          <button type="button" onClick={anlegen} disabled={busy} className="rounded-lg bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" data-testid="anfrage-anlegen">{busy ? 'Legt an …' : 'Anfrage anlegen'}</button></>}
         </div>
       </div>
     </div>
