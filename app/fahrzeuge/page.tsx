@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Clock, FileText, Paperclip, Plus, Trash2, Truck, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { terminZeile } from '@/lib/fahrzeug-termine'
 import AlleFristen from '@/components/fristen/AlleFristen'
 import DateiDrop from '@/components/DateiDrop'
 import { ANHANG_BUCKET, groesseText, pruefeAnhang } from '@/lib/rechnung-anhang'
@@ -20,7 +21,8 @@ import {
 // ============================================================
 
 interface Fahrzeug { kategorie?: Kategorie; id: string; kennzeichen: string; bezeichnung: string; art: FahrzeugArt; gesamtgewicht_kg: number | null; erstzulassung: string | null; notiz: string; aktiv: boolean }
-interface Frist { id: string; fahrzeug_id: string; art: FristArt; bezeichnung: string; letzte_pruefung: string | null; intervall_monate: number | null; faellig_am: string; notiz: string }
+interface Frist { id: string; fahrzeug_id: string; art: FristArt; bezeichnung: string; letzte_pruefung: string | null; intervall_monate: number | null; faellig_am: string; notiz: string; termin_datum?: string | null; termin_uhrzeit?: string | null; termin_ort?: string | null; termin_fahrer_id?: string | null; termin_sperre_id?: string | null }
+interface Fahrer { id: string; name: string; hat_konto: boolean }
 interface Dok { id: string; fahrzeug_id: string; frist_id: string | null; file_name: string; file_type: string; size_bytes: number; created_at: string; art?: 'vertrag' | 'versicherung' | null }
 type DokArt = 'vertrag' | 'versicherung' | null
 const DOK_ART_LABEL: Record<'vertrag' | 'versicherung', string> = { vertrag: 'Vertrag / Leasing', versicherung: 'Versicherung' }
@@ -41,6 +43,7 @@ export default function FahrzeugePage() {
   const [fahrzeuge, setFahrzeuge] = useState<Fahrzeug[]>([])
   const [fristen, setFristen] = useState<Frist[]>([])
   const [dokumente, setDokumente] = useState<Dok[]>([])
+  const [mitarbeiter, setMitarbeiter] = useState<Fahrer[]>([])
   const [laedt, setLaedt] = useState(true)
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [neuesFahrzeug, setNeuesFahrzeug] = useState(false)
@@ -51,7 +54,7 @@ export default function FahrzeugePage() {
   const laden = useCallback(async () => {
     try {
       const j = await api('/api/fahrzeuge', 'GET')
-      setFahrzeuge(j.fahrzeuge); setFristen(j.fristen); setDokumente(j.dokumente)
+      setFahrzeuge(j.fahrzeuge); setFristen(j.fristen); setDokumente(j.dokumente); setMitarbeiter(j.mitarbeiter || [])
     } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Laden fehlgeschlagen' }) } finally { setLaedt(false) }
   }, [])
   useEffect(() => { void laden() }, [laden])
@@ -112,7 +115,7 @@ export default function FahrzeugePage() {
         {laedt ? <p className="text-sm text-[#86868b]">Lade …</p> : sichtbar.length === 0 && !meldung ? (
           <div className="rounded-2xl border border-dashed border-black/15 bg-white p-8 text-center text-sm text-[#6e6e73]">Noch nichts in „{KATEGORIE_LABEL[kategorie]}“. Mit „{objekt.einzahl} anlegen“ beginnen, danach die Prüfungen eintragen.</div>
         ) : sichtbar.map((f) => (
-          <FahrzeugKarte key={f.id} fahrzeug={f} fristen={fristen.filter((x) => x.fahrzeug_id === f.id)} dokumente={dokumente.filter((d) => d.fahrzeug_id === f.id)} neuLaden={laden} setMeldung={setMeldung} />
+          <FahrzeugKarte key={f.id} mitarbeiter={mitarbeiter} fahrzeug={f} fristen={fristen.filter((x) => x.fahrzeug_id === f.id)} dokumente={dokumente.filter((d) => d.fahrzeug_id === f.id)} neuLaden={laden} setMeldung={setMeldung} />
         ))}
         </>)}
       </div>
@@ -266,7 +269,7 @@ function FahrzeugFormular({ kategorie, onClose, onGespeichert, setMeldung }: { k
   )
 }
 
-function FahrzeugKarte({ fahrzeug: f, fristen, dokumente, neuLaden, setMeldung }: { fahrzeug: Fahrzeug; fristen: Frist[]; dokumente: Dok[]; neuLaden: () => Promise<void>; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
+function FahrzeugKarte({ mitarbeiter, fahrzeug: f, fristen, dokumente, neuLaden, setMeldung }: { mitarbeiter: Fahrer[]; fahrzeug: Fahrzeug; fristen: Frist[]; dokumente: Dok[]; neuLaden: () => Promise<void>; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
   const [neu, setNeu] = useState(false)
   const h = heute()
   const ohneFrist = dokumente.filter((d) => !d.frist_id && !d.art)
@@ -298,7 +301,7 @@ function FahrzeugKarte({ fahrzeug: f, fristen, dokumente, neuLaden, setMeldung }
       <div className="p-4 space-y-3">
         {neu && <FristFormular fahrzeug={f} onClose={() => setNeu(false)} onGespeichert={async () => { setNeu(false); await neuLaden() }} setMeldung={setMeldung} />}
         {fristen.length === 0 && !neu && <p className="text-sm text-[#86868b]">Noch keine Prüfung eingetragen.</p>}
-        {fristen.map((fr) => <FristZeile key={fr.id} frist={fr} fahrzeug={f} dokumente={dokumente.filter((d) => d.frist_id === fr.id)} heute={h} neuLaden={neuLaden} setMeldung={setMeldung} />)}
+        {fristen.map((fr) => <FristZeile key={fr.id} mitarbeiter={mitarbeiter} frist={fr} fahrzeug={f} dokumente={dokumente.filter((d) => d.frist_id === fr.id)} heute={h} neuLaden={neuLaden} setMeldung={setMeldung} />)}
         <DokumentListe titel="Verträge (z. B. Leasing)" art="vertrag" fahrzeugId={f.id} fristId={null} dokumente={vertraege} neuLaden={neuLaden} setMeldung={setMeldung} />
         <DokumentListe titel="Versicherungen" art="versicherung" fahrzeugId={f.id} fristId={null} dokumente={versicherungen} neuLaden={neuLaden} setMeldung={setMeldung} />
         <DokumentListe titel="Weitere Dokumente (Fahrzeugschein, Zertifikat …)" fahrzeugId={f.id} fristId={null} dokumente={ohneFrist} neuLaden={neuLaden} setMeldung={setMeldung} />
@@ -346,7 +349,7 @@ function FristFormular({ fahrzeug, onClose, onGespeichert, setMeldung }: { fahrz
   )
 }
 
-function FristZeile({ frist: fr, fahrzeug, dokumente, heute: h, neuLaden, setMeldung }: { frist: Frist; fahrzeug: Fahrzeug; dokumente: Dok[]; heute: string; neuLaden: () => Promise<void>; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
+function FristZeile({ mitarbeiter, frist: fr, fahrzeug, dokumente, heute: h, neuLaden, setMeldung }: { mitarbeiter: Fahrer[]; frist: Frist; fahrzeug: Fahrzeug; dokumente: Dok[]; heute: string; neuLaden: () => Promise<void>; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
   const { status } = fristStatus(fr.faellig_am, h)
   const [erledigt, setErledigt] = useState(false)
   const [datum, setDatum] = useState(h)
@@ -387,7 +390,66 @@ function FristZeile({ frist: fr, fahrzeug, dokumente, heute: h, neuLaden, setMel
           <p className="basis-full text-[11px] text-[#86868b]">{monate ? `Vorschlag: ${monate} Monate nach der Prüfung. ` : 'Kein Intervall hinterlegt – bitte Datum selbst eintragen. '}Bitte mit der neuen Plakette bzw. dem Prüfbericht abgleichen. Die Erinnerungen zählen danach neu.</p>
         </div>
       )}
+      <TerminBlock frist={fr} fahrzeug={fahrzeug} mitarbeiter={mitarbeiter} heute={h} neuLaden={neuLaden} setMeldung={setMeldung} />
       <DokumentListe titel="Dokumente zu dieser Prüfung (Prüfbericht, Rechnung …)" fahrzeugId={fr.fahrzeug_id} fristId={fr.id} dokumente={dokumente} neuLaden={neuLaden} setMeldung={setMeldung} />
+    </div>
+  )
+}
+
+function TerminBlock({ frist: fr, fahrzeug, mitarbeiter, heute: h, neuLaden, setMeldung }: { frist: Frist; fahrzeug: Fahrzeug; mitarbeiter: Fahrer[]; heute: string; neuLaden: () => Promise<void>; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
+  const istFahrzeug = (fahrzeug.kategorie ?? 'fahrzeug') === 'fahrzeug'
+  const [offen, setOffen] = useState(false)
+  const [datum, setDatum] = useState(fr.termin_datum || '')
+  const [uhr, setUhr] = useState(fr.termin_uhrzeit || '')
+  const [ort, setOrt] = useState(fr.termin_ort || '')
+  const [fahrer, setFahrer] = useState(fr.termin_fahrer_id || '')
+  const [laeuft, setLaeuft] = useState(false)
+  const fahrerName = mitarbeiter.find((m) => m.id === fr.termin_fahrer_id)?.name
+  const zeile = terminZeile(fr)
+
+  async function speichern() {
+    setLaeuft(true); setMeldung(null)
+    try {
+      const j = await api('/api/fahrzeuge/termin', 'POST', { frist_id: fr.id, termin_datum: datum, termin_uhrzeit: uhr || null, termin_ort: ort, termin_fahrer_id: fahrer || null })
+      const hinweise: string[] = ['Termin gespeichert.']
+      if (j.sperre === 'angelegt') hinweise.push('Das Fahrzeug ist an diesem Tag in der Disposition gesperrt.')
+      if (j.sperre === 'kein_fahrzeug') hinweise.push('In der Disposition gibt es kein Fahrzeug mit genau diesem Kennzeichen, deshalb wurde keine Sperre angelegt. Bitte dort das Kennzeichen prüfen.')
+      if (j.fahrer === 'aufgabe') hinweise.push('Der Fahrer hat eine Aufgabe bekommen.')
+      if (j.fahrer === 'kein_konto') hinweise.push('Der Fahrer hat kein Benutzerkonto, deshalb gibt es keine Aufgabe für ihn.')
+      setMeldung({ ok: j.sperre !== 'kein_fahrzeug' && j.fahrer !== 'kein_konto', text: hinweise.join(' ') })
+      setOffen(false); await neuLaden()
+    } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Fehler' }) } finally { setLaeuft(false) }
+  }
+  async function entfernen() {
+    if (!window.confirm('Termin entfernen? Die Sperre in der Disposition und die Aufgabe für den Fahrer werden ebenfalls entfernt.')) return
+    try { await api(`/api/fahrzeuge/termin?frist_id=${fr.id}`, 'DELETE'); await neuLaden() } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Fehler' }) }
+  }
+
+  return (
+    <div className="rounded-lg bg-[#f5f5f7] p-2 space-y-2 text-xs" data-testid="frist-termin">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-[#424245]">Termin</span>
+        {zeile ? <span data-testid="frist-termin-zeile">{zeile}{istFahrzeug && fahrerName ? ` · Fahrer ${fahrerName}` : ''}{fr.termin_sperre_id ? ' · in der Disposition gesperrt' : ''}</span>
+          : <span className="text-[#86868b]">noch kein Termin eingetragen</span>}
+        <span className="flex-1" />
+        <button onClick={() => setOffen((x) => !x)} className={`${KNOPF} border border-black/10 text-xs`} data-testid="frist-termin-knopf">{zeile ? 'Termin ändern' : 'Termin eintragen'}</button>
+        {zeile && <button onClick={entfernen} className="text-xs text-[#86868b] hover:text-red-600 hover:underline">Termin entfernen</button>}
+      </div>
+      {offen && (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-2 items-end">
+          <label>Datum<input type="date" min={h} className={feld} value={datum} onChange={(e) => setDatum(e.target.value)} data-testid="termin-datum" /></label>
+          <label>Uhrzeit (optional)<input type="time" className={feld} value={uhr} onChange={(e) => setUhr(e.target.value)} /></label>
+          <label className="col-span-2 md:col-span-1">Werkstatt / Prüfstelle<input className={feld} value={ort} onChange={(e) => setOrt(e.target.value)} placeholder="z. B. TÜV Prüfstelle Borken" data-testid="termin-ort" /></label>
+          {istFahrzeug && (
+            <label>Fahrer<select className={feld} value={fahrer} onChange={(e) => setFahrer(e.target.value)} data-testid="termin-fahrer">
+              <option value="">Noch offen</option>
+              {mitarbeiter.map((m) => <option key={m.id} value={m.id}>{m.name}{m.hat_konto ? '' : ' (ohne Benutzerkonto)'}</option>)}
+            </select></label>
+          )}
+          <button disabled={laeuft || !datum || !ort.trim()} onClick={speichern} className={`${KNOPF} bg-[#e8590c] text-white disabled:opacity-50`} data-testid="termin-speichern">{laeuft ? 'Speichert …' : 'Termin speichern'}</button>
+          {istFahrzeug && <p className="col-span-full text-[11px] text-[#86868b]">Mit dem Termin wird das Fahrzeug an diesem Tag in der Disposition gesperrt, der Fahrer bekommt eine Aufgabe (nur mit Benutzerkonto) und die Aufgabe „Termin vereinbaren“ ist erledigt.</p>}
+        </div>
+      )}
     </div>
   )
 }
