@@ -55,7 +55,12 @@ export function leseAnforderung(roh: PdfText[]): { daten: AnforderungDaten; erka
   if (kon) daten.kontierung = rechts('Kontierung:', kon.x + 40, 600)
   const bem = finde('Bemerkung/Begründung')
   const anf = finde('Angefordert durch:')
-  if (bem && anf) daten.bemerkung = items.filter((i) => i.y < bem.y - 3 && i.y > anf.y + 12).sort((a, b) => b.y - a.y || a.x - b.x).map((i) => i.str).join(' ').trim()
+  if (bem && anf) {
+    // Der Text kann im selben Textstück wie die Beschriftung stehen („Bemerkung/Begründung Mehraufwand: Text“) oder darunter
+    const imLabel = bem.str.replace(/^Bemerkung\/Begründung(\s+Mehraufwand)?\s*:?\s*/i, '').trim()
+    const darunter = items.filter((i) => i.y < bem.y - 3 && i.y > anf.y + 12).sort((a, b) => b.y - a.y || a.x - b.x).map((i) => i.str)
+    daten.bemerkung = [imLabel, ...darunter].filter(Boolean).join(' ').trim()
+  }
   // Feld „Für AN“: die Datumszeile direkt darunter (gleiche Spalte, nächstliegend unterhalb)
   const fuerAn = items.find((i) => i.str === 'Für AN') // genau: „Für Anforderer“ beginnt ebenso
   const datumZeile = fuerAn ? items.filter((i) => i.str.startsWith('Datum') && Math.abs(i.x - fuerAn.x) <= 8 && i.y < fuerAn.y).sort((a, b) => b.y - a.y)[0] : undefined

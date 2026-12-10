@@ -46,3 +46,16 @@ describe('Leistung zur Gerüstart', () => {
     expect(leistungZurGeruestart('', L)).toBeNull()
   })
 })
+
+describe('Bemerkung im selben Textstück wie die Beschriftung', () => {
+  it('liest den Text hinter dem Doppelpunkt', async () => {
+    const { leseAnforderung } = await import('../rwe-anforderung')
+    const t = (str: string, x: number, y: number) => ({ str, x, y })
+    const r = leseAnforderung([
+      t('Anforderung Gerüstbauarbeiten', 84, 770),
+      t('Bemerkung/Begründung Mehraufwand: Einhausen des Rollschütz.', 53, 266),
+      t('Angefordert durch:', 53, 185),
+    ])
+    expect(r.daten.bemerkung).toBe('Einhausen des Rollschütz.')
+  })
+})
