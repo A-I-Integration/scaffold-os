@@ -5,6 +5,7 @@ import { AUSWEISARTEN, BESCHAEFTIGUNGSARTEN, KONFESSIONEN } from '@/lib/personal
 import { faelligkeit, faelligkeitText } from '@/lib/personal-dokumente';
 import { addEmployeeSkill, deleteSkill } from '@/lib/actions/employees';
 import { FUEHRERSCHEIN_KLASSEN } from '@/lib/touren/fuehrerschein';
+import PersonalDokumente from '@/components/PersonalDokumente';
 
 // ============================================================
 // SCAFFOLD OS – Reiter „Mitarbeiter“ (Personalstamm)
@@ -16,7 +17,7 @@ type Form = Record<string, string> & { fuehrerschein_klassen_liste?: never };
 
 const FELDER = ['land', 'ausweisart', 'ausweis_gueltig_bis', 'reisepass_gueltig_bis', 'geburtsname', 'geburtsdatum', 'geburtsort', 'staatsangehoerigkeit', 'strasse', 'plz', 'ort', 'telefon_privat', 'notfall_name', 'notfall_telefon', 'sv_nummer', 'steuer_id', 'steuerklasse', 'kinderfreibetraege', 'konfession', 'krankenkasse', 'iban', 'bic', 'eintrittsdatum', 'austrittsdatum', 'beschaeftigungsart', 'taetigkeit', 'notiz'] as const;
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#e8590c] focus:outline-none';
-const leereForm = (): Form => Object.fromEntries([['first_name', ''], ['last_name', ''], ['phone', ''], ['role', 'monteur'], ['status', 'active'], ['weekly_hours', ''], ['zeitkonto_ab', ''], ['personalnummer', ''], ['befaehigte_person', ''], ['license_expires', ''], ['fahrerkarte_gueltig_bis', ''], ...FELDER.map(f => [f, ''])]) as Form;
+const leereForm = (): Form => Object.fromEntries([['first_name', ''], ['last_name', ''], ['phone', ''], ['role', 'monteur'], ['status', 'active'], ['weekly_hours', ''], ['zeitkonto_ab', ''], ['personalnummer', ''], ['befaehigte_person', ''], ['license_expires', ''], ['fahrerkarte_gueltig_bis', ''], ['fahrerkarte_nummer', ''], ...FELDER.map(f => [f, ''])]) as Form;
 
 export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter?: string } = {}) {
   const [liste, setListe] = useState<MaListe[]>([]);
@@ -52,7 +53,7 @@ export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter
       const f = leereForm();
       f.first_name = m.first_name || ''; f.last_name = m.last_name || ''; f.phone = m.phone || '';
       f.role = m.role || 'monteur'; f.status = m.status || 'active';
-      f.weekly_hours = m.weekly_hours != null ? String(m.weekly_hours) : ''; f.license_expires = m.license_expires || ''; f.fahrerkarte_gueltig_bis = m.fahrerkarte_gueltig_bis || ''; f.zeitkonto_ab = m.zeitkonto_ab || ''; f.personalnummer = m.personalnummer || ''; f.befaehigte_person = m.befaehigte_person ? 'ja' : '';
+      f.weekly_hours = m.weekly_hours != null ? String(m.weekly_hours) : ''; f.license_expires = m.license_expires || ''; f.fahrerkarte_gueltig_bis = m.fahrerkarte_gueltig_bis || ''; f.fahrerkarte_nummer = m.fahrerkarte_nummer || ''; f.zeitkonto_ab = m.zeitkonto_ab || ''; f.personalnummer = m.personalnummer || ''; f.befaehigte_person = m.befaehigte_person ? 'ja' : '';
       for (const k of FELDER) f[k] = p[k] != null ? String(p[k]) : '';
       setSkills(j.skills || []);
       setForm(f); setKlassen(Array.isArray(m.fuehrerschein_klassen) ? m.fuehrerschein_klassen : []);
@@ -70,7 +71,7 @@ export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter
   async function speichern() {
     setLaeuft(true); setMeldung(null);
     try {
-      const body = { ...form, employee_id: auswahl === 'neu' ? undefined : auswahl, fuehrerschein_klassen: klassen, license_expires: form.license_expires || null, fahrerkarte_gueltig_bis: form.fahrerkarte_gueltig_bis || null };
+      const body = { ...form, employee_id: auswahl === 'neu' ? undefined : auswahl, fuehrerschein_klassen: klassen, license_expires: form.license_expires || null, fahrerkarte_gueltig_bis: form.fahrerkarte_gueltig_bis || null, fahrerkarte_nummer: form.fahrerkarte_nummer || null };
       const res = await fetch('/api/mitarbeiter-stamm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Speichern fehlgeschlagen' }); return; }
@@ -187,8 +188,16 @@ export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter
               ))}
               <div className="w-44">{feld('license_expires', 'Führerschein „gültig bis“', { type: 'date' })}</div>
               <div className="w-44">{feld('fahrerkarte_gueltig_bis', 'Fahrerkarte „gültig bis“', { type: 'date' })}</div>
+              <div className="w-56">{feld('fahrerkarte_nummer', 'Fahrerkarte Kartennummer', { ph: 'z. B. D 1234567890123456' })}</div>
             </div>
             <p className="text-xs text-[#86868b]">Kranschein, Staplerschein und weitere Bescheinigungen mit Ablaufdatum bitte im Reiter „Dokumente“ eintragen.</p>
+            {auswahl !== 'neu' && (
+              <div className="space-y-1" data-testid="stamm-fuehrerschein-fotos">
+                <p className="text-sm font-semibold text-[#424245]">Fotos von Führerschein und Fahrerkarte</p>
+                <p className="text-xs text-[#86868b]">Foto oder Scan einfach auf das gestrichelte Feld ziehen. Bezeichnung z. B. „Fahrerkarte (Foto)“, Kategorie „Führer- und Kranscheine“. Das Ablaufdatum der Fahrerkarte steht oben, hier bei „Gültig bis“ bitte nichts eintragen (sonst gibt es zwei Erinnerungen).</p>
+                <PersonalDokumente key={`fs${auswahl}`} employees={liste as never} festerMitarbeiter={auswahl} nurKategorien={['fuehrerschein']} />
+              </div>
+            )}
           </fieldset>
           {auswahl !== 'neu' && (
             <fieldset className="space-y-2" data-testid="stamm-qualifikationen">
