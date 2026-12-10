@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { naechsterGeburtstag } from '@/lib/geburtstage';
 import { DOKUMENT_KATEGORIEN, DOKUMENT_VORSCHLAEGE, faelligkeit, faelligkeitText, sortiereNachFaelligkeit } from '@/lib/personal-dokumente';
 
 // ============================================================
@@ -9,7 +10,7 @@ import { DOKUMENT_KATEGORIEN, DOKUMENT_VORSCHLAEGE, faelligkeit, faelligkeitText
 // Chef und Disposition. Bei G-Untersuchungen nur die Bescheinigung ablegen, keine medizinischen Befunde.
 // ============================================================
 
-interface Dok { id: string; employee_id: string; kategorie: string; bezeichnung: string; ausgestellt_am: string | null; gueltig_bis: string | null; file_name: string | null; notiz: string | null; mitarbeiter?: string; fuer_mitarbeiter?: boolean }
+interface Dok { id: string; employee_id: string; kategorie: string; bezeichnung: string; ausgestellt_am: string | null; gueltig_bis: string | null; file_name: string | null; notiz: string | null; mitarbeiter?: string; fuer_mitarbeiter?: boolean; gutschein_code?: string | null; gruss?: string | null; sichtbar_ab?: string | null }
 interface Ma { id: string; first_name: string; last_name: string }
 
 const istBild = (n: string | null) => !!n && /\.(jpe?g|png)$/i.test(n);
@@ -30,6 +31,9 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
   const [gueltigBis, setGueltigBis] = useState('');
   const [notiz, setNotiz] = useState('');
   const [sichtbar, setSichtbar] = useState(false);
+  const [gruss, setGruss] = useState('');
+  const [gutscheinCode, setGutscheinCode] = useState('');
+  const [sichtbarAb, setSichtbarAb] = useState('');
   const [dateien, setDateien] = useState<File[]>([]);
   const [dateiKey, setDateiKey] = useState(0); // setzt die Dateiauswahl zurück
   const [laeuft, setLaeuft] = useState(false);
@@ -79,6 +83,7 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
         fd.set('ausgestellt_am', ausgestellt); fd.set('gueltig_bis', gueltigBis); fd.set('notiz', notiz);
         if (datei) fd.set('file', datei);
         if (sichtbar) fd.set('fuer_mitarbeiter', '1');
+        if (kategorie === 'geschenk') { fd.set('gruss', gruss); fd.set('gutschein_code', gutscheinCode); fd.set('sichtbar_ab', sichtbarAb); }
         let fehlerText = '';
         try {
           const res = await fetch('/api/mitarbeiter-dokumente', { method: 'POST', body: fd });
@@ -95,7 +100,7 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
         setMeldung({ ok: false, text: `${teil}${ersterFehler}${offen.length ? ' – bitte die nicht gespeicherten Dateien erneut auswählen: ' + offen.map(f => f.name).join(', ') : ''}` });
         return;
       }
-      setBezeichnung(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setDateien([]); setDateiKey(k => k + 1); setSichtbar(false);
+      setBezeichnung(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setDateien([]); setDateiKey(k => k + 1); setSichtbar(false); setGruss(''); setGutscheinCode(''); setSichtbarAb('');
       setMeldung({ ok: true, text: gespeichert > 1 ? `${gespeichert} Dokumente gespeichert.` : 'Dokument gespeichert.' });
     } finally { setLaeuft(false); }
   }
@@ -105,6 +110,18 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
     const j = await res.json().catch(() => ({}));
     if (j.success) window.open(j.url, '_blank', 'noopener');
     else setMeldung({ ok: false, text: j.error || 'Datei konnte nicht geöffnet werden.' });
+  }
+
+  // „Sichtbar ab“ mit dem nächsten Geburtstag vorbelegen (Geburtsdatum steht im Personalstamm, nur Chef)
+  async function geburtstagUebernehmen() {
+    setMeldung(null);
+    try {
+      const res = await fetch(`/api/mitarbeiter-stamm?employee_id=${empId}`, { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      const datum = res.ok && j.success ? naechsterGeburtstag(j.personal?.geburtsdatum, tag) : null;
+      if (datum) setSichtbarAb(datum);
+      else setMeldung({ ok: false, text: res.status === 403 ? 'Das Geburtsdatum sieht nur der Chef. Bitte das Datum von Hand eintragen.' : 'Für diesen Mitarbeiter ist kein Geburtsdatum hinterlegt. Bitte das Datum von Hand eintragen.' });
+    } catch { setMeldung({ ok: false, text: 'Das Geburtsdatum konnte nicht geladen werden. Bitte das Datum von Hand eintragen.' }); }
   }
 
   async function sichtbarSetzen(id: string, wert: boolean) {
@@ -152,11 +169,12 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
           <p className="font-semibold">{d.bezeichnung}</p>
           <p className="text-xs">{faelligkeitText(d.gueltig_bis, tag)}</p>
           {d.notiz && <p className="text-xs opacity-80">{d.notiz}</p>}
-          {hatDatei && <p className="text-xs" data-testid="dok-sichtbar-status">{d.fuer_mitarbeiter ? '👁️ Für den Mitarbeiter sichtbar' : 'Nur im Büro sichtbar'}</p>}
+          {d.kategorie === 'geschenk' && <p className="text-xs" data-testid="dok-geschenk-status">🎁 {d.sichtbar_ab ? `Für den Mitarbeiter sichtbar ab ${d.sichtbar_ab.split('-').reverse().join('.')}` : 'Für den Mitarbeiter sichtbar'}{d.gutschein_code ? ` · Code: ${d.gutschein_code}` : ''}</p>}
+          {hatDatei && d.kategorie !== 'geschenk' && <p className="text-xs" data-testid="dok-sichtbar-status">{d.fuer_mitarbeiter ? '👁️ Für den Mitarbeiter sichtbar' : 'Nur im Büro sichtbar'}</p>}
         </div>
         <div className="px-3 pb-2 flex gap-3 text-xs font-medium">
           {hatDatei && <button onClick={() => oeffnen(d.id)} className="underline">Ansehen</button>}
-          {hatDatei && <button onClick={() => sichtbarSetzen(d.id, !d.fuer_mitarbeiter)} className="underline" data-testid="dok-sichtbar-toggle">{d.fuer_mitarbeiter ? 'Für Mitarbeiter verbergen' : 'Für Mitarbeiter freigeben'}</button>}
+          {hatDatei && d.kategorie !== 'geschenk' && <button onClick={() => sichtbarSetzen(d.id, !d.fuer_mitarbeiter)} className="underline" data-testid="dok-sichtbar-toggle">{d.fuer_mitarbeiter ? 'Für Mitarbeiter verbergen' : 'Für Mitarbeiter freigeben'}</button>}
           {!d.id.includes(':') && <button onClick={() => loeschen(d.id)} className="text-red-700 underline">Löschen</button>}
         </div>
       </li>
@@ -210,17 +228,27 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
             <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung *</label>
               <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" list="dok-vorschlaege" />
               <datalist id="dok-vorschlaege">{(DOKUMENT_VORSCHLAEGE[kategorie as keyof typeof DOKUMENT_VORSCHLAEGE] || []).map(v => <option key={v} value={v} />)}</datalist></div>
+            {kategorie !== 'geschenk' && <>
             <div><label className="block text-xs text-[#86868b] mb-1">Ausgestellt am</label>
               <input type="date" value={ausgestellt} onChange={e => setAusgestellt(e.target.value)} className={inputCls} /></div>
             <div><label className="block text-xs text-[#86868b] mb-1">Gültig bis (leer = unbefristet)</label>
-              <input type="date" value={gueltigBis} onChange={e => setGueltigBis(e.target.value)} className={inputCls} data-testid="dok-gueltig-bis" /></div>
+              <input type="date" value={gueltigBis} onChange={e => setGueltigBis(e.target.value)} className={inputCls} data-testid="dok-gueltig-bis" /></div></>}
+            {kategorie === 'geschenk' && <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="dok-geschenk-felder">
+              <div><label className="block text-xs text-[#86868b] mb-1">Gutscheincode (wird dem Mitarbeiter angezeigt)</label>
+                <input value={gutscheinCode} onChange={e => setGutscheinCode(e.target.value)} className={inputCls} maxLength={120} data-testid="dok-gutschein-code" /></div>
+              <div><label className="block text-xs text-[#86868b] mb-1">Sichtbar ab (leer = sofort)</label>
+                <div className="flex gap-2"><input type="date" value={sichtbarAb} onChange={e => setSichtbarAb(e.target.value)} className={inputCls} data-testid="dok-sichtbar-ab" />
+                  <button type="button" onClick={geburtstagUebernehmen} disabled={!empId} className="shrink-0 rounded-lg bg-black/10 hover:bg-black/15 disabled:opacity-50 px-3 text-xs font-medium" data-testid="dok-geburtstag-uebernehmen">Nächster Geburtstag</button></div></div>
+              <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Grußkarte (Text für den Mitarbeiter)</label>
+                <textarea value={gruss} onChange={e => setGruss(e.target.value)} rows={3} maxLength={600} className={inputCls} placeholder="Alles Gute zum Geburtstag! …" data-testid="dok-gruss" /></div>
+            </div>}
             <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Dateien (PDF, JPG, PNG, je max. 10 MB, mehrere möglich)</label>
               <input key={dateiKey} type="file" multiple accept="application/pdf,image/jpeg,image/png" onChange={e => setDateien(Array.from(e.target.files || []))} data-testid="dok-dateien"
                 className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium" /></div>
           </div>
           <div><label className="block text-xs text-[#86868b] mb-1">Notiz</label>
             <input value={notiz} onChange={e => setNotiz(e.target.value)} className={inputCls} /></div>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sichtbar} onChange={e => setSichtbar(e.target.checked)} className="mt-1" data-testid="dok-sichtbar" /><span>Im Zugang des Mitarbeiters sichtbar machen <span className="block text-xs text-[#86868b]">Der Mitarbeiter sieht die Datei unter „Meine Dokumente“ und kann sie herunterladen, z. B. das Badge Social für Luxemburg. Nur mit Datei möglich.</span></span></label>
+          {kategorie !== 'geschenk' && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sichtbar} onChange={e => setSichtbar(e.target.checked)} className="mt-1" data-testid="dok-sichtbar" /><span>Im Zugang des Mitarbeiters sichtbar machen <span className="block text-xs text-[#86868b]">Der Mitarbeiter sieht die Datei unter „Meine Dokumente“ und kann sie herunterladen, z. B. das Badge Social für Luxemburg. Nur mit Datei möglich.</span></span></label>}
           {kategorie === 'g_untersuchung' && <p className="text-xs text-[#86868b]">Bitte nur die Bescheinigung (Eignung, nächster Termin) ablegen, keine medizinischen Befunde.</p>}
           <div className="flex items-center gap-3">
             <button onClick={speichern} disabled={laeuft} data-testid="dok-speichern" className="rounded-xl bg-[#e8590c] hover:bg-[#d9480f] text-white disabled:opacity-50 px-5 py-2.5 font-semibold transition">{laeuft ? '⏳ Speichere…' : 'Speichern'}</button>

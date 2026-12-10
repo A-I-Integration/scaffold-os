@@ -22,6 +22,8 @@ const SPALTE_FEHLT = /PGRST204|42703|column .* does not exist|Could not find the
 const MIGRATION_SICHTBAR = 'Die Datenbank-Erweiterung für „im Zugang des Mitarbeiters sichtbar“ fehlt noch (SQL phase-mitarbeiter-dokumente-sichtbar.sql im Supabase SQL Editor ausführen).';
 const MELDUNG_BUCKET = 'Der Speicherbereich für Mitarbeiter-Dokumente fehlt in der Datenbank (SQL phase-133-personalstamm.sql im Supabase SQL Editor ausführen).';
 const MELDUNG_KATEGORIE = 'Diese Kategorie ist in der Datenbank noch nicht freigeschaltet (SQL phase-mitarbeiterakte.sql im Supabase SQL Editor ausführen).';
+const MELDUNG_GESCHENK = 'Die Datenbank-Erweiterung für Geschenke fehlt noch (SQL phase-179-mitarbeiter-geschenk.sql im Supabase SQL Editor ausführen).';
+const file0 = (form: FormData) => { const d = form.get('file'); return d instanceof File && d.size > 0; };
 const FELDER = 'id,employee_id,kategorie,bezeichnung,ausgestellt_am,gueltig_bis,file_name,notiz,created_at';
 
 export async function GET(req: NextRequest) {
@@ -32,8 +34,11 @@ export async function GET(req: NextRequest) {
   try {
     const filter = empId ? `&employee_id=eq.${empId}` : '';
     // fuer_mitarbeiter gibt es erst nach dem SQL phase-mitarbeiter-dokumente-sichtbar; davor ohne die Spalte lesen
-    let res = await fetch(`${url}/rest/v1/employee_documents?select=${FELDER},fuer_mitarbeiter${filter}&order=created_at.desc`, { headers });
-    if (!res.ok && SPALTE_FEHLT.test(await res.clone().text())) res = await fetch(`${url}/rest/v1/employee_documents?select=${FELDER}${filter}&order=created_at.desc`, { headers });
+    // Geschenk-Felder gibt es erst nach dem SQL phase-179; davor ohne diese Spalten lesen
+    const lese = (felder: string) => fetch(`${url}/rest/v1/employee_documents?select=${felder}${filter}&order=created_at.desc`, { headers });
+    let res = await lese(`${FELDER},fuer_mitarbeiter,gutschein_code,gruss,sichtbar_ab`);
+    if (!res.ok && SPALTE_FEHLT.test(await res.clone().text())) res = await lese(`${FELDER},fuer_mitarbeiter`);
+    if (!res.ok && SPALTE_FEHLT.test(await res.clone().text())) res = await lese(FELDER);
     if (!res.ok) throw new Error(await res.text());
     const dokumente = await res.json();
     let namen: Record<string, string> = {};
@@ -57,9 +62,13 @@ export async function POST(req: NextRequest) {
   const p = pruefeDokumentEingabe({
     kategorie: form.get('kategorie'), bezeichnung: form.get('bezeichnung'),
     ausgestellt_am: form.get('ausgestellt_am'), gueltig_bis: form.get('gueltig_bis'), notiz: form.get('notiz'),
+    gruss: form.get('gruss'), gutschein_code: form.get('gutschein_code'), sichtbar_ab: form.get('sichtbar_ab'),
   });
   if (!p.ok) return fehler(p.fehler);
-  const sichtbar = form.get('fuer_mitarbeiter') === '1';
+  const geschenk = p.kategorie === 'geschenk';
+  // Ein Geschenk ist für den Mitarbeiter gedacht: immer freigegeben, sichtbar wird es ab „sichtbar ab“
+  const sichtbar = geschenk || form.get('fuer_mitarbeiter') === '1';
+  if (geschenk && !file0(form) && !p.gutschein_code && !p.gruss) return fehler('Bitte einen Gutscheincode, eine Grußkarte oder eine Datei angeben.');
   const datei = form.get('file');
   const file = datei instanceof File && datei.size > 0 ? datei : null;
   if (file) {
@@ -93,12 +102,14 @@ export async function POST(req: NextRequest) {
         ausgestellt_am: p.ausgestellt_am, gueltig_bis: p.gueltig_bis, notiz: p.notiz,
         file_path: filePath, file_name: file ? file.name.slice(0, 200) : null, created_by: rolle.userId,
         ...(sichtbar ? { fuer_mitarbeiter: true } : {}),
+        ...(geschenk ? { gruss: p.gruss, gutschein_code: p.gutschein_code, sichtbar_ab: p.sichtbar_ab } : {}),
       }),
     });
     if (!ins.ok) {
       const t = await ins.text();
       // Die Datei ist schon im Speicher: bei einem Fehler wieder entfernen, damit nichts liegen bleibt
       if (filePath) await fetch(`${url}/storage/v1/object/employee-documents/${filePath}`, { method: 'DELETE', headers }).catch(() => undefined);
+      if (geschenk && (SPALTE_FEHLT.test(t) || /employee_documents_kategorie_check|23514/i.test(t))) return fehler(MELDUNG_GESCHENK, 503);
       if (sichtbar && SPALTE_FEHLT.test(t)) return fehler(MIGRATION_SICHTBAR, 503);
       if (/employee_documents_kategorie_check|23514/i.test(t)) return fehler(MELDUNG_KATEGORIE, 503);
       console.error('[mitarbeiter-dokumente/POST] Eintrag fehlgeschlagen', ins.status, t);
