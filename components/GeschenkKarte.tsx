@@ -8,7 +8,7 @@ import { useState } from 'react'
 // Oben rechts drei Luftballons in verschiedenen Farben.
 // ============================================================
 
-export interface Geschenk { id: string; bezeichnung: string; gruss?: string | null; gutschein_code?: string | null; file_name?: string | null }
+export interface Geschenk { id: string; kategorie?: string; bezeichnung: string; gruss?: string | null; gutschein_code?: string | null; file_name?: string | null }
 
 /** Drei Luftballons (rot, gelb, blau) mit Schnur und Glanzlicht; rein dekorativ. */
 export function Luftballons({ className = '' }: { className?: string }) {
@@ -31,14 +31,15 @@ export function Luftballons({ className = '' }: { className?: string }) {
 
 export default function GeschenkKarte({ g, oeffne }: { g: Geschenk; oeffne: (id: string, laden: boolean) => void }) {
   const [kopiert, setKopiert] = useState(false)
+  const sachbezug = g.kategorie === 'sachbezug'
   async function kopieren() {
     try { await navigator.clipboard.writeText(g.gutschein_code || ''); setKopiert(true); setTimeout(() => setKopiert(false), 2000) } catch { /* Zwischenablage nicht erlaubt: Code steht zum Markieren da */ }
   }
   return (
-    <li className="relative overflow-hidden rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 via-white to-rose-50 p-5 sm:p-6" data-testid="geschenk-karte">
-      <Luftballons className="absolute right-2 top-1 h-24 w-28 sm:h-28 sm:w-32" />
-      <div className="pr-28 sm:pr-36">
-        <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Ein Geschenk für dich</p>
+    <li className="relative overflow-hidden rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 via-white to-rose-50 p-5 sm:p-6" data-testid={sachbezug ? 'sachbezug-karte' : 'geschenk-karte'}>
+      {!sachbezug && <Luftballons className="absolute right-2 top-1 h-24 w-28 sm:h-28 sm:w-32" />}
+      <div className={sachbezug ? '' : 'pr-28 sm:pr-36'}>
+        <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">{sachbezug ? 'Dein Sachbezug' : 'Ein Geschenk für dich'}</p>
         <h3 className="mt-1 text-lg font-semibold text-[#1d1d1f]" data-testid="geschenk-titel">{g.bezeichnung}</h3>
       </div>
       {g.gruss && <p className="mt-3 whitespace-pre-line text-sm text-[#424245]" data-testid="geschenk-gruss">{g.gruss}</p>}

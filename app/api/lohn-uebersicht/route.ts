@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { SONDERZAHLUNG_LABEL, lohnHinweise } from '@/lib/konditionen';
+import { sachbezuegeImMonat } from '@/lib/sachbezuege';
 import { berechnePfaendung, STANDARD_GRENZEN, type Grenze, type PfaendungEintrag } from '@/lib/pfaendung';
 
 // ============================================================
@@ -23,13 +24,15 @@ export async function GET(req: NextRequest) {
       if (!r.ok) { if (pflicht) throw new Error(await r.text()); return null; }
       return r.json();
     };
-    const [emp, sonder, pf, pfm, gr] = await Promise.all([
+    const [emp, sonderRoh, sachRoh, pf, pfm, gr] = await Promise.all([
       lies('employees?select=id,first_name,last_name&order=last_name.asc,first_name.asc'),
       lies(`employee_sonderzahlungen?monat=eq.${monat}&select=employee_id,art,bezeichnung,betrag,monat,notiz,menge,satz`).catch(() => lies(`employee_sonderzahlungen?monat=eq.${monat}&select=employee_id,art,bezeichnung,betrag,monat,notiz`)),
+      lies('employee_sachbezuege?select=employee_id,bezeichnung,betrag,ab_monat,bis_monat,notiz', false),
       lies('employee_pfaendungen?select=*&order=rang.asc', false),
       lies(`pfaendung_monate?monat=eq.${monat}&select=*`, false),
       lies('pfaendung_grenzen?select=*&order=gueltig_ab.asc', false),
     ]);
+    const sonder = [...(sonderRoh as any[]), ...sachbezuegeImMonat(sachRoh, monat)];
     const grenzen: Grenze[] = (gr && gr.length ? gr : STANDARD_GRENZEN).map((g: any) => ({ gueltig_ab: g.gueltig_ab, grundbetrag: Number(g.grundbetrag), erhoehung_erste: Number(g.erhoehung_erste), erhoehung_weitere: Number(g.erhoehung_weitere), obergrenze: Number(g.obergrenze) }));
     const zeilen = emp.map((m: any) => {
       const eigene = (sonder as any[]).filter(s => s.employee_id === m.id).map(s => ({ ...s, betrag: s.betrag == null ? null : Number(s.betrag), art_label: SONDERZAHLUNG_LABEL[s.art] || s.art }));

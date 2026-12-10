@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
-import { pruefeDokumentEingabe } from '@/lib/personal-dokumente';
+import { pruefeDokumentEingabe, istGutscheinKategorie } from '@/lib/personal-dokumente';
 
 // ============================================================
 // SCAFFOLD OS – Mitarbeiter-Dokumente (Reiter „Dokumente“)
@@ -23,7 +23,7 @@ const MIGRATION_SICHTBAR = 'Die Datenbank-Erweiterung für „im Zugang des Mita
 const MELDUNG_BUCKET = 'Der Speicherbereich für Mitarbeiter-Dokumente fehlt in der Datenbank (SQL phase-133-personalstamm.sql im Supabase SQL Editor ausführen).';
 const MELDUNG_KATEGORIE = 'Diese Kategorie ist in der Datenbank noch nicht freigeschaltet (SQL phase-mitarbeiterakte.sql im Supabase SQL Editor ausführen).';
 const MELDUNG_KATEGORIE_A1 = 'Die Kategorie A1-Bescheinigung ist in der Datenbank noch nicht freigeschaltet (SQL phase-183-a1-bescheinigung.sql im Supabase SQL Editor ausführen).';
-const MELDUNG_GESCHENK = 'Die Datenbank-Erweiterung für Geschenke fehlt noch (SQL phase-179-mitarbeiter-geschenk.sql im Supabase SQL Editor ausführen).';
+const MELDUNG_GESCHENK = 'Die Datenbank-Erweiterung für Geschenke und Sachbezüge fehlt noch (SQL phase-190-sachbezuege.sql im Supabase SQL Editor ausführen).';
 const file0 = (form: FormData) => { const d = form.get('file'); return d instanceof File && d.size > 0; };
 const FELDER = 'id,employee_id,kategorie,bezeichnung,ausgestellt_am,gueltig_bis,file_name,notiz,created_at';
 
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
     gruss: form.get('gruss'), gutschein_code: form.get('gutschein_code'), sichtbar_ab: form.get('sichtbar_ab'),
   });
   if (!p.ok) return fehler(p.fehler);
-  const geschenk = p.kategorie === 'geschenk';
+  const geschenk = istGutscheinKategorie(p.kategorie);
   // Ein Geschenk ist für den Mitarbeiter gedacht: immer freigegeben, sichtbar wird es ab „sichtbar ab“
   const sichtbar = geschenk || form.get('fuer_mitarbeiter') === '1';
   if (geschenk && !file0(form) && !p.gutschein_code && !p.gruss) return fehler('Bitte einen Gutscheincode, eine Grußkarte oder eine Datei angeben.');
@@ -159,7 +159,7 @@ export async function PATCH(req: NextRequest) {
       if (!zeile) return fehler('Nicht gefunden', 404);
       const p = pruefeDokumentEingabe({ ...body, kategorie: zeile.kategorie });
       if (!p.ok) return fehler(p.fehler);
-      const geschenk = zeile.kategorie === 'geschenk';
+      const geschenk = istGutscheinKategorie(zeile.kategorie);
       const r = await fetch(`${url}/rest/v1/employee_documents?id=eq.${body.id}`, {
         method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' },
         body: JSON.stringify({
