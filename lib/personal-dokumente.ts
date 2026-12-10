@@ -23,7 +23,7 @@ export const DOKUMENT_VORSCHLAEGE: Record<DokumentKategorie, string[]> = {
   personalien: ['Personalausweis', 'Reisepass', 'Bankkarte', 'Krankenversicherungskarte', 'Sozialversicherungsnachweis', 'Steuer-ID-Bescheid'],
   lehrgang: ['Erste-Hilfe-Kurs', 'Gerüstbauer-Qualifikation', 'Absturzsicherung (PSAgA)', 'Unterweisung', 'Brandschutzhelfer'],
   g_untersuchung: ['AMD – Arbeitsmedizinische Vorsorge', 'G 41 Arbeiten mit Absturzgefahr', 'G 25 Fahr-, Steuer- und Überwachungstätigkeiten'],
-  fuehrerschein: ['Führerschein', 'Staplerschein', 'Kranschein', 'Fahrerqualifikation (Code 95)'],
+  fuehrerschein: ['Führerschein (Foto)', 'Fahrerkarte (Foto)', 'Staplerschein', 'Kranschein', 'Fahrerqualifikation (Code 95)'],
   geschenk: ['Alles Gute zum Geburtstag!', 'Geburtstagsgutschein', 'Dankeschön'],
   sonstiges: ['Badge Social Luxemburg (e-Détachement)', 'A1-Bescheinigung'],
 };

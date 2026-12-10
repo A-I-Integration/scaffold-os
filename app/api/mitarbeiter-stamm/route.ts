@@ -25,6 +25,8 @@ const MA_FELDER = 'id,first_name,last_name,email,phone,role,status,weekly_hours,
 // zeitkonto_ab kommt per SQL (phase-zeitkonto.sql); fehlt die Spalte noch, wird ohne sie gelesen
 const mitKonto = async (pfad: (felder: string) => string) => {
   // befaehigte_person kommt per SQL (phase-befaehigte-person.sql). Fehlt eine Spalte, wird schrittweise ohne sie gelesen.
+  const r000 = await fetch(pfad(`${MA_FELDER},zeitkonto_ab,befaehigte_person,personalnummer,fahrerkarte_gueltig_bis,fahrerkarte_nummer`), { headers });
+  if (r000.ok) return r000;
   const r00 = await fetch(pfad(`${MA_FELDER},zeitkonto_ab,befaehigte_person,personalnummer,fahrerkarte_gueltig_bis`), { headers });
   if (r00.ok) return r00;
   const r0 = await fetch(pfad(`${MA_FELDER},zeitkonto_ab,befaehigte_person,personalnummer`), { headers });
@@ -150,6 +152,12 @@ export async function POST(req: NextRequest) {
       if (fk && !istIsoDatum(fk)) return fehler('Fahrerkarte „gültig bis“ ist kein gültiges Datum.');
       const fr = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}`, { method: 'PATCH', headers, body: JSON.stringify({ fahrerkarte_gueltig_bis: fk || null }) });
       if (!fr.ok && fk) kontoHinweis = [kontoHinweis, 'Fahrerkarte konnte nicht gespeichert werden (SQL phase-180-fahrerkarte.sql fehlt noch).'].filter(Boolean).join(' ');
+    }
+    if (b.fahrerkarte_nummer !== undefined) {
+      const nr = String(b.fahrerkarte_nummer || '').trim().replace(/\s+/g, ' ');
+      if (nr.length > 30) return fehler('Fahrerkarten-Nummer ist zu lang (höchstens 30 Zeichen).');
+      const nrr = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}`, { method: 'PATCH', headers, body: JSON.stringify({ fahrerkarte_nummer: nr || null }) });
+      if (!nrr.ok && nr) kontoHinweis = [kontoHinweis, 'Fahrerkarten-Nummer konnte nicht gespeichert werden (SQL phase-181-fahrerkarte-nummer.sql fehlt noch).'].filter(Boolean).join(' ');
     }
     if (b.befaehigte_person !== undefined) {
       const bp = b.befaehigte_person === true || b.befaehigte_person === 'ja'

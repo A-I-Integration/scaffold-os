@@ -80,4 +80,11 @@ describe('Route Personalstamm', () => {
     rolle = 'disponent'
     expect((await get('?faellig=1')).status).toBe(403)
   })
+  it('speichert Ablaufdatum und Kartennummer der Fahrerkarte und prüft sie', async () => {
+    const ok = await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', fahrerkarte_gueltig_bis: '2027-03-01', fahrerkarte_nummer: '  D 1234567890123456 ' })
+    expect(ok.status).toBe(200)
+    expect(db.employees[0]).toMatchObject({ fahrerkarte_gueltig_bis: '2027-03-01', fahrerkarte_nummer: 'D 1234567890123456' })
+    expect((await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', fahrerkarte_gueltig_bis: '2027-13-01' })).status).toBe(400)
+    expect((await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', fahrerkarte_nummer: 'x'.repeat(31) })).status).toBe(400)
+  })
 })
