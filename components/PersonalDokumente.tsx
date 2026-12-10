@@ -27,6 +27,7 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
   useEffect(() => { if (festerMitarbeiter !== undefined) setEmpId(festerMitarbeiter); }, [festerMitarbeiter]);
   const [kategorie, setKategorie] = useState(nurKategorien?.[0] || 'lehrgang');
   const [bezeichnung, setBezeichnung] = useState('');
+  const [bearbeiteId, setBearbeiteId] = useState<string | null>(null);
   const [ausgestellt, setAusgestellt] = useState('');
   const [gueltigBis, setGueltigBis] = useState('');
   const [notiz, setNotiz] = useState('');
@@ -70,7 +71,34 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
   }, [alle, empId]);
   const name = (id: string) => { const e = employees.find(x => x.id === id); return e ? `${e.first_name} ${e.last_name}` : '–'; };
 
+  function leeren() {
+    setBezeichnung(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setDateien([]); setDateiKey(k => k + 1); setSichtbar(false); setGruss(''); setGutscheinCode(''); setSichtbarAb(''); setBearbeiteId(null);
+  }
+
+  // Bestehenden Eintrag zum Ändern ins Formular laden (z. B. Zahlendreher im Gutscheincode)
+  function bearbeiten(d: Dok) {
+    setMeldung(null); setBearbeiteId(d.id); setKategorie(d.kategorie); setBezeichnung(d.bezeichnung);
+    setAusgestellt(d.ausgestellt_am || ''); setGueltigBis(d.gueltig_bis || ''); setNotiz(d.notiz || '');
+    setGruss(d.gruss || ''); setGutscheinCode(d.gutschein_code || ''); setSichtbarAb(d.sichtbar_ab || '');
+    setDateien([]); setDateiKey(k => k + 1);
+    setTimeout(() => document.querySelector('[data-testid="dok-eintragen"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  }
+
+  async function aendernSpeichern() {
+    if (!bearbeiteId) return;
+    setLaeuft(true); setMeldung(null);
+    try {
+      const res = await fetch('/api/mitarbeiter-dokumente', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        id: bearbeiteId, bezeichnung, ausgestellt_am: ausgestellt, gueltig_bis: gueltigBis, notiz, gruss, gutschein_code: gutscheinCode, sichtbar_ab: sichtbarAb,
+      }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Speichern fehlgeschlagen' }); return; }
+      await laden(); leeren(); setMeldung({ ok: true, text: 'Änderung gespeichert.' });
+    } catch (e: any) { setMeldung({ ok: false, text: e?.message || 'Fehler beim Speichern' }); } finally { setLaeuft(false); }
+  }
+
   async function speichern() {
+    if (bearbeiteId) { await aendernSpeichern(); return; }
     setLaeuft(true); setMeldung(null);
     try {
       // Mehrere Dateien: je Datei ein eigener Eintrag mit denselben Angaben (je Anfrage nur eine Datei, damit die Anfragen klein bleiben)
@@ -100,7 +128,7 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
         setMeldung({ ok: false, text: `${teil}${ersterFehler}${offen.length ? ' – bitte die nicht gespeicherten Dateien erneut auswählen: ' + offen.map(f => f.name).join(', ') : ''}` });
         return;
       }
-      setBezeichnung(''); setAusgestellt(''); setGueltigBis(''); setNotiz(''); setDateien([]); setDateiKey(k => k + 1); setSichtbar(false); setGruss(''); setGutscheinCode(''); setSichtbarAb('');
+      leeren();
       setMeldung({ ok: true, text: gespeichert > 1 ? `${gespeichert} Dokumente gespeichert.` : 'Dokument gespeichert.' });
     } finally { setLaeuft(false); }
   }
@@ -175,6 +203,7 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
         <div className="px-3 pb-2 flex gap-3 text-xs font-medium">
           {hatDatei && <button onClick={() => oeffnen(d.id)} className="underline">Ansehen</button>}
           {hatDatei && d.kategorie !== 'geschenk' && <button onClick={() => sichtbarSetzen(d.id, !d.fuer_mitarbeiter)} className="underline" data-testid="dok-sichtbar-toggle">{d.fuer_mitarbeiter ? 'Für Mitarbeiter verbergen' : 'Für Mitarbeiter freigeben'}</button>}
+          {!d.id.includes(':') && <button onClick={() => bearbeiten(d)} className="underline" data-testid="dok-bearbeiten">Bearbeiten</button>}
           {!d.id.includes(':') && <button onClick={() => loeschen(d.id)} className="text-red-700 underline">Löschen</button>}
         </div>
       </li>
@@ -219,10 +248,10 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
 
       {empId && (
         <section className="bg-white border border-black/5 rounded-2xl p-5 space-y-4" data-testid="dok-eintragen">
-          <h2 className="text-lg font-semibold">📎 Dokument eintragen für {name(empId)}</h2>
+          <h2 className="text-lg font-semibold">{bearbeiteId ? `✏️ Eintrag ändern für ${name(empId)}` : `📎 Dokument eintragen für ${name(empId)}`}</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div><label className="block text-xs text-[#86868b] mb-1">Kategorie *</label>
-              <select value={kategorie} onChange={e => setKategorie(e.target.value)} className={inputCls} data-testid="dok-kategorie">
+              <select value={kategorie} onChange={e => setKategorie(e.target.value)} disabled={!!bearbeiteId} className={inputCls} data-testid="dok-kategorie">
                 {kategorien.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
               </select></div>
             <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung *</label>
@@ -244,16 +273,18 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
               <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Grußkarte (Text für den Mitarbeiter)</label>
                 <textarea value={gruss} onChange={e => setGruss(e.target.value)} rows={3} maxLength={600} className={inputCls} placeholder="Alles Gute zum Geburtstag! …" data-testid="dok-gruss" /></div>
             </div>}
-            <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Dateien (PDF, JPG, PNG, je max. 10 MB, mehrere möglich)</label>
+            {!bearbeiteId && <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Dateien (PDF, JPG, PNG, je max. 10 MB, mehrere möglich)</label>
               <input key={dateiKey} type="file" multiple accept="application/pdf,image/jpeg,image/png" onChange={e => setDateien(Array.from(e.target.files || []))} data-testid="dok-dateien"
-                className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium" /></div>
+                className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium" /></div>}
+            {bearbeiteId && <p className="md:col-span-2 text-xs text-[#86868b]">Die hinterlegte Datei bleibt unverändert. Zum Austauschen den Eintrag löschen und neu anlegen.</p>}
           </div>
           <div><label className="block text-xs text-[#86868b] mb-1">Notiz</label>
             <input value={notiz} onChange={e => setNotiz(e.target.value)} className={inputCls} /></div>
-          {kategorie !== 'geschenk' && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sichtbar} onChange={e => setSichtbar(e.target.checked)} className="mt-1" data-testid="dok-sichtbar" /><span>Im Zugang des Mitarbeiters sichtbar machen <span className="block text-xs text-[#86868b]">Der Mitarbeiter sieht die Datei unter „Meine Dokumente“ und kann sie herunterladen, z. B. das Badge Social für Luxemburg. Nur mit Datei möglich.</span></span></label>}
+          {kategorie !== 'geschenk' && !bearbeiteId && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sichtbar} onChange={e => setSichtbar(e.target.checked)} className="mt-1" data-testid="dok-sichtbar" /><span>Im Zugang des Mitarbeiters sichtbar machen <span className="block text-xs text-[#86868b]">Der Mitarbeiter sieht die Datei unter „Meine Dokumente“ und kann sie herunterladen, z. B. das Badge Social für Luxemburg. Nur mit Datei möglich.</span></span></label>}
           {kategorie === 'g_untersuchung' && <p className="text-xs text-[#86868b]">Bitte nur die Bescheinigung (Eignung, nächster Termin) ablegen, keine medizinischen Befunde.</p>}
           <div className="flex items-center gap-3">
-            <button onClick={speichern} disabled={laeuft} data-testid="dok-speichern" className="rounded-xl bg-[#e8590c] hover:bg-[#d9480f] text-white disabled:opacity-50 px-5 py-2.5 font-semibold transition">{laeuft ? '⏳ Speichere…' : 'Speichern'}</button>
+            <button onClick={speichern} disabled={laeuft} data-testid="dok-speichern" className="rounded-xl bg-[#e8590c] hover:bg-[#d9480f] text-white disabled:opacity-50 px-5 py-2.5 font-semibold transition">{laeuft ? '⏳ Speichere…' : bearbeiteId ? 'Änderung speichern' : 'Speichern'}</button>
+            {bearbeiteId && <button type="button" onClick={() => { leeren(); setMeldung(null); }} className="rounded-xl bg-black/10 hover:bg-black/15 px-4 py-2.5 text-sm font-medium" data-testid="dok-abbrechen">Abbrechen</button>}
             {meldung && <span data-testid="dok-meldung" className={`text-sm ${meldung.ok ? 'text-emerald-700' : 'text-red-700'}`}>{meldung.text}</span>}
           </div>
         </section>

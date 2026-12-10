@@ -149,7 +149,35 @@ export async function PATCH(req: NextRequest) {
   if (!rolle.ok) return rolle.response;
   const body = await req.json().catch(() => ({}));
   if (!UUID.test(String(body.id))) return fehler('id erforderlich');
-  if (typeof body.fuer_mitarbeiter !== 'boolean') return fehler('fuer_mitarbeiter muss true oder false sein.');
+  if (typeof body.fuer_mitarbeiter !== 'boolean') {
+    // Bearbeiten: Angaben eines bestehenden Eintrags ändern (die Datei selbst bleibt; zum Austauschen löschen und neu eintragen)
+    try {
+      const alt = await fetch(`${url}/rest/v1/employee_documents?id=eq.${body.id}&select=kategorie`, { headers });
+      if (!alt.ok) throw new Error(await alt.text());
+      const zeile = (await alt.json())[0];
+      if (!zeile) return fehler('Nicht gefunden', 404);
+      const p = pruefeDokumentEingabe({ ...body, kategorie: zeile.kategorie });
+      if (!p.ok) return fehler(p.fehler);
+      const geschenk = zeile.kategorie === 'geschenk';
+      const r = await fetch(`${url}/rest/v1/employee_documents?id=eq.${body.id}`, {
+        method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' },
+        body: JSON.stringify({
+          bezeichnung: p.bezeichnung, ausgestellt_am: p.ausgestellt_am, gueltig_bis: p.gueltig_bis, notiz: p.notiz,
+          ...(geschenk ? { gruss: p.gruss, gutschein_code: p.gutschein_code, sichtbar_ab: p.sichtbar_ab } : {}),
+        }),
+      });
+      if (!r.ok) {
+        const t = await r.text();
+        console.error('[mitarbeiter-dokumente/PATCH] Bearbeiten fehlgeschlagen', r.status, t);
+        if (geschenk && SPALTE_FEHLT.test(t)) return fehler(`${MELDUNG_GESCHENK} Datenbankantwort: ${t.slice(0, 300)}`, 503);
+        throw new Error(t);
+      }
+      if (!(await r.json())[0]) return fehler('Nicht gefunden', 404);
+      return NextResponse.json({ success: true });
+    } catch (err) {
+      return serverErrorResponse(err, 'mitarbeiter-dokumente/PATCH-bearbeiten');
+    }
+  }
   try {
     const r = await fetch(`${url}/rest/v1/employee_documents?id=eq.${body.id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ fuer_mitarbeiter: body.fuer_mitarbeiter }) });
     if (!r.ok) {
