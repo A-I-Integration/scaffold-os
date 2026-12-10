@@ -224,6 +224,8 @@ export default function KundenDetailPage() {
     return () => { aktiv = false }
   }, [id, verkaufTick])
   const [projects, setProjects] = useState<Project[]>([])
+  const [loeschtId, setLoeschtId] = useState<string | null>(null)
+  const [loeschMeldung, setLoeschMeldung] = useState('')
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [opens, setOpens] = useState<Record<string, { anzahl: number; zuletzt: string }>>({})
   const [emails, setEmails] = useState<EmailLog[]>([])
@@ -409,6 +411,24 @@ export default function KundenDetailPage() {
   // NEU: Kunde endgültig löschen – nur möglich ohne Projekte/Rechnungen/
   // Ansprechpartner (sonst bewusst blockiert, siehe API), damit ein
   // versehentlich angelegter, leerer Kunde wirklich entfernt werden kann.
+  // Baustelle (samt Aufmaß, Dokumenten und Bildern der Baustelle) löschen; die Datenbank lehnt es ab, wenn noch Touren, Zeiten, Rechnungen o. Ä. daran hängen
+  async function loescheBaustelle(pr: Project) {
+    const anzahlRechnungen = kundenInvoices.filter((i) => i.project_id === pr.id).length
+    const name = pr.name || 'Unbenannte Baustelle'
+    const warnung = anzahlRechnungen > 0 ? `\n\nAchtung: Zu dieser Baustelle gibt es ${anzahlRechnungen} Rechnung(en).` : ''
+    if (!window.confirm(`Baustelle „${name}" wirklich endgültig löschen?\n\nDas lässt sich nicht rückgängig machen. Ein dazugehöriges CAD-Projekt im Konto bleibt bestehen und muss dort getrennt gelöscht werden.${warnung}`)) return
+    setLoeschtId(pr.id); setLoeschMeldung('')
+    try {
+      const res = await fetch(`/api/projects?id=${encodeURIComponent(pr.id)}`, { method: 'DELETE' })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.success) throw new Error(json.error || `Löschen fehlgeschlagen (Fehler ${res.status}).`)
+      setLoeschMeldung(`Gelöscht: „${name}".`)
+      await ladeDaten(true)
+    } catch (e) {
+      setLoeschMeldung(e instanceof Error ? e.message : 'Löschen fehlgeschlagen.')
+    } finally { setLoeschtId(null) }
+  }
+
   async function handleKundeLoeschen() {
     if (!kunde) return
     if (!confirm(`„${kunde.name}" wirklich endgültig löschen? Das lässt sich nicht rückgängig machen.`)) return
@@ -1106,11 +1126,12 @@ export default function KundenDetailPage() {
                 ))}
               </div>
             )}
+            {loeschMeldung && <p className={`border p-2 text-sm ${loeschMeldung.startsWith('Gelöscht') ? 'border-green-300 bg-green-50 text-green-800' : 'border-red-300 bg-red-50 text-red-800'}`} role="status" data-testid="baustelle-loeschen-meldung">{loeschMeldung}</p>}
             {(sichtbareProjekte.length > 0 || sichtbareVerkaeufe.length > 0) && (
               <table className="w-full border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs" style={{ background: WIN.grund, color: WIN.textGedaempft }}>
-                    {['Art', 'Bezeichnung', 'Adresse', 'Stand', 'Freigabe', 'Rechnungen', 'Offen'].map((h, i) => <th key={h} className={`px-2 py-1.5 border font-semibold ${i >= 5 ? 'text-right' : ''}`} style={{ borderColor: WIN.rand }}>{h}</th>)}
+                    {['Art', 'Bezeichnung', 'Adresse', 'Stand', 'Freigabe', 'Rechnungen', 'Offen', ''].map((h, i) => <th key={h || 'aktion'} className={`px-2 py-1.5 border font-semibold ${i >= 5 && i < 7 ? 'text-right' : ''}`} style={{ borderColor: WIN.rand }}>{h}</th>)}
                   </tr>
                 </thead>
                 <tbody>
@@ -1127,6 +1148,9 @@ export default function KundenDetailPage() {
                         <td className={zelle} style={{ borderColor: WIN.randHell }}><FreigabeBadge status={freigaben[pr.id]} /></td>
                         <td className={`${zelle} text-right tabular-nums`} style={{ borderColor: WIN.randHell }}>{invs.length}</td>
                         <td className={`${zelle} text-right tabular-nums font-semibold ${offen > 0 ? 'text-red-600' : ''}`} style={{ borderColor: WIN.randHell }}>{rechnungsLadung !== 'ok' ? '…' : offen > 0 ? `${fmtEur(offen)} €` : ''}</td>
+                        <td className={`${zelle} text-right`} style={{ borderColor: WIN.randHell }}>
+                          <button type="button" onClick={(e) => { e.stopPropagation(); void loescheBaustelle(pr) }} disabled={loeschtId === pr.id} className="text-xs text-red-700 underline disabled:opacity-50" data-testid="baustelle-loeschen">{loeschtId === pr.id ? 'Löscht …' : 'Löschen'}</button>
+                        </td>
                       </tr>
                     )
                   })}
@@ -1142,6 +1166,7 @@ export default function KundenDetailPage() {
                         <td className={zelle} style={{ borderColor: WIN.randHell }}>–</td>
                         <td className={`${zelle} text-right tabular-nums`} style={{ borderColor: WIN.randHell }}>{invs.length}</td>
                         <td className={`${zelle} text-right tabular-nums font-semibold ${offen > 0 ? 'text-red-600' : ''}`} style={{ borderColor: WIN.randHell }}>{rechnungsLadung !== 'ok' ? '…' : offen > 0 ? `${fmtEur(offen)} €` : ''}</td>
+                        <td className={zelle} style={{ borderColor: WIN.randHell }}></td>
                       </tr>
                     )
                   })}
