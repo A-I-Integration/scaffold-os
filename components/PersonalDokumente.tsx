@@ -263,7 +263,7 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
             {kategorie !== 'geschenk' && <>
             <div><label className="block text-xs text-[#86868b] mb-1">Ausgestellt am</label>
               <input type="date" value={ausgestellt} onChange={e => setAusgestellt(e.target.value)} className={inputCls} /></div>
-            <div><label className="block text-xs text-[#86868b] mb-1">Gültig bis (leer = unbefristet)</label>
+            <div><label className="block text-xs text-[#86868b] mb-1">{kategorie === 'a1' ? 'Gültig bis (Ablaufdatum) *' : 'Gültig bis (leer = unbefristet)'}</label>
               <input type="date" value={gueltigBis} onChange={e => setGueltigBis(e.target.value)} className={inputCls} data-testid="dok-gueltig-bis" /></div></>}
             {kategorie === 'geschenk' && <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="dok-geschenk-felder">
               <div><label className="block text-xs text-[#86868b] mb-1">Gutscheincode (wird dem Mitarbeiter angezeigt)</label>

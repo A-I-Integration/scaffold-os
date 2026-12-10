@@ -89,7 +89,7 @@ export default function Mitarbeiterakte({ employees }: { employees: Ma[] }) {
             {tab === 'notizen' && <AkteNotizen key={`n${id}`} employeeId={id} notizen={daten?.notizen || []} neuLaden={lade} />}
             {tab === 'g' && <PersonalDokumente key={`g${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['g_untersuchung']} />}
             {tab === 'unterweisung' && <PersonalDokumente key={`w${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['unterweisung', 'lehrgang']} />}
-            {tab === 'papiere' && <PersonalDokumente key={`p${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['personalien', 'fuehrerschein']} />}
+            {tab === 'papiere' && <PersonalDokumente key={`p${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['personalien', 'fuehrerschein', 'a1']} />}
             {tab === 'geschenk' && <PersonalDokumente key={`s${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['geschenk']} />}
             {tab === 'info' && <AkteInfoTab key={`i${id}`} employeeId={id} eintritt={daten?.eintritt ?? null} info={daten?.info ?? null} istChef={!!istChef} neuLaden={lade} />}
           </section>

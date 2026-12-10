@@ -10,6 +10,7 @@ export const DOKUMENT_KATEGORIEN = [
   { value: 'unterweisung', label: 'Unterweisungen', beispiel: 'Sicherheitsunterweisung, Brandschutz, Gefahrstoffe' },
   { value: 'g_untersuchung', label: 'G-Untersuchungen', beispiel: 'G 41 Arbeiten mit Absturzgefahr (nur Bescheinigung, keine Befunde)' },
   { value: 'fuehrerschein', label: 'Führer- und Kranscheine', beispiel: 'Führerschein, Kranschein, Staplerschein' },
+  { value: 'a1', label: 'A1-Bescheinigung (Entsendung)', beispiel: 'A1-Bescheinigung, Gültig bis = Ablaufdatum' },
   { value: 'geschenk', label: 'Geschenk (z. B. zum Geburtstag)', beispiel: 'Gutschein mit Grußkarte' },
   { value: 'sonstiges', label: 'Sonstiges', beispiel: '' },
 ] as const;
@@ -24,6 +25,7 @@ export const DOKUMENT_VORSCHLAEGE: Record<DokumentKategorie, string[]> = {
   lehrgang: ['Erste-Hilfe-Kurs', 'Gerüstbauer-Qualifikation', 'Absturzsicherung (PSAgA)', 'Unterweisung', 'Brandschutzhelfer'],
   g_untersuchung: ['AMD – Arbeitsmedizinische Vorsorge', 'G 41 Arbeiten mit Absturzgefahr', 'G 25 Fahr-, Steuer- und Überwachungstätigkeiten'],
   fuehrerschein: ['Führerschein (Foto)', 'Fahrerkarte (Foto)', 'Staplerschein', 'Kranschein', 'Fahrerqualifikation (Code 95)'],
+  a1: ['A1-Bescheinigung'],
   geschenk: ['Alles Gute zum Geburtstag!', 'Geburtstagsgutschein', 'Dankeschön'],
   sonstiges: ['Badge Social Luxemburg (e-Détachement)', 'A1-Bescheinigung'],
 };
@@ -88,6 +90,7 @@ export function pruefeDokumentEingabe(e: DokumentEingabe):
   if ('fehler' in a) return { ok: false, fehler: a.fehler! };
   if ('fehler' in sa) return { ok: false, fehler: sa.fehler! };
   if ('fehler' in g) return { ok: false, fehler: g.fehler! };
+  if (kat === 'a1' && !g.wert) return { ok: false, fehler: 'Bei der A1-Bescheinigung bitte „Gültig bis“ (Ablaufdatum) eintragen.' };
   if (a.wert && g.wert && g.wert < a.wert) return { ok: false, fehler: '„Gültig bis“ liegt vor „Ausgestellt am“.' };
   const notiz = e.notiz === undefined || e.notiz === null || String(e.notiz).trim() === '' ? null : String(e.notiz).trim().slice(0, 500);
   const kurz = (v: unknown, max: number) => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim().slice(0, max));

@@ -35,4 +35,8 @@ describe('Fälligkeit von Dokumenten', () => {
     const a = pruefeDokumentEingabe({ kategorie: 'lehrgang', bezeichnung: 'x', gruss: 'hi', gutschein_code: 'c', sichtbar_ab: '2026-12-24' })
     expect(a).toMatchObject({ ok: true, sichtbar_ab: null })
   })
+  it('A1-Bescheinigung braucht ein Ablaufdatum', () => {
+    expect(pruefeDokumentEingabe({ kategorie: 'a1', bezeichnung: 'A1-Bescheinigung' }).ok).toBe(false)
+    expect(pruefeDokumentEingabe({ kategorie: 'a1', bezeichnung: 'A1-Bescheinigung', gueltig_bis: '2027-06-30' })).toMatchObject({ ok: true, kategorie: 'a1', gueltig_bis: '2027-06-30' })
+  })
 })

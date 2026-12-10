@@ -22,6 +22,7 @@ const SPALTE_FEHLT = /PGRST204|42703|column .* does not exist|Could not find the
 const MIGRATION_SICHTBAR = 'Die Datenbank-Erweiterung für „im Zugang des Mitarbeiters sichtbar“ fehlt noch (SQL phase-mitarbeiter-dokumente-sichtbar.sql im Supabase SQL Editor ausführen).';
 const MELDUNG_BUCKET = 'Der Speicherbereich für Mitarbeiter-Dokumente fehlt in der Datenbank (SQL phase-133-personalstamm.sql im Supabase SQL Editor ausführen).';
 const MELDUNG_KATEGORIE = 'Diese Kategorie ist in der Datenbank noch nicht freigeschaltet (SQL phase-mitarbeiterakte.sql im Supabase SQL Editor ausführen).';
+const MELDUNG_KATEGORIE_A1 = 'Die Kategorie A1-Bescheinigung ist in der Datenbank noch nicht freigeschaltet (SQL phase-183-a1-bescheinigung.sql im Supabase SQL Editor ausführen).';
 const MELDUNG_GESCHENK = 'Die Datenbank-Erweiterung für Geschenke fehlt noch (SQL phase-179-mitarbeiter-geschenk.sql im Supabase SQL Editor ausführen).';
 const file0 = (form: FormData) => { const d = form.get('file'); return d instanceof File && d.size > 0; };
 const FELDER = 'id,employee_id,kategorie,bezeichnung,ausgestellt_am,gueltig_bis,file_name,notiz,created_at';
@@ -111,7 +112,7 @@ export async function POST(req: NextRequest) {
       if (filePath) await fetch(`${url}/storage/v1/object/employee-documents/${filePath}`, { method: 'DELETE', headers }).catch(() => undefined);
       if (geschenk && (SPALTE_FEHLT.test(t) || /employee_documents_kategorie_check|23514/i.test(t))) { console.error('[mitarbeiter-dokumente/POST] Geschenk-Eintrag', ins.status, t); return fehler(`${MELDUNG_GESCHENK} Datenbankantwort: ${t.slice(0, 300)}`, 503); }
       if (sichtbar && SPALTE_FEHLT.test(t)) return fehler(MIGRATION_SICHTBAR, 503);
-      if (/employee_documents_kategorie_check|23514/i.test(t)) return fehler(MELDUNG_KATEGORIE, 503);
+      if (/employee_documents_kategorie_check|23514/i.test(t)) return fehler(p.kategorie === 'a1' ? MELDUNG_KATEGORIE_A1 : MELDUNG_KATEGORIE, 503);
       console.error('[mitarbeiter-dokumente/POST] Eintrag fehlgeschlagen', ins.status, t);
       return fehler(`Der Eintrag konnte nicht gespeichert werden (Datenbankfehler ${ins.status}). Bitte das Server-Protokoll prüfen.`, 502);
     }

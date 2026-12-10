@@ -2,7 +2,7 @@
 // SCAFFOLD OS – Mitarbeiter-Planung TypeScript Types
 // ============================================================
 
-export type EmployeeRole = 'monteur' | 'fahrer' | 'teamleiter' | 'bauleiter' | 'helfer' | 'lagerist' | 'buero';
+export type EmployeeRole = 'monteur' | 'fahrer' | 'teamleiter' | 'bauleiter' | 'helfer' | 'lagerist' | 'buero' | 'geschaeftsfuehrer';
 export type EmployeeStatus = 'active' | 'inactive' | 'on_leave';
 export type SkillLevel = 'basic' | 'advanced' | 'expert';
 export type AbsenceType = 'vacation' | 'sick' | 'training' | 'other' | 'weather' | 'flextime';

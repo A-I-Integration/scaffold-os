@@ -166,7 +166,7 @@ export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter
             <div>
               <label className="block text-xs text-[#86868b] mb-1">Rolle im Einsatz</label>
               <select value={form.role} onChange={set('role')} className={inputCls} data-testid="stamm-rolle">
-                <option value="monteur">Monteur</option><option value="fahrer">Fahrer</option><option value="teamleiter">Teamleiter</option><option value="bauleiter">Bauleiter</option><option value="helfer">Helfer</option><option value="lagerist">Lagerist</option><option value="buero">Büro / kaufm. Angestellte</option>
+                <option value="monteur">Monteur</option><option value="fahrer">Fahrer</option><option value="teamleiter">Teamleiter</option><option value="bauleiter">Bauleiter</option><option value="helfer">Helfer</option><option value="lagerist">Lagerist</option><option value="buero">Büro / kaufm. Angestellte</option><option value="geschaeftsfuehrer">Geschäftsführer (angestellt)</option>
               </select>
             </div>
             <div>
