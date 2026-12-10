@@ -161,13 +161,13 @@ const ALLE_SYSTEME: GeruestSystem[] = [
   {
     id: 'layher-speedyscaf',
     hersteller: 'Layher',
-    systemName: 'SpeedyScaf',
+    systemName: 'Blitz Gerüst (SpeedyScaf)',
     bauart: 'rahmen',
     rasterHoeheM: 2.0,
-    feldlangenM: [2.5, 3.0],
-    standardFeldlangeM: 3.0,
-    rahmenBreitenM: [0.73],
-    hinweis: 'Klassisches Rahmengerüst, schneller Standardaufbau',
+    feldlangenM: [2.07, 2.57, 3.07],
+    standardFeldlangeM: 3.07,
+    rahmenBreitenM: [0.73, 1.09],
+    hinweis: 'Layher Blitz Gerüst (international SpeedyScaf), Rahmengerüst: Blitz 70 (0,73 m, Z-8.1-16.2) und Blitz 100 (1,09 m, Z-8.1-840). Artikel: Menü „MJ-Katalog“ (Layher Zubehör und Schutz); eine eigene Blitz-Preisliste ist noch nicht eingelesen.',
   },
   {
     id: 'mj-uniconnect',
@@ -237,8 +237,11 @@ const ALLE_SYSTEME: GeruestSystem[] = [
   },
 ];
 
-/** Auswahllisten zeigen kein Layher-System mehr; ältere Projekte mit Layher-Kennung werden über findeSystem weiter gelesen. */
-export const GERUEST_SYSTEME: GeruestSystem[] = ALLE_SYSTEME.filter((s) => s.hersteller !== 'Layher')
+/** Auswahllisten (Aufmaß und CAD): zuerst die übrigen Systeme (MJ Uni-Connect bleibt Standard, Vorbelegung = erster Eintrag), danach die Layher-Systeme (Blitz, Allround). Ältere Projekte werden über findeSystem gelesen. */
+export const GERUEST_SYSTEME: GeruestSystem[] = [
+  ...ALLE_SYSTEME.filter((s) => s.hersteller !== 'Layher'),
+  ...ALLE_SYSTEME.filter((s) => s.hersteller === 'Layher'),
+]
 export const STANDARD_SYSTEM_ID = 'mj-uniconnect'
 
 import { findeKatalogSerie } from '@/lib/data/katalog-serien';
