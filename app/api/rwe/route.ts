@@ -9,6 +9,7 @@ import { TERMIN_FELDER, vergleicheTerminplaene, type Termin, type TerminMitMarke
 // GET          → { leistungen, einsaetze: [{…, positionen, zettel}] }
 // POST { aktion, … }  leistung_speichern | leistung_loeschen | einsatz_speichern | einsatz_loeschen | zettel_speichern | zettel_loeschen
 //                     einsatz_ises (iSES-Status, Netto, Rechnungsentwurf; phase-187)
+//                     einsatz_gutschrift (Gutschrift von RWE: Nummer, Datum, Netto, Brutto, Skonto; phase-191)
 //                     terminplan_einspielen | pruefung_entscheiden | termin_speichern | termin_loeschen   (Terminplan, phase-186)
 // Das Modul ist nur sichtbar und nutzbar, wenn in der Datenbank rwe_modul.aktiv = true gesetzt ist (phase-184).
 // ============================================================
@@ -19,7 +20,7 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const nein = (m: string, status = 400) => NextResponse.json({ success: false, error: m }, { status })
-const SQL_HINWEIS = 'Die Datenbank ist für das RWE-Modul noch nicht vorbereitet (Phase 184, 185, 186 oder 187 fehlt).'
+const SQL_HINWEIS = 'Die Datenbank ist für das RWE-Modul noch nicht vorbereitet (Phase 184, 185, 186, 187 oder 191 fehlt).'
 
 async function rest(pfad: string, init?: RequestInit) {
   const r = await fetch(`${url}/rest/v1/${pfad}`, { ...init, headers: { ...headers, ...(init?.headers || {}) }, cache: 'no-store' })
@@ -130,6 +131,17 @@ export async function POST(req: NextRequest) {
       if ('rechnungs_entwurf_id' in b) patch.rechnungs_entwurf_id = uuid(b.rechnungs_entwurf_id)
       if (!Object.keys(patch).length) return nein('Nichts zu speichern.')
       await rest(`rwe_einsaetze?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+      return NextResponse.json({ success: true })
+    }
+    if (aktion === 'einsatz_gutschrift') {
+      const id = uuid(b.id); if (!id) return nein('Ungültige ID.')
+      const nr = text(b.gutschrift_nr, 60); if (!nr) return nein('Die Gutschriftnummer fehlt.')
+      const betrag = (v: unknown): number | null | 'fehler' => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) && n >= 0 && n < 1e9 ? Math.round(n * 100) / 100 : 'fehler' }
+      const netto = betrag(b.gutschrift_netto), brutto = betrag(b.gutschrift_brutto)
+      if (netto === 'fehler' || brutto === 'fehler') return nein('Netto oder Brutto der Gutschrift ist ungültig.')
+      const sk = b.gutschrift_skonto_prozent === null || b.gutschrift_skonto_prozent === undefined || b.gutschrift_skonto_prozent === '' ? null : Number(b.gutschrift_skonto_prozent)
+      if (sk !== null && !(Number.isFinite(sk) && sk >= 0 && sk <= 100)) return nein('Das Skonto in Prozent ist ungültig.')
+      await rest(`rwe_einsaetze?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ gutschrift_nr: nr, gutschrift_datum: datum(b.gutschrift_datum), gutschrift_netto: netto, gutschrift_brutto: brutto, gutschrift_skonto_prozent: sk, gutschrift_skonto_bis: datum(b.gutschrift_skonto_bis) }) })
       return NextResponse.json({ success: true })
     }
     if (aktion === 'einsatz_loeschen') {

@@ -6,6 +6,7 @@ import { leseAnforderung, leistungZurGeruestart, datumIso, type UnterschriftFeld
 import { zeitraumErweitern, zettelVorschlaege, type ZettelVorschlag } from '@/lib/rwe-zeiten'
 import { leseIses, pruefeIses } from '@/lib/rwe-ises'
 import { rechnungsEntwurf, bruttoVorschau } from '@/lib/rwe-rechnung'
+import { leseGutschrift, pruefeGutschrift, findeEinsatzZurGutschrift, type Gutschrift } from '@/lib/rwe-gutschrift'
 import ProjektVerknuepfung, { type AblageDatei } from '@/components/rwe/ProjektVerknuepfung'
 import Terminplan, { type Pruefung, type TerminZeile } from '@/components/rwe/Terminplan'
 import { RWE_ARTEN, RWE_ART_LABEL, erfassungsZeilen, leseZahl, nettoSumme, positionAusLeistung, rweHinweise, type RweArt, type RweZettel } from '@/lib/rwe'
@@ -15,14 +16,18 @@ interface Leistung { id: string; leistungsnr: string; ises_nr?: string | null; l
 interface PosEingabe { leistungsnr: string; ises_nr: string; leistungstext: string; einheit: string; einzelpreis: string; art: RweArt; menge_manuell: string }
 interface Zettel { id: string; datum: string; mitarbeiter: string | null; stunden: number; anfahrten: number }
 interface Einsatz {
-  id?: string; ises_status?: string | null; ises_netto?: number | string | null; rechnungs_entwurf_id?: string | null; projekt_id: string; scaffeye: string; sachkonto: string; geruestart: string; lastklasse: string; angefordert_durch: string; angefordert_am: string
+  id?: string; ises_status?: string | null; ises_netto?: number | string | null; rechnungs_entwurf_id?: string | null
+  gutschrift_nr?: string | null; gutschrift_datum?: string | null; gutschrift_netto?: number | string | null; gutschrift_brutto?: number | string | null; gutschrift_skonto_prozent?: number | string | null; gutschrift_skonto_bis?: string | null
+  projekt_id: string; scaffeye: string; sachkonto: string; geruestart: string; lastklasse: string; angefordert_durch: string; angefordert_am: string
   ses_nr: string; bestellposition: string; werk: string; zeitraum_von: string; zeitraum_bis: string; kontierung: string; bemerkung: string
   status: 'offen' | 'erfasst' | 'abgerechnet'; positionen: PosEingabe[]; zettel: Zettel[]
 }
 const zahlText = (n: unknown) => (n === null || n === undefined || n === '' ? '' : String(n).replace('.', ','))
 const leer = (): Einsatz => ({ projekt_id: '', scaffeye: '', sachkonto: '', geruestart: '', lastklasse: '', angefordert_durch: '', angefordert_am: '', ses_nr: '', bestellposition: '', werk: '', zeitraum_von: '', zeitraum_bis: '', kontierung: '', bemerkung: '', status: 'offen', positionen: [], zettel: [] })
 const vonServer = (e: any): Einsatz => ({
-  id: e.id, ises_status: e.ises_status ?? null, ises_netto: e.ises_netto ?? null, rechnungs_entwurf_id: e.rechnungs_entwurf_id ?? null, projekt_id: e.projekt_id || '', scaffeye: e.scaffeye || '', sachkonto: e.sachkonto || '', geruestart: e.geruestart || '', lastklasse: e.lastklasse || '', angefordert_durch: e.angefordert_durch || '', angefordert_am: e.angefordert_am || '', ses_nr: e.ses_nr || '', bestellposition: e.bestellposition || '', werk: e.werk || '', zeitraum_von: e.zeitraum_von || '', zeitraum_bis: e.zeitraum_bis || '',
+  id: e.id, ises_status: e.ises_status ?? null, ises_netto: e.ises_netto ?? null, rechnungs_entwurf_id: e.rechnungs_entwurf_id ?? null,
+  gutschrift_nr: e.gutschrift_nr ?? null, gutschrift_datum: e.gutschrift_datum ?? null, gutschrift_netto: e.gutschrift_netto ?? null, gutschrift_brutto: e.gutschrift_brutto ?? null, gutschrift_skonto_prozent: e.gutschrift_skonto_prozent ?? null, gutschrift_skonto_bis: e.gutschrift_skonto_bis ?? null,
+  projekt_id: e.projekt_id || '', scaffeye: e.scaffeye || '', sachkonto: e.sachkonto || '', geruestart: e.geruestart || '', lastklasse: e.lastklasse || '', angefordert_durch: e.angefordert_durch || '', angefordert_am: e.angefordert_am || '', ses_nr: e.ses_nr || '', bestellposition: e.bestellposition || '', werk: e.werk || '', zeitraum_von: e.zeitraum_von || '', zeitraum_bis: e.zeitraum_bis || '',
   kontierung: e.kontierung || '', bemerkung: e.bemerkung || '', status: e.status || 'offen', zettel: e.zettel || [],
   positionen: (e.positionen || []).map((p: any) => ({ leistungsnr: p.leistungsnr, ises_nr: p.ises_nr || '', leistungstext: p.leistungstext, einheit: p.einheit, einzelpreis: zahlText(p.einzelpreis), art: p.art, menge_manuell: zahlText(p.menge_manuell) })),
 })
@@ -56,10 +61,8 @@ export default function RweSeite() {
   }, [])
   useEffect(() => { void lade() }, [lade])
 
-  const zeilen = useMemo(() => {
-    if (!aktiv) return []
-    return erfassungsZeilen(aktiv.positionen.map((p) => ({ ...p, einzelpreis: leseZahl(p.einzelpreis) ?? 0, menge_manuell: p.menge_manuell.trim() === '' ? null : leseZahl(p.menge_manuell) })), aktiv.zettel as RweZettel[])
-  }, [aktiv])
+  const zeilenFuer = (e: Einsatz) => erfassungsZeilen(e.positionen.map((p) => ({ ...p, einzelpreis: leseZahl(p.einzelpreis) ?? 0, menge_manuell: p.menge_manuell.trim() === '' ? null : leseZahl(p.menge_manuell) })), e.zettel as RweZettel[])
+  const zeilen = useMemo(() => (aktiv ? zeilenFuer(aktiv) : []), [aktiv])
   const hinweise = aktiv ? rweHinweise(aktiv, zeilen) : []
   const setze = (patch: Partial<Einsatz>) => setAktiv((a) => (a ? { ...a, ...patch } : a))
   const setzePos = (i: number, patch: Partial<PosEingabe>) => setAktiv((a) => (a ? { ...a, positionen: a.positionen.map((p, j) => (j === i ? { ...p, ...patch } : p)) } : a))
@@ -217,6 +220,39 @@ export default function RweSeite() {
       setMeldung('Der iSES-Beleg wurde übernommen. Bitte die Hinweise prüfen und den Einsatz speichern.')
     } catch (err) { setFehler(err instanceof Error ? `PDF konnte nicht gelesen werden: ${err.message}` : 'PDF konnte nicht gelesen werden.') }
   }
+  const [gutschriftInfo, setGutschriftInfo] = useState<{ einsatzId: string | undefined; g: Gutschrift; hinweise: string[] } | null>(null)
+  const gutschriftEinlesen = async (datei: File) => {
+    setFehler(''); setMeldung('')
+    try {
+      const bytes = new Uint8Array(await datei.arrayBuffer())
+      const pdfjs = await import('pdfjs-dist')
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
+      const dok = await pdfjs.getDocument({ data: bytes.slice() }).promise
+      const seiten = []
+      for (let i = 1; i <= Math.min(dok.numPages, 20); i++) {
+        const inhalt = await (await dok.getPage(i)).getTextContent()
+        seiten.push((inhalt.items as unknown as { str?: string; transform?: number[] }[]).filter((t) => typeof t.str === 'string' && t.transform).map((t) => ({ str: t.str as string, x: t.transform![4], y: t.transform![5] })))
+      }
+      const g = leseGutschrift(seiten)
+      if (!g.erkannt) { setFehler('Das ist keine RWE-Gutschrift. Es wurde nichts übernommen.'); return }
+      // Offener Einsatz mit passender SES-Nr. gilt zuerst, sonst wird der Einsatz zur SES-Nr. aus der Referenz geöffnet
+      const passend = aktiv && aktiv.ses_nr.trim() === g.sesNr ? aktiv : findeEinsatzZurGutschrift(g, einsaetze)
+      const ziel = passend || aktiv
+      if (!ziel) { setFehler(`Zu dieser Gutschrift (Referenz ${g.referenz || 'nicht gefunden'}) gibt es keinen Einsatz mit SES-Nr. ${g.sesNr || '?'}. Bitte zuerst den iSES-Beleg einlesen und den Einsatz speichern.`); return }
+      if (ziel !== aktiv) { setAktiv(ziel); setTerminFuerEinsatz(null); setAnf(null); setSigniert(null); setAnfInfo('') }
+      const hinweise = pruefeGutschrift(g, { ses_nr: ziel.ses_nr, zeilen: zeilenFuer(ziel) })
+      setGutschriftInfo({ einsatzId: ziel.id, g, hinweise })
+      setMeldung(passend ? `Die Gutschrift ${g.belegNr} wurde dem Einsatz mit SES-Nr. ${g.sesNr} zugeordnet. Bitte die Hinweise prüfen und die Gutschrift speichern.` : `Die Gutschrift ${g.belegNr} wurde eingelesen, aber nicht automatisch zugeordnet. Sie wird mit dem offenen Einsatz verglichen. Bitte die Hinweise prüfen.`)
+    } catch (err) { setFehler(err instanceof Error ? `PDF konnte nicht gelesen werden: ${err.message}` : 'PDF konnte nicht gelesen werden.') }
+  }
+  const gutschriftSpeichern = async () => {
+    if (!aktiv?.id || !gutschriftInfo || gutschriftInfo.einsatzId !== aktiv.id) return
+    const g = gutschriftInfo.g; setArbeitet(true); setFehler('')
+    try {
+      await aufruf({ aktion: 'einsatz_gutschrift', id: aktiv.id, gutschrift_nr: g.belegNr, gutschrift_datum: g.datum || g.buchungsdatum || null, gutschrift_netto: g.nettowert, gutschrift_brutto: g.endbetrag, gutschrift_skonto_prozent: g.skontoProzent, gutschrift_skonto_bis: g.skontoBis || null })
+      setGutschriftInfo(null); setMeldung('Die Gutschrift wurde am Einsatz gespeichert.'); await lade(aktiv.id)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') } finally { setArbeitet(false) }
+  }
   const rechnungAnlegen = async () => {
     if (!aktiv?.id || !aktiv.projekt_id) { setFehler('Bitte den Einsatz speichern und mit einem Projekt verknüpfen.'); return }
     const status = isesInfo?.status ?? aktiv.ises_status ?? ''
@@ -310,6 +346,7 @@ export default function RweSeite() {
           <Feldgruppe className="space-y-1">
             <label className={`${KNOPF} w-full text-center cursor-pointer inline-flex items-center justify-center`}>Anforderung (PDF) einlesen<input type="file" accept="application/pdf" className="hidden" data-testid="rwe-anforderung-datei" onChange={(e) => { const f = e.target.files?.[0]; if (f) void einlesen(f); e.target.value = '' }} /></label>
             <label className={`${KNOPF} w-full text-center cursor-pointer inline-flex items-center justify-center`}>iSES-Beleg (PDF) einlesen<input type="file" accept="application/pdf" className="hidden" data-testid="rwe-ises-datei" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void isesEinlesen(f) }} /></label>
+            <label className={`${KNOPF} w-full text-center cursor-pointer inline-flex items-center justify-center`}>RWE-Gutschrift (PDF) einlesen<input type="file" accept="application/pdf" className="hidden" data-testid="rwe-gutschrift-datei" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void gutschriftEinlesen(f) }} /></label>
             <button className={`${KNOPF_HAUPT} w-full`} style={{ background: '#d9622b' }} onClick={() => { setAktiv(leer()); setTerminFuerEinsatz(null); setAnf(null); setSigniert(null); setAnfInfo(''); setMeldung('') }}>Neuer Einsatz</button>
             {einsaetze.map((e) => (
               <button key={e.id} className={`${KNOPF} w-full text-left ${aktiv?.id === e.id ? 'bg-[#fdeee5]' : ''}`} onClick={() => { setAktiv(e); setTerminFuerEinsatz(null); setMeldung(''); setAnf(null); setSigniert(null); setAnfInfo('') }}>
@@ -429,6 +466,17 @@ export default function RweSeite() {
                   {aktiv.rechnungs_entwurf_id && <a className="underline" href={`/rechnungen?entwurf=${aktiv.rechnungs_entwurf_id}`} data-testid="rwe-entwurf-link">Rechnungsentwurf öffnen</a>}
                 </div>
                 {(!aktiv.id || !aktiv.projekt_id) && <div className="text-slate-500">Voraussetzung: Einsatz gespeichert und mit einem Projekt (Kunde RWE) verknüpft.</div>}
+                {gutschriftInfo && gutschriftInfo.einsatzId === aktiv.id && (() => { const { g, hinweise: gh } = gutschriftInfo; return (
+                  <div className="border-t pt-2 space-y-1" data-testid="rwe-gutschrift-info">
+                    <div className="font-semibold">Gutschrift von RWE (eingelesen, noch nicht gespeichert)</div>
+                    <div>Beleg <b>{g.belegNr}</b>{g.datum && <> vom {g.datum.split('-').reverse().join('.')}</>}{g.referenz && <> · Referenz {g.referenz}</>}</div>
+                    {g.positionen.map((p) => <div key={p.pos} className="tabular-nums">{p.pos}. {p.text} · {zahlText(p.menge)} {p.einheit} × {eur(p.einzelpreis)} = {eur(p.wert)}</div>)}
+                    <div>Netto <b>{g.nettowert !== null ? eur(g.nettowert) : '-'}</b> · USt. {g.steuerbetrag !== null ? eur(g.steuerbetrag) : '-'}{g.steuersatz !== null && <> ({zahlText(g.steuersatz)} %)</>} · Endbetrag <b>{g.endbetrag !== null ? eur(g.endbetrag) : '-'}</b></div>
+                    {g.skontoProzent !== null && <div>Skonto {zahlText(g.skontoProzent)} % innerhalb von {g.skontoTage} Tagen{g.bezugsdatum && <>, bezogen auf den {g.bezugsdatum.split('-').reverse().join('.')}</>}{g.skontoBis && <>: bis <b>{g.skontoBis.split('-').reverse().join('.')}</b></>}. Die Frist ist aus dem Bezugsdatum berechnet.</div>}
+                    {gh.length > 0 ? <div className="border px-3 py-2" style={{ background: '#fffbe6', borderColor: '#d0d3d6' }} data-testid="rwe-gutschrift-hinweise">{gh.map((h) => <div key={h}>{h}</div>)}</div> : <div className="text-slate-600" data-testid="rwe-gutschrift-ok">Keine Auffälligkeit beim Abgleich mit dem Einsatz gefunden.</div>}
+                    <button className={KNOPF_HAUPT} style={{ background: '#d9622b' }} disabled={arbeitet || !aktiv.id} data-testid="rwe-gutschrift-speichern" onClick={gutschriftSpeichern}>Gutschrift am Einsatz speichern</button>
+                  </div>) })()}
+                {aktiv.gutschrift_nr && <div data-testid="rwe-gutschrift-gespeichert">Gutschrift von RWE: <b>{aktiv.gutschrift_nr}</b>{aktiv.gutschrift_datum && <> vom {aktiv.gutschrift_datum.split('-').reverse().join('.')}</>}{aktiv.gutschrift_netto != null && <> · Netto {eur(Number(aktiv.gutschrift_netto))}</>}{aktiv.gutschrift_brutto != null && <> · Endbetrag {eur(Number(aktiv.gutschrift_brutto))}</>}{aktiv.gutschrift_skonto_bis && <> · Skonto {zahlText(aktiv.gutschrift_skonto_prozent)} % bis {aktiv.gutschrift_skonto_bis.split('-').reverse().join('.')}</>}</div>}
                 {rechnungMeldung && <div data-testid="rwe-rechnung-meldung">{rechnungMeldung.startsWith('Rechnungsentwurf angelegt') ? <>Rechnungsentwurf angelegt. <a className="underline" href={rechnungMeldung.split(': ')[1]}>Jetzt öffnen, prüfen und festschreiben</a></> : rechnungMeldung}</div>}
               </Feldgruppe>
               {hinweise.length > 0 && <div className="border px-3 py-2" style={{ background: '#fffbe6', borderColor: '#d0d3d6' }} data-testid="rwe-hinweise">{hinweise.map((h) => <div key={h}>{h}</div>)}</div>}
