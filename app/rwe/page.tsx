@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FELD, KNOPF, KNOPF_HAUPT, LABEL, Feldgruppe, Fehlerzeile, Seitenkopf, eur } from '@/components/fachtabelle/dicht'
 import { leseAnforderung, leistungZurGeruestart, datumIso, type UnterschriftFeld } from '@/lib/rwe-anforderung'
+import { leseIses, pruefeIses } from '@/lib/rwe-ises'
+import { rechnungsEntwurf, bruttoVorschau } from '@/lib/rwe-rechnung'
 import ProjektVerknuepfung, { type AblageDatei } from '@/components/rwe/ProjektVerknuepfung'
 import Terminplan, { type Pruefung, type TerminZeile } from '@/components/rwe/Terminplan'
 import { RWE_ARTEN, RWE_ART_LABEL, erfassungsZeilen, leseZahl, nettoSumme, positionAusLeistung, rweHinweise, type RweArt, type RweZettel } from '@/lib/rwe'
@@ -12,14 +14,14 @@ interface Leistung { id: string; leistungsnr: string; ises_nr?: string | null; l
 interface PosEingabe { leistungsnr: string; ises_nr: string; leistungstext: string; einheit: string; einzelpreis: string; art: RweArt; menge_manuell: string }
 interface Zettel { id: string; datum: string; mitarbeiter: string | null; stunden: number; anfahrten: number }
 interface Einsatz {
-  id?: string; projekt_id: string; scaffeye: string; sachkonto: string; geruestart: string; lastklasse: string; angefordert_durch: string; angefordert_am: string
+  id?: string; ises_status?: string | null; ises_netto?: number | string | null; rechnungs_entwurf_id?: string | null; projekt_id: string; scaffeye: string; sachkonto: string; geruestart: string; lastklasse: string; angefordert_durch: string; angefordert_am: string
   ses_nr: string; bestellposition: string; werk: string; zeitraum_von: string; zeitraum_bis: string; kontierung: string; bemerkung: string
   status: 'offen' | 'erfasst' | 'abgerechnet'; positionen: PosEingabe[]; zettel: Zettel[]
 }
 const zahlText = (n: unknown) => (n === null || n === undefined || n === '' ? '' : String(n).replace('.', ','))
 const leer = (): Einsatz => ({ projekt_id: '', scaffeye: '', sachkonto: '', geruestart: '', lastklasse: '', angefordert_durch: '', angefordert_am: '', ses_nr: '', bestellposition: '', werk: '', zeitraum_von: '', zeitraum_bis: '', kontierung: '', bemerkung: '', status: 'offen', positionen: [], zettel: [] })
 const vonServer = (e: any): Einsatz => ({
-  id: e.id, projekt_id: e.projekt_id || '', scaffeye: e.scaffeye || '', sachkonto: e.sachkonto || '', geruestart: e.geruestart || '', lastklasse: e.lastklasse || '', angefordert_durch: e.angefordert_durch || '', angefordert_am: e.angefordert_am || '', ses_nr: e.ses_nr || '', bestellposition: e.bestellposition || '', werk: e.werk || '', zeitraum_von: e.zeitraum_von || '', zeitraum_bis: e.zeitraum_bis || '',
+  id: e.id, ises_status: e.ises_status ?? null, ises_netto: e.ises_netto ?? null, rechnungs_entwurf_id: e.rechnungs_entwurf_id ?? null, projekt_id: e.projekt_id || '', scaffeye: e.scaffeye || '', sachkonto: e.sachkonto || '', geruestart: e.geruestart || '', lastklasse: e.lastklasse || '', angefordert_durch: e.angefordert_durch || '', angefordert_am: e.angefordert_am || '', ses_nr: e.ses_nr || '', bestellposition: e.bestellposition || '', werk: e.werk || '', zeitraum_von: e.zeitraum_von || '', zeitraum_bis: e.zeitraum_bis || '',
   kontierung: e.kontierung || '', bemerkung: e.bemerkung || '', status: e.status || 'offen', zettel: e.zettel || [],
   positionen: (e.positionen || []).map((p: any) => ({ leistungsnr: p.leistungsnr, ises_nr: p.ises_nr || '', leistungstext: p.leistungstext, einheit: p.einheit, einzelpreis: zahlText(p.einzelpreis), art: p.art, menge_manuell: zahlText(p.menge_manuell) })),
 })
@@ -66,6 +68,7 @@ export default function RweSeite() {
     try {
       const j = await aufruf({ aktion: 'einsatz_speichern', ...aktiv, positionen: aktiv.positionen })
       if (terminFuerEinsatz && j.id) { await aufruf({ aktion: 'termin_speichern', id: terminFuerEinsatz, einsatz_id: j.id }); setTerminFuerEinsatz(null) }
+      if (isesInfo && j.id) { try { await aufruf({ aktion: 'einsatz_ises', id: j.id, ises_status: isesInfo.status, ises_netto: isesInfo.netto }) } catch (e) { setFehler(e instanceof Error ? e.message : 'iSES-Angaben konnten nicht gespeichert werden.') } }
       setMeldung('Gespeichert.'); await lade(j.id)
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') } finally { setArbeitet(false) }
   }
@@ -146,6 +149,56 @@ export default function RweSeite() {
       setMeldung('Die unterschriebene Anforderung wurde heruntergeladen. Sie ist noch nicht an RWE versendet.')
     } catch (err) { setFehler(err instanceof Error ? err.message : 'Unterschreiben fehlgeschlagen.') }
   }
+  const [isesInfo, setIsesInfo] = useState<{ status: string; netto: number | null; hinweise: string[] } | null>(null)
+  const [rechnungMeldung, setRechnungMeldung] = useState('')
+  useEffect(() => { setIsesInfo(null); setRechnungMeldung('') }, [aktiv?.id])
+  const isesEinlesen = async (datei: File) => {
+    setFehler(''); setMeldung(''); setRechnungMeldung('')
+    try {
+      const bytes = new Uint8Array(await datei.arrayBuffer())
+      const pdfjs = await import('pdfjs-dist')
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
+      const dok = await pdfjs.getDocument({ data: bytes.slice() }).promise
+      const seiten = []
+      for (let i = 1; i <= Math.min(dok.numPages, 20); i++) {
+        const inhalt = await (await dok.getPage(i)).getTextContent()
+        seiten.push((inhalt.items as unknown as { str?: string; transform?: number[] }[]).filter((t) => typeof t.str === 'string' && t.transform).map((t) => ({ str: t.str as string, x: t.transform![4], y: t.transform![5] })))
+      }
+      const b = leseIses(seiten)
+      if (!b.erkannt) { setFehler('Das ist kein iSES-Beleg. Es wurde nichts übernommen.'); return }
+      const hinweise = pruefeIses(b, leistungen)
+      const basis = aktiv || leer()
+      const positionen: PosEingabe[] = b.positionen.map((p) => {
+        const l = leistungen.find((x) => x.ises_nr === p.leistungsnr || x.leistungsnr === p.leistungsnr)
+        return { leistungsnr: l?.leistungsnr || p.leistungsnr, ises_nr: l?.ises_nr || p.leistungsnr, leistungstext: p.leistungstext, einheit: p.einheit, einzelpreis: zahlText(p.einzelpreis), art: l?.art || (/std/i.test(p.einheit) ? 'stunden' : 'sonstige'), menge_manuell: zahlText(p.menge) }
+      })
+      setAktiv({ ...basis, ses_nr: b.sesNr, bestellposition: b.bestellposition || basis.bestellposition, werk: basis.werk || b.werk, zeitraum_von: b.zeitraumVon || basis.zeitraum_von, zeitraum_bis: b.zeitraumBis || basis.zeitraum_bis,
+        kontierung: b.positionen[0]?.kontierung || basis.kontierung, positionen: positionen.length ? positionen : basis.positionen })
+      setIsesInfo({ status: b.status, netto: b.nettowert, hinweise })
+      setMeldung('Der iSES-Beleg wurde übernommen. Bitte die Hinweise prüfen und den Einsatz speichern.')
+    } catch (err) { setFehler(err instanceof Error ? `PDF konnte nicht gelesen werden: ${err.message}` : 'PDF konnte nicht gelesen werden.') }
+  }
+  const rechnungAnlegen = async () => {
+    if (!aktiv?.id || !aktiv.projekt_id) { setFehler('Bitte den Einsatz speichern und mit einem Projekt verknüpfen.'); return }
+    const status = isesInfo?.status ?? aktiv.ises_status ?? ''
+    if (/anstehend|offen|entwurf/i.test(status) && !window.confirm(`Der iSES-Beleg hat den Status „${status}“ und ist noch nicht freigegeben. Trotzdem einen Rechnungsentwurf anlegen?`)) return
+    if (aktiv.rechnungs_entwurf_id && !window.confirm('Zu diesem Einsatz gibt es schon einen Rechnungsentwurf. Einen weiteren anlegen?')) return
+    setArbeitet(true); setFehler(''); setRechnungMeldung('')
+    try {
+      const pj = await fetch(`/api/projects?id=${aktiv.projekt_id}`, { cache: 'no-store' }).then((r) => r.json())
+      const kid: string | undefined = pj?.project?.customer_id
+      if (!kid) throw new Error('Das Projekt hat keinen Kunden. Bitte im Block „Projekt“ den Kunden RWE wählen.')
+      const kj = await fetch(`/api/kunden?id=${kid}`, { cache: 'no-store' }).then((r) => r.json())
+      const kunde = kj?.kunden?.[0]; if (!kunde) throw new Error('Kunde nicht gefunden.')
+      const d = rechnungsEntwurf(aktiv, zeilen, { id: kunde.id, name: kunde.name, street: kunde.street, zip: kunde.zip, city: kunde.city }, aktiv.projekt_id, (nr) => leistungen.find((l) => l.leistungsnr === nr)?.art)
+      if (!d.positions.length) throw new Error('Es gibt keine Position mit Menge. Bitte zuerst Mengen erfassen.')
+      const r = await fetch('/api/invoice-drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }); const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Entwurf konnte nicht angelegt werden.')
+      const entwurfId = j.entwurf.id as string
+      await aufruf({ aktion: 'einsatz_ises', id: aktiv.id, rechnungs_entwurf_id: entwurfId })
+      setRechnungMeldung(`Rechnungsentwurf angelegt: /rechnungen?entwurf=${entwurfId}`); await lade(aktiv.id)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') } finally { setArbeitet(false) }
+  }
   const pdf = async () => {
     if (!aktiv) return
     const { erzeugeErfassungsblatt } = await import('@/lib/rwe-pdf')
@@ -217,6 +270,7 @@ export default function RweSeite() {
         <div className="grid gap-3 lg:grid-cols-[260px_1fr]">
           <Feldgruppe className="space-y-1">
             <label className={`${KNOPF} w-full text-center cursor-pointer inline-flex items-center justify-center`}>Anforderung (PDF) einlesen<input type="file" accept="application/pdf" className="hidden" data-testid="rwe-anforderung-datei" onChange={(e) => { const f = e.target.files?.[0]; if (f) void einlesen(f); e.target.value = '' }} /></label>
+            <label className={`${KNOPF} w-full text-center cursor-pointer inline-flex items-center justify-center`}>iSES-Beleg (PDF) einlesen<input type="file" accept="application/pdf" className="hidden" data-testid="rwe-ises-datei" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void isesEinlesen(f) }} /></label>
             <button className={`${KNOPF_HAUPT} w-full`} style={{ background: '#d9622b' }} onClick={() => { setAktiv(leer()); setTerminFuerEinsatz(null); setAnf(null); setSigniert(null); setAnfInfo(''); setMeldung('') }}>Neuer Einsatz</button>
             {einsaetze.map((e) => (
               <button key={e.id} className={`${KNOPF} w-full text-left ${aktiv?.id === e.id ? 'bg-[#fdeee5]' : ''}`} onClick={() => { setAktiv(e); setTerminFuerEinsatz(null); setMeldung(''); setAnf(null); setSigniert(null); setAnfInfo('') }}>
@@ -306,6 +360,24 @@ export default function RweSeite() {
                 </div>
               </Feldgruppe>
 
+              <Feldgruppe className="space-y-2">
+                <div className="font-semibold">iSES-Beleg und Rechnung an RWE</div>
+                {!aktiv.ses_nr && !isesInfo && <div className="text-slate-600">Noch kein iSES-Beleg eingelesen. Links „iSES-Beleg (PDF) einlesen“ wählen. Er übernimmt SES-Nr., Bestellposition, Zeitraum, Kontierung und die Positionen mit Mengen.</div>}
+                {isesInfo && (
+                  <div data-testid="rwe-ises-info" className="space-y-1">
+                    <div>Status im Beleg: <b>{isesInfo.status || 'nicht gefunden'}</b>{isesInfo.netto !== null && <> · Netto laut Beleg: <b>{eur(isesInfo.netto)}</b></>}</div>
+                    {isesInfo.hinweise.length > 0 ? <div className="border px-3 py-2" style={{ background: '#fffbe6', borderColor: '#d0d3d6' }} data-testid="rwe-ises-hinweise">{isesInfo.hinweise.map((h) => <div key={h}>{h}</div>)}</div> : <div className="text-slate-600">Keine Auffälligkeit beim Einlesen gefunden.</div>}
+                  </div>
+                )}
+                {!isesInfo && aktiv.ises_status && <div>Status im Beleg (beim Einlesen): <b>{aktiv.ises_status}</b>{aktiv.ises_netto != null && <> · Netto laut Beleg: <b>{eur(Number(aktiv.ises_netto))}</b></>}</div>}
+                {zeilen.length > 0 && (() => { const v = bruttoVorschau(nettoSumme(zeilen)); return <div data-testid="rwe-brutto">Netto {eur(v.netto)} · 19 % USt. {eur(v.ust)} · Brutto {eur(v.brutto)} <span className="text-slate-500">(Vorschau, die Rechnung rechnet selbst)</span></div> })()}
+                <div className="flex gap-2 flex-wrap items-center">
+                  <button className={KNOPF_HAUPT} style={{ background: '#d9622b' }} disabled={arbeitet || !aktiv.id || !aktiv.projekt_id || !zeilen.some((z) => z.menge > 0)} data-testid="rwe-rechnung-anlegen" onClick={rechnungAnlegen}>Rechnungsentwurf an RWE anlegen</button>
+                  {aktiv.rechnungs_entwurf_id && <a className="underline" href={`/rechnungen?entwurf=${aktiv.rechnungs_entwurf_id}`} data-testid="rwe-entwurf-link">Rechnungsentwurf öffnen</a>}
+                </div>
+                {(!aktiv.id || !aktiv.projekt_id) && <div className="text-slate-500">Voraussetzung: Einsatz gespeichert und mit einem Projekt (Kunde RWE) verknüpft.</div>}
+                {rechnungMeldung && <div data-testid="rwe-rechnung-meldung">{rechnungMeldung.startsWith('Rechnungsentwurf angelegt') ? <>Rechnungsentwurf angelegt. <a className="underline" href={rechnungMeldung.split(': ')[1]}>Jetzt öffnen, prüfen und festschreiben</a></> : rechnungMeldung}</div>}
+              </Feldgruppe>
               {hinweise.length > 0 && <div className="border px-3 py-2" style={{ background: '#fffbe6', borderColor: '#d0d3d6' }} data-testid="rwe-hinweise">{hinweise.map((h) => <div key={h}>{h}</div>)}</div>}
               <div className="flex flex-wrap gap-2">
                 <button className={KNOPF_HAUPT} style={{ background: '#d9622b' }} disabled={arbeitet} onClick={speichern}>Einsatz speichern</button>

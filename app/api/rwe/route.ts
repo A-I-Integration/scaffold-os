@@ -8,6 +8,7 @@ import { TERMIN_FELDER, vergleicheTerminplaene, type Termin, type TerminMitMarke
 // GET ?aktiv=1 → { aktiv }   (ob das Modul in dieser Instanz freigeschaltet ist)
 // GET          → { leistungen, einsaetze: [{…, positionen, zettel}] }
 // POST { aktion, … }  leistung_speichern | leistung_loeschen | einsatz_speichern | einsatz_loeschen | zettel_speichern | zettel_loeschen
+//                     einsatz_ises (iSES-Status, Netto, Rechnungsentwurf; phase-187)
 //                     terminplan_einspielen | pruefung_entscheiden | termin_speichern | termin_loeschen   (Terminplan, phase-186)
 // Das Modul ist nur sichtbar und nutzbar, wenn in der Datenbank rwe_modul.aktiv = true gesetzt ist (phase-184).
 // ============================================================
@@ -18,7 +19,7 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const nein = (m: string, status = 400) => NextResponse.json({ success: false, error: m }, { status })
-const SQL_HINWEIS = 'Die Datenbank ist für das RWE-Modul noch nicht vorbereitet (Phase 184, 185 oder 186 fehlt).'
+const SQL_HINWEIS = 'Die Datenbank ist für das RWE-Modul noch nicht vorbereitet (Phase 184, 185, 186 oder 187 fehlt).'
 
 async function rest(pfad: string, init?: RequestInit) {
   const r = await fetch(`${url}/rest/v1/${pfad}`, { ...init, headers: { ...headers, ...(init?.headers || {}) }, cache: 'no-store' })
@@ -120,6 +121,16 @@ export async function POST(req: NextRequest) {
         if (pos.length) await post('rwe_einsatz_positionen', pos, 'return=minimal')
       }
       return NextResponse.json({ success: true, id })
+    }
+    if (aktion === 'einsatz_ises') {
+      const id = uuid(b.id); if (!id) return nein('Ungültige ID.')
+      const patch: Record<string, unknown> = {}
+      if ('ises_status' in b) patch.ises_status = text(b.ises_status, 120)
+      if ('ises_netto' in b) { const n = b.ises_netto === null || b.ises_netto === '' ? null : Number(b.ises_netto); if (n !== null && !(Number.isFinite(n) && n >= 0 && n < 1e9)) return nein('Netto ungültig.'); patch.ises_netto = n === null ? null : Math.round(n * 100) / 100 }
+      if ('rechnungs_entwurf_id' in b) patch.rechnungs_entwurf_id = uuid(b.rechnungs_entwurf_id)
+      if (!Object.keys(patch).length) return nein('Nichts zu speichern.')
+      await rest(`rwe_einsaetze?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+      return NextResponse.json({ success: true })
     }
     if (aktion === 'einsatz_loeschen') {
       const id = uuid(b.id); if (!id) return nein('Ungültige ID.')
