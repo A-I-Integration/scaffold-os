@@ -17,7 +17,9 @@ export async function GET() {
     const { data: profil } = await supabase.from('profiles').select('role').eq('id', user.id).single()
     if (!['admin', 'disponent'].includes(profil?.role || '')) return NextResponse.json({ success: false, error: 'Dafür hast du keine Berechtigung.' }, { status: 403 })
 
-    const rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,data,created_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
+    // dispo_phase (SQL phase-150) fehlt es noch: ohne Phase laden, die Liste funktioniert weiter
+    let rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,dispo_phase,data,created_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
+    if (!rp.ok) rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,data,created_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
     if (!rp.ok) throw new Error(await rp.text())
     const projekte = await rp.json()
 
