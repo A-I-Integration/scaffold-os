@@ -9,13 +9,13 @@ import { Mail, Unplug } from 'lucide-react';
 // Ein Klick, Anmeldung bei Microsoft, fertig: Rechnungen, Mahnungen,
 // Regieberichte usw. gehen dann von der echten Firmenadresse raus und
 // liegen im Ordner „Gesendet". Kein Passwort, keine DNS-Umstellung.
-// Die Verbindung ist ein gemeinsames Postfach (nur Admin darf sie ändern).
+// Es können mehrere gemeinsame Microsoft-Postfächer verbunden sein (nur Admin darf sie ändern).
 // ============================================================
 
 interface Konto { id: string; email_address: string; provider?: string }
 
 export default function MicrosoftPostfach() {
-  const [konto, setKonto] = useState<Konto | null>(null);
+  const [konten, setKonten] = useState<Konto[]>([]);
   const [laden, setLaden] = useState(true);
   const [arbeitet, setArbeitet] = useState(false);
   const [fehler, setFehler] = useState<string | null>(null);
@@ -25,7 +25,7 @@ export default function MicrosoftPostfach() {
     try {
       const res = await fetch('/api/email-accounts');
       const json = await res.json();
-      if (json.success) setKonto((json.gemeinsame || []).find((k: Konto) => k.provider === 'microsoft') || null);
+      if (json.success) setKonten((json.gemeinsame || []).filter((k: Konto) => k.provider === 'microsoft'));
     } catch { /* Anzeige bleibt "nicht verbunden" */ } finally { setLaden(false); }
   }
 
@@ -50,15 +50,14 @@ export default function MicrosoftPostfach() {
     }
   }
 
-  async function trennen() {
-    if (!konto) return;
+  async function trennen(konto: Konto) {
     setFehler(null); setMeldung(null); setArbeitet(true);
     try {
       const res = await fetch(`/api/email-accounts?id=${konto.id}`, { method: 'DELETE' });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Trennen fehlgeschlagen');
-      setKonto(null);
-      setMeldung('Verbindung getrennt. Mails gehen wieder über den Standard-Absender.');
+      setKonten((alt) => alt.filter((k) => k.id !== konto.id));
+      setMeldung(`Verbindung zu ${konto.email_address} getrennt.`);
     } catch (e: any) {
       setFehler(e.message);
     } finally { setArbeitet(false); }
@@ -72,31 +71,38 @@ export default function MicrosoftPostfach() {
         </h2>
         <p className="text-sm text-[#86868b]">
           Für Outlook und Microsoft 365: Mails aus SCAFFOLD OS (Rechnungen, Mahnungen, Regieberichte …) kommen dann von deiner
-          Firmenadresse und liegen im Ordner „Gesendet“. Kein Passwort nötig, du meldest dich bei Microsoft an.
+          Firmenadresse und liegen im Ordner „Gesendet“. Es können mehrere Adressen verbunden werden. Kein Passwort nötig, du meldest dich bei Microsoft an.
         </p>
       </div>
 
       {laden ? (
         <p className="text-sm text-[#86868b]">Lädt…</p>
-      ) : konto ? (
-        <div className="space-y-3">
-          <div className="rounded-xl bg-black/5 p-3 text-sm text-[#1d1d1f]">
-            <div className="font-semibold" data-testid="microsoft-adresse">{konto.email_address}</div>
-            <div className="text-xs text-[#86868b]">Verbunden über Microsoft · Versand von dieser Adresse</div>
-          </div>
-          <div className="flex gap-2">
-            <button onClick={verbinden} disabled={arbeitet} className="rounded-xl border border-sky-600/40 text-sky-700 hover:bg-sky-500/10 disabled:opacity-50 px-4 py-2 text-sm font-semibold">
-              Neu verbinden
-            </button>
-            <button onClick={trennen} disabled={arbeitet} className="rounded-xl border border-red-500/40 text-red-600 hover:bg-red-500/10 disabled:opacity-50 px-4 py-2 text-sm font-semibold flex items-center gap-2">
-              <Unplug className="h-4 w-4" /> Trennen
-            </button>
-          </div>
-        </div>
       ) : (
-        <button onClick={verbinden} disabled={arbeitet} className="w-full rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 py-3 font-bold text-white transition-colors">
-          {arbeitet ? 'Weiter zu Microsoft…' : 'Mit Microsoft verbinden (Outlook / Microsoft 365)'}
-        </button>
+        <div className="space-y-3">
+          {konten.length > 0 && (
+            <ul className="space-y-2" data-testid="microsoft-konten">
+              {konten.map((k) => (
+                <li key={k.id} className="rounded-xl bg-black/5 p-3 text-sm text-[#1d1d1f] flex flex-wrap items-center justify-between gap-2" data-testid="microsoft-konto-zeile">
+                  <div>
+                    <div className="font-semibold" data-testid="microsoft-adresse">{k.email_address}</div>
+                    <div className="text-xs text-[#86868b]">Verbunden über Microsoft · Versand von dieser Adresse</div>
+                  </div>
+                  <button onClick={() => trennen(k)} disabled={arbeitet} className="rounded-xl border border-red-500/40 text-red-600 hover:bg-red-500/10 disabled:opacity-50 px-3 py-1.5 text-sm font-semibold flex items-center gap-2">
+                    <Unplug className="h-4 w-4" /> Trennen
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button onClick={verbinden} disabled={arbeitet} className={konten.length > 0
+            ? 'rounded-xl border border-sky-600/40 text-sky-700 hover:bg-sky-500/10 disabled:opacity-50 px-4 py-2 text-sm font-semibold'
+            : 'w-full rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 py-3 font-bold text-white transition-colors'} data-testid="microsoft-verbinden">
+            {arbeitet ? 'Weiter zu Microsoft…' : konten.length > 0 ? 'Weiteres Microsoft-Postfach verbinden' : 'Mit Microsoft verbinden (Outlook / Microsoft 365)'}
+          </button>
+          {konten.length > 0 && (
+            <p className="text-[11px] text-[#86868b]">Zum Erneuern einer Verbindung dieselbe Adresse noch einmal verbinden, sie wird dabei ersetzt. Bei der Microsoft-Anmeldung das gewünschte Konto auswählen.</p>
+          )}
+        </div>
       )}
 
       {fehler && <p className="text-sm text-red-600" data-testid="microsoft-fehler">{fehler}</p>}
