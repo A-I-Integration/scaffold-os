@@ -53,7 +53,9 @@ export async function GET() {
     const [f, fr, d] = await Promise.all([
       rest('fahrzeuge?select=*&order=kennzeichen.asc'),
       rest('fahrzeug_fristen?select=*&order=faellig_am.asc'),
-      rest('fahrzeug_dokumente?select=id,fahrzeug_id,frist_id,file_name,file_type,size_bytes,created_at&bestaetigt_am=not.is.null&order=created_at.asc'),
+      // art kommt per SQL (phase-182); fehlt die Spalte noch, wird ohne sie gelesen
+      rest('fahrzeug_dokumente?select=id,fahrzeug_id,frist_id,file_name,file_type,size_bytes,created_at,art&bestaetigt_am=not.is.null&order=created_at.asc')
+        .catch(() => rest('fahrzeug_dokumente?select=id,fahrzeug_id,frist_id,file_name,file_type,size_bytes,created_at&bestaetigt_am=not.is.null&order=created_at.asc')),
     ])
     return NextResponse.json({ success: true, fahrzeuge: await f.json(), fristen: await fr.json(), dokumente: await d.json() })
   } catch (e) { console.error('fahrzeuge GET:', e); return tabelleFehlt(e) ? sqlHinweis(e) : fehler('Laden fehlgeschlagen', 500) }
