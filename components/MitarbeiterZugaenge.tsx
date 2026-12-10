@@ -3,6 +3,7 @@
 import { zufallsPasswort } from '@/lib/passwort';
 import { useState, useEffect, useCallback } from 'react';
 import PasswortNeuSetzen from '@/components/PasswortNeuSetzen';
+import DateiDrop from '@/components/DateiDrop';
 
 // ============================================================
 // SCAFFOLD OS – Mitarbeiter & Zugänge (nur CEO + Dispo)
@@ -273,8 +274,11 @@ export default function MitarbeiterZugaenge() {
             </div>
             <div>
               <label className="block text-sm text-[#86868b] mb-1">PDF *</label>
-              <input type="file" accept="application/pdf" onChange={e => setLohnFile(e.target.files?.[0] || null)}
-                className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium hover:file:bg-black/15" />
+              <DateiDrop accept="application/pdf,.pdf" mehrere={false} testId="lohn-drop" onFiles={f => setLohnFile(f[0] || null)}>
+                <input type="file" accept="application/pdf" onChange={e => setLohnFile(e.target.files?.[0] || null)}
+                  className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium hover:file:bg-black/15" />
+                {lohnFile && <p className="mt-1 text-xs text-[#424245]" data-testid="lohn-datei">Gewählt: {lohnFile.name}</p>}
+              </DateiDrop>
             </div>
           </div>
           <button onClick={lohnHochladen} disabled={lohnUploading}

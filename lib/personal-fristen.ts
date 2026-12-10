@@ -8,7 +8,7 @@ import { tageBisAblauf, VORWARN_TAGE } from './personal-dokumente';
 
 export interface PersonalFrist { schluessel: string; employee_id: string; mitarbeiter: string; was: string; gueltig_bis: string }
 
-interface MaZeile { id: string; first_name: string; last_name: string; status?: string | null; license_expires?: string | null }
+interface MaZeile { id: string; first_name: string; last_name: string; status?: string | null; license_expires?: string | null; fahrerkarte_gueltig_bis?: string | null }
 interface PersonalZeile { employee_id: string; ausweisart?: string | null; ausweis_gueltig_bis?: string | null; reisepass_gueltig_bis?: string | null }
 interface DokZeile { id: string; employee_id: string; bezeichnung: string; gueltig_bis: string | null }
 
@@ -23,6 +23,7 @@ export function sammleStammFristen(mitarbeiter: MaZeile[], personal: PersonalZei
     if (p?.ausweis_gueltig_bis) aus.push({ schluessel: `ausweis:${m.id}`, employee_id: m.id, mitarbeiter: name, was: p.ausweisart ? (AUSWEIS_LABEL[p.ausweisart] || 'Ausweisdokument') : 'Ausweisdokument', gueltig_bis: p.ausweis_gueltig_bis });
     if (p?.reisepass_gueltig_bis) aus.push({ schluessel: `reisepass:${m.id}`, employee_id: m.id, mitarbeiter: name, was: 'Reisepass', gueltig_bis: p.reisepass_gueltig_bis });
     if (m.license_expires) aus.push({ schluessel: `fuehrerschein:${m.id}`, employee_id: m.id, mitarbeiter: name, was: 'Führerschein', gueltig_bis: m.license_expires });
+    if (m.fahrerkarte_gueltig_bis) aus.push({ schluessel: `fahrerkarte:${m.id}`, employee_id: m.id, mitarbeiter: name, was: 'Fahrerkarte', gueltig_bis: m.fahrerkarte_gueltig_bis });
   }
   return aus;
 }

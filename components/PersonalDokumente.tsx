@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { naechsterGeburtstag } from '@/lib/geburtstage';
+import DateiDrop from '@/components/DateiDrop';
 import { DOKUMENT_KATEGORIEN, DOKUMENT_VORSCHLAEGE, faelligkeit, faelligkeitText, sortiereNachFaelligkeit } from '@/lib/personal-dokumente';
 
 // ============================================================
@@ -274,8 +275,11 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
                 <textarea value={gruss} onChange={e => setGruss(e.target.value)} rows={3} maxLength={600} className={inputCls} placeholder="Alles Gute zum Geburtstag! …" data-testid="dok-gruss" /></div>
             </div>}
             {!bearbeiteId && <div className="md:col-span-2"><label className="block text-xs text-[#86868b] mb-1">Dateien (PDF, JPG, PNG, je max. 10 MB, mehrere möglich)</label>
-              <input key={dateiKey} type="file" multiple accept="application/pdf,image/jpeg,image/png" onChange={e => setDateien(Array.from(e.target.files || []))} data-testid="dok-dateien"
-                className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium" /></div>}
+              <DateiDrop accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" testId="dok-drop" onFiles={neue => { setMeldung(null); setDateien(alt => [...alt, ...neue.filter(n => !alt.some(a => a.name === n.name && a.size === n.size))]) }}>
+                <input key={dateiKey} type="file" multiple accept="application/pdf,image/jpeg,image/png" onChange={e => { const neue = Array.from(e.target.files || []); setDateien(alt => [...alt, ...neue.filter(n => !alt.some(a => a.name === n.name && a.size === n.size))]); e.target.value = '' }} data-testid="dok-dateien"
+                  className="w-full text-sm text-[#424245] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-black/10 file:text-sm file:font-medium" />
+                {dateien.length > 0 && <ul className="mt-2 space-y-1" data-testid="dok-dateiliste">{dateien.map(f => <li key={`${f.name}-${f.size}`} className="flex items-center justify-between gap-2 rounded-lg bg-black/5 px-2.5 py-1 text-xs"><span className="truncate">{f.name} <span className="text-[#86868b]">({Math.max(1, Math.round(f.size / 1024))} KB)</span></span><button type="button" onClick={() => setDateien(alt => alt.filter(x => x !== f))} className="shrink-0 text-red-700" aria-label={`${f.name} entfernen`}>✕</button></li>)}</ul>}
+              </DateiDrop></div>}
             {bearbeiteId && <p className="md:col-span-2 text-xs text-[#86868b]">Die hinterlegte Datei bleibt unverändert. Zum Austauschen den Eintrag löschen und neu anlegen.</p>}
           </div>
           <div><label className="block text-xs text-[#86868b] mb-1">Notiz</label>

@@ -610,8 +610,8 @@ export default function MeineTourenPage() {
 
   const TABS: { key: Tab; label: string; icon: any }[] = [
     { key: 'werkzeuge', label: 'Werkzeuge', icon: Wrench },
-    { key: 'baustelle', label: 'Baustellen\u00ADmappe', icon: FolderOpen },
-    { key: 'stundenzettel', label: 'Stunden\u00ADzettel', icon: Clock },
+    { key: 'baustelle', label: 'Baustellenmappe', icon: FolderOpen },
+    { key: 'stundenzettel', label: 'Stundenzettel', icon: Clock },
     { key: 'dokumente', label: 'Meine Dokumente', icon: FileText },
     { key: 'mitarbeiter', label: 'Mitarbeiter', icon: Navigation },
   ];
@@ -672,7 +672,7 @@ export default function MeineTourenPage() {
               }`}
             >
               <t.icon className="w-4 h-4" />
-              {t.label}
+              {t.label.replace('Baustellenmappe', 'Baustellen\u00ADmappe').replace('Stundenzettel', 'Stunden\u00ADzettel')}
             </button>
           ))}
         </div>

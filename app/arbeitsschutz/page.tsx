@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import { ARBEITSSCHUTZ_KATEGORIEN } from '@/lib/baustellenmappe'
+import DateiDrop from '@/components/DateiDrop'
 
 // Arbeitsschutz: Ablage der betrieblichen Unterlagen (Gefährdungsbeurteilungen, Betriebsanweisungen,
 // Unterweisungen, Pflichtenübertragungen …). Die Dateien liegen als Firmen-Vorlagen und lassen sich in der
@@ -60,10 +61,12 @@ export default function ArbeitsschutzPage() {
             {ARBEITSSCHUTZ_KATEGORIEN.map(k => <option key={k}>{k}</option>)}
           </select>
           <input className={feld} placeholder="Bezeichnung (optional)" value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} maxLength={120} />
-          <label className={`${knopf} cursor-pointer`}>
-            {busy ? 'Lädt hoch …' : 'Datei wählen'}
-            <input type="file" className="hidden" disabled={busy} onChange={e => { const f = e.target.files?.[0]; if (f) void hochladen(f); e.target.value = '' }} />
-          </label>
+          <DateiDrop mehrere={false} disabled={busy} testId="arbeitsschutz-drop" onFiles={f => { if (f[0]) void hochladen(f[0]) }}>
+            <label className={`${knopf} cursor-pointer`}>
+              {busy ? 'Lädt hoch …' : 'Datei wählen'}
+              <input type="file" className="hidden" disabled={busy} onChange={e => { const f = e.target.files?.[0]; if (f) void hochladen(f); e.target.value = '' }} />
+            </label>
+          </DateiDrop>
         </div>
       </section>
 
