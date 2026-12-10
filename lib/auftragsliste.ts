@@ -13,6 +13,7 @@
 // Nachträge sind hier nicht eingerechnet (siehe Auftragsstand im Kundenordner).
 // ============================================================
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand'
+import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
 import { istIso, kostenpflichtigAb, normalisiereVereinbarung, plusTage } from '@/lib/vorhaltung'
 
 export interface ListenProjekt {
@@ -20,6 +21,8 @@ export interface ListenProjekt {
   name?: string | null
   adresse?: string | null
   status?: string | null
+  /** Phase aus der Disposition (anfrage, angebot, beauftragt …); leer, wenn die Spalte in der Datenbank fehlt */
+  dispo_phase?: string | null
   data?: unknown
   created_at?: string | null
   updated_at?: string | null
@@ -32,6 +35,8 @@ export interface AuftragsZeile {
   kunde: string
   einsatzort: string
   status: 'entwurf' | 'active' | 'completed'
+  /** Phase aus der Disposition; '' = unbekannt */
+  phase: string
   angebot: boolean
   aufmass: boolean
   aufbau: boolean
@@ -88,6 +93,7 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       kunde: text(s1.name),
       einsatzort: text(s1.adresse) || text(p.adresse),
       status: st,
+      phase: text(p.dispo_phase),
       angebot: angebotNetto > 0,
       aufmass: hatInhalt(data.step2) || hatInhalt(data.s2),
       aufbau: !!(v && istIso(v.beginn)),
@@ -110,17 +116,23 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
 export interface ListenFilter {
   suche: string
   status: 'alle' | 'entwurf' | 'active' | 'completed'
+  /** anfragen = Anfrage/Angebot (noch nicht bestätigt), auftraege = ab „Beauftragt“ (und ohne Phasenangabe) */
+  phase: 'alle' | 'anfragen' | 'auftraege'
   /** nur Zeilen mit diesem Haken (leer = egal) */
   hakenAn: ('angebot' | 'aufmass' | 'aufbau' | 'miete' | 'abbau')[]
   /** nur Zeilen ohne diesen Haken */
   hakenAus: ('angebot' | 'aufmass' | 'aufbau' | 'miete' | 'abbau')[]
 }
-export const LEERER_FILTER: ListenFilter = { suche: '', status: 'alle', hakenAn: [], hakenAus: [] }
+export const LEERER_FILTER: ListenFilter = { suche: '', status: 'alle', phase: 'alle', hakenAn: [], hakenAus: [] }
+
+/** Noch nicht vom Kunden bestätigt: Phase Anfrage oder Angebot. Ohne Phasenangabe gilt die Zeile wie bisher als Auftrag. */
+export const istAnfragePhase = (phase: string): boolean => phase === 'anfrage' || phase === 'angebot'
 
 export function filtereZeilen(z: AuftragsZeile[], f: ListenFilter): AuftragsZeile[] {
   const q = f.suche.trim().toLowerCase()
   return z.filter((x) => {
     if (f.status !== 'alle' && x.status !== f.status) return false
+    if (f.phase !== 'alle' && istAnfragePhase(x.phase) !== (f.phase === 'anfragen')) return false
     if (f.hakenAn.some((h) => !x[h])) return false
     if (f.hakenAus.some((h) => x[h])) return false
     if (q && ![x.name, x.kunde, x.einsatzort].some((t) => t.toLowerCase().includes(q))) return false
@@ -154,9 +166,10 @@ export function zeilenAlsCsv(z: AuftragsZeile[]): string {
   const de = (n: number) => n.toFixed(2).replace('.', ',')
   const dat = (iso: string) => (iso ? iso.split('-').reverse().join('.') : '')
   const feld = (s: string) => (/[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
-  const kopf = ['Bezeichnung', 'Kunde', 'Einsatzort', 'Status', 'Angebot', 'Aufmaß', 'Aufbau', 'Miete', 'Abbau', 'VH-Beginn', 'GVH-Ende', 'Freimeldung', 'Angebot netto', 'Fakturiert netto', 'Vorhaltung netto', 'Offen netto']
+  const kopf = ['Bezeichnung', 'Kunde', 'Einsatzort', 'Status', 'Phase', 'Angebot', 'Aufmaß', 'Aufbau', 'Miete', 'Abbau', 'VH-Beginn', 'GVH-Ende', 'Freimeldung', 'Angebot netto', 'Fakturiert netto', 'Vorhaltung netto', 'Offen netto']
   const ja = (b: boolean) => (b ? 'ja' : '')
+  const phaseText = (p: string) => PHASEN_LABEL[p] ?? p
   const stText = { entwurf: 'Entwurf', active: 'Aktiv', completed: 'Abgeschlossen' } as const
-  const zeilen = z.map((x) => [x.name, x.kunde, x.einsatzort, stText[x.status], ja(x.angebot), ja(x.aufmass), ja(x.aufbau), ja(x.miete), ja(x.abbau), dat(x.vhBeginn), dat(x.gvhEnde), dat(x.freimeldung), de(x.angebotNetto), de(x.fakturiert), de(x.vorhaltungNetto), de(x.offen)].map(feld).join(';'))
+  const zeilen = z.map((x) => [x.name, x.kunde, x.einsatzort, stText[x.status], phaseText(x.phase), ja(x.angebot), ja(x.aufmass), ja(x.aufbau), ja(x.miete), ja(x.abbau), dat(x.vhBeginn), dat(x.gvhEnde), dat(x.freimeldung), de(x.angebotNetto), de(x.fakturiert), de(x.vorhaltungNetto), de(x.offen)].map(feld).join(';'))
   return [kopf.join(';'), ...zeilen].join('\r\n')
 }

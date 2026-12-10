@@ -58,4 +58,14 @@ describe('Filter, Sortierung, Summen, CSV', () => {
     expect(csv.split('\r\n')[1].startsWith('"A;""B"""')).toBe(true)
     expect(csv.split('\r\n')).toHaveLength(2)
   })
+  it('trennt Anfragen und Angebote von bestätigten Aufträgen nach Phase', () => {
+    const p = (id: string, dispo_phase?: string) => ({ id, name: id, data: {}, dispo_phase })
+    const z = baueAuftragsZeilen([p('a', 'anfrage'), p('b', 'angebot'), p('c', 'beauftragt'), p('d', 'aufbau'), p('e')], [])
+    expect(filtereZeilen(z, { ...LEERER_FILTER, phase: 'anfragen' }).map((x) => x.id)).toEqual(['a', 'b'])
+    // ohne Phasenangabe (Spalte fehlt) bleibt die Zeile wie bisher ein Auftrag
+    expect(filtereZeilen(z, { ...LEERER_FILTER, phase: 'auftraege' }).map((x) => x.id)).toEqual(['c', 'd', 'e'])
+    expect(filtereZeilen(z, LEERER_FILTER)).toHaveLength(5)
+    expect(zeilenAlsCsv([z[0]]).split('\r\n')[0]).toContain('Phase')
+    expect(zeilenAlsCsv([z[0]]).split('\r\n')[1]).toContain('Anfrage')
+  })
 })

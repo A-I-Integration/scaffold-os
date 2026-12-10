@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
-import { filtereZeilen, LEERER_FILTER, sortiereZeilen, summiereListe, zeilenAlsCsv, type AuftragsZeile, type ListenFilter, type SortSchluessel } from '@/lib/auftragsliste'
+import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
+import { filtereZeilen, istAnfragePhase, LEERER_FILTER, sortiereZeilen, summiereListe, zeilenAlsCsv, type AuftragsZeile, type ListenFilter, type SortSchluessel } from '@/lib/auftragsliste'
 
 // Dichte Auftragsliste. Bedienung: Klick auf Spaltenkopf sortiert, Pfeil auf/ab wählt eine Zeile, Enter oder Doppelklick öffnet das Projekt, „/“ springt in die Suche.
 type Haken = 'angebot' | 'aufmass' | 'aufbau' | 'miete' | 'abbau'
@@ -25,6 +26,8 @@ export default function AuftragslisteSeite() {
   const [auf, setAuf] = useState(false)
   const [aktiv, setAktiv] = useState<string | null>(null)
   const suche = useRef<HTMLInputElement>(null)
+  const [meldung, setMeldung] = useState('')
+  const [speichert, setSpeichert] = useState(false)
 
   const lade = useCallback(async () => {
     setLaedt(true); setFehler('')
@@ -42,6 +45,21 @@ export default function AuftragslisteSeite() {
   const summe = useMemo(() => summiereListe(sichtbar), [sichtbar])
 
   const sortiere = (k: SortSchluessel) => { if (k === sortKey) setAuf(!auf); else { setSortKey(k); setAuf(k !== 'angebotNetto' && k !== 'fakturiert' && k !== 'offen' && k !== 'geaendert' && k !== 'angelegt') } }
+  const aktivZeile = zeilen.find((z) => z.id === aktiv)
+  // Kunde hat bestätigt: Phase auf „Beauftragt“ (dieselbe Phase wie in der Disposition)
+  async function auftragErteilt() {
+    if (!aktivZeile || !istAnfragePhase(aktivZeile.phase)) return
+    if (!window.confirm(`„${aktivZeile.name}“ als beauftragt markieren? Der Kunde hat den Auftrag bestätigt.`)) return
+    setSpeichert(true); setMeldung(''); setFehler('')
+    try {
+      const r = await fetch('/api/disposition/baustellen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, dispo_phase: 'beauftragt' }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+      setMeldung(`„${aktivZeile.name}“ ist jetzt beauftragt.`)
+      await lade()
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    setSpeichert(false)
+  }
   // Ein Auftrag öffnet sich in der Aufmaß-Übersicht (Cockpit); von dort geht es in die einzelnen Schritte
   const oeffne = (id: string) => router.push(`/aufmass/cockpit/${id}`)
 
@@ -84,6 +102,11 @@ export default function AuftragslisteSeite() {
         <label className="text-[12px] flex flex-col gap-0.5">Suche (Bezeichnung, Kunde, Einsatzort)
           <input ref={suche} className={`${FELD} w-[260px]`} value={filter.suche} onChange={(e) => setFilter({ ...filter, suche: e.target.value })} />
         </label>
+        <label className="text-[12px] flex flex-col gap-0.5">Phase
+          <select className={FELD} value={filter.phase} onChange={(e) => setFilter({ ...filter, phase: e.target.value as ListenFilter['phase'] })} data-testid="filter-phase">
+            <option value="alle">alle</option><option value="anfragen">Anfragen &amp; Angebote</option><option value="auftraege">Aufträge (bestätigt)</option>
+          </select>
+        </label>
         <label className="text-[12px] flex flex-col gap-0.5">Status
           <select className={FELD} value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value as ListenFilter['status'] })}>
             <option value="alle">alle</option><option value="entwurf">Entwurf</option><option value="active">Aktiv</option><option value="completed">Abgeschlossen</option>
@@ -97,12 +120,14 @@ export default function AuftragslisteSeite() {
           </label>
         ))}
         <span className="ml-auto flex gap-2">
+          <button type="button" className={KNOPF} onClick={auftragErteilt} disabled={speichert || !aktivZeile || !istAnfragePhase(aktivZeile.phase)} title="Zeile wählen: Kunde hat bestätigt" data-testid="auftrag-erteilt">{speichert ? 'Speichert …' : 'Auftrag erteilt'}</button>
           <button type="button" className={KNOPF} onClick={() => setFilter(LEERER_FILTER)}>Filter zurücksetzen</button>
           <button type="button" className={KNOPF} onClick={lade}>Aktualisieren</button>
           <button type="button" className={KNOPF} onClick={exportCsv} disabled={sichtbar.length === 0}>Als CSV exportieren</button>
         </span>
       </div>
       {fehler && <Fehlerzeile>{fehler}</Fehlerzeile>}
+      {meldung && <p className="text-[12.5px] my-1" style={{ color: '#1a7f37' }} data-testid="liste-meldung">{meldung}</p>}
       <div className="border bg-white" style={{ borderColor: '#b8b8b8' }}>
         <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 260px)' }}>
           <table className="border-collapse text-[12.5px] w-full">
@@ -112,6 +137,7 @@ export default function AuftragslisteSeite() {
                 {kopf('kunde', 'Kunde')}
                 {kopf('einsatzort', 'Einsatzort')}
                 <th className={`${TH_L}`} style={{ width: 92 }}>Status</th>
+                <th className={`${TH_L}`} style={{ width: 92 }}>Phase</th>
                 {HAKEN.map((h) => <th key={h.key} className={`${TH_C}`} style={{ width: 52 }}>{h.label}</th>)}
                 {kopf('vhBeginn', 'VH-Beginn', false, 84)}
                 {kopf('gvhEnde', 'GVH-Ende', false, 84)}
@@ -124,8 +150,8 @@ export default function AuftragslisteSeite() {
               </tr>
             </thead>
             <tbody>
-              {laedt && <tr><td colSpan={17} className="px-3 py-6 text-center">Lade …</td></tr>}
-              {!laedt && sichtbar.length === 0 && <tr><td colSpan={17} className="px-3 py-6 text-center">{zeilen.length === 0 ? 'Noch keine Projekte.' : 'Kein Projekt passt zu den Filtern.'}</td></tr>}
+              {laedt && <tr><td colSpan={18} className="px-3 py-6 text-center">Lade …</td></tr>}
+              {!laedt && sichtbar.length === 0 && <tr><td colSpan={18} className="px-3 py-6 text-center">{zeilen.length === 0 ? 'Noch keine Projekte.' : 'Kein Projekt passt zu den Filtern.'}</td></tr>}
               {sichtbar.map((z) => (
                 <tr key={z.id} data-zeile={z.id} onClick={() => setAktiv(z.id)} onDoubleClick={() => oeffne(z.id)}
                   style={{ background: z.id === aktiv ? '#fdeee5' : z.status === 'completed' ? '#f6f6f6' : undefined, outline: z.id === aktiv ? '1.5px solid #f07832' : undefined, outlineOffset: -1.5 }}>
@@ -133,6 +159,7 @@ export default function AuftragslisteSeite() {
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.kunde}>{z.kunde}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.einsatzort}>{z.einsatzort}</td>
                   <td className={TD_TEXT}>{STATUS[z.status]}</td>
+                  <td className={TD_TEXT} data-testid="zeile-phase">{PHASEN_LABEL[z.phase] ?? z.phase}</td>
                   {HAKEN.map((h) => <td key={h.key} className={`${TD_TEXT} text-center`}>{z[h.key] ? '■' : ''}</td>)}
                   <td className={`${TD_TEXT} tabular-nums`}>{dat(z.vhBeginn)}</td>
                   <td className={`${TD_TEXT} tabular-nums`}>{dat(z.gvhEnde)}</td>
