@@ -11,6 +11,7 @@ export const VORLAGE_ARTEN = [
   { value: 'kuendigung', label: 'Kündigung' },
   { value: 'arbeitgeberdarlehen', label: 'Arbeitgeberdarlehen' },
   { value: 'abmahnung', label: 'Abmahnung' },
+  { value: 'anlage_arbeitsvertrag', label: 'Anlage zum Arbeitsvertrag' },
 ] as const
 export type VorlageArt = (typeof VORLAGE_ARTEN)[number]['value']
 export const istVorlageArt = (s: unknown): s is VorlageArt => VORLAGE_ARTEN.some((a) => a.value === s)
