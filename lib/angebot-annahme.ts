@@ -183,7 +183,28 @@ async function speichereErgebnis(projectId: string, ergebnis: AngebotsannahmeErg
  * Für die Routen: läuft nach der Antwort (after()), fängt Fehler ab und
  * vermerkt sie im Projekt (lagerAutomatikErgebnis.fehler), statt sie still zu verschlucken.
  */
+/**
+ * Kunde hat bestätigt: Phase des Projekts von Anfrage/Angebot auf „Beauftragt“ setzen.
+ * Der Filter im PATCH macht es zu einer einzigen Bedingung: ist das Projekt schon weiter (z. B. Aufbau), bleibt die Phase unverändert.
+ * Fehlt die Spalte (SQL phase-150), passiert nichts. Das darf Lager und Tour nie blockieren.
+ */
+export async function setzePhaseBeauftragt(projectId: string): Promise<boolean> {
+  try {
+    const r = await fetch(`${url}/rest/v1/projects?id=eq.${projectId}&dispo_phase=in.(anfrage,angebot)`, {
+      method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ dispo_phase: 'beauftragt' }),
+    });
+    if (!r.ok) return false;
+    const geaendert = await r.json().catch(() => []);
+    if (Array.isArray(geaendert) && geaendert.length > 0) {
+      await fetch(`${url}/rest/v1/dispo_aenderungen`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ project_id: projectId, aktion: 'baustelle_geaendert', neu: { dispo_phase: 'beauftragt', grund: 'angebot_angenommen' } }) }).catch(() => undefined);
+      return true;
+    }
+    return false;
+  } catch { return false; }
+}
+
 export async function beiAngebotsannahmeSicher(projectId: string): Promise<void> {
+  await setzePhaseBeauftragt(projectId);
   try {
     await beiAngebotsannahme(projectId);
   } catch (e: any) {
