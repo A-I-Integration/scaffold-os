@@ -21,4 +21,13 @@ describe('Materialangebot-PDF', () => {
     expect(roh.length).toBeGreaterThan(1000)
     expect(roh).toContain('MV-2026-00001')
   })
+  it('mit Listenpreis und Nachlass: Spalten erscheinen, Einkaufsbetrag nie im PDF, Lagerhinweis entfällt', () => {
+    const herst = [{ inventory_id: '', ohne_lager: true, sku: '1043005', bezeichnung: 'Stehleiter', einheit: 'Stk.', menge: 1, einzelpreis: 218.86, listenpreis: 273.58, nachlass: 20, ek_betrag: 150.47 }]
+    const doc = erzeugeMaterialAngebotPdf({ nummer: 'MV-2026-00002', datum: '2026-12-10', gueltigBis: '2026-12-24', kundeName: 'Muster Bau', kundeAdresse: null, ansprechpartner: null, taxRate: 19, positions: herst, bemerkung: null, firma: null })
+    const roh = doc.output()
+    expect(roh).toContain('Listenpreis')
+    expect(roh).toContain('Nachlass')
+    expect(roh).not.toContain('150,47')
+    expect(roh).not.toContain('aus dem Lager ausgebucht')
+  })
 })

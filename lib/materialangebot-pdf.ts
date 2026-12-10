@@ -58,13 +58,25 @@ export function erzeugeMaterialAngebotPdf(e: MaterialAngebotEingabe): jsPDF {
   if (e.ansprechpartner) { doc.setFontSize(9); doc.text(`Ansprechpartner: ${e.ansprechpartner}`, 14, y); y += 6 }
 
   const s = verkaufSummen(e.positions, e.taxRate)
+  // Mit Listenpreis und Nachlass, sobald mindestens eine Position beides hat (Material mit Herstellerpreisliste). Einkaufspreise erscheinen nie.
+  const mitNachlass = e.positions.some((p) => p.listenpreis !== undefined && p.nachlass !== undefined)
+  const prozent = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' %'
+  const gesamt = (p: VerkaufPosition) => eur(centZuEuro(Math.round(p.menge * Math.round(p.einzelpreis * 100 + 1e-9))))
+  const mengeText = (m: number) => m.toLocaleString('de-DE', { maximumFractionDigits: 3 })
   autoTable(doc, {
     startY: y + 2,
-    head: [['Pos.', 'Bezeichnung', 'Menge', 'Einheit', 'Einzelpreis', 'Gesamt']],
-    body: e.positions.map((p, i) => [String(i + 1), p.bezeichnung, String(p.menge), p.einheit, eur(p.einzelpreis), eur(centZuEuro(Math.round(p.menge * Math.round(p.einzelpreis * 100 + 1e-9))))]),
+    head: [mitNachlass ? ['Pos.', 'Bezeichnung', 'Menge', 'Einheit', 'Listenpreis', 'Nachlass', 'Einzelpreis', 'Gesamt'] : ['Pos.', 'Bezeichnung', 'Menge', 'Einheit', 'Einzelpreis', 'Gesamt']],
+    body: e.positions.map((p, i) => {
+      const text = `${p.sku && p.ohne_lager ? p.sku + ' ' : ''}${p.bezeichnung}`
+      return mitNachlass
+        ? [String(i + 1), text, mengeText(p.menge), p.einheit, p.listenpreis !== undefined ? eur(p.listenpreis) : '', p.nachlass !== undefined ? prozent(p.nachlass) : '', eur(p.einzelpreis), gesamt(p)]
+        : [String(i + 1), text, mengeText(p.menge), p.einheit, eur(p.einzelpreis), gesamt(p)]
+    }),
     headStyles: { fillColor: [30, 58, 138] },
     styles: { fontSize: 9 },
-    columnStyles: { 0: { cellWidth: 12 }, 2: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+    columnStyles: mitNachlass
+      ? { 0: { cellWidth: 10 }, 2: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' } }
+      : { 0: { cellWidth: 12 }, 2: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
   })
   const nachTabelle = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20
   let z = nachTabelle + 8
@@ -76,6 +88,7 @@ export function erzeugeMaterialAngebotPdf(e: MaterialAngebotEingabe): jsPDF {
   doc.setFont('helvetica', 'normal')
   if (e.bemerkung) { doc.setFontSize(9); doc.text(doc.splitTextToSize(e.bemerkung, w - 28), 14, z); z += 10 }
   doc.setFontSize(8); doc.setTextColor(100, 116, 139)
-  doc.text('Ein Angebot ist keine Rechnung. Das Material wird erst mit der Rechnung aus dem Lager ausgebucht.', 14, z)
+  const nurOhneLager = e.positions.length > 0 && e.positions.every((p) => p.ohne_lager)
+  doc.text(nurOhneLager ? 'Ein Angebot ist keine Rechnung.' : 'Ein Angebot ist keine Rechnung. Das Material wird erst mit der Rechnung aus dem Lager ausgebucht.', 14, z)
   return doc
 }

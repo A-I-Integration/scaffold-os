@@ -141,4 +141,53 @@ describe('Materialverkauf abrechnen', () => {
     expect(r.status).toBe(400)
     expect(aufrufe().some((x) => x.includes('rpc/'))).toBe(false)
   })
+
+  describe('Material ohne Lager (direkt vom Hersteller)', () => {
+    const ohne = { inventory_id: '', ohne_lager: true, sku: '1043005', bezeichnung: 'Stehleiter', einheit: 'Stk.', menge: 1, einzelpreis: 218.86, listenpreis: 273.58, nachlass: 20, ek_betrag: 150.47 }
+    const setze = (v: object) => fetchMock.mockImplementation(async (u: string, init?: RequestInit) => {
+      const url = String(u), m = init?.method ?? 'GET'
+      if (m === 'GET' && url.includes('material_sales')) return json([v])
+      if (m === 'PATCH' && url.includes('material_sales')) {
+        const w = JSON.parse(String(init!.body))
+        if (url.includes('status=eq.entwurf') && w.status === 'abrechnung') return json([{ ...v, status: 'abrechnung' }])
+        return json([{ ...v, ...w }])
+      }
+      return json({})
+    })
+
+    it('nur Positionen ohne Lager: kein Lagerort nötig, keine Lagerbuchung, Rechnung wird angelegt', async () => {
+      rechnung.antwort = { status: 200, body: { success: true, invoice: { id: 'inv-2', invoice_number: 'RE-2026-0101', gross_amount: 260.44 } } }
+      setze({ ...verkauf, lagerort_id: null, positions: [ohne], netto: 218.86, ust: 41.58, brutto: 260.44 })
+      const j = await (await abrechnen()).json()
+      expect(j.success).toBe(true)
+      expect(aufrufe().some((x) => x.includes('rpc/'))).toBe(false)
+      const letzter = JSON.parse(String((fetchMock.mock.calls.filter(([u, i]) => (i as RequestInit | undefined)?.method === 'PATCH' && String(u).includes('material_sales')).at(-1)![1] as RequestInit).body))
+      expect(letzter).toMatchObject({ status: 'abgerechnet', invoice_number: 'RE-2026-0101', beleg_id: null })
+    })
+
+    it('gemischt: nur die Lagerposition wird gebucht', async () => {
+      setze({ ...verkauf, positions: [verkauf.positions[0], ohne], netto: 578.86, ust: 109.98, brutto: 688.84 })
+      rechnung.antwort = { status: 200, body: { success: true, invoice: { id: 'inv-3', invoice_number: 'RE-2026-0102', gross_amount: 688.84 } } }
+      fetchMock.mockImplementation(async (u: string, init?: RequestInit) => {
+        const url = String(u), m = init?.method ?? 'GET'
+        const v = { ...verkauf, positions: [verkauf.positions[0], ohne], netto: 578.86, ust: 109.98, brutto: 688.84 }
+        if (m === 'GET' && url.includes('material_sales')) return json([v])
+        if (m === 'PATCH' && url.includes('material_sales')) { const w = JSON.parse(String(init!.body)); return json([{ ...v, ...w }]) }
+        if (url.includes('/rpc/buche_lager')) return json('beleg-9')
+        return json({})
+      })
+      expect((await (await abrechnen()).json()).success).toBe(true)
+      const bu = fetchMock.mock.calls.find(([u]) => String(u).includes('buche_lager'))!
+      expect(JSON.parse(String((bu[1] as RequestInit).body)).p_positionen).toEqual([{ inventory_id: A, menge: 20, von_lagerort: L, von_zustand: 'frei' }])
+    })
+
+    it('Rechnung scheitert bei reinem Herstellermaterial: nichts zu stornieren, Entwurf wird freigegeben', async () => {
+      rechnung.antwort = { status: 400, body: { success: false, error: 'Kundenname erforderlich' } }
+      setze({ ...verkauf, lagerort_id: null, positions: [ohne], netto: 218.86, ust: 41.58, brutto: 260.44 })
+      const r = await abrechnen()
+      expect(r.status).toBe(400)
+      expect(aufrufe().some((x) => x.includes('rpc/'))).toBe(false)
+      expect((await r.json()).error).toContain('nichts aus dem Lager gebucht')
+    })
+  })
 })
