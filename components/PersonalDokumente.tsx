@@ -226,8 +226,10 @@ export default function PersonalDokumente({ employees, festerMitarbeiter, nurKat
                 {kategorien.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
               </select></div>
             <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung *</label>
-              <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" list="dok-vorschlaege" />
-              <datalist id="dok-vorschlaege">{(DOKUMENT_VORSCHLAEGE[kategorie as keyof typeof DOKUMENT_VORSCHLAEGE] || []).map(v => <option key={v} value={v} />)}</datalist></div>
+              <input value={bezeichnung} onChange={e => setBezeichnung(e.target.value)} className={inputCls} placeholder={DOKUMENT_KATEGORIEN.find(k => k.value === kategorie)?.beispiel || ''} data-testid="dok-bezeichnung" list={kategorie === 'geschenk' ? undefined : 'dok-vorschlaege'} />
+              {kategorie === 'geschenk'
+                ? <div className="mt-1 flex flex-wrap gap-1">{(DOKUMENT_VORSCHLAEGE.geschenk || []).map(v => <button key={v} type="button" onClick={() => setBezeichnung(v)} className="rounded-full border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-100" data-testid="dok-vorschlag">{v}</button>)}</div>
+                : <datalist id="dok-vorschlaege">{(DOKUMENT_VORSCHLAEGE[kategorie as keyof typeof DOKUMENT_VORSCHLAEGE] || []).map(v => <option key={v} value={v} />)}</datalist>}</div>
             {kategorie !== 'geschenk' && <>
             <div><label className="block text-xs text-[#86868b] mb-1">Ausgestellt am</label>
               <input type="date" value={ausgestellt} onChange={e => setAusgestellt(e.target.value)} className={inputCls} /></div>
