@@ -41,15 +41,20 @@ export async function POST(req: NextRequest) {
     if (!UUID_MUSTER.test(fahrzeugId)) return fehler('Fahrzeug fehlt.')
     const fristId = b.frist_id ? String(b.frist_id) : null
     if (fristId && !UUID_MUSTER.test(fristId)) return fehler('Frist ist ungültig.')
+    const art = b.art === 'vertrag' || b.art === 'versicherung' ? b.art : null
     const p = pruefeAnhang({ name: b.file_name, size: b.size })
     if (!p.ok) return fehler(p.fehler)
     const id = crypto.randomUUID()
     const pfad = `fahrzeuge/${fahrzeugId}/${id}-${sichererName(p.name)}`
     let userId: string | null = null
     try { const { data: { user } } = await (await createClient()).auth.getUser(); userId = user?.id || null } catch { /* optional */ }
-    await rest('fahrzeug_dokumente', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id, fahrzeug_id: fahrzeugId, frist_id: fristId, file_name: p.name, file_type: p.mime, size_bytes: Math.round(Number(b.size)), storage_path: pfad, uploaded_by: userId }) })
+    await rest('fahrzeug_dokumente', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id, fahrzeug_id: fahrzeugId, frist_id: fristId, file_name: p.name, file_type: p.mime, size_bytes: Math.round(Number(b.size)), storage_path: pfad, uploaded_by: userId, ...(art ? { art } : {}) }) })
     return NextResponse.json({ success: true, id, path: pfad, token: await uploadToken(pfad), mime: p.mime, bucket: ANHANG_BUCKET })
-  } catch (e) { console.error('fahrzeug-dokumente POST:', e); return fehler('Upload konnte nicht vorbereitet werden.', 500) }
+  } catch (e) {
+    console.error('fahrzeug-dokumente POST:', e)
+    if (b.art && /PGRST204|42703|fahrzeug_dokumente_art_check|23514|Could not find the 'art'/i.test(e instanceof Error ? e.message : '')) return fehler('Die Datenbank-Erweiterung für Verträge und Versicherungen fehlt noch (SQL phase-182-fahrzeug-dokument-art.sql im Supabase SQL Editor ausführen).', 503)
+    return fehler('Upload konnte nicht vorbereitet werden.', 500)
+  }
 }
 
 export async function PATCH(req: NextRequest) {

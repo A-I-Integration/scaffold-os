@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Clock, FileText, Paperclip, Plus, Trash2, Truck, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import AlleFristen from '@/components/fristen/AlleFristen'
+import DateiDrop from '@/components/DateiDrop'
 import { ANHANG_BUCKET, groesseText, pruefeAnhang } from '@/lib/rechnung-anhang'
 import {
   FAHRZEUG_ARTEN, FAHRZEUG_ART_LABEL, FRIST_ART_LABEL, KATEGORIEN, KATEGORIE_FRISTEN, KATEGORIE_LABEL, KATEGORIE_OBJEKT, OBJEKT_VORSCHLAEGE, fristStatus, fristText, plusMonate, richtwertIntervall,
@@ -20,7 +21,9 @@ import {
 
 interface Fahrzeug { kategorie?: Kategorie; id: string; kennzeichen: string; bezeichnung: string; art: FahrzeugArt; gesamtgewicht_kg: number | null; erstzulassung: string | null; notiz: string; aktiv: boolean }
 interface Frist { id: string; fahrzeug_id: string; art: FristArt; bezeichnung: string; letzte_pruefung: string | null; intervall_monate: number | null; faellig_am: string; notiz: string }
-interface Dok { id: string; fahrzeug_id: string; frist_id: string | null; file_name: string; file_type: string; size_bytes: number; created_at: string }
+interface Dok { id: string; fahrzeug_id: string; frist_id: string | null; file_name: string; file_type: string; size_bytes: number; created_at: string; art?: 'vertrag' | 'versicherung' | null }
+type DokArt = 'vertrag' | 'versicherung' | null
+const DOK_ART_LABEL: Record<'vertrag' | 'versicherung', string> = { vertrag: 'Vertrag / Leasing', versicherung: 'Versicherung' }
 
 const heute = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
 const datumDe = (iso: string | null) => { if (!iso) return '–'; const [j, m, t] = iso.split('-'); return `${t}.${m}.${j}` }
@@ -117,10 +120,30 @@ export default function FahrzeugePage() {
   )
 }
 
+/** Eine Datei prüfen, direkt in den privaten Speicher laden und bestätigen. Wirft bei Fehlern (mit Dateiname im Text). */
+async function dateiHochladen(datei: File, fahrzeugId: string, fristId: string | null, art: DokArt) {
+  const p = pruefeAnhang({ name: datei.name, size: datei.size })
+  if (!p.ok) throw new Error(`${datei.name}: ${p.fehler}`)
+  let angelegt: string | null = null
+  try {
+    const j = await api('/api/fahrzeuge/dokumente', 'POST', { fahrzeug_id: fahrzeugId, frist_id: fristId, file_name: datei.name, size: datei.size, ...(art ? { art } : {}) })
+    angelegt = j.id
+    const { error } = await createClient().storage.from(ANHANG_BUCKET).uploadToSignedUrl(j.path, j.token, datei, { contentType: j.mime })
+    if (error) throw new Error(error.message)
+    await api('/api/fahrzeuge/dokumente', 'PATCH', { id: j.id })
+    angelegt = null
+  } catch (e) {
+    if (angelegt) await fetch(`/api/fahrzeuge/dokumente?id=${angelegt}`, { method: 'DELETE' }).catch(() => undefined)
+    throw new Error(`${datei.name}: ${e instanceof Error ? e.message : 'Fehler'}`)
+  }
+}
+
 function FahrzeugFormular({ kategorie, onClose, onGespeichert, setMeldung }: { kategorie: Kategorie; onClose: () => void; onGespeichert: () => void; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
   const [f, setF] = useState({ kennzeichen: '', bezeichnung: '', art: 'lkw' as FahrzeugArt, gesamtgewicht_kg: '', erstzulassung: '' })
   const [laeuft, setLaeuft] = useState(false)
   const [auswahl, setAuswahl] = useState('')
+  const [dateien, setDateien] = useState<File[]>([])
+  const [dokArt, setDokArt] = useState<DokArt>(kategorie === 'betrieb' ? 'versicherung' : null)
   // Erste Prüfung gleich mit anlegen (optional): Art, zuletzt geprüft, Intervall, nächster Termin
   const [pArt, setPArt] = useState<FristArt>(KATEGORIE_FRISTEN[kategorie][0])
   const [pBez, setPBez] = useState('')
@@ -150,11 +173,17 @@ function FahrzeugFormular({ kategorie, onClose, onGespeichert, setMeldung }: { k
       const angelegt = await api('/api/fahrzeuge', 'POST', kategorie === 'fahrzeug'
         ? { typ: 'fahrzeug', kennzeichen: f.kennzeichen, bezeichnung: f.bezeichnung, art: f.art, gesamtgewicht_kg: f.gesamtgewicht_kg === '' ? null : Number(f.gesamtgewicht_kg), erstzulassung: f.erstzulassung || null }
         : { typ: 'fahrzeug', kategorie, kennzeichen: f.kennzeichen, bezeichnung: f.bezeichnung, art: 'sonstiges' })
+      let hinweisUpload = ''
       if (pFaellig) {
         try {
           await api('/api/fahrzeuge', 'POST', { typ: 'frist', fahrzeug_id: angelegt.eintrag.id, art: pArt, bezeichnung: pBez, letzte_pruefung: pLetzte || null, intervall_monate: pIntervall === '' ? null : Number(pIntervall), faellig_am: pFaellig })
-        } catch (e) { setMeldung({ ok: false, text: `Eintrag angelegt, aber die Prüfung nicht gespeichert: ${e instanceof Error ? e.message : 'Fehler'}. Bitte unter „+ Prüfung / Frist“ nachtragen.` }); onGespeichert(); return }
+        } catch (e) { hinweisUpload = `Eintrag angelegt, aber die Prüfung nicht gespeichert: ${e instanceof Error ? e.message : 'Fehler'}. Bitte unter „+ Prüfung / Frist“ nachtragen.` }
       }
+      // Dokumente gleich mit ablegen (z. B. Versicherungspolice, Leasingvertrag)
+      const fehlgeschlagen: string[] = []
+      for (const d of dateien) { try { await dateiHochladen(d, angelegt.eintrag.id, null, dokArt) } catch (e) { fehlgeschlagen.push(e instanceof Error ? e.message : d.name) } }
+      if (fehlgeschlagen.length) hinweisUpload = [hinweisUpload, `Eintrag angelegt, aber nicht alle Dokumente hochgeladen – bitte in der Karte nachladen. ${fehlgeschlagen.join(' · ')}`].filter(Boolean).join(' ')
+      if (hinweisUpload) setMeldung({ ok: false, text: hinweisUpload })
       onGespeichert()
     } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Fehler' }) } finally { setLaeuft(false) }
   }
@@ -196,6 +225,20 @@ function FahrzeugFormular({ kategorie, onClose, onGespeichert, setMeldung }: { k
         </div>
         <p className="text-[11px] text-[#86868b]">{richt.hinweis} Der nächste Termin wird aus „zuletzt geprüft“ + Intervall vorgeschlagen; bitte mit der Plakette bzw. dem Prüfbericht abgleichen. 30, 14 und 7 Tage vorher kommt die E-Mail-Erinnerung.</p>
       </div>
+      <div className="space-y-1.5" data-testid="fz-form-uploads">
+        <p className="text-xs font-semibold text-[#424245]">Dokumente gleich hochladen (optional, z. B. Versicherungspolice, Leasingvertrag)</p>
+        <DateiDrop testId="fz-form-drop" onFiles={(neu) => setDateien((alt) => [...alt, ...neu.filter((n) => !alt.some((x) => x.name === n.name && x.size === n.size))])}>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="inline-flex items-center gap-1 font-semibold text-[#e8590c] cursor-pointer hover:underline"><Paperclip className="h-3.5 w-3.5" /> Dateien wählen
+              <input type="file" multiple className="hidden" onChange={(e) => { const neu = Array.from(e.target.files || []); setDateien((alt) => [...alt, ...neu.filter((n) => !alt.some((x) => x.name === n.name && x.size === n.size))]); e.target.value = '' }} data-testid="fz-form-datei" /></label>
+            <label className="inline-flex items-center gap-1">Art
+              <select aria-label="Art der Dokumente" className={`${feld} w-auto`} value={dokArt ?? ''} onChange={(e) => setDokArt((e.target.value || null) as DokArt)}>
+                <option value="">Weitere Dokumente</option><option value="vertrag">{DOK_ART_LABEL.vertrag}</option><option value="versicherung">{DOK_ART_LABEL.versicherung}</option>
+              </select></label>
+          </div>
+          {dateien.length > 0 && <ul className="mt-1.5 space-y-0.5" data-testid="fz-form-dateiliste">{dateien.map((d) => <li key={`${d.name}-${d.size}`} className="flex items-center gap-2 text-xs"><FileText className="h-3 w-3 text-[#86868b]" />{d.name} <span className="text-[#86868b]">{groesseText(d.size)}</span><button type="button" onClick={() => setDateien((alt) => alt.filter((x) => x !== d))} aria-label={`${d.name} entfernen`} className="text-[#86868b] hover:text-red-600"><X className="h-3 w-3" /></button></li>)}</ul>}
+        </DateiDrop>
+      </div>
       <div className="flex justify-end gap-2"><button onClick={onClose} className={`${KNOPF} border border-black/10`}>Abbrechen</button><button disabled={laeuft} onClick={speichern} className={`${KNOPF} bg-[#1d1d1f] text-white disabled:opacity-50`}>{laeuft ? 'Speichert …' : 'Speichern'}</button></div>
     </div>
   )
@@ -204,7 +247,9 @@ function FahrzeugFormular({ kategorie, onClose, onGespeichert, setMeldung }: { k
 function FahrzeugKarte({ fahrzeug: f, fristen, dokumente, neuLaden, setMeldung }: { fahrzeug: Fahrzeug; fristen: Frist[]; dokumente: Dok[]; neuLaden: () => Promise<void>; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
   const [neu, setNeu] = useState(false)
   const h = heute()
-  const ohneFrist = dokumente.filter((d) => !d.frist_id)
+  const ohneFrist = dokumente.filter((d) => !d.frist_id && !d.art)
+  const vertraege = dokumente.filter((d) => !d.frist_id && d.art === 'vertrag')
+  const versicherungen = dokumente.filter((d) => !d.frist_id && d.art === 'versicherung')
 
   async function loescheFahrzeug() {
     if (!window.confirm(`„${f.kennzeichen}“ mit allen Fristen und Dokumenten wirklich löschen?`)) return
@@ -232,7 +277,9 @@ function FahrzeugKarte({ fahrzeug: f, fristen, dokumente, neuLaden, setMeldung }
         {neu && <FristFormular fahrzeug={f} onClose={() => setNeu(false)} onGespeichert={async () => { setNeu(false); await neuLaden() }} setMeldung={setMeldung} />}
         {fristen.length === 0 && !neu && <p className="text-sm text-[#86868b]">Noch keine Prüfung eingetragen.</p>}
         {fristen.map((fr) => <FristZeile key={fr.id} frist={fr} fahrzeug={f} dokumente={dokumente.filter((d) => d.frist_id === fr.id)} heute={h} neuLaden={neuLaden} setMeldung={setMeldung} />)}
-        <DokumentListe titel="Weitere Dokumente (Fahrzeugschein, Vertrag, Zertifikat …)" fahrzeugId={f.id} fristId={null} dokumente={ohneFrist} neuLaden={neuLaden} setMeldung={setMeldung} />
+        <DokumentListe titel="Verträge (z. B. Leasing)" art="vertrag" fahrzeugId={f.id} fristId={null} dokumente={vertraege} neuLaden={neuLaden} setMeldung={setMeldung} />
+        <DokumentListe titel="Versicherungen" art="versicherung" fahrzeugId={f.id} fristId={null} dokumente={versicherungen} neuLaden={neuLaden} setMeldung={setMeldung} />
+        <DokumentListe titel="Weitere Dokumente (Fahrzeugschein, Zertifikat …)" fahrzeugId={f.id} fristId={null} dokumente={ohneFrist} neuLaden={neuLaden} setMeldung={setMeldung} />
       </div>
     </div>
   )
@@ -323,29 +370,16 @@ function FristZeile({ frist: fr, fahrzeug, dokumente, heute: h, neuLaden, setMel
   )
 }
 
-function DokumentListe({ titel, fahrzeugId, fristId, dokumente, neuLaden, setMeldung }: { titel: string; fahrzeugId: string; fristId: string | null; dokumente: Dok[]; neuLaden: () => Promise<void>; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
+function DokumentListe({ titel, art = null, fahrzeugId, fristId, dokumente, neuLaden, setMeldung }: { titel: string; art?: DokArt; fahrzeugId: string; fristId: string | null; dokumente: Dok[]; neuLaden: () => Promise<void>; setMeldung: (m: { ok: boolean; text: string } | null) => void }) {
   const eingabe = useRef<HTMLInputElement>(null)
   const [aktiv, setAktiv] = useState<string | null>(null)
 
-  async function hochladen(dateien: FileList | null) {
+  async function hochladen(dateien: FileList | File[] | null) {
     if (!dateien?.length) return
     setMeldung(null)
     for (const datei of Array.from(dateien)) {
-      const p = pruefeAnhang({ name: datei.name, size: datei.size })
-      if (!p.ok) { setMeldung({ ok: false, text: `${datei.name}: ${p.fehler}` }); continue }
       setAktiv(datei.name)
-      let angelegt: string | null = null
-      try {
-        const j = await api('/api/fahrzeuge/dokumente', 'POST', { fahrzeug_id: fahrzeugId, frist_id: fristId, file_name: datei.name, size: datei.size })
-        angelegt = j.id
-        const { error } = await createClient().storage.from(ANHANG_BUCKET).uploadToSignedUrl(j.path, j.token, datei, { contentType: j.mime })
-        if (error) throw new Error(error.message)
-        await api('/api/fahrzeuge/dokumente', 'PATCH', { id: j.id })
-        angelegt = null
-      } catch (e) {
-        setMeldung({ ok: false, text: `${datei.name}: ${e instanceof Error ? e.message : 'Fehler'}` })
-        if (angelegt) await fetch(`/api/fahrzeuge/dokumente?id=${angelegt}`, { method: 'DELETE' }).catch(() => undefined)
-      }
+      try { await dateiHochladen(datei, fahrzeugId, fristId, art) } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Fehler' }) }
     }
     setAktiv(null)
     if (eingabe.current) eingabe.current.value = ''
@@ -359,7 +393,7 @@ function DokumentListe({ titel, fahrzeugId, fristId, dokumente, neuLaden, setMel
     try { await api(`/api/fahrzeuge/dokumente?id=${d.id}`, 'DELETE'); await neuLaden() } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Fehler' }) }
   }
   return (
-    <div className="text-xs">
+    <DateiDrop onFiles={(d) => hochladen(d)} disabled={!!aktiv} className="!p-2 text-xs" testId={`fz-drop-${art ?? 'weitere'}-${fristId ?? 'karte'}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[#86868b]">{titel}</span>
         <button type="button" onClick={() => eingabe.current?.click()} disabled={!!aktiv} className="inline-flex items-center gap-1 font-semibold text-[#e8590c] hover:underline disabled:opacity-50"><Paperclip className="h-3 w-3" /> {aktiv ? `Lädt ${aktiv} …` : 'Dokument hinzufügen'}</button>
@@ -377,6 +411,6 @@ function DokumentListe({ titel, fahrzeugId, fristId, dokumente, neuLaden, setMel
           ))}
         </ul>
       )}
-    </div>
+    </DateiDrop>
   )
 }
