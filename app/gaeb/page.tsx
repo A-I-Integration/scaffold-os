@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Upload, FileText, Download, ArrowRight } from 'lucide-react';
 import { dekodiereGaeb, lesePreis, preisText } from '@/lib/gaeb-angebot';
+import { lvPositionenAusGaeb } from '@/lib/gaeb-projekt';
 
 // ============================================================
 // SCAFFOLD OS – GAEB-Ausschreibungen bepreisen (Phase 40, MVP)
@@ -145,8 +146,9 @@ export default function GaebPage() {
         body: JSON.stringify({
           name: projektName || dateiname, adresse: '', customer_id: ausgewaehlterKunde.id,
           data: {
-            step1: { name: ausgewaehlterKunde.name, adresse: '', gewerke: ['allgemein'], dauer: '30' },
-            kiResult, angebotsStatus: 'erstellt',
+            // Alle Positionen des LV (OZ, Text, Menge, Einheit, Preis) stehen im Angebot und im PDF; Preisart „LV-Preise“
+            step1: { name: ausgewaehlterKunde.name, adresse: '', gewerke: ['allgemein'], dauer: '30', lvPositionen: lvPositionenAusGaeb(xml || '', positionen) },
+            kiResult, angebotsStatus: 'erstellt', preisModus: 'lv',
             gaeb: { dateiname, quelle_xml: xml },
           },
           status: 'active',

@@ -24,7 +24,8 @@ export function bereinigeLvPositionen(roh: unknown): LvPosition[] {
     const o = x as Record<string, unknown>
     const menge = Number(o.menge)
     const nr = String(o.nr ?? '').trim().slice(0, 40)
-    const text = String(o.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+    // Zeilenumbrüche bleiben (Kurztext und Langtext aus dem LV), Leerzeichen werden zusammengefasst; Obergrenze schützt vor Ausreißern
+    const text = String(o.text ?? '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 1500)
     if (!(menge > 0) || !Number.isFinite(menge) || (!nr && !text)) continue
     const ep = Number(o.einzelpreis)
     out.push({ nr, text, menge, einheit: String(o.einheit ?? '').trim().slice(0, 12) || 'Stk', einzelpreis: Number.isFinite(ep) && ep > 0 ? runde(ep) : null })
@@ -38,12 +39,14 @@ export function hatLvPreise(pos: LvPosition[] | null | undefined): boolean {
 }
 
 /** Preis je m² aus der Lager-Kalkulation (Angebotspreis ÷ Fläche), sonst null. */
-export function lagerPreisProM2(kiResult: { suggestedPrice?: number; totalAreaM2?: number } | null | undefined): number | null {
+export function lagerPreisProM2(kiResult: { suggestedPrice?: number; totalAreaM2?: number; scaffoldClass?: string } | null | undefined): number | null {
+  // Bei einer GAEB-Ausschreibung ist der „Angebotspreis“ die Summe der LV-Preise selbst: daraus darf kein m²-Preis für andere Positionen entstehen
+  if (kiResult?.scaffoldClass === 'GAEB-Ausschreibung') return null
   const p = Number(kiResult?.suggestedPrice), a = Number(kiResult?.totalAreaM2)
   return p > 0 && a > 0 ? runde(p / a) : null
 }
 
-export function lvZeilen(pos: LvPosition[] | null | undefined, kiResult: { suggestedPrice?: number; totalAreaM2?: number } | null | undefined): LvZeile[] {
+export function lvZeilen(pos: LvPosition[] | null | undefined, kiResult: { suggestedPrice?: number; totalAreaM2?: number; scaffoldClass?: string } | null | undefined): LvZeile[] {
   const lager = lagerPreisProM2(kiResult)
   return (pos ?? []).map((p): LvZeile => {
     if (p.einzelpreis != null && p.einzelpreis > 0) return { ...p, ep: p.einzelpreis, quelle: 'lv', gesamt: runde(p.menge * p.einzelpreis) }
@@ -58,7 +61,7 @@ export function lvSumme(zeilen: LvZeile[]): number {
 
 export interface LvUebersicht { zeilen: LvZeile[]; summe: number; nLv: number; nLager: number; nOffen: number }
 
-export function lvUebersicht(pos: LvPosition[] | null | undefined, kiResult: { suggestedPrice?: number; totalAreaM2?: number } | null | undefined): LvUebersicht {
+export function lvUebersicht(pos: LvPosition[] | null | undefined, kiResult: { suggestedPrice?: number; totalAreaM2?: number; scaffoldClass?: string } | null | undefined): LvUebersicht {
   const zeilen = lvZeilen(pos, kiResult)
   return { zeilen, summe: lvSumme(zeilen), nLv: zeilen.filter((z) => z.quelle === 'lv').length, nLager: zeilen.filter((z) => z.quelle === 'lager').length, nOffen: zeilen.filter((z) => z.quelle === 'offen').length }
 }

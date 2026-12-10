@@ -18,6 +18,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { jsPDF } from 'jspdf';
 import { bereinigeLvPositionen, hatLvPreise, lvUebersicht } from '@/lib/lv-preise';
+import { lvPositionenAusMaterialliste } from '@/lib/gaeb-projekt';
+import GaebDateien from '@/components/GaebDateien';
 import { erzeugeAngebotPdf, gewerkeAnzeige, systemUebersicht } from '@/lib/angebot-pdf';
 import AbsenderWahl from '@/components/AbsenderWahl';
 import { absenderFeld } from '@/lib/mail-absender-wahl';
@@ -352,6 +354,11 @@ function Schritt6Content() {
         // Fehlende step2/step3 aus kiResult ableiten (CAD-Projekte, deren
         // Frontend step2/3 nicht mitschrieb - z. B. veraltetes Bundle).
         Object.assign(steps as any, leiteStepsAusKiResultAb(steps as any, savedKi));
+        // Ältere GAEB-Angebote haben ihre Positionen nur in der Materialliste: daraus das Leistungsverzeichnis für Angebot und PDF herstellen
+        if ((d as any).gaeb && !bereinigeLvPositionen((steps as any).step1?.lvPositionen).length) {
+          const aus = lvPositionenAusMaterialliste(savedKi?.materialList);
+          if (aus.length) (steps as any).step1 = { ...((steps as any).step1 || {}), lvPositionen: aus };
+        }
         setStepData(steps);
         // Phase 68 (Fix Ruecknavigation): Schritte 1-5 auch in den lokalen
         // Zwischenspeicher spiegeln. Vorher landeten sie nur im React-State.
@@ -372,6 +379,8 @@ function Schritt6Content() {
         setAngebotRueckmeldungen(savedRueckmeldungen ?? null);
         // NEU (Phase 30): gewählte Preisbasis wiederherstellen
         if (savedPreisModus) setPreisModus(savedPreisModus);
+        // Angebot aus einer GAEB-Ausschreibung: alle Positionen des LV mit ihren Preisen (nicht als eine Pauschale)
+        if ((d as any).gaeb && (!savedPreisModus || savedPreisModus === 'ki') && hatLvPreise((steps as any).step1?.lvPositionen ? bereinigeLvPositionen((steps as any).step1.lvPositionen) : [])) setPreisModus('lv');
         if (savedFestpreis) setFestpreisProM2(savedFestpreis);
         if (savedPauschale) setPauschale(String(savedPauschale));
         // Ein schon gespeichertes/versendetes Angebot behält seine Preisart – die Vorbelegung aus dem Kunden gilt nur für neue
@@ -1464,6 +1473,7 @@ function Schritt6Content() {
                       </div>
                     )}
                     {vorbelegtVonKunde && <p className="text-[11px] text-[#e8590c] mb-2" data-testid="kunden-festpreis-hinweis">Preisart laut Kundenvereinbarung vorbelegt – für dieses Angebot änderbar.</p>}
+                    {(stepData as any)?.gaeb?.quelle_xml && <div className="mb-2"><GaebDateien data={{ ...stepData, kiResult }} /></div>}
                     <div className={`grid ${lvVorhanden ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2 mb-2`}>
                       {lvVorhanden && <button onClick={() => setPreisModus('lv')} data-testid="modus-lv" className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${preisModus === 'lv' ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-[#f5f5f7] border-black/10 text-[#86868b]'}`}>LV-Preise</button>}
                       <button onClick={() => setPreisModus('ki')} className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${preisModus === 'ki' ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]' : 'bg-[#f5f5f7] border-black/10 text-[#86868b]'}`}>

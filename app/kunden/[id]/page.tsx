@@ -23,6 +23,7 @@ import MaterialvermietungTab from '@/components/kunden/MaterialvermietungTab'
 import MaterialAngebotPanel from '@/components/kunden/MaterialAngebotPanel'
 import LandAuswahl from '@/components/LandAuswahl';
 import { kundenAnschrift } from '@/lib/land';
+import GaebDateien from '@/components/GaebDateien'
 import AngebotRueckmeldungHinweis from '@/components/AngebotRueckmeldungHinweis'
 import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
 import { angebotsRechnungPositionen } from '@/lib/aufmass-rechnung'
@@ -1554,6 +1555,7 @@ export default function KundenDetailPage() {
                     </div>
                     <a href={`/aufmass/schritt6?id=${project.id}`} className={btnPrimary}>{angebotsStatus ? 'Angebot öffnen' : 'Angebot erstellen'}</a>
                   </div>
+                  {project.data?.gaeb?.quelle_xml && <div className="mt-2"><GaebDateien data={project.data} klein /></div>}
                   <AngebotRueckmeldungHinweis verlauf={project.data?.angebotRueckmeldungen} />
                   <VertragsDokumente projectId={project.id} />
                 </div>
