@@ -610,8 +610,8 @@ export default function MeineTourenPage() {
 
   const TABS: { key: Tab; label: string; icon: any }[] = [
     { key: 'werkzeuge', label: 'Werkzeuge', icon: Wrench },
-    { key: 'baustelle', label: 'Baustellenmappe', icon: FolderOpen },
-    { key: 'stundenzettel', label: 'Stundenzettel', icon: Clock },
+    { key: 'baustelle', label: 'Baustellen\u00ADmappe', icon: FolderOpen },
+    { key: 'stundenzettel', label: 'Stunden\u00ADzettel', icon: Clock },
     { key: 'dokumente', label: 'Meine Dokumente', icon: FileText },
     { key: 'mitarbeiter', label: 'Mitarbeiter', icon: Navigation },
   ];
@@ -662,12 +662,12 @@ export default function MeineTourenPage() {
         </div>
 
         {/* ═══ REITER ═══ */}
-        <div className="flex gap-1 overflow-x-auto border-b border-black/10 -mx-4 px-4">
+        <div className="flex gap-0.5 border-b border-black/10" data-testid="mt-reiter">
           {TABS.map(t => (
             <button
               key={t.key}
               onClick={() => setActiveTab(t.key)}
-              className={`flex items-center gap-1.5 shrink-0 px-3 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+              className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-center break-words hyphens-manual text-[11px] leading-tight sm:text-xs font-medium border-b-2 transition-colors ${
                 activeTab === t.key ? 'border-[#e8590c] text-[#e8590c]' : 'border-transparent text-[#86868b] hover:text-[#1d1d1f]'
               }`}
             >
