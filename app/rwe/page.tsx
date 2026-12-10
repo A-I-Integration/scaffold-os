@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FELD, KNOPF, KNOPF_HAUPT, LABEL, Feldgruppe, Fehlerzeile, Seitenkopf, eur } from '@/components/fachtabelle/dicht'
 import { leseAnforderung, leistungZurGeruestart, datumIso, type UnterschriftFeld } from '@/lib/rwe-anforderung'
+import ProjektVerknuepfung, { type AblageDatei } from '@/components/rwe/ProjektVerknuepfung'
 import Terminplan, { type Pruefung, type TerminZeile } from '@/components/rwe/Terminplan'
 import { RWE_ARTEN, RWE_ART_LABEL, erfassungsZeilen, leseZahl, nettoSumme, positionAusLeistung, rweHinweise, type RweArt, type RweZettel } from '@/lib/rwe'
 
@@ -11,14 +12,14 @@ interface Leistung { id: string; leistungsnr: string; ises_nr?: string | null; l
 interface PosEingabe { leistungsnr: string; ises_nr: string; leistungstext: string; einheit: string; einzelpreis: string; art: RweArt; menge_manuell: string }
 interface Zettel { id: string; datum: string; mitarbeiter: string | null; stunden: number; anfahrten: number }
 interface Einsatz {
-  id?: string; scaffeye: string; sachkonto: string; geruestart: string; lastklasse: string; angefordert_durch: string; angefordert_am: string
+  id?: string; projekt_id: string; scaffeye: string; sachkonto: string; geruestart: string; lastklasse: string; angefordert_durch: string; angefordert_am: string
   ses_nr: string; bestellposition: string; werk: string; zeitraum_von: string; zeitraum_bis: string; kontierung: string; bemerkung: string
   status: 'offen' | 'erfasst' | 'abgerechnet'; positionen: PosEingabe[]; zettel: Zettel[]
 }
 const zahlText = (n: unknown) => (n === null || n === undefined || n === '' ? '' : String(n).replace('.', ','))
-const leer = (): Einsatz => ({ scaffeye: '', sachkonto: '', geruestart: '', lastklasse: '', angefordert_durch: '', angefordert_am: '', ses_nr: '', bestellposition: '', werk: '', zeitraum_von: '', zeitraum_bis: '', kontierung: '', bemerkung: '', status: 'offen', positionen: [], zettel: [] })
+const leer = (): Einsatz => ({ projekt_id: '', scaffeye: '', sachkonto: '', geruestart: '', lastklasse: '', angefordert_durch: '', angefordert_am: '', ses_nr: '', bestellposition: '', werk: '', zeitraum_von: '', zeitraum_bis: '', kontierung: '', bemerkung: '', status: 'offen', positionen: [], zettel: [] })
 const vonServer = (e: any): Einsatz => ({
-  id: e.id, scaffeye: e.scaffeye || '', sachkonto: e.sachkonto || '', geruestart: e.geruestart || '', lastklasse: e.lastklasse || '', angefordert_durch: e.angefordert_durch || '', angefordert_am: e.angefordert_am || '', ses_nr: e.ses_nr || '', bestellposition: e.bestellposition || '', werk: e.werk || '', zeitraum_von: e.zeitraum_von || '', zeitraum_bis: e.zeitraum_bis || '',
+  id: e.id, projekt_id: e.projekt_id || '', scaffeye: e.scaffeye || '', sachkonto: e.sachkonto || '', geruestart: e.geruestart || '', lastklasse: e.lastklasse || '', angefordert_durch: e.angefordert_durch || '', angefordert_am: e.angefordert_am || '', ses_nr: e.ses_nr || '', bestellposition: e.bestellposition || '', werk: e.werk || '', zeitraum_von: e.zeitraum_von || '', zeitraum_bis: e.zeitraum_bis || '',
   kontierung: e.kontierung || '', bemerkung: e.bemerkung || '', status: e.status || 'offen', zettel: e.zettel || [],
   positionen: (e.positionen || []).map((p: any) => ({ leistungsnr: p.leistungsnr, ises_nr: p.ises_nr || '', leistungstext: p.leistungstext, einheit: p.einheit, einzelpreis: zahlText(p.einzelpreis), art: p.art, menge_manuell: zahlText(p.menge_manuell) })),
 })
@@ -82,6 +83,24 @@ export default function RweSeite() {
   const zettelLoeschen = async (id: string) => { try { await aufruf({ aktion: 'zettel_loeschen', id }); await lade(aktiv?.id) } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') } }
   const [anf, setAnf] = useState<{ bytes: Uint8Array; name: string; feld: UnterschriftFeld | null } | null>(null)
   const [anfInfo, setAnfInfo] = useState('')
+  const [signiert, setSigniert] = useState<{ bytes: Uint8Array; name: string } | null>(null)
+  const [dateien, setDateien] = useState<AblageDatei[]>([]); const [ablageMeldung, setAblageMeldung] = useState('')
+  const ladeDateien = useCallback(async (einsatzId?: string) => {
+    if (!einsatzId) { setDateien([]); return }
+    try { const j = await fetch(`/api/rwe/anforderung?einsatz_id=${einsatzId}`, { cache: 'no-store' }).then((r) => r.json()); setDateien(j.success ? j.dateien : []) } catch { setDateien([]) }
+  }, [])
+  useEffect(() => { setAblageMeldung(''); void ladeDateien(aktiv?.id) }, [aktiv?.id, ladeDateien])
+  const ablegen = async (art: 'anforderung' | 'unterschrieben') => {
+    const quelle = art === 'anforderung' ? anf && { bytes: anf.bytes, name: anf.name } : signiert
+    if (!aktiv?.id || !quelle) return
+    setAblageMeldung('')
+    try {
+      const f = new FormData(); f.append('einsatz_id', aktiv.id); f.append('art', art); f.append('datei', new Blob([quelle.bytes as unknown as BlobPart], { type: 'application/pdf' }), quelle.name)
+      const r = await fetch('/api/rwe/anforderung', { method: 'POST', body: f }); const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Ablegen fehlgeschlagen.')
+      setAblageMeldung('Am Projekt abgelegt.'); await ladeDateien(aktiv.id)
+    } catch (e) { setAblageMeldung(e instanceof Error ? e.message : 'Ablegen fehlgeschlagen.') }
+  }
   const [gezeichnet, setGezeichnet] = useState(false)
   const pad = useRef<HTMLCanvasElement>(null)
   const malt = useRef(false)
@@ -104,7 +123,7 @@ export default function RweSeite() {
         bemerkung: [daten.breiten ? `Breiten: ${daten.breiten}` : '', daten.bemerkung].filter(Boolean).join(' | '),
         positionen: l ? [{ ...(({ menge_manuell: _m, ...rest }) => rest)(positionAusLeistung({ ...l, einzelpreis: Number(l.einzelpreis) })), ises_nr: l.ises_nr || '', einzelpreis: zahlText(l.einzelpreis), menge_manuell: '1' }] : [],
       }
-      setAktiv(e); setTerminFuerEinsatz(null); setBereich('einsaetze'); setAnf({ bytes, name: datei.name, feld }); setGezeichnet(false)
+      setAktiv(e); setTerminFuerEinsatz(null); setBereich('einsaetze'); setAnf({ bytes, name: datei.name, feld }); setSigniert(null); setGezeichnet(false)
       setAnfInfo(l ? `Vorgeschlagene Leistung: ${l.leistungsnr} ${l.leistungstext} (Menge 1). Bitte prüfen.` : 'Zur Gerüstart wurde keine eindeutige Leistung gefunden. Bitte die Positionen von Hand wählen.')
     } catch (err) { setFehler(err instanceof Error ? `PDF konnte nicht gelesen werden: ${err.message}` : 'PDF konnte nicht gelesen werden.') }
   }
@@ -121,6 +140,7 @@ export default function RweSeite() {
       const { unterschreibeAnforderung } = await import('@/lib/rwe-signatur')
       const heute = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
       const aus = await unterschreibeAnforderung(anf.bytes, new Uint8Array(await blob.arrayBuffer()), anf.feld, heute)
+      setSigniert({ bytes: aus as unknown as Uint8Array, name: anf.name.replace(/\.pdf$/i, '') + '-unterschrieben.pdf' })
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([aus as unknown as BlobPart], { type: 'application/pdf' }))
       a.download = anf.name.replace(/\.pdf$/i, '') + '-unterschrieben.pdf'; a.click(); URL.revokeObjectURL(a.href)
       setMeldung('Die unterschriebene Anforderung wurde heruntergeladen. Sie ist noch nicht an RWE versendet.')
@@ -144,7 +164,7 @@ export default function RweSeite() {
     const positionen: PosEingabe[] = nummern.map((nr) => leistungen.find((l) => l.leistungsnr === nr)).filter((l): l is Leistung => !!l)
       .map((l) => ({ ...(({ menge_manuell: _m, ...rest }) => rest)(positionAusLeistung({ ...l, einzelpreis: Number(l.einzelpreis) })), ises_nr: l.ises_nr || '', einzelpreis: zahlText(l.einzelpreis), menge_manuell: '' }))
     const unbekannt = nummern.filter((nr) => !leistungen.some((l) => l.leistungsnr === nr))
-    setAktiv({ ...leer(), werk: t.kraftwerk || '', zeitraum_von: t.aufbau_start || '', zeitraum_bis: t.aufbau_ende || t.aufbau_start || '', bemerkung: [t.massnahme, t.bezeichnung, t.geruest_id && `Gerüst-ID ${t.geruest_id}`].filter(Boolean).join(' | '), positionen })
+    setSigniert(null); setAktiv({ ...leer(), werk: t.kraftwerk || '', zeitraum_von: t.aufbau_start || '', zeitraum_bis: t.aufbau_ende || t.aufbau_start || '', bemerkung: [t.massnahme, t.bezeichnung, t.geruest_id && `Gerüst-ID ${t.geruest_id}`].filter(Boolean).join(' | '), positionen })
     setTerminFuerEinsatz(t.id); setAnf(null); setAnfInfo(''); setBereich('einsaetze'); setFehler('')
     setMeldung(`Einsatz aus Termin ${t.lfd_nr} vorbereitet.${positionen.length ? ` ${positionen.length} Position(en) aus der Preisliste übernommen, die Mengen kommen aus den Regiezetteln.` : ' Es wurde keine Position übernommen.'}${unbekannt.length ? ` Nicht in der Preisliste: ${unbekannt.join(', ')}.` : ''} Bitte prüfen und speichern.`)
   }
@@ -163,7 +183,7 @@ export default function RweSeite() {
 
       {bereich === 'termine' && (
         <Terminplan termine={termine} pruefungen={pruefungen} bereit={terminBereit} aufruf={aufruf} neuLaden={() => lade(aktiv?.id)} onFehler={setFehler} onMeldung={setMeldung}
-          onEinsatzAnlegen={einsatzAusTermin} onEinsatzOeffnen={(id) => { const e = einsaetze.find((x) => x.id === id); if (e) { setAktiv(e); setBereich('einsaetze'); setAnf(null); setAnfInfo(''); setTerminFuerEinsatz(null) } else setFehler('Der verknüpfte Einsatz wurde nicht gefunden.') }} />
+          onEinsatzAnlegen={einsatzAusTermin} onEinsatzOeffnen={(id) => { const e = einsaetze.find((x) => x.id === id); if (e) { setAktiv(e); setBereich('einsaetze'); setAnf(null); setSigniert(null); setAnfInfo(''); setTerminFuerEinsatz(null) } else setFehler('Der verknüpfte Einsatz wurde nicht gefunden.') }} />
       )}
 
       {bereich === 'preise' && (
@@ -197,9 +217,9 @@ export default function RweSeite() {
         <div className="grid gap-3 lg:grid-cols-[260px_1fr]">
           <Feldgruppe className="space-y-1">
             <label className={`${KNOPF} w-full text-center cursor-pointer inline-flex items-center justify-center`}>Anforderung (PDF) einlesen<input type="file" accept="application/pdf" className="hidden" data-testid="rwe-anforderung-datei" onChange={(e) => { const f = e.target.files?.[0]; if (f) void einlesen(f); e.target.value = '' }} /></label>
-            <button className={`${KNOPF_HAUPT} w-full`} style={{ background: '#d9622b' }} onClick={() => { setAktiv(leer()); setTerminFuerEinsatz(null); setAnf(null); setAnfInfo(''); setMeldung('') }}>Neuer Einsatz</button>
+            <button className={`${KNOPF_HAUPT} w-full`} style={{ background: '#d9622b' }} onClick={() => { setAktiv(leer()); setTerminFuerEinsatz(null); setAnf(null); setSigniert(null); setAnfInfo(''); setMeldung('') }}>Neuer Einsatz</button>
             {einsaetze.map((e) => (
-              <button key={e.id} className={`${KNOPF} w-full text-left ${aktiv?.id === e.id ? 'bg-[#fdeee5]' : ''}`} onClick={() => { setAktiv(e); setTerminFuerEinsatz(null); setMeldung('') }}>
+              <button key={e.id} className={`${KNOPF} w-full text-left ${aktiv?.id === e.id ? 'bg-[#fdeee5]' : ''}`} onClick={() => { setAktiv(e); setTerminFuerEinsatz(null); setMeldung(''); setAnf(null); setSigniert(null); setAnfInfo('') }}>
                 {e.ses_nr || e.bestellposition || 'Ohne Nummer'} · {e.werk || '-'}<br /><span className="text-slate-500">{STATUS_LABEL[e.status]}</span>
               </button>
             ))}
@@ -241,6 +261,8 @@ export default function RweSeite() {
                 <label className={`${LABEL} sm:col-span-3`}>Bemerkung (nur intern)<input className={FELD} value={aktiv.bemerkung} onChange={(e) => setze({ bemerkung: e.target.value })} /></label>
               </Feldgruppe>
 
+              <ProjektVerknuepfung einsatzId={aktiv.id} projektId={aktiv.projekt_id} werk={aktiv.werk} bezeichnung={aktiv.scaffeye} gespeichert={!!aktiv.id}
+                onProjekt={(id) => setze({ projekt_id: id })} kannAblegen={{ anforderung: !!anf, unterschrieben: !!signiert }} onAblegen={ablegen} dateien={dateien} meldung={ablageMeldung} />
               <Feldgruppe className="space-y-2">
                 <div className="font-semibold">Positionen der Anforderung</div>
                 <table className="w-full border-collapse" data-testid="rwe-positionen">
