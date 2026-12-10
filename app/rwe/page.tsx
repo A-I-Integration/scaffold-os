@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FELD, KNOPF, KNOPF_HAUPT, LABEL, Feldgruppe, Fehlerzeile, Seitenkopf, eur } from '@/components/fachtabelle/dicht'
 import { leseAnforderung, leistungZurGeruestart, datumIso, type UnterschriftFeld } from '@/lib/rwe-anforderung'
+import Terminplan, { type Pruefung, type TerminZeile } from '@/components/rwe/Terminplan'
 import { RWE_ARTEN, RWE_ART_LABEL, erfassungsZeilen, leseZahl, nettoSumme, positionAusLeistung, rweHinweise, type RweArt, type RweZettel } from '@/lib/rwe'
 
 // RWE-Modul: Rahmenpreisliste pflegen, Einsatz anlegen (Daten der Anforderung), Regiezettel erfassen, Erfassungsblatt für iSES/OPTIMUS drucken.
@@ -26,7 +27,9 @@ const STATUS_LABEL = { offen: 'Offen', erfasst: 'In iSES erfasst', abgerechnet: 
 export default function RweSeite() {
   const [leistungen, setLeistungen] = useState<Leistung[]>([])
   const [einsaetze, setEinsaetze] = useState<Einsatz[]>([])
-  const [bereich, setBereich] = useState<'einsaetze' | 'preise'>('einsaetze')
+  const [bereich, setBereich] = useState<'einsaetze' | 'preise' | 'termine'>('einsaetze')
+  const [termine, setTermine] = useState<TerminZeile[]>([]); const [pruefungen, setPruefungen] = useState<Pruefung[]>([]); const [terminBereit, setTerminBereit] = useState(true)
+  const [terminFuerEinsatz, setTerminFuerEinsatz] = useState<string | null>(null)
   const [aktiv, setAktiv] = useState<Einsatz | null>(null)
   const [fehler, setFehler] = useState(''); const [meldung, setMeldung] = useState(''); const [laedt, setLaedt] = useState(true); const [arbeitet, setArbeitet] = useState(false)
   const [neuZettel, setNeuZettel] = useState({ datum: new Date().toISOString().slice(0, 10), mitarbeiter: '', stunden: '', anfahrten: '1' })
@@ -43,7 +46,7 @@ export default function RweSeite() {
     try {
       const r = await fetch('/api/rwe', { cache: 'no-store' }); const j = await r.json()
       if (!r.ok || !j.success) throw new Error(j.error || 'Laden fehlgeschlagen.')
-      setLeistungen(j.leistungen); const liste = (j.einsaetze as any[]).map(vonServer); setEinsaetze(liste)
+      setLeistungen(j.leistungen); setTermine(j.termine || []); setPruefungen(j.pruefungen || []); setTerminBereit(j.terminplanBereit !== false); const liste = (j.einsaetze as any[]).map(vonServer); setEinsaetze(liste)
       setAktiv((a) => { const id = waehle || a?.id; return id ? liste.find((e) => e.id === id) || null : a })
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Laden fehlgeschlagen.') } finally { setLaedt(false) }
   }, [])
@@ -61,6 +64,7 @@ export default function RweSeite() {
     if (!aktiv) return; setArbeitet(true); setFehler(''); setMeldung('')
     try {
       const j = await aufruf({ aktion: 'einsatz_speichern', ...aktiv, positionen: aktiv.positionen })
+      if (terminFuerEinsatz && j.id) { await aufruf({ aktion: 'termin_speichern', id: terminFuerEinsatz, einsatz_id: j.id }); setTerminFuerEinsatz(null) }
       setMeldung('Gespeichert.'); await lade(j.id)
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') } finally { setArbeitet(false) }
   }
@@ -100,7 +104,7 @@ export default function RweSeite() {
         bemerkung: [daten.breiten ? `Breiten: ${daten.breiten}` : '', daten.bemerkung].filter(Boolean).join(' | '),
         positionen: l ? [{ ...(({ menge_manuell: _m, ...rest }) => rest)(positionAusLeistung({ ...l, einzelpreis: Number(l.einzelpreis) })), ises_nr: l.ises_nr || '', einzelpreis: zahlText(l.einzelpreis), menge_manuell: '1' }] : [],
       }
-      setAktiv(e); setBereich('einsaetze'); setAnf({ bytes, name: datei.name, feld }); setGezeichnet(false)
+      setAktiv(e); setTerminFuerEinsatz(null); setBereich('einsaetze'); setAnf({ bytes, name: datei.name, feld }); setGezeichnet(false)
       setAnfInfo(l ? `Vorgeschlagene Leistung: ${l.leistungsnr} ${l.leistungstext} (Menge 1). Bitte prüfen.` : 'Zur Gerüstart wurde keine eindeutige Leistung gefunden. Bitte die Positionen von Hand wählen.')
     } catch (err) { setFehler(err instanceof Error ? `PDF konnte nicht gelesen werden: ${err.message}` : 'PDF konnte nicht gelesen werden.') }
   }
@@ -135,17 +139,32 @@ export default function RweSeite() {
   }
   const leistungLoeschen = async (id: string) => { if (!window.confirm('Leistung aus der Preisliste entfernen? Bestehende Einsätze behalten ihre Preise.')) return; try { await aufruf({ aktion: 'leistung_loeschen', id }); await lade(aktiv?.id) } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler') } }
 
+  const einsatzAusTermin = (t: TerminZeile) => {
+    const nummern = (t.leistungsnr || '').split(/[\s,;]+/).filter(Boolean)
+    const positionen: PosEingabe[] = nummern.map((nr) => leistungen.find((l) => l.leistungsnr === nr)).filter((l): l is Leistung => !!l)
+      .map((l) => ({ ...(({ menge_manuell: _m, ...rest }) => rest)(positionAusLeistung({ ...l, einzelpreis: Number(l.einzelpreis) })), ises_nr: l.ises_nr || '', einzelpreis: zahlText(l.einzelpreis), menge_manuell: '' }))
+    const unbekannt = nummern.filter((nr) => !leistungen.some((l) => l.leistungsnr === nr))
+    setAktiv({ ...leer(), werk: t.kraftwerk || '', zeitraum_von: t.aufbau_start || '', zeitraum_bis: t.aufbau_ende || t.aufbau_start || '', bemerkung: [t.massnahme, t.bezeichnung, t.geruest_id && `Gerüst-ID ${t.geruest_id}`].filter(Boolean).join(' | '), positionen })
+    setTerminFuerEinsatz(t.id); setAnf(null); setAnfInfo(''); setBereich('einsaetze'); setFehler('')
+    setMeldung(`Einsatz aus Termin ${t.lfd_nr} vorbereitet.${positionen.length ? ` ${positionen.length} Position(en) aus der Preisliste übernommen, die Mengen kommen aus den Regiezetteln.` : ' Es wurde keine Position übernommen.'}${unbekannt.length ? ` Nicht in der Preisliste: ${unbekannt.join(', ')}.` : ''} Bitte prüfen und speichern.`)
+  }
+
   return (
     <div className="p-4 space-y-3 text-[12.5px]" data-testid="rwe-seite">
       <Seitenkopf titel="RWE" hinweis="Rahmenpreise, Einsätze und Regiezettel. Das Erfassungsblatt dient zum Abtippen in iSES und OPTIMUS." />
       <div className="flex gap-2">
-        {(['einsaetze', 'preise'] as const).map((b) => (
-          <button key={b} className={`${KNOPF} ${bereich === b ? 'font-semibold bg-[#e9ecef]' : ''}`} onClick={() => setBereich(b)}>{b === 'einsaetze' ? 'Einsätze' : 'Rahmenpreisliste'}</button>
+        {(['einsaetze', 'termine', 'preise'] as const).map((b) => (
+          <button key={b} className={`${KNOPF} ${bereich === b ? 'font-semibold bg-[#e9ecef]' : ''}`} onClick={() => setBereich(b)}>{b === 'einsaetze' ? 'Einsätze' : b === 'termine' ? `Terminplan${pruefungen.length ? ` (${pruefungen.length} zu prüfen)` : ''}` : 'Rahmenpreisliste'}</button>
         ))}
       </div>
       {fehler && <Fehlerzeile>{fehler}</Fehlerzeile>}
       {meldung && <div className="border border-green-300 bg-green-50 px-3 py-1.5">{meldung}</div>}
       {laedt && <div>Lädt …</div>}
+
+      {bereich === 'termine' && (
+        <Terminplan termine={termine} pruefungen={pruefungen} bereit={terminBereit} aufruf={aufruf} neuLaden={() => lade(aktiv?.id)} onFehler={setFehler} onMeldung={setMeldung}
+          onEinsatzAnlegen={einsatzAusTermin} onEinsatzOeffnen={(id) => { const e = einsaetze.find((x) => x.id === id); if (e) { setAktiv(e); setBereich('einsaetze'); setAnf(null); setAnfInfo(''); setTerminFuerEinsatz(null) } else setFehler('Der verknüpfte Einsatz wurde nicht gefunden.') }} />
+      )}
 
       {bereich === 'preise' && (
         <Feldgruppe className="space-y-2">
@@ -178,9 +197,9 @@ export default function RweSeite() {
         <div className="grid gap-3 lg:grid-cols-[260px_1fr]">
           <Feldgruppe className="space-y-1">
             <label className={`${KNOPF} w-full text-center cursor-pointer inline-flex items-center justify-center`}>Anforderung (PDF) einlesen<input type="file" accept="application/pdf" className="hidden" data-testid="rwe-anforderung-datei" onChange={(e) => { const f = e.target.files?.[0]; if (f) void einlesen(f); e.target.value = '' }} /></label>
-            <button className={`${KNOPF_HAUPT} w-full`} style={{ background: '#d9622b' }} onClick={() => { setAktiv(leer()); setAnf(null); setAnfInfo(''); setMeldung('') }}>Neuer Einsatz</button>
+            <button className={`${KNOPF_HAUPT} w-full`} style={{ background: '#d9622b' }} onClick={() => { setAktiv(leer()); setTerminFuerEinsatz(null); setAnf(null); setAnfInfo(''); setMeldung('') }}>Neuer Einsatz</button>
             {einsaetze.map((e) => (
-              <button key={e.id} className={`${KNOPF} w-full text-left ${aktiv?.id === e.id ? 'bg-[#fdeee5]' : ''}`} onClick={() => { setAktiv(e); setMeldung('') }}>
+              <button key={e.id} className={`${KNOPF} w-full text-left ${aktiv?.id === e.id ? 'bg-[#fdeee5]' : ''}`} onClick={() => { setAktiv(e); setTerminFuerEinsatz(null); setMeldung('') }}>
                 {e.ses_nr || e.bestellposition || 'Ohne Nummer'} · {e.werk || '-'}<br /><span className="text-slate-500">{STATUS_LABEL[e.status]}</span>
               </button>
             ))}
