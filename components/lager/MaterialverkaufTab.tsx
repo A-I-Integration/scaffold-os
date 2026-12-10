@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { bedingungenDerFirma, waehleBedingung, type Zahlungsbedingung } from '@/lib/zahlungsbedingungen';
-import { centZuEuro, verkaufSummen, type VerkaufPosition } from '@/lib/materialverkauf';
+import { centZuEuro, preisMitNachlass, verkaufSummen, type VerkaufPosition } from '@/lib/materialverkauf';
+import { holePdfZeilen } from '@/lib/fremdangebot-pdftext';
+import { leseHerstellerangebot, zuVerkaufsPositionen } from '@/lib/herstellerangebot-lesen';
 
 // ============================================================
 // SCAFFOLD OS – Lager, Reiter „Materialverkauf" (Phase 147)
@@ -17,7 +19,13 @@ interface Verkauf {
   verkaufsdatum: string; lagerort_id: string | null; uebergabe: string; zahlungsziel_tage: number; bemerkung: string | null; tax_rate: number
   positions: VerkaufPosition[]; netto: number; ust: number; brutto: number; invoice_number: string | null
 }
-interface Zeile { inventory_id: string; sku: string; bezeichnung: string; einheit: string; menge: string; preis: string; hinweis?: string }
+// ohneLager: Material direkt vom Hersteller, nicht im Lager. Mit Listenpreis ergibt sich der Einzelpreis aus Listenpreis und Nachlass (in %).
+interface Zeile { inventory_id: string; sku: string; bezeichnung: string; einheit: string; menge: string; preis: string; hinweis?: string; ohneLager?: boolean; liste?: string; nachlass?: string; ek?: number }
+const mitListe = (z: Zeile) => !!z.ohneLager && !!z.liste && z.liste.trim() !== '' && Number.isFinite(zahl(z.liste));
+const zeilePreis = (z: Zeile): number => {
+  if (mitListe(z)) { const n = zahl(z.nachlass ?? '0'); return preisMitNachlass(zahl(z.liste!), Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0); }
+  return zahl(z.preis);
+};
 
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 const datum = (d: string) => d.split('-').reverse().join('.');
@@ -65,6 +73,8 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
   const [ust, setUst] = useState('19');
   const [bemerkung, setBemerkung] = useState('');
   const [zeilen, setZeilen] = useState<Zeile[]>([]);
+  const [allgNachlass, setAllgNachlass] = useState('0');
+  const [liest, setLiest] = useState(false);
   const [suche, setSuche] = useState('');
   const [bestaetigen, setBestaetigen] = useState(false);
   const [neuerKunde, setNeuerKunde] = useState(false);
@@ -87,13 +97,13 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
 
   const neu = () => {
     setId(null); setStatus('entwurf'); setNummer(''); setRechnungNr(null); setKundeId(''); setKundeName(''); setKundeAdresse(''); setAnsprech(''); setVdatum(heute());
-    setOrtId(orte.find((o) => o.schluessel === 'HAUPTLAGER')?.id ?? ''); setUebergabe('abholung'); setZiel('14'); setUst('19'); setBemerkung(''); setZeilen([]); setSuche('');
+    setOrtId(orte.find((o) => o.schluessel === 'HAUPTLAGER')?.id ?? ''); setUebergabe('abholung'); setZiel('14'); setUst('19'); setBemerkung(''); setZeilen([]); setSuche(''); setAllgNachlass('0');
     setBestaetigen(false); setNeuerKunde(false); setOffen('neu'); setMeldung(null);
   };
   const oeffnen = (v: Verkauf) => {
     setId(v.id); setStatus(v.status); setNummer(v.nummer); setRechnungNr(v.invoice_number); setKundeId(v.customer_id ?? ''); setKundeName(v.customer_name); setKundeAdresse(v.customer_address ?? '');
     setAnsprech(v.ansprechpartner ?? ''); setVdatum(v.verkaufsdatum); setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setUst(String(Number(v.tax_rate)));
-    setBemerkung(v.bemerkung ?? ''); setZeilen(v.positions.map((p) => ({ inventory_id: p.inventory_id, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge), preis: String(p.einzelpreis).replace('.', ',') })));
+    setBemerkung(v.bemerkung ?? ''); setZeilen(v.positions.map((p) => ({ inventory_id: p.inventory_id, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge).replace('.', ','), preis: String(p.einzelpreis).replace('.', ','), ...(p.ohne_lager ? { ohneLager: true, liste: p.listenpreis !== undefined ? String(p.listenpreis).replace('.', ',') : '', nachlass: p.nachlass !== undefined ? String(p.nachlass).replace('.', ',') : '', ek: p.ek_betrag } : {}) })));
     setSuche(''); setBestaetigen(false); setNeuerKunde(false); setOffen(v.id); setMeldung(null);
   };
 
@@ -131,9 +141,46 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
     return artikel.filter((a) => !schon.has(a.id) && (a.name.toLowerCase().includes(q) || a.sku.toLowerCase().includes(q))).slice(0, 8);
   }, [suche, artikel, zeilen]);
   const hinzu = (a: Artikel) => { setZeilen((l) => [...l, { inventory_id: a.id, sku: a.sku, bezeichnung: a.name, einheit: a.unit || 'Stk.', menge: '', preis: '', hinweis: a.unit_price ? `Lagerpreis ${eur(Number(a.unit_price))}` : undefined }]); setSuche(''); };
+  const nachlassZahl = () => { const n = zahl(allgNachlass); return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0; };
+  const ohneLagerHinzu = () => setZeilen((l) => [...l, { inventory_id: '', ohneLager: true, sku: '', bezeichnung: '', einheit: 'Stk.', menge: '', preis: '', liste: '', nachlass: String(nachlassZahl()).replace('.', ',') }]);
+  const nachlassAufAlle = () => setZeilen((l) => l.map((z) => (z.ohneLager && z.liste ? { ...z, nachlass: String(nachlassZahl()).replace('.', ',') } : z)));
+  const herstellerEinlesen = async (datei: File | undefined) => {
+    if (!datei) return;
+    setLiest(true); setMeldung(null);
+    try {
+      const erg = leseHerstellerangebot(await holePdfZeilen(datei));
+      if (erg.positionen.length === 0) { setMeldung({ ok: false, text: erg.warnungen[0] || 'Es wurden keine Positionen erkannt. Bitte von Hand eintragen.' }); return; }
+      const neue = zuVerkaufsPositionen(erg, nachlassZahl());
+      const euroText = (n: number | undefined) => (n === undefined ? '' : String(n).replace('.', ','));
+      setZeilen((l) => [...l, ...neue.map((p): Zeile => ({
+        inventory_id: '', ohneLager: true, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge).replace('.', ','),
+        // Nebenkosten (Fracht) haben keinen Listenpreis und keinen Nachlass: Einzelpreis fest
+        preis: euroText(p.einzelpreis), liste: p.listenpreis !== undefined ? euroText(p.listenpreis) : '', nachlass: p.listenpreis !== undefined ? euroText(p.nachlass) : '', ek: p.ek_betrag,
+      }))]);
+      const ok = erg.warnungen.length === 0 && erg.nettoLaut !== null;
+      setMeldung({ ok, text: `${erg.positionen.length} Position${erg.positionen.length === 1 ? '' : 'en'}${erg.nebenkosten.length ? ` und ${erg.nebenkosten.map((n) => n.bezeichnung).join(', ')}` : ''} eingelesen.${ok ? ' Die Summe stimmt mit dem Nettobetrag der PDF überein.' : ''} Der Nachlass (${nachlassZahl().toString().replace('.', ',')} %) ist angewendet.${erg.warnungen.length ? ' Bitte prüfen: ' + erg.warnungen.join(' ') : ''}` });
+    } catch {
+      setMeldung({ ok: false, text: 'Die PDF konnte nicht gelesen werden. Bitte die Positionen von Hand eintragen.' });
+    } finally { setLiest(false); }
+  };
   const aendern = (i: number, w: Partial<Zeile>) => setZeilen((l) => l.map((z, j) => (j === i ? { ...z, ...w } : z)));
 
-  const positionen = useMemo((): VerkaufPosition[] => zeilen.map((z) => ({ inventory_id: z.inventory_id, sku: z.sku, bezeichnung: z.bezeichnung, einheit: z.einheit, menge: zahl(z.menge), einzelpreis: Number.isFinite(zahl(z.preis)) ? zahl(z.preis) : -1 })), [zeilen]);
+  const positionen = useMemo((): VerkaufPosition[] => zeilen.map((z) => {
+    const p = zeilePreis(z);
+    const basis: VerkaufPosition = { inventory_id: z.inventory_id, sku: z.sku, bezeichnung: z.bezeichnung, einheit: z.einheit, menge: zahl(z.menge), einzelpreis: Number.isFinite(p) ? p : -1 };
+    if (!z.ohneLager) return basis;
+    const n = zahl(z.nachlass ?? '');
+    return { ...basis, ohne_lager: true, ...(mitListe(z) ? { listenpreis: zahl(z.liste!), nachlass: Number.isFinite(n) ? n : 0 } : {}), ...(z.ek !== undefined ? { ek_betrag: z.ek } : {}) };
+  }), [zeilen]);
+  const hatLager = zeilen.some((z) => !z.ohneLager);
+  // interne Marge: nur für Positionen mit bekanntem Einkaufsbetrag (nicht auf Angebot oder Rechnung)
+  const marge = useMemo(() => {
+    const mit = positionen.filter((p) => p.ek_betrag !== undefined && Number.isFinite(p.menge) && p.einzelpreis >= 0);
+    if (mit.length === 0) return null;
+    const vk = mit.reduce((a, p) => a + Math.round(p.menge * Math.round(p.einzelpreis * 100 + 1e-9)), 0) / 100;
+    const ek = mit.reduce((a, p) => a + (p.ek_betrag ?? 0), 0);
+    return { vk, ek, diff: vk - ek, prozent: vk > 0 ? ((vk - ek) / vk) * 100 : 0 };
+  }, [positionen]);
   const summen = useMemo(() => verkaufSummen(positionen.map((p) => ({ menge: Number.isFinite(p.menge) ? p.menge : 0, einzelpreis: Math.max(0, p.einzelpreis) })), Number(ust)), [positionen, ust]);
   const bestand = (invId: string) => artikel.find((a) => a.id === invId)?.quantity;
   const gesperrt = status !== 'entwurf';
@@ -157,7 +204,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
       const { j } = await post({ aktion: 'abrechnen', id: vid });
       if (!j.success) { setMeldung({ ok: false, text: j.error || 'Das Abrechnen hat nicht geklappt.' }); return; }
       setStatus('abgerechnet'); setRechnungNr(j.rechnung?.invoice_number ?? null);
-      setMeldung({ ok: !j.warnung, text: j.warnung || `Rechnung ${j.rechnung?.invoice_number ?? ''} erstellt, Material aus dem Lager ausgebucht.` });
+      setMeldung({ ok: !j.warnung, text: j.warnung || `Rechnung ${j.rechnung?.invoice_number ?? ''} erstellt${hatLager ? ', Material aus dem Lager ausgebucht' : ''}.` });
       await laden();
       einbettung?.onGeaendert?.(vid);
       if (!j.warnung) einbettung?.onRechnung?.();
@@ -216,7 +263,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
             </div>
             <div className="grid grid-cols-2 gap-2 content-start">
               <label className="text-xs text-gray-600">Verkaufsdatum<input type="date" className={`${feld} w-full mt-1`} disabled={gesperrt} value={vdatum} onChange={(e) => setVdatum(e.target.value)} /></label>
-              <label className="text-xs text-gray-600">Lagerort (Ausgabe)<select className={`${feld} w-full mt-1`} disabled={gesperrt} value={ortId} onChange={(e) => setOrtId(e.target.value)}><option value="">wählen …</option>{orte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+              <label className="text-xs text-gray-600">Lagerort (Ausgabe){!hatLager && zeilen.length > 0 ? ' · nicht nötig' : ''}<select className={`${feld} w-full mt-1`} disabled={gesperrt} value={ortId} onChange={(e) => setOrtId(e.target.value)}><option value="">wählen …</option>{orte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
               <label className="text-xs text-gray-600">Abholung / Lieferung<select className={`${feld} w-full mt-1`} disabled={gesperrt} value={uebergabe} onChange={(e) => setUebergabe(e.target.value)}><option value="abholung">Abholung</option><option value="lieferung">Lieferung</option></select></label>
               <label className="text-xs text-gray-600">Zahlungsziel (Tage)<input inputMode="numeric" className={`${feld} w-full mt-1`} disabled={gesperrt} value={ziel} onChange={(e) => setZiel(e.target.value)} /></label>
               <label className="text-xs text-gray-600">Umsatzsteuer<select className={`${feld} w-full mt-1`} disabled={gesperrt} value={ust} onChange={(e) => setUst(e.target.value)}><option value="19">19 %</option><option value="7">7 %</option><option value="0">0 %</option></select></label>
@@ -236,17 +283,43 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
                 )}
               </div>
             )}
+            {!gesperrt && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2 bg-gray-50" data-testid="mv-hersteller">
+                <span className="text-xs font-semibold text-gray-600">Material direkt vom Hersteller (nicht im Lager)</span>
+                <label className="text-xs text-gray-600 flex items-center gap-1">Nachlass an den Kunden
+                  <input inputMode="decimal" className={`${feld} w-16 text-right`} aria-label="Allgemeiner Nachlass in Prozent" data-testid="mv-nachlass-allg" value={allgNachlass} onChange={(e) => setAllgNachlass(e.target.value)} /> %
+                </label>
+                <label className={`px-3 py-1.5 rounded-lg border text-sm bg-white cursor-pointer ${liest ? 'opacity-50 pointer-events-none' : ''}`}>
+                  {liest ? 'Liest …' : 'Herstellerangebot (PDF) einlesen'}
+                  <input type="file" accept="application/pdf,.pdf" className="sr-only" data-testid="mv-hersteller-pdf" aria-label="Herstellerangebot als PDF auswählen" onChange={(e) => { void herstellerEinlesen(e.target.files?.[0]); e.target.value = ''; }} />
+                </label>
+                <button type="button" className="px-3 py-1.5 rounded-lg border text-sm bg-white" onClick={ohneLagerHinzu} data-testid="mv-ohne-lager">Position ohne Lager</button>
+                {zeilen.some((z) => z.ohneLager && z.liste) && <button type="button" className="text-xs underline" onClick={nachlassAufAlle} data-testid="mv-nachlass-alle">Nachlass auf alle Positionen anwenden</button>}
+              </div>
+            )}
             {zeilen.length === 0 ? <p className="text-sm text-gray-500">Noch kein Material.</p> : (
               <table className="w-full text-sm">
-                <thead><tr className="text-left text-gray-500"><th>Artikel</th><th className="w-28 text-right">Menge</th><th className="w-32 text-right">Einzelpreis €</th><th className="w-28 text-right">Summe</th><th /></tr></thead>
+                <thead><tr className="text-left text-gray-500"><th>Artikel</th><th className="w-40 text-right">Menge</th>{zeilen.some((z) => z.ohneLager) && <><th className="w-28 text-right">Listenpreis €</th><th className="w-20 text-right">Nachlass %</th></>}<th className="w-32 text-right">Einzelpreis €</th><th className="w-28 text-right">Summe</th><th /></tr></thead>
                 <tbody>
                   {zeilen.map((z, i) => {
-                    const m = zahl(z.menge), p = zahl(z.preis), b = bestand(z.inventory_id);
+                    const m = zahl(z.menge), p = zeilePreis(z), b = z.ohneLager ? undefined : bestand(z.inventory_id);
+                    const abgeleitet = mitListe(z);
                     return (
-                      <tr key={z.inventory_id} className="border-t align-top">
-                        <td className="py-1.5">{z.sku} · {z.bezeichnung}{z.hinweis && <span className="block text-xs text-gray-500">{z.hinweis}</span>}{!gesperrt && b !== undefined && Number.isFinite(m) && m > b && <span className="block text-xs text-amber-800">Mehr als im Lager (Bestand {b})</span>}</td>
-                        <td className="text-right"><input inputMode="numeric" className={`${feld} w-24 text-right`} disabled={gesperrt} aria-label={`Menge ${z.bezeichnung}`} value={z.menge} onChange={(e) => aendern(i, { menge: e.target.value })} /> <span className="text-xs text-gray-500">{z.einheit}</span></td>
-                        <td className="text-right"><input inputMode="decimal" className={`${feld} w-28 text-right`} disabled={gesperrt} aria-label={`Einzelpreis ${z.bezeichnung}`} value={z.preis} onChange={(e) => aendern(i, { preis: e.target.value })} /></td>
+                      <tr key={z.ohneLager ? `ol-${i}` : z.inventory_id} className="border-t align-top" data-testid={z.ohneLager ? 'mv-zeile-ohne-lager' : 'mv-zeile'}>
+                        <td className="py-1.5">
+                          {z.ohneLager ? (
+                            <div className="space-y-1">
+                              <div className="flex gap-1"><input className={`${feld} w-28`} placeholder="Materialnr." aria-label="Materialnummer" disabled={gesperrt} value={z.sku} onChange={(e) => aendern(i, { sku: e.target.value })} /><input className={`${feld} flex-1 min-w-40`} placeholder="Bezeichnung" aria-label="Bezeichnung" disabled={gesperrt} value={z.bezeichnung} onChange={(e) => aendern(i, { bezeichnung: e.target.value })} /></div>
+                              <span className="inline-block text-xs px-1.5 rounded bg-slate-100 text-slate-700">ohne Lager</span>
+                            </div>
+                          ) : <>{z.sku} · {z.bezeichnung}</>}
+                          {z.hinweis && <span className="block text-xs text-gray-500">{z.hinweis}</span>}{!gesperrt && b !== undefined && Number.isFinite(m) && m > b && <span className="block text-xs text-amber-800">Mehr als im Lager (Bestand {b})</span>}</td>
+                        <td className="text-right whitespace-nowrap"><input inputMode={z.ohneLager ? 'decimal' : 'numeric'} className={`${feld} w-24 text-right`} disabled={gesperrt} aria-label={`Menge ${z.bezeichnung}`} value={z.menge} onChange={(e) => aendern(i, { menge: e.target.value })} />{z.ohneLager ? <input className={`${feld} w-14 ml-1`} aria-label="Einheit" disabled={gesperrt} value={z.einheit} onChange={(e) => aendern(i, { einheit: e.target.value })} /> : <> <span className="text-xs text-gray-500">{z.einheit}</span></>}</td>
+                        {zeilen.some((x) => x.ohneLager) && (z.ohneLager ? <>
+                          <td className="text-right"><input inputMode="decimal" className={`${feld} w-24 text-right`} disabled={gesperrt} aria-label={`Listenpreis ${z.bezeichnung}`} value={z.liste ?? ''} onChange={(e) => aendern(i, { liste: e.target.value })} /></td>
+                          <td className="text-right"><input inputMode="decimal" className={`${feld} w-16 text-right`} disabled={gesperrt || !abgeleitet} aria-label={`Nachlass ${z.bezeichnung}`} value={abgeleitet ? (z.nachlass ?? '') : ''} onChange={(e) => aendern(i, { nachlass: e.target.value })} /></td>
+                        </> : <><td /><td /></>)}
+                        <td className="text-right">{abgeleitet ? <span className="inline-block pt-2" data-testid="mv-einzelpreis">{Number.isFinite(p) ? p.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '–'}</span> : <input inputMode="decimal" className={`${feld} w-28 text-right`} disabled={gesperrt} aria-label={`Einzelpreis ${z.bezeichnung}`} value={z.preis} onChange={(e) => aendern(i, { preis: e.target.value })} />}</td>
                         <td className="text-right pt-2">{Number.isFinite(m) && Number.isFinite(p) ? eur(m * p) : '–'}</td>
                         <td className="text-right">{!gesperrt && <button type="button" className="text-xs underline" onClick={() => setZeilen((l) => l.filter((_, j) => j !== i))}>entfernen</button>}</td>
                       </tr>
@@ -263,14 +336,19 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
               <dt className="text-gray-600">{ust} % Umsatzsteuer</dt><dd className="text-right">{eur(centZuEuro(summen.ustCent))}</dd>
               <dt className="font-semibold">Gesamtbetrag</dt><dd className="text-right font-semibold">{eur(centZuEuro(summen.bruttoCent))}</dd>
             </dl>
+            {marge && (
+              <p className="text-xs text-gray-600 max-w-xs" data-testid="mv-marge">
+                Nur intern: Einkauf {eur(marge.ek)}, Verkauf netto {eur(marge.vk)}, Marge {eur(marge.diff)} ({marge.prozent.toFixed(1).replace('.', ',')} %). Steht nicht auf Angebot und Rechnung.
+              </p>
+            )}
             {!gesperrt && (
               <div className="flex flex-wrap gap-2 ml-auto items-center">
                 <button type="button" className="px-3 py-1.5 rounded-lg border text-sm disabled:opacity-50" disabled={laedt || !kundeName.trim()} onClick={nurSpeichern} data-testid="mv-speichern">Entwurf speichern</button>
                 {!bestaetigen ? (
-                  <button type="button" className="px-3 py-1.5 rounded-lg bg-[#e8590c] text-white text-sm disabled:opacity-50" disabled={laedt || zeilen.length === 0 || !ortId || !kundeName.trim()} onClick={() => setBestaetigen(true)} data-testid="mv-abrechnen">Rechnung erstellen und ausbuchen</button>
+                  <button type="button" className="px-3 py-1.5 rounded-lg bg-[#e8590c] text-white text-sm disabled:opacity-50" disabled={laedt || zeilen.length === 0 || (hatLager && !ortId) || !kundeName.trim()} onClick={() => setBestaetigen(true)} data-testid="mv-abrechnen">{hatLager ? 'Rechnung erstellen und ausbuchen' : 'Rechnung erstellen'}</button>
                 ) : (
                   <span className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-1.5 text-sm" data-testid="mv-bestaetigung">
-                    <strong>Noch nicht ausgeführt.</strong> Es wird eine Rechnung über {eur(centZuEuro(summen.bruttoCent))} erstellt und das Material aus „{ortName ?? 'Lager'}" ausgebucht.
+                    <strong>Noch nicht ausgeführt.</strong> Es wird eine Rechnung über {eur(centZuEuro(summen.bruttoCent))} erstellt{hatLager ? <> und das Material aus „{ortName ?? 'Lager'}" ausgebucht{zeilen.some((z) => z.ohneLager) ? ' (Positionen ohne Lager werden nicht gebucht)' : ''}</> : '. Es wird nichts aus dem Lager gebucht'}.
                     <button type="button" className="px-2 py-1 rounded bg-[#e8590c] text-white" onClick={abrechnen} data-testid="mv-bestaetigen">Ja, ausführen</button>
                     <button type="button" className="underline" onClick={() => setBestaetigen(false)}>Abbrechen</button>
                   </span>

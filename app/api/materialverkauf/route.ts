@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
 import { POST as rechnungAnlegen } from '@/app/api/invoices/route';
-import { bereinigeVerkaufPositionen, centZuEuro, faelligAm, pruefeVerkauf, verkaufSummen, type VerkaufPosition } from '@/lib/materialverkauf';
+import { bereinigeVerkaufPositionen, centZuEuro, faelligAm, istLagerPosition, pruefeVerkauf, verkaufSummen, type VerkaufPosition } from '@/lib/materialverkauf';
 
 // ============================================================
 // SCAFFOLD OS – Materialverkauf (Lager, Phase 147)
@@ -141,10 +141,12 @@ export async function POST(req: NextRequest) {
       if (!gesperrt) return fehler('Dieser Verkauf wird gerade abgerechnet oder ist schon abgerechnet.', 409);
       const entsperren = () => patch(id, { status: 'entwurf' }, 'abrechnung').catch(() => null);
 
-      // 1. Material ausbuchen (Belegprinzip: eine Transaktion, kein negativer Bestand)
-      const bu = await rpc('buche_lager', {
+      // 1. Material ausbuchen (Belegprinzip: eine Transaktion, kein negativer Bestand). Positionen ohne Lager (direkt vom Hersteller) werden nicht gebucht;
+      //    gibt es nur solche, entfällt die Lagerbuchung ganz und es entsteht kein Beleg.
+      const lagerPositionen = positions.filter(istLagerPosition);
+      const bu = lagerPositionen.length === 0 ? { ok: true, daten: undefined as string | undefined, meldung: '' } : await rpc('buche_lager', {
         p_bewegungsart: 'MV',
-        p_positionen: positions.map((p) => ({ inventory_id: p.inventory_id, menge: p.menge, von_lagerort: v.lagerort_id, von_zustand: 'frei' })),
+        p_positionen: lagerPositionen.map((p) => ({ inventory_id: p.inventory_id, menge: p.menge, von_lagerort: v.lagerort_id, von_zustand: 'frei' })),
         p_user: r.userId, p_project: null, p_bemerkung: `Materialverkauf ${v.nummer} an ${v.customer_name}`, p_referenz_typ: 'materialverkauf', p_referenz_id: v.id,
       });
       if (!bu.ok) {
@@ -152,7 +154,7 @@ export async function POST(req: NextRequest) {
         const fachlich = /^(Nicht genug Bestand|Position \d+:|Unbekannte Bewegungsart|Ein Beleg braucht)/.test(bu.meldung);
         return fachlich ? fehler(bu.meldung, 422) : serverErrorResponse(new Error(bu.meldung), 'materialverkauf buche_lager');
       }
-      const belegId = String(bu.daten);
+      const belegId = bu.daten ? String(bu.daten) : null;
 
       // 2. Rechnung über die bestehende Rechnungsanlage (Nummernkreis, Steuer, Prüfungen); Idempotenzschlüssel verhindert eine zweite Rechnung
       const rechnungBody = {
@@ -170,9 +172,9 @@ export async function POST(req: NextRequest) {
       try { const res = await rechnungAnlegen(rq); status = res.status; rechnung = await res.json(); } catch { rechnung = {}; }
       if (!rechnung.success || !rechnung.invoice?.id) {
         // Ausbuchung sofort per Storno-Beleg zurücknehmen, damit kein Material ohne Rechnung fehlt
-        const st = await rpc('storniere_lager', { p_beleg: belegId, p_user: r.userId, p_grund: `Materialverkauf ${v.nummer}: Rechnung nicht erstellt` });
+        const st = belegId ? await rpc('storniere_lager', { p_beleg: belegId, p_user: r.userId, p_grund: `Materialverkauf ${v.nummer}: Rechnung nicht erstellt` }) : { ok: true, meldung: '' };
         await entsperren();
-        return fehler(`Die Rechnung konnte nicht erstellt werden${rechnung.error ? `: ${rechnung.error}` : ''}. ${st.ok ? 'Die Lagerbuchung wurde zurückgenommen, es fehlt kein Material.' : 'ACHTUNG: Die Lagerbuchung konnte nicht zurückgenommen werden – bitte im Lager unter „Bewegungen" den Beleg prüfen und stornieren.'}`, status >= 400 && status < 600 ? status : 500, { lager_zurueck: st.ok });
+        return fehler(`Die Rechnung konnte nicht erstellt werden${rechnung.error ? `: ${rechnung.error}` : ''}. ${!belegId ? 'Es wurde nichts aus dem Lager gebucht.' : st.ok ? 'Die Lagerbuchung wurde zurückgenommen, es fehlt kein Material.' : 'ACHTUNG: Die Lagerbuchung konnte nicht zurückgenommen werden – bitte im Lager unter „Bewegungen" den Beleg prüfen und stornieren.'}`, status >= 400 && status < 600 ? status : 500, { lager_zurueck: st.ok });
       }
       await kundenartAufwerten(v.customer_id);
       if (Math.abs(Number(rechnung.invoice.gross_amount ?? v.brutto) - Number(v.brutto)) > 0.005) {
@@ -182,7 +184,7 @@ export async function POST(req: NextRequest) {
       }
       // 3. Verkauf abschließen
       const fertig = await patch(id, { status: 'abgerechnet', invoice_id: rechnung.invoice.id, invoice_number: rechnung.invoice.invoice_number, beleg_id: belegId, abgerechnet_am: new Date().toISOString() }).catch(() => null);
-      return NextResponse.json({ success: true, verkauf: fertig, rechnung: rechnung.invoice, ...(fertig ? {} : { warnung: `Rechnung ${rechnung.invoice.invoice_number} ist erstellt und das Material ausgebucht, aber der Verkauf konnte nicht als abgerechnet markiert werden. Bitte nicht noch einmal abrechnen.` }) });
+      return NextResponse.json({ success: true, verkauf: fertig, rechnung: rechnung.invoice, ...(fertig ? {} : { warnung: `Rechnung ${rechnung.invoice.invoice_number} ist erstellt${belegId ? ' und das Material ausgebucht' : ''}, aber der Verkauf konnte nicht als abgerechnet markiert werden. Bitte nicht noch einmal abrechnen.` }) });
     }
     return fehler('Unbekannte Aktion.');
   } catch (err) { return alsFehler(err) ?? serverErrorResponse(err, 'materialverkauf POST'); }

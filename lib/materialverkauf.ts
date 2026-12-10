@@ -12,6 +12,13 @@ export interface VerkaufPosition {
   einheit: string
   menge: number
   einzelpreis: number
+  /** Position ohne Lagerbezug (Material direkt vom Hersteller): wird nicht aus dem Lager gebucht, inventory_id ist leer. */
+  ohne_lager?: boolean
+  /** Listenpreis (€) und Nachlass (%) des Kunden; Einzelpreis = Listenpreis abzüglich Nachlass. Nur zur Anzeige, gerechnet wird mit dem Einzelpreis. */
+  listenpreis?: number
+  nachlass?: number
+  /** Einkaufsbetrag der ganzen Position (€, Menge × Einkaufspreis) für die Marge-Anzeige. Erscheint nie auf Angebot oder Rechnung. */
+  ek_betrag?: number
 }
 
 export interface VerkaufSummen { nettoCent: number; ustCent: number; bruttoCent: number }
@@ -36,6 +43,12 @@ export function faelligAm(datum: string, tage: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+/** Einzelpreis aus Listenpreis und Nachlass in Prozent, auf Cent gerundet. */
+export const preisMitNachlass = (listenpreis: number, nachlassProzent: number) =>
+  Math.round(listenpreis * (1 - nachlassProzent / 100) * 100 + 1e-9) / 100
+
+export const istLagerPosition = (p: Pick<VerkaufPosition, 'ohne_lager'>) => !p.ohne_lager
+
 /** Positionen aus beliebigen Eingaben bereinigen (nur bekannte Felder, gültige Werte). */
 export function bereinigeVerkaufPositionen(roh: unknown): VerkaufPosition[] {
   if (!Array.isArray(roh)) return []
@@ -43,8 +56,21 @@ export function bereinigeVerkaufPositionen(roh: unknown): VerkaufPosition[] {
     const o = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>
     const menge = Number(o.menge)
     const preis = Number(typeof o.einzelpreis === 'string' ? o.einzelpreis.replace(',', '.') : o.einzelpreis)
+    const ohneLager = o.ohne_lager === true
+    const optZahl = (v: unknown, min: number, max: number) => {
+      if (v === undefined || v === null || v === '') return undefined
+      const n = Number(typeof v === 'string' ? v.replace(',', '.') : v)
+      return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 100) / 100 : undefined
+    }
+    const listenpreis = optZahl(o.listenpreis, 0, 10_000_000)
+    const nachlass = optZahl(o.nachlass, 0, 100)
+    const ek = optZahl(o.ek_betrag, 0, 100_000_000)
     return {
-      inventory_id: String(o.inventory_id ?? ''),
+      ...(ohneLager ? { ohne_lager: true } : {}),
+      ...(listenpreis !== undefined ? { listenpreis } : {}),
+      ...(nachlass !== undefined ? { nachlass } : {}),
+      ...(ek !== undefined ? { ek_betrag: ek } : {}),
+      inventory_id: ohneLager ? '' : String(o.inventory_id ?? ''),
       sku: String(o.sku ?? '').trim().slice(0, 60),
       bezeichnung: String(o.bezeichnung ?? '').trim().slice(0, 300),
       einheit: String(o.einheit ?? '').trim().slice(0, 20) || 'Stk.',
@@ -54,23 +80,29 @@ export function bereinigeVerkaufPositionen(roh: unknown): VerkaufPosition[] {
   })
 }
 
-/** Fehlermeldungen (leer = in Ordnung). `fuerAbrechnung`: strenger – Kunde, Lagerort und mindestens eine Position sind Pflicht. */
+/** Fehlermeldungen (leer = in Ordnung). `fuerAbrechnung`: strenger – Kunde, mindestens eine Position und (nur bei Lagerpositionen) der Lagerort sind Pflicht. */
 export function pruefeVerkauf(
   v: { customer_name?: string; lagerort_id?: string | null; tax_rate?: number; positions: VerkaufPosition[] },
   fuerAbrechnung: boolean,
 ): string[] {
   const f: string[] = []
   if (!v.customer_name || !v.customer_name.trim()) f.push('Bitte einen Kunden wählen oder anlegen.')
-  if (fuerAbrechnung && (!v.lagerort_id || !UUID.test(v.lagerort_id))) f.push('Bitte den Lagerort wählen, aus dem das Material ausgegeben wird.')
+  const hatLager = v.positions.some(istLagerPosition)
+  if (fuerAbrechnung && hatLager && (!v.lagerort_id || !UUID.test(v.lagerort_id))) f.push('Bitte den Lagerort wählen, aus dem das Material ausgegeben wird.')
   if (v.tax_rate !== undefined && !(UST_SAETZE as readonly number[]).includes(v.tax_rate)) f.push('Umsatzsteuersatz ungültig (19 %, 7 % oder 0 %).')
   if (fuerAbrechnung && v.positions.length === 0) f.push('Bitte mindestens ein Material hinzufügen.')
   const gesehen = new Set<string>()
   v.positions.forEach((p, i) => {
     const n = `Position ${i + 1}`
-    if (!UUID.test(p.inventory_id)) f.push(`${n}: Artikel ungültig.`)
-    else if (gesehen.has(p.inventory_id)) f.push(`${n}: Der Artikel steht schon in einer anderen Position – bitte die Mengen zusammenfassen.`)
-    else gesehen.add(p.inventory_id)
-    if (!Number.isInteger(p.menge) || p.menge <= 0) f.push(`${n}: Die Menge muss eine ganze Zahl über 0 sein.`)
+    if (p.ohne_lager) {
+      if (!p.bezeichnung.trim()) f.push(`${n}: Bitte eine Bezeichnung eintragen.`)
+      if (!(p.menge > 0)) f.push(`${n}: Die Menge muss größer als 0 sein.`)
+    } else {
+      if (!UUID.test(p.inventory_id)) f.push(`${n}: Artikel ungültig.`)
+      else if (gesehen.has(p.inventory_id)) f.push(`${n}: Der Artikel steht schon in einer anderen Position – bitte die Mengen zusammenfassen.`)
+      else gesehen.add(p.inventory_id)
+      if (!Number.isInteger(p.menge) || p.menge <= 0) f.push(`${n}: Die Menge muss eine ganze Zahl über 0 sein.`)
+    }
     if (!(p.einzelpreis >= 0)) f.push(`${n}: Bitte einen Preis eintragen (0 ist erlaubt).`)
   })
   return f
