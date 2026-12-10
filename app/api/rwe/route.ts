@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { RWE_ARTEN, leseZahl, type RweArt } from '@/lib/rwe'
+import { TERMIN_FELDER, vergleicheTerminplaene, type Termin, type TerminMitMarke, type TerminStatus } from '@/lib/rwe-terminplan'
 
 // ============================================================
 // SCAFFOLD OS – RWE-Modul (Rahmenpreisliste, Einsätze, Regiezettel)
 // GET ?aktiv=1 → { aktiv }   (ob das Modul in dieser Instanz freigeschaltet ist)
 // GET          → { leistungen, einsaetze: [{…, positionen, zettel}] }
 // POST { aktion, … }  leistung_speichern | leistung_loeschen | einsatz_speichern | einsatz_loeschen | zettel_speichern | zettel_loeschen
+//                     terminplan_einspielen | pruefung_entscheiden | termin_speichern | termin_loeschen   (Terminplan, phase-186)
 // Das Modul ist nur sichtbar und nutzbar, wenn in der Datenbank rwe_modul.aktiv = true gesetzt ist (phase-184).
 // ============================================================
 
@@ -16,7 +18,7 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const nein = (m: string, status = 400) => NextResponse.json({ success: false, error: m }, { status })
-const SQL_HINWEIS = 'Die Datenbank ist für das RWE-Modul noch nicht vorbereitet (Phase 184 oder 185 fehlt).'
+const SQL_HINWEIS = 'Die Datenbank ist für das RWE-Modul noch nicht vorbereitet (Phase 184, 185 oder 186 fehlt).'
 
 async function rest(pfad: string, init?: RequestInit) {
   const r = await fetch(`${url}/rest/v1/${pfad}`, { ...init, headers: { ...headers, ...(init?.headers || {}) }, cache: 'no-store' })
@@ -30,6 +32,18 @@ async function modulAktiv(): Promise<boolean> {
 const text = (v: unknown, max = 200): string | null => { const t = typeof v === 'string' ? v.trim().slice(0, max) : ''; return t || null }
 const datum = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
 const uuid = (v: unknown): string | null => (typeof v === 'string' && UUID.test(v) ? v : null)
+const STATUS_TERMIN: TerminStatus[] = ['puenktlich', 'von_rwe_verschoben', 'vom_geruestbauer_verschoben']
+/** Prüft einen vom Browser gelieferten Termin und schneidet alles ab, was nicht in die Tabelle gehört. */
+function sauberTermin(v: any): Termin | null {
+  const nr = Number(v?.lfd_nr)
+  if (!Number.isInteger(nr) || nr <= 0 || nr > 100000) return null
+  const zahl = (x: unknown) => { const n = x === null || x === undefined || x === '' ? null : Number(x); return n !== null && Number.isFinite(n) && n >= 0 && n < 10000 ? Math.round(n * 100) / 100 : null }
+  return {
+    lfd_nr: nr, aufbau_start: datum(v.aufbau_start), aufbau_ende: datum(v.aufbau_ende), nutzerfreigabe: datum(v.nutzerfreigabe), tage: zahl(v.tage),
+    kraftwerk: text(v.kraftwerk, 120), massnahme: text(v.massnahme, 200), leistungsnr: text(v.leistungsnr, 120), bezeichnung: text(v.bezeichnung, 300), geruest_id: text(v.geruest_id, 120),
+    bemerkung: text(v.bemerkung, 1000), status: STATUS_TERMIN.includes(v.status) ? v.status : null, verspaetungsgrund: text(v.verspaetungsgrund, 500), ist_tage: zahl(v.ist_tage),
+  }
+}
 const art = (v: unknown): RweArt => (RWE_ARTEN.includes(v as RweArt) ? (v as RweArt) : 'sonstige')
 
 export async function GET(req: NextRequest) {
@@ -44,12 +58,20 @@ export async function GET(req: NextRequest) {
       rest('rwe_einsatz_positionen?select=*&order=sort.asc&limit=5000').then((r) => r.json()),
       rest('rwe_regiezettel?select=*&order=datum.asc&limit=5000').then((r) => r.json()),
     ])
+    // Terminplan (phase-186): fehlt die Phase, bleibt der Rest der Seite benutzbar.
+    let termine: unknown[] = [], pruefungen: unknown[] = [], terminplanBereit = true
+    try {
+      ;[termine, pruefungen] = await Promise.all([
+        rest('rwe_termine?select=*&order=aufbau_start.asc.nullslast,lfd_nr.asc&limit=2000').then((r) => r.json()),
+        rest('rwe_termin_pruefungen?select=*&status=eq.offen&order=lfd_nr.asc&limit=2000').then((r) => r.json()),
+      ])
+    } catch (err) { if (!tabelleFehlt(String((err as Error)?.message))) throw err; terminplanBereit = false }
     const einsaetze = (e as any[]).map((x) => ({
       ...x,
       positionen: (p as any[]).filter((q) => q.einsatz_id === x.id),
       zettel: (z as any[]).filter((q) => q.einsatz_id === x.id),
     }))
-    return NextResponse.json({ success: true, leistungen: l, einsaetze })
+    return NextResponse.json({ success: true, leistungen: l, einsaetze, termine, pruefungen, terminplanBereit })
   } catch (err) {
     if (tabelleFehlt(String((err as Error)?.message))) return nein(SQL_HINWEIS, 503)
     return serverErrorResponse(err, 'rwe GET')
@@ -117,6 +139,76 @@ export async function POST(req: NextRequest) {
     if (aktion === 'zettel_loeschen') {
       const id = uuid(b.id); if (!id) return nein('Ungültige ID.')
       await rest(`rwe_regiezettel?id=eq.${id}`, { method: 'DELETE' })
+      return NextResponse.json({ success: true })
+    }
+    if (aktion === 'terminplan_einspielen') {
+      const roh = Array.isArray(b.termine) ? (b.termine as any[]).slice(0, 500) : []
+      const datei: TerminMitMarke[] = []
+      const nummern = new Set<number>()
+      for (const x of roh) { const t = sauberTermin(x); if (t && !nummern.has(t.lfd_nr)) { nummern.add(t.lfd_nr); datei.push({ ...t, markiert: x?.markiert === true }) } }
+      if (!datei.length) return nein('Die Datei enthält keine gültigen Termine.')
+      const stand = datum(b.stand)
+      const bestehend = (await rest('rwe_termine?select=*&limit=2000').then((r) => r.json())) as (Termin & { id: string })[]
+      const vorher = (await rest('rwe_termin_pruefungen?select=id&limit=1').then((r) => r.json())) as unknown[]
+      if (!bestehend.length && !vorher.length) {
+        // Erstes Einspielen: alle Termine direkt in den eigenen Kalender
+        await post('rwe_termine', datei.map(({ markiert: _m, ...t }) => ({ ...t, stand })), 'return=minimal')
+        return NextResponse.json({ success: true, erstimport: true, neu: datei.length, geaendert: 0, entfallen: 0, unveraendert: 0, uebersprungen: 0 })
+      }
+      const v = vergleicheTerminplaene(bestehend, datei)
+      const alle = (await rest('rwe_termin_pruefungen?select=id,lfd_nr,art,fingerabdruck,status&limit=5000').then((r) => r.json())) as { id: string; lfd_nr: number; art: string; fingerabdruck: string; status: string }[]
+      let uebersprungen = 0
+      const neueZeilen: Record<string, unknown>[] = []
+      const veraltet: string[] = []
+      for (const a of v.abweichungen) {
+        const gleiche = alle.filter((p) => p.lfd_nr === a.lfd_nr)
+        // Schon abgelehnt oder schon in der Liste: nicht noch einmal vorlegen
+        if (gleiche.some((p) => p.art === a.art && p.fingerabdruck === a.fingerabdruck && (p.status === 'abgelehnt' || p.status === 'offen'))) { uebersprungen++; continue }
+        for (const p of gleiche) if (p.status === 'offen') veraltet.push(p.id)
+        neueZeilen.push({ lfd_nr: a.lfd_nr, art: a.art, felder: a.felder, alt: a.alt, neu: a.neu, markiert: a.neu?.markiert === true, fingerabdruck: a.fingerabdruck, stand })
+      }
+      // Offene Prüfungen, die in der neuen Datei nicht mehr vorkommen (zurückgenommen oder schon identisch), räumen wir ab
+      const nochNoetig = new Set(v.abweichungen.map((a) => `${a.lfd_nr}|${a.art}`))
+      for (const p of alle) if (p.status === 'offen' && !nochNoetig.has(`${p.lfd_nr}|${p.art}`)) veraltet.push(p.id)
+      for (const id of Array.from(new Set(veraltet))) await rest(`rwe_termin_pruefungen?id=eq.${id}`, { method: 'DELETE' })
+      if (neueZeilen.length) await post('rwe_termin_pruefungen', neueZeilen, 'return=minimal')
+      const zaehle = (a: string) => v.abweichungen.filter((x) => x.art === a).length
+      return NextResponse.json({ success: true, erstimport: false, neu: zaehle('neu'), geaendert: zaehle('geaendert'), entfallen: zaehle('entfallen'), unveraendert: v.unveraendert, uebersprungen })
+    }
+    if (aktion === 'pruefung_entscheiden') {
+      const ids = (Array.isArray(b.ids) ? b.ids : [b.id]).map(uuid).filter((x): x is string => !!x).slice(0, 500)
+      if (!ids.length) return nein('Keine Prüfung gewählt.')
+      const uebernehmen = b.entscheidung === 'uebernehmen'
+      if (!uebernehmen && b.entscheidung !== 'ablehnen') return nein('Unbekannte Entscheidung.')
+      let erledigt = 0
+      for (const id of ids) {
+        const p = ((await rest(`rwe_termin_pruefungen?id=eq.${id}&status=eq.offen&select=*`).then((r) => r.json())) as any[])[0]
+        if (!p) continue
+        if (uebernehmen) {
+          if (p.art === 'entfallen') await rest(`rwe_termine?lfd_nr=eq.${p.lfd_nr}`, { method: 'DELETE' })
+          else {
+            const t = sauberTermin(p.neu); if (!t) continue
+            await post('rwe_termine?on_conflict=lfd_nr', { ...t, stand: datum(p.stand), updated_at: new Date().toISOString() }, 'resolution=merge-duplicates,return=minimal')
+          }
+        }
+        await rest(`rwe_termin_pruefungen?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ status: uebernehmen ? 'uebernommen' : 'abgelehnt', entschieden_am: new Date().toISOString() }) })
+        erledigt++
+      }
+      return NextResponse.json({ success: true, erledigt })
+    }
+    if (aktion === 'termin_speichern') {
+      const id = uuid(b.id); if (!id) return nein('Ungültige ID.')
+      const t = sauberTermin({ ...b, lfd_nr: 1 }); if (!t) return nein('Ungültige Angaben.')
+      // Nur die Felder ändern, die der Browser wirklich mitschickt (der Rest bleibt wie er ist)
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
+      for (const f of TERMIN_FELDER) if (f in b) patch[f] = t[f]
+      if (b.einsatz_id !== undefined) patch.einsatz_id = uuid(b.einsatz_id)
+      await rest(`rwe_termine?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+      return NextResponse.json({ success: true })
+    }
+    if (aktion === 'termin_loeschen') {
+      const id = uuid(b.id); if (!id) return nein('Ungültige ID.')
+      await rest(`rwe_termine?id=eq.${id}`, { method: 'DELETE' })
       return NextResponse.json({ success: true })
     }
     return nein('Unbekannte Aktion.')
