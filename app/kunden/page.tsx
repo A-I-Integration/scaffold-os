@@ -15,7 +15,7 @@ import KundeAuftrag from '@/components/KundeAuftrag';
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog';
 import KundenKontakteEntwurf from '@/components/KundenKontakteEntwurf';
 import AnfrageBaustelleFelder from '@/components/AnfrageBaustelleFelder';
-import { LEERE_BAUSTELLE, baustelleAusgefuellt, legeAnfrageBaustelleAn, type AnfrageBaustelle } from '@/lib/anfrage-neu';
+import { LEERE_BAUSTELLE, baustelleAusgefuellt, haengeAnfrageDateienAn, legeAnfrageBaustelleAn, type AnfrageBaustelle } from '@/lib/anfrage-neu';
 import { bereinigeKontakte, LEERER_KONTAKT, type KontaktEntwurf } from '@/lib/kunden-kontakte';
 import { lokalesDatumIso } from '@/lib/datum'
 import { WIN } from '@/components/win/Win'
@@ -113,6 +113,7 @@ export default function KundenPage() {
   const [kontakte, setKontakte] = useState<KontaktEntwurf[]>([]);
   const [mitAnfrage, setMitAnfrage] = useState(false);
   const [anfrage, setAnfrage] = useState<AnfrageBaustelle>(LEERE_BAUSTELLE());
+  const [anfrageDateien, setAnfrageDateien] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -163,6 +164,7 @@ export default function KundenPage() {
     setKontakte([LEERER_KONTAKT()]);
     setMitAnfrage(false);
     setAnfrage(LEERE_BAUSTELLE());
+    setAnfrageDateien([]);
   }
 
   async function speichern() {
@@ -207,9 +209,14 @@ export default function KundenPage() {
       // Anfrage (Baustelle) gleich mit anlegen
       let anfrageProjektId: string | null = null;
       let anfrageFehler: string | null = null;
+      let dateiFehler: string | null = null;
       if (mitBaustelle && json.kunde?.id) {
         try { anfrageProjektId = await legeAnfrageBaustelleAn(anfrage, { id: json.kunde.id, name: json.kunde.name || form.name.trim() }); }
         catch (e) { anfrageFehler = e instanceof Error ? e.message : 'Fehler'; }
+        if (anfrageProjektId && anfrageDateien.length) {
+          const r = await haengeAnfrageDateienAn(anfrageProjektId, anfrageDateien);
+          if (r.fehlgeschlagen.length) dateiFehler = `Nicht hochgeladen: ${r.fehlgeschlagen.map((x) => `${x.name} (${x.grund})`).join('; ')}. Bitte in der Baustelle im Reiter „Dokumente“ nachladen.`;
+        }
       }
       await load();
       if (json.kunde?.id) setSelectedId(json.kunde.id);
@@ -217,10 +224,13 @@ export default function KundenPage() {
       setKontakte([]);
       setMitAnfrage(false);
       setAnfrage(LEERE_BAUSTELLE());
+      const mitDateien = anfrageDateien.length > 0;
+      setAnfrageDateien([]);
+      if (dateiFehler) alert(dateiFehler);
       if (anfrageFehler) alert(`Kunde angelegt. Die Anfrage konnte nicht angelegt werden: ${anfrageFehler}`);
       else if (anfrageProjektId) {
         if (nichtGespeichert.length) alert(`Nicht gespeichert: ${nichtGespeichert.join(', ')}. Bitte im Kunden unter „Weitere Ansprechpartner“ nachtragen.`);
-        router.push(`/kunden/${json.kunde.id}?baustelle=${anfrageProjektId}`);
+        router.push(`/kunden/${json.kunde.id}?baustelle=${anfrageProjektId}${mitDateien ? '&tab=dokumente' : ''}`);
       } else alert(nichtGespeichert.length
         ? `Kunde angelegt. Nicht gespeichert: ${nichtGespeichert.join(', ')}. Bitte im Kunden unter „Weitere Ansprechpartner“ nachtragen.`
         : neu ? 'Kunde angelegt.' : 'Kunde gespeichert.');
@@ -592,7 +602,7 @@ export default function KundenPage() {
                   {neu && (
                     <div className="space-y-2" data-testid="kunde-anfrage-block">
                       <label className="flex items-center gap-2 text-sm font-semibold text-[#1d1d1f]"><input type="checkbox" checked={mitAnfrage} onChange={(e) => setMitAnfrage(e.target.checked)} data-testid="kunde-anfrage-checkbox" /> Gleich eine Anfrage (Baustelle) für diesen Kunden anlegen</label>
-                      {mitAnfrage && <AnfrageBaustelleFelder wert={anfrage} onChange={setAnfrage} />}
+                      {mitAnfrage && <AnfrageBaustelleFelder wert={anfrage} onChange={setAnfrage} dateien={anfrageDateien} onDateien={setAnfrageDateien} />}
                     </div>
                   )}
 
