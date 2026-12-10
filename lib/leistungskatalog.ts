@@ -44,11 +44,40 @@ export function parsePreis(v: unknown): number | null {
 }
 
 const SPALTEN: Record<'bezeichnung' | 'einheit' | 'preis' | 'kategorie' | 'beschreibung', string[]> = {
-  bezeichnung: ['leistung', 'bezeichnung', 'position', 'artikel', 'text', 'name', 'leistungsbezeichnung'],
+  bezeichnung: ['leistung', 'bezeichnung', 'position', 'artikel', 'text', 'name', 'leistungsbezeichnung', 'kurztext', 'leistungstext'],
   einheit: ['einheit', 'eh', 'me', 'abrechnung', 'abrechnungseinheit'],
   preis: ['preis', 'ep', 'einzelpreis', 'einheitspreis', 'preiseuro', 'preisnetto', 'nettopreis', 'eurom2'],
   kategorie: ['kategorie', 'gruppe', 'titel', 'bereich', 'rubrik'],
   beschreibung: ['beschreibung', 'langtext', 'hinweis', 'bemerkung'],
+}
+
+/** Einheiten mit nur anderer Schreibweise vereinheitlichen (Stck/STK/Stück → Stk., qm/m2 → m², Std/h → Std. …). Anderes bleibt unverändert. */
+const EINHEITEN: Record<string, string> = {
+  stk: 'Stk.', stck: 'Stk.', stück: 'Stk.', stueck: 'Stk.', st: 'Stk.',
+  qm: 'm²', m2: 'm²', 'm²': 'm²', cbm: 'm³', m3: 'm³', 'm³': 'm³',
+  std: 'Std.', h: 'Std.', stunde: 'Std.', stunden: 'Std.',
+  psch: 'Pauschale', pausch: 'Pauschale', pauschal: 'Pauschale', pauschale: 'Pauschale',
+  lfm: 'lfm', lfdm: 'lfm', laufmeter: 'lfm', meter: 'm', m: 'm',
+}
+export function normalisiereEinheit(roh: unknown): string {
+  const t = norm(roh)
+  if (!t) return ''
+  return EINHEITEN[t.toLowerCase().replace(/[.\s]/g, '')] ?? t
+}
+
+/** Kategorie-Vorschlag aus Stichwörtern, nur wenn die Datei keine Kategorie mitbringt. Reihenfolge = Vorrang. Ohne Treffer: leer (die Firma ordnet selbst zu). */
+const KATEGORIE_REGELN: [RegExp, string][] = [
+  [/stunden|mischstd|monteur|kolonnen|helfer|montage- u\. demontagearbeiten|fahrzeit|einweisung/i, 'Stundensätze und Personal'],
+  [/geda|aufzug|ladestellen|ladenstellen/i, 'Aufzüge'],
+  [/transport|an-?\s?\/?\s?abfahrt|an-\/abtransport|an-und abtransport|kilometer|sondernutzung|anhänger/i, 'Transport und Anfahrt'],
+  [/netz|plane|planen|glasgewebe|schutzbelag|wetterschutz|kederdach|strahlzelt|einhausung|bautenschutz/i, 'Netze, Planen und Schutz'],
+  [/treppe|treppenturm|leiter|fluchttreppe/i, 'Treppen und Leitern'],
+  [/konsole|gitterträger|auskragung|überg(ä|ae)nge|geländer|seitenschutz|absperrung|bauzaun|fangschutz|warnlampe|fahrrollen|rollgerüst/i, 'Konsolen, Träger und Schutz'],
+  [/zulage|zuschlag|statik|planungskosten|beschädigt|versicherung|miete|stundenlohn/i, 'Zulagen, Planung und Sonstiges'],
+  [/gerüst|bohlenlage|stahlrohr|raumgerüst|arbeitsbühne|arbeitsplattform|arbeitspodest|balkon|materialpodest|umankern|verankerung|wdvs|abstützen/i, 'Gerüste'],
+]
+export function schlageKategorieVor(bezeichnung: string): string {
+  return KATEGORIE_REGELN.find(([re]) => re.test(bezeichnung))?.[1] ?? ''
 }
 
 export interface KatalogImport { eintraege: LeistungKatalogEintrag[]; uebersprungen: number; hinweise: string[] }
@@ -67,12 +96,28 @@ export function katalogAusTabelle(zeilen: unknown[][]): KatalogImport {
   const eintraege: LeistungKatalogEintrag[] = []
   let uebersprungen = 0
   let kategorie = ''
+  let ohneEinheit = 0, mehrzeilig = 0
+  const gesehen = new Set<string>()
   rows.slice(1).forEach((z, i) => {
-    const bez = norm(z[iB])
+    // Mehrzeilige Texte (z. B. „Kurztext“ aus Warenwirtschaften): erste Zeile = Bezeichnung, der Rest = Beschreibung. Mehrfach-Leerzeichen werden zusammengezogen.
+    const zeilenText = norm(z[iB]).split(/\r?\n/).map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    const bez = zeilenText[0] ?? ''
     if (!bez) { uebersprungen++; return }
+    const rest = zeilenText.slice(1).join('\n')
+    const beschr = (iD >= 0 && norm(z[iD])) || rest
+    if (rest && !(iD >= 0 && norm(z[iD]))) mehrzeilig++
     if (iK >= 0 && norm(z[iK])) kategorie = norm(z[iK])
-    eintraege.push({ kategorie, bezeichnung: bez, einheit: (iE >= 0 && norm(z[iE])) || 'Stk.', preis: iP >= 0 ? parsePreis(z[iP]) : null, ...(iD >= 0 && norm(z[iD]) ? { beschreibung: norm(z[iD]) } : {}), sortierung: i + 1 })
+    const einheit = (iE >= 0 && normalisiereEinheit(z[iE])) || ''
+    if (!einheit) ohneEinheit++
+    const e: LeistungKatalogEintrag = { kategorie: iK >= 0 ? kategorie : schlageKategorieVor(bez), bezeichnung: bez.slice(0, 200), einheit: einheit || 'Stk.', preis: iP >= 0 ? parsePreis(z[iP]) : null, ...(beschr ? { beschreibung: beschr.slice(0, 1000) } : {}), sortierung: i + 1 }
+    const k = key(e.bezeichnung) + '|' + key(e.einheit)
+    if (gesehen.has(k)) { uebersprungen++; return }
+    gesehen.add(k)
+    eintraege.push(e)
   })
+  if (iK < 0 && eintraege.some((e) => e.kategorie)) hinweise.push('Die Datei hat keine Kategorien: sie wurden aus den Bezeichnungen vorgeschlagen und lassen sich in der Liste ändern.')
+  if (ohneEinheit) hinweise.push(`${ohneEinheit} Positionen ohne Einheit: es wurde „Stk.“ eingetragen, bitte prüfen.`)
+  if (mehrzeilig) hinweise.push(`${mehrzeilig} Positionen hatten mehrere Textzeilen: die erste Zeile ist die Bezeichnung, der Rest steht in der Beschreibung.`)
   if (eintraege.some((e) => e.preis === null)) hinweise.push(`${eintraege.filter((e) => e.preis === null).length} Positionen ohne Preis – sie werden als „nach Aufwand / auf Anfrage“ geführt.`)
   return { eintraege, uebersprungen, hinweise }
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parsePreis, katalogAusTabelle, istDoppelt, katalogAlsPosition, KATALOG_VORLAGE, normalisiereKatalog } from '@/lib/leistungskatalog'
+import { parsePreis, katalogAusTabelle, istDoppelt, katalogAlsPosition, KATALOG_VORLAGE, normalisiereKatalog, normalisiereEinheit, schlageKategorieVor } from '@/lib/leistungskatalog'
 
 describe('parsePreis', () => {
   it('deutsche und englische Schreibweise, Euro, leer', () => {
@@ -27,5 +27,42 @@ describe('Rest', () => {
     expect(istDoppelt({ bezeichnung: ' Gerüst  abbauen', einheit: 'M²' }, KATALOG_VORLAGE)).toBe(true)
     expect(katalogAlsPosition({ kategorie: '', bezeichnung: 'X', einheit: 'm²', preis: null }, 3)).toEqual({ bezeichnung: 'X', menge: 3, einheit: 'm²', einzelpreis: 0 })
     expect(normalisiereKatalog([{ bezeichnung: 'A', preis: '2.5' }, { bezeichnung: '' }])).toHaveLength(1)
+  })
+})
+
+describe('Import aus Warenwirtschaft (Kurztext, mehrzeilig, uneinheitliche Einheiten)', () => {
+  const kopf = ['Suchbegriff', 'Leistungs-Nr.', 'Kurztext', 'Katalogtyp', 'Einheit', 'Rohstoff-Basispreis']
+  it('Kurztext ist die Bezeichnung: erste Zeile = Bezeichnung, Rest = Beschreibung, Leerzeichen zusammengezogen', () => {
+    const r = katalogAusTabelle([kopf,
+      ['Abstützen', '', 'Abstützen des Gerüstes\nfreistehende Gerüststellung.\nBitte Platzbedarf beachten', 'Leistung', 'm²', 0],
+      ['LV', '8451000', 'LV-Mischstundensatz                  -BW', 'Leistung', 'Std.', 0],
+    ])
+    expect(r.eintraege[0]).toMatchObject({ bezeichnung: 'Abstützen des Gerüstes', beschreibung: 'freistehende Gerüststellung.\nBitte Platzbedarf beachten', einheit: 'm²', preis: null })
+    expect(r.eintraege[1].bezeichnung).toBe('LV-Mischstundensatz -BW')
+    expect(r.hinweise.join(' ')).toContain('mehrere Textzeilen')
+  })
+  it('Preise aus „Rohstoff-Basispreis“ (0) werden nicht als Preis gelesen', () => {
+    const r = katalogAusTabelle([kopf, ['A', '', 'Bauzaun', 'Leistung', 'LFM', 0]])
+    expect(r.eintraege[0].preis).toBeNull()
+  })
+  it('Einheiten: gleiche Schreibweisen vereinheitlicht, Unbekanntes unverändert, leer = Stk. mit Hinweis', () => {
+    expect(['Stck', 'STK', 'Stk ', 'Stück', 'Stk.'].map(normalisiereEinheit)).toEqual(['Stk.', 'Stk.', 'Stk.', 'Stk.', 'Stk.'])
+    expect(['qm', 'm2', 'M²', 'Std', 'Psch', 'LFM', 'Meter'].map(normalisiereEinheit)).toEqual(['m²', 'm²', 'm²', 'Std.', 'Pauschale', 'lfm', 'm'])
+    expect(normalisiereEinheit('stgm')).toBe('stgm')
+    const r = katalogAusTabelle([kopf, ['A', '', 'Planen', 'Leistung', '', 0]])
+    expect(r.eintraege[0].einheit).toBe('Stk.')
+    expect(r.hinweise.join(' ')).toContain('ohne Einheit')
+  })
+  it('Doppelte in der Datei werden einmal übernommen', () => {
+    const r = katalogAusTabelle([kopf, ['A', '', 'Bauzaun', 'L', 'LFM', 0], ['B', '', 'Bauzaun', 'L', 'lfm', 0]])
+    expect(r.eintraege).toHaveLength(1); expect(r.uebersprungen).toBe(1)
+  })
+  it('Kategorie wird nur vorgeschlagen, wenn die Datei keine hat; mit Kategoriespalte gilt diese', () => {
+    expect(schlageKategorieVor('Treppenturm - 4 Wochen')).toBe('Treppen und Leitern')
+    expect(schlageKategorieVor('Gerüstbaumonteur')).toBe('Stundensätze und Personal')
+    expect(schlageKategorieVor('Fußgängertunnel')).toBe('')
+    expect(katalogAusTabelle([kopf, ['A', '', 'Konsole 1,09', 'L', 'LFM', 0]]).eintraege[0].kategorie).toBe('Konsolen, Träger und Schutz')
+    const mit = katalogAusTabelle([['Kategorie', 'Leistung', 'Einheit'], ['Meine Gruppe', 'Konsole 1,09', 'lfm']])
+    expect(mit.eintraege[0].kategorie).toBe('Meine Gruppe')
   })
 })
