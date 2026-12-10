@@ -146,6 +146,11 @@ function haengeAgbTextAn(doc: jsPDF, layout: DokumentLayout): number | null {
   return erste
 }
 
+/** Bricht zu lange Fußzeilen-Zeilen auf die verfügbare Breite um (sonst laufen sie über den Seitenrand und werden abgeschnitten). */
+function umbrechen(doc: jsPDF, zeilen: string[], breite: number): string[] {
+  return zeilen.flatMap((z) => (z ? (doc.splitTextToSize(z, breite) as string[]) : [z]))
+}
+
 /**
  * Abschluss eines Dokuments: AGB-Text anhängen und Fußzeile (mit Seitenzahl) auf alle Seiten des eigentlichen Dokuments setzen.
  * Gibt false zurück, wenn kein Layout aktiv ist (dann bleibt es beim bisherigen Abschluss des Aufrufers).
@@ -160,7 +165,9 @@ export function schliesseDokumentAb(doc: jsPDF, art: DokumentArt, cs: Record<str
   if (brief) {
     // Briefbogen: dreispaltige Fußzeile auf jeder Seite, „Seite X von Y“ zählt auch die angehängten AGB-Seiten, Folgeseiten tragen „N. Seite zum …“
     const gesamt = doc.getNumberOfPages()
-    const { spalten, frei } = fussSpalten(layout, cs)
+    const { spalten, frei: freiRoh } = fussSpalten(layout, cs)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7)
+    const frei = umbrechen(doc, freiRoh, B - 28)
     const zeilenMax = Math.max(0, ...spalten.map((c) => c.length))
     const breite = (B - 28) / 3
     for (let s = 1; s <= gesamt; s++) {
@@ -178,7 +185,8 @@ export function schliesseDokumentAb(doc: jsPDF, art: DokumentArt, cs: Record<str
     }
     return true
   }
-  const zeilen = fussZeilen(layout, cs)
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7)
+  const zeilen = umbrechen(doc, fussZeilen(layout, cs), B - 28)
   for (let s = 1; s <= hauptSeiten; s++) {
     doc.setPage(s)
     doc.setTextColor(100, 116, 139); doc.setFont('helvetica', 'normal'); doc.setFontSize(7)
