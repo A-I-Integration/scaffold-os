@@ -28,6 +28,8 @@ export interface VermietungPosition {
   preismodell: Preismodell
   /** Preis je Einheit und Zeitperiode bzw. Pauschalpreis je Einheit */
   einzelpreis: number
+  /** Gewicht je Einheit in kg (z. B. aus der Teileliste des Herstellers); fehlt = unbekannt */
+  gewicht_kg?: number
 }
 
 export interface VermietungSummen { nettoCent: number; ustCent: number; bruttoCent: number; offenePositionen: number }
@@ -84,6 +86,7 @@ export function bereinigePositionen(roh: unknown): VermietungPosition[] {
     const modell = (['woche', 'monat', 'tag', 'pauschale'] as const).includes(o.preismodell as Preismodell) ? (o.preismodell as Preismodell) : 'woche'
     const menge = Number(o.menge)
     const preis = Number(typeof o.einzelpreis === 'string' ? o.einzelpreis.replace(',', '.') : o.einzelpreis)
+    const gew = Number(typeof o.gewicht_kg === 'string' ? o.gewicht_kg.replace(',', '.') : o.gewicht_kg)
     return {
       kategorie: kat,
       inventory_id: String(o.inventory_id ?? ''),
@@ -93,6 +96,7 @@ export function bereinigePositionen(roh: unknown): VermietungPosition[] {
       menge: Number.isFinite(menge) ? menge : 0,
       preismodell: modell,
       einzelpreis: Number.isFinite(preis) ? Math.round(preis * 100) / 100 : -1,
+      ...(Number.isFinite(gew) && gew > 0 ? { gewicht_kg: Math.round(gew * 1000) / 1000 } : {}),
     }
   })
 }
