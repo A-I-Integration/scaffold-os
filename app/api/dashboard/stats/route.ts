@@ -95,13 +95,20 @@ export async function GET() {
     const completedProjects = enrichedProjects.filter((p: any) => p.status === 'completed');
 
     // ─── CHART: Umsatz pro Monat ───
+    // Zählt nur vollständig bezahlte Rechnungen (netto, ohne Gutschriften), nach Rechnungsmonat. Projekte ohne bezahlte Rechnung stehen hier nicht.
+    const projektName: Record<string, string> = {};
+    allProjects.forEach((p: any) => { projektName[String(p.id)] = p.name || 'Unbenannt'; });
+    const bezahlteRechnungen = await safeFetch('invoices?select=id,invoice_number,customer_name,project_id,invoice_date,net_amount,status,invoice_type&status=eq.bezahlt&invoice_type=neq.gutschrift&order=invoice_date.asc&limit=5000');
     const monthlyRevenue: Record<string, number> = {};
     const monthlyCount: Record<string, number> = {};
-    auftraege.forEach((p: any) => {
-      if (p.total_value > 0) {
-        monthlyRevenue[p.monthKey] = (monthlyRevenue[p.monthKey] || 0) + p.total_value;
-        monthlyCount[p.monthKey] = (monthlyCount[p.monthKey] || 0) + 1;
-      }
+    const rechnungenByMonth: Record<string, any[]> = {};
+    bezahlteRechnungen.forEach((i: any) => {
+      const netto = Number(i.net_amount) || 0;
+      if (!i.invoice_date || netto <= 0) return;
+      const m = getMonthKey(i.invoice_date);
+      monthlyRevenue[m] = (monthlyRevenue[m] || 0) + netto;
+      monthlyCount[m] = (monthlyCount[m] || 0) + 1;
+      (rechnungenByMonth[m] ||= []).push({ id: i.id, nummer: i.invoice_number, kunde: i.customer_name || '', projectId: i.project_id || null, projekt: i.project_id ? (projektName[String(i.project_id)] || '') : '', datum: i.invoice_date, netto: Math.round(netto * 100) / 100 });
     });
     const months = Object.keys(monthlyRevenue).sort();
     const revenueChart = months.map(m => ({ month: m, revenue: Math.round(monthlyRevenue[m]), count: monthlyCount[m] || 0 }));
@@ -268,6 +275,7 @@ export async function GET() {
         })),
       },
       projectsByMonth,
+      rechnungenByMonth,
       alerts: alerts.slice(0, 6),
       recentProjects: enrichedProjects.slice(0, 10).map((p: any) => ({
         id: p.id,

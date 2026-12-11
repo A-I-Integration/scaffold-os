@@ -85,6 +85,7 @@ interface ChartsData {
   marginDistribution: MarginDist;
   topProfitProjects: TopProfit[];
 }
+interface MonthRechnung { id: string; nummer: string; kunde: string; projectId: string | null; projekt: string; datum: string; netto: number }
 interface MonthProject {
   id: string; name: string; customer: string; status: string;
   value: number; margin: number; profit: number; created_at: string;
@@ -120,6 +121,7 @@ export default function DashboardPage() {
   const [msg, setMsg] = useState("");
   const [zeigeOnboarding, setZeigeOnboarding] = useState(false);
   const [projectsByMonth, setProjectsByMonth] = useState<Record<string, MonthProject[]>>({});
+  const [rechnungenByMonth, setRechnungenByMonth] = useState<Record<string, MonthRechnung[]>>({});
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   // NEU (Bug-Report: "Aktualisieren-Button funktioniert nicht"): der Klick
   // hat vorher tatsächlich neu geladen, aber ohne jedes sichtbare Feedback
@@ -148,6 +150,7 @@ export default function DashboardPage() {
       setCharts(json.charts || null);
       setZahlenGesperrt(json.zahlenGesperrt === true);
       setProjectsByMonth(json.projectsByMonth || {});
+      setRechnungenByMonth(json.rechnungenByMonth || {});
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -409,7 +412,7 @@ export default function DashboardPage() {
             <div className="bg-white border border-[var(--os-linie)] rounded-md p-6">
               <h3 className="text-lg font-semibold text-[#1d1d1f] mb-4">📊 Umsatz pro Monat</h3>
               {charts.revenueByMonth.length === 0 ? (
-                <p className="text-[#86868b] text-sm">Noch kein Umsatz – gezählt werden nur bestätigte Aufträge, nicht Anfragen und Angebote.</p>
+                <p className="text-[#86868b] text-sm">Noch kein Umsatz – gezählt werden nur bezahlte Rechnungen.</p>
               ) : (
                 <div className="space-y-3">
                   {charts.revenueByMonth.map((d) => (
@@ -425,7 +428,7 @@ export default function DashboardPage() {
                         <div className="h-full bg-[#e8590c]/85 rounded transition-all duration-700"
                           style={{ width: `${Math.max(5, (d.revenue / maxRevenue) * 100)}%` }} />
                         <span className="absolute inset-0 flex items-center px-3 text-xs font-medium text-[#1d1d1f]">
-                          {formatCurrency(d.revenue)} ({d.count} Proj{d.count === 1 ? 'ekt' : 'ekte'})
+                          {formatCurrency(d.revenue)} ({d.count} Rechnung{d.count === 1 ? '' : 'en'})
                         </span>
                       </div>
                     </div>
@@ -438,7 +441,7 @@ export default function DashboardPage() {
                 <MonthDrilldown
                   month={selectedMonth}
                   monthLabel={formatMonth(selectedMonth)}
-                  projects={projectsByMonth[selectedMonth] || []}
+                  rechnungen={rechnungenByMonth[selectedMonth] || []}
                   onClose={() => setSelectedMonth(null)}
                   onOpenProject={(id) => router.push(`/aufmass/cockpit/${id}`)}
                 />
@@ -636,16 +639,14 @@ function Section({ icon, title, children }: { icon: React.ReactNode; title: stri
 
 // ─── Monats-Drilldown: druckbare/speicherbare Projektliste eines Monats ───
 function MonthDrilldown({
-  month, monthLabel, projects, onClose, onOpenProject,
+  month, monthLabel, rechnungen, onClose, onOpenProject,
 }: {
-  month: string; monthLabel: string; projects: MonthProject[];
+  month: string; monthLabel: string; rechnungen: MonthRechnung[];
   onClose: () => void; onOpenProject: (id: string) => void;
 }) {
   const printAreaId = "monats-druckbereich";
-  const istAnfrage = (p: MonthProject) => p.art === "Anfrage";
-  // Die Summe passt zum Balken: nur bestätigte Aufträge; Anfragen und Angebote stehen getrennt darunter
-  const gesamt = projects.filter((p) => !istAnfrage(p)).reduce((s, p) => s + (p.value || 0), 0);
-  const offenAnfragen = projects.filter(istAnfrage).reduce((s, p) => s + (p.value || 0), 0);
+  const gesamt = rechnungen.reduce((s, r) => s + (r.netto || 0), 0);
+  const datum = (iso: string) => (iso ? iso.slice(0, 10).split("-").reverse().join(".") : "");
 
   function drucken() {
     window.print();
@@ -666,7 +667,7 @@ function MonthDrilldown({
       <div id={printAreaId}>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <h4 className="text-base font-semibold text-[#1d1d1f]">
-            Projekte / Rechnungen – {monthLabel} ({projects.length})
+            Bezahlte Rechnungen – {monthLabel} ({rechnungen.length})
           </h4>
           <div className="no-print flex gap-2">
             <button onClick={drucken}
@@ -680,52 +681,37 @@ function MonthDrilldown({
           </div>
         </div>
 
-        {projects.length === 0 ? (
-          <p className="text-[#86868b] text-sm">Keine Projekte in diesem Monat.</p>
+        {rechnungen.length === 0 ? (
+          <p className="text-[#86868b] text-sm">Keine bezahlten Rechnungen in diesem Monat.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm min-w-[640px]">
               <thead className="bg-[#f5f5f7] text-[#86868b] text-xs uppercase">
                 <tr>
-                  <th className="px-3 py-2">Projekt</th>
+                  <th className="px-3 py-2">Rechnung</th>
                   <th className="px-3 py-2">Kunde</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Wert</th>
-                  <th className="px-3 py-2">Marge</th>
-                  <th className="px-3 py-2">Gewinn</th>
+                  <th className="px-3 py-2">Projekt</th>
+                  <th className="px-3 py-2">Datum</th>
+                  <th className="px-3 py-2 text-right">Netto</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-black/5">
-                {projects.map((p) => (
-                  <tr key={p.id} className="no-print-hover hover:bg-[#f5f5f7] cursor-pointer"
-                    onClick={() => onOpenProject(p.id)}>
-                    <td className="px-3 py-2 font-medium text-[#1d1d1f]">{p.name}</td>
-                    <td className="px-3 py-2 text-[#86868b]">{p.customer}</td>
-                    <td className="px-3 py-2 text-[#86868b]">
-                      {p.status === "entwurf" ? "Entwurf" : p.status === "active" ? "Aktiv" : p.status === "completed" ? "Abgeschlossen" : p.status}
-                      {istAnfrage(p) && <span className="ml-1 px-2 py-0.5 rounded text-xs bg-blue-50 text-blue-700" data-testid="monat-art-anfrage">Anfrage</span>}
-                    </td>
-                    <td className={`px-3 py-2 ${istAnfrage(p) ? "text-[#86868b]" : "text-emerald-600"}`}>
-                      {p.value > 0 ? `${p.value.toLocaleString("de-DE")} €` : "–"}
-                    </td>
-                    <td className={`px-3 py-2 ${p.kostenBekannt && p.margin < 0 ? "text-red-600" : ""}`}>{p.kostenBekannt && p.margin !== 0 ? `${p.margin}%` : "–"}</td>
-                    <td className={`px-3 py-2 ${p.profit < 0 ? "text-red-600" : ""}`} data-testid="monat-gewinn">{p.kostenBekannt ? `${p.profit.toLocaleString("de-DE")} €` : "–"}</td>
+                {rechnungen.map((r) => (
+                  <tr key={r.id} className={`no-print-hover ${r.projectId ? "hover:bg-[#f5f5f7] cursor-pointer" : ""}`}
+                    onClick={() => { if (r.projectId) onOpenProject(r.projectId); }}>
+                    <td className="px-3 py-2 font-medium text-[#1d1d1f]">{r.nummer}</td>
+                    <td className="px-3 py-2 text-[#86868b]">{r.kunde}</td>
+                    <td className="px-3 py-2 text-[#86868b]">{r.projekt || "–"}</td>
+                    <td className="px-3 py-2 text-[#86868b]">{datum(r.datum)}</td>
+                    <td className="px-3 py-2 text-right text-emerald-600">{r.netto.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="border-t border-[var(--os-linie)] font-semibold">
-                  <td className="px-3 py-2" colSpan={3}>Summe Aufträge</td>
-                  <td className="px-3 py-2 text-emerald-700" data-testid="monat-summe">{gesamt.toLocaleString("de-DE")} €</td>
-                  <td className="px-3 py-2" colSpan={2} />
+                  <td className="px-3 py-2" colSpan={4}>Summe (netto, bezahlt)</td>
+                  <td className="px-3 py-2 text-right text-emerald-700" data-testid="monat-summe">{gesamt.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</td>
                 </tr>
-                {offenAnfragen > 0 && (
-                  <tr className="text-[#86868b]">
-                    <td className="px-3 py-2" colSpan={3}>Anfragen und Angebote (nicht im Umsatz)</td>
-                    <td className="px-3 py-2" data-testid="monat-summe-anfragen">{offenAnfragen.toLocaleString("de-DE")} €</td>
-                    <td className="px-3 py-2" colSpan={2} />
-                  </tr>
-                )}
               </tfoot>
             </table>
           </div>
