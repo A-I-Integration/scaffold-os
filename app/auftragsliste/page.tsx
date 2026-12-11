@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { STATUS_TEXT as FA_STATUS_TEXT } from '@/lib/freies-angebot'
 import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
 import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
 import { filtereZeilen, istAnfragePhase, loeschBestaetigung, LEERER_FILTER, sortiereZeilen, summiereListe, zeilenAlsCsv, type AuftragsZeile, type ListenFilter, type SortSchluessel } from '@/lib/auftragsliste'
 
 // Dichte Auftragsliste. Bedienung: Klick auf Spaltenkopf sortiert, Pfeil auf/ab wählt eine Zeile, Enter oder Doppelklick öffnet das Projekt, „/“ springt in die Suche.
+const FA_STATUS: Record<string, string> = FA_STATUS_TEXT
 type Haken = 'angebot' | 'aufmass' | 'aufbau' | 'miete' | 'abbau'
 const HAKEN: { key: Haken; label: string }[] = [
   { key: 'angebot', label: 'Angebot' }, { key: 'aufmass', label: 'Aufmaß' }, { key: 'aufbau', label: 'Aufbau' }, { key: 'miete', label: 'Miete' }, { key: 'abbau', label: 'Abbau' },
@@ -196,7 +199,7 @@ export default function AuftragslisteSeite() {
                 <tr key={z.id} data-zeile={z.id} onClick={() => setAktiv(z.id)} onDoubleClick={() => oeffne(z.id)}
                   style={{ background: z.id === aktiv ? '#fdeee5' : z.status === 'completed' ? '#f6f6f6' : undefined, outline: z.id === aktiv ? '1.5px solid #f07832' : undefined, outlineOffset: -1.5 }}>
                   {loeschModus && <td className={`${TD_TEXT} text-center`} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={markiert.has(z.id)} onChange={() => umschalten(z.id)} aria-label={`„${z.name}“ zum Löschen auswählen`} data-testid="zeile-markieren" /></td>}
-                  <td className={TD_TEXT} style={{ maxWidth: 280 }} title={z.name}>{z.name}</td>
+                  <td className={TD_TEXT} style={{ maxWidth: 280 }} title={z.name}>{z.name}{z.freiesAngebot && <Link href={`/freies-angebot/${z.freiesAngebot.id}`} onClick={(e) => e.stopPropagation()} className="ml-2 underline" style={{ color: '#1d4ed8' }} data-testid="zeile-freies-angebot">Angebot {z.freiesAngebot.nummer} ({FA_STATUS[z.freiesAngebot.status] ?? z.freiesAngebot.status})</Link>}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.kunde}>{z.kunde}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.einsatzort}>{z.einsatzort}</td>
                   <td className={TD_TEXT}>{STATUS[z.status]}</td>

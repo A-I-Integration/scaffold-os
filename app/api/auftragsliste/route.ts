@@ -31,7 +31,11 @@ export async function GET() {
     const firma = rf.ok ? await rf.json() : []
     const kranSatz = Number(firma?.[0]?.calc_crane_day) || 850
 
-    return NextResponse.json({ success: true, zeilen: baueAuftragsZeilen(projekte, rechnungen, kranSatz) })
+    // Freie Angebote (ohne Aufmaß) gehören zum Projekt: Haken „Angebot“ und Betrag. Fehlt die Tabelle, bleibt die Liste wie bisher.
+    const ra = await fetch(`${url}/rest/v1/freie_angebote?project_id=not.is.null&select=id,nummer,project_id,netto,status,datum&limit=5000`, { headers, cache: 'no-store' })
+    const freie = ra.ok ? await ra.json() : []
+
+    return NextResponse.json({ success: true, zeilen: baueAuftragsZeilen(projekte, rechnungen, kranSatz, freie) })
   } catch (err) {
     return serverErrorResponse(err)
   }

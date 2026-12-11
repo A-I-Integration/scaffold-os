@@ -18,6 +18,7 @@ import GebaeudeAngabenFormular, { LEERES_FORM_GEBAEUDE, GEBAEUDE_FELDER, type Fo
 import { gewerkeVonStep1 } from '@/lib/aufmass-projekt-session'
 import { sichtbareGeruesttypen, leseAngeboteneTypen } from '@/lib/geruesttypen'
 import Schrittleiste from '@/components/aufmaß/Schrittleiste'
+import FreieAngeboteBlock from '@/components/FreieAngeboteBlock'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
 import { leseDxfUmriss, type DxfLeseErgebnis } from '@/lib/cad/dxf-umriss'
 import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } from '@/lib/aufmass-planerkennung'
@@ -546,6 +547,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
         </div>
       </header>
 
+      {/* Angebote ohne Aufmaß (Pauschalen, Miete, Fremdleistungen) gehören zum Projekt und stehen deshalb hier oben */}
+      <FreieAngeboteBlock projectId={projektId} />
       {/* Die sechs Schritte */}
       <Schrittleiste schritte={c.schritte} hervor={bereichEdit ? bereichEdit.nr : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr >= 2 && nr <= 5 && c.art !== 'bruecke'} onWahl={(nr) => { if (nr === 2) { setBereichEdit(null); if (offen === null) oeffne(0) } else bereichOeffnen(nr as 3 | 4 | 5) }} />
       {freiNeu > 0 && <a href='#cockpit-freimeldungen' className='block rounded-xl border border-sky-300 bg-sky-50 p-3 text-sm font-semibold text-sky-900 hover:bg-sky-100' data-testid='cockpit-freimeldung-banner'>{freiNeu === 1 ? 'Eine Freimeldung vom Auftraggeber ist eingegangen' : `${freiNeu} Freimeldungen vom Auftraggeber sind eingegangen`} – ansehen</a>}
