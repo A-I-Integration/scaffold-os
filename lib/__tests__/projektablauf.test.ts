@@ -22,10 +22,10 @@ describe('Projektablauf: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau 
     expect(a.naechster?.nr).toBe(3)
     expect(a.schritte[2].stand).toBe('Angebot erstellt, noch nicht versendet')
   })
-  it('Angebot versendet: es fehlt die Zusage, der Knopf erteilt den Auftrag', () => {
+  it('Angebot versendet: es fehlt die Zusage des Kunden', () => {
     const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'versendet' } })
     expect(a.naechster?.nr).toBe(4)
-    expect(a.aktionen[0].art).toBe('beauftragen')
+    expect(a.schritte[3].stand).toBe('Wartet auf die Zusage des Kunden')
   })
   it('ein versendetes freies Angebot ersetzt Aufmaß und Angebot (Pauschalauftrag)', () => {
     const a = projektAblauf({ ...basis, data: mitKunde, freiesAngebot: { id: 'a1', nummer: '2026-12-001', status: 'versendet' } })
@@ -68,5 +68,28 @@ describe('Projektablauf: Aufmaß als Positionsliste', () => {
   it('eine Zeile ohne Maß lässt das Aufmaß offen', () => {
     const a = projektAblauf({ projektId: 'p1', heute: '2026-12-11', data: { ...kunde, schnellaufmass: { zeilen: [{ text: 'Fassadengerüst', art: 'flaeche', laenge: 20 }] } } })
     expect(a.schritte[1]).toMatchObject({ fertig: false, stand: 'Positionsliste unvollständig' })
+  })
+})
+
+describe('Projektablauf: Auftrag, Auftragsbestätigung und Materialliste', () => {
+  const kunde = { step1: { name: 'Kunde', adresse: 'Weg 1' } }
+  const b = { projektId: 'p1', heute: '2026-12-11' }
+  it('freies Angebot versendet: der Knopf erteilt den Auftrag', () => {
+    const a = projektAblauf({ ...b, data: kunde, freiesAngebot: { id: 'a1', status: 'versendet' } })
+    expect(a.aktionen[0].art).toBe('beauftragen')
+  })
+  it('Angebot aus dem Aufmaß versendet: die Annahme wird im Angebot gesetzt', () => {
+    const a = projektAblauf({ ...b, data: { ...kunde, step2: { laenge: 10, hoehe: 5 }, angebotsStatus: 'versendet' } })
+    expect(a.aktionen).toHaveLength(1)
+    expect(a.aktionen[0]).toMatchObject({ art: 'link', href: '/aufmass/schritt6?id=p1' })
+  })
+  it('nach der Annahme: erst die Auftragsbestätigung, dann Material und Disposition', () => {
+    const a = projektAblauf({ ...b, data: kunde, freiesAngebot: { id: 'a1', status: 'angenommen' } })
+    expect(a.naechster?.nr).toBe(5)
+    expect(a.aktionen.map((x) => x.art === 'link' && x.href)).toEqual(['/freies-angebot/a1', '/aufmass/schritt6?id=p1', '/disposition?bereich=baustellen'])
+  })
+  it('Auftragsbestätigung erstellt und Material berechnet: die Verladeliste öffnet mit dieser Baustelle', () => {
+    const a = projektAblauf({ ...b, data: { ...kunde, kiResult: { materialList: [{ name: 'Rahmen', menge: 10 }] } }, freiesAngebot: { id: 'a1', status: 'angenommen', abErstellt: true } })
+    expect(a.aktionen[0]).toMatchObject({ text: 'Materialliste für das Lager (Verladeliste)', href: '/materialmanager?projekt=p1' })
   })
 })

@@ -20,6 +20,8 @@ export default function Projektablauf({ projekt, darfBuero, onPhase }: {
 }) {
   const freie = useFreieAngebote(undefined, projekt.id)
   const [rechnungen, setRechnungen] = useState(0)
+  // eben hier angenommenes Angebot (die Liste wird nicht neu geladen)
+  const [angenommen, setAngenommen] = useState<string | null>(null)
   const [laeuft, setLaeuft] = useState(false)
   const [fehler, setFehler] = useState('')
   useEffect(() => {
@@ -35,13 +37,21 @@ export default function Projektablauf({ projekt, darfBuero, onPhase }: {
     const fa = freiesAngebotJeProjekt(freie.map((a) => ({ id: a.id, nummer: a.nummer, project_id: projekt.id, netto: a.netto, status: a.status, datum: a.datum }))).get(projekt.id)
     return projektAblauf({
       projektId: projekt.id, name: projekt.name, adresse: projekt.adresse, data: projekt.data, dispoPhase: projekt.dispo_phase, customerId: projekt.customer_id,
-      freiesAngebot: fa ? { id: fa.id, nummer: fa.nummer || '', status: fa.status || '' } : null, rechnungen,
+      freiesAngebot: fa ? { id: fa.id, nummer: fa.nummer || '', status: angenommen === fa.id ? 'angenommen' : fa.status || '', abErstellt: !!freie.find((a) => a.id === fa.id)?.ab_erstellt_am } : null, rechnungen,
     })
-  }, [freie, projekt, rechnungen])
+  }, [freie, projekt, rechnungen, angenommen])
+  const offenesAngebot = useMemo(() => { const fa = freiesAngebotJeProjekt(freie.map((a) => ({ id: a.id, project_id: projekt.id, status: a.status, datum: a.datum }))).get(projekt.id); return fa && fa.status === 'versendet' ? fa.id : null }, [freie, projekt.id])
 
   const beauftragen = async () => {
     setLaeuft(true); setFehler('')
     try {
+      // Erst das Angebot annehmen (vergibt die Nummer der Auftragsbestätigung), dann die Phase setzen
+      if (offenesAngebot) {
+        const ra = await fetch('/api/freie-angebote', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: offenesAngebot, status: 'angenommen' }) })
+        const ja = await ra.json().catch(() => ({}))
+        if (!ra.ok || !ja.success) throw new Error(ja.error || 'Das Angebot konnte nicht auf „angenommen“ gesetzt werden.')
+        setAngenommen(offenesAngebot)
+      }
       const r = await fetch('/api/disposition/baustellen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projekt.id, dispo_phase: 'beauftragt' }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || 'Der Auftrag konnte nicht erteilt werden.')
