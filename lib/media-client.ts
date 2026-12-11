@@ -40,25 +40,40 @@ function speicherPfad(bereich: 'fotos' | 'grundrisse' | 'drohnen' | 'scans', fil
 
 // Upload direkt vom Browser zu Supabase Storage.
 // Umgeht das Vercel-Body-Limit (~4,5MB) und zeigt echte Fehlermeldungen.
+/** Prüft eine Datei für die Baustellen-Unterlagen: Bilder bis 10 MB; mit `pdf` auch PDF-Dateien bis 15 MB. Gibt die Fehlermeldung zurück, sonst ''. */
+export function pruefeUnterlage(file: { name: string; type: string; size: number }, pdf = false): string {
+  const istPdf = file.type === 'application/pdf' || (!file.type && /\.pdf$/i.test(file.name));
+  if (istPdf) {
+    if (!pdf) return 'Nur Bilder erlaubt';
+    return file.size > 15 * 1024 * 1024 ? 'Datei zu groß (max. 15 MB)' : '';
+  }
+  if (!file.type.startsWith('image/')) return pdf ? 'Nur Bilder und PDF-Dateien erlaubt' : 'Nur Bilder erlaubt';
+  return file.size > 10 * 1024 * 1024 ? 'Datei zu groß (max. 10 MB)' : '';
+}
+export const istPdfMedium = (m: { file_type?: string | null; file_name?: string | null }) => m.file_type === 'application/pdf' || (!m.file_type && /\.pdf$/i.test(m.file_name || ''));
+
 export async function uploadProjectMediaClient(
   file: File,
   sessionId: string,
-  projectId?: string | null
+  projectId?: string | null,
+  /** auch PDF-Dateien annehmen (Unterlagen zur Baustelle); Standard: nur Bilder */
+  opt: { pdf?: boolean } = {}
 ): Promise<ProjectMedia> {
   const supabase = createClient();
 
-  if (!file.type.startsWith('image/')) throw new Error('Nur Bilder erlaubt');
-  if (file.size > 10 * 1024 * 1024) throw new Error('Datei zu groß (max. 10MB)');
+  const fehler = pruefeUnterlage(file, opt.pdf === true);
+  if (fehler) throw new Error(fehler);
+  const alsPdf = file.type === 'application/pdf' || (!file.type && /\.pdf$/i.test(file.name));
 
   const { data: { user } } = await supabase.auth.getUser();
 
-  const fileExt = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+  const fileExt = alsPdf ? 'pdf' : file.name.split('.').pop()?.toLowerCase() || 'jpg';
   const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
   const storagePath = speicherPfad('fotos', fileName, sessionId, projectId);
 
   const { error: uploadError } = await supabase.storage
     .from('project-media')
-    .upload(storagePath, file, { contentType: file.type, upsert: false });
+    .upload(storagePath, file, { contentType: alsPdf ? 'application/pdf' : file.type, upsert: false });
 
   if (uploadError) throw new Error(`Storage: ${uploadError.message}`);
 
@@ -69,7 +84,7 @@ export async function uploadProjectMediaClient(
       session_id: projectId ? null : sessionId,
       file_name: file.name,
       storage_path: storagePath,
-      file_type: file.type,
+      file_type: alsPdf ? 'application/pdf' : file.type,
       uploaded_by: user?.id ?? null,
       metadata: { size: file.size, bucket: 'project-media' },
     })

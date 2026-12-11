@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import { uploadProjectMediaClient, getProjectMediaClient, deleteProjectMediaClient, ProjectMedia } from '@/lib/media-client';
+import { uploadProjectMediaClient, getProjectMediaClient, deleteProjectMediaClient, istPdfMedium, pruefeUnterlage, ProjectMedia } from '@/lib/media-client';
 
 interface Props {
   sessionId: string;
@@ -31,11 +31,11 @@ export default function PhotoUpload({ sessionId, projectId }: Props) {
     setUploading(true);
 
     for (const file of Array.from(files)) {
-      if (!file.type.startsWith('image/')) { alert(`${file.name} ist kein Bild.`); continue; }
-      if (file.size > 10 * 1024 * 1024) { alert(`${file.name} zu groß (max. 10MB).`); continue; }
+      const fehler = pruefeUnterlage(file, true);
+      if (fehler) { alert(`${file.name}: ${fehler}.`); continue; }
 
       try {
-        const result = await uploadProjectMediaClient(file, sessionId, projectId);
+        const result = await uploadProjectMediaClient(file, sessionId, projectId, { pdf: true });
         setPhotos((prev) => [result, ...prev]);
       } catch (err: any) {
         alert(`Upload fehlgeschlagen: ${err.message}`);
@@ -65,9 +65,8 @@ export default function PhotoUpload({ sessionId, projectId }: Props) {
       <div className="relative">
         <input
           type="file"
-          accept="image/*"
+          accept="image/*,application/pdf,.pdf"
           multiple
-          capture="environment"
           onChange={handleFileSelect}
           disabled={uploading}
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
@@ -85,7 +84,7 @@ export default function PhotoUpload({ sessionId, projectId }: Props) {
             <span className="text-[#424245]">
               <span className="text-2xl">📷</span>
               <br />
-              <span className="text-sm font-medium">Foto aufnehmen oder auswählen</span>
+              <span className="text-sm font-medium">Foto aufnehmen oder Foto / PDF auswählen</span>
             </span>
           )}
         </button>
@@ -96,17 +95,24 @@ export default function PhotoUpload({ sessionId, projectId }: Props) {
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
         </div>
       ) : photos.length === 0 ? (
-        <p className="text-center text-sm text-[#86868b]">Noch keine Fotos</p>
+        <p className="text-center text-sm text-[#86868b]">Noch keine Fotos oder PDF-Dateien</p>
       ) : (
         <div className="grid grid-cols-3 gap-2">
           {photos.map((p) => (
             <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl bg-[#f5f5f7]">
-              <img
-                src={getPublicUrl(p.storage_path)}
-                alt={p.file_name}
-                className="h-full w-full object-cover cursor-pointer"
-                onClick={() => setPreview(getPublicUrl(p.storage_path))}
-              />
+              {istPdfMedium(p) ? (
+                <a href={getPublicUrl(p.storage_path)} target="_blank" rel="noreferrer" className="flex h-full w-full flex-col items-center justify-center gap-1 p-2 text-center" title={`${p.file_name} öffnen`} data-testid="foto-pdf">
+                  <span className="rounded bg-red-600 px-2 py-0.5 text-xs font-bold text-white">PDF</span>
+                  <span className="line-clamp-3 break-all text-xs text-[#1d1d1f]">{p.file_name}</span>
+                </a>
+              ) : (
+                <img
+                  src={getPublicUrl(p.storage_path)}
+                  alt={p.file_name}
+                  className="h-full w-full object-cover cursor-pointer"
+                  onClick={() => setPreview(getPublicUrl(p.storage_path))}
+                />
+              )}
               <button
                 onClick={(e) => { e.stopPropagation(); handleDelete(p); }}
                 className="absolute right-1 top-1 rounded-full bg-red-500/80 p-1 text-white opacity-0 group-hover:opacity-100"
