@@ -89,6 +89,7 @@ interface MonthProject {
   id: string; name: string; customer: string; status: string;
   value: number; margin: number; profit: number; created_at: string;
   art?: string;
+  kostenBekannt?: boolean;
   daysSinceUpdate: number;
 }
 
@@ -707,8 +708,8 @@ function MonthDrilldown({
                     <td className={`px-3 py-2 ${istAnfrage(p) ? "text-[#86868b]" : "text-emerald-600"}`}>
                       {p.value > 0 ? `${p.value.toLocaleString("de-DE")} €` : "–"}
                     </td>
-                    <td className="px-3 py-2">{p.margin > 0 ? `${p.margin}%` : "–"}</td>
-                    <td className="px-3 py-2">{p.profit > 0 ? `${p.profit.toLocaleString("de-DE")} €` : "–"}</td>
+                    <td className={`px-3 py-2 ${p.kostenBekannt && p.margin < 0 ? "text-red-600" : ""}`}>{p.kostenBekannt && p.margin !== 0 ? `${p.margin}%` : "–"}</td>
+                    <td className={`px-3 py-2 ${p.profit < 0 ? "text-red-600" : ""}`} data-testid="monat-gewinn">{p.kostenBekannt ? `${p.profit.toLocaleString("de-DE")} €` : "–"}</td>
                   </tr>
                 ))}
               </tbody>

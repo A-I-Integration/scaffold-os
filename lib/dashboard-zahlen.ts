@@ -18,7 +18,7 @@ export function darfZahlenSehen(rolle: string, userId: string, freigaben: Set<st
 
 type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {})
-const ohnePreis = (p: unknown): Obj => { const o = { ...obj(p) }; for (const k of ['value', 'margin', 'profit', 'revenue']) if (k in o) o[k] = 0; return o }
+const ohnePreis = (p: unknown): Obj => { const o = { ...obj(p) }; for (const k of ['value', 'margin', 'profit', 'revenue']) if (k in o) o[k] = 0; if ('kostenBekannt' in o) o.kostenBekannt = false; return o }
 
 /** Antwort der Übersicht ohne Geschäftszahlen: Beträge auf 0, Auswertungen leer, Margen-Warnung entfernt, Kennzeichen gesetzt. */
 export function ohneZahlen<T extends Obj>(antwort: T): T & { zahlenGesperrt: true } {
