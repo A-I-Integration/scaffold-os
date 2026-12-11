@@ -633,7 +633,10 @@ function MonthDrilldown({
   onClose: () => void; onOpenProject: (id: string) => void;
 }) {
   const printAreaId = "monats-druckbereich";
-  const gesamt = projects.reduce((s, p) => s + (p.value || 0), 0);
+  const istAnfrage = (p: MonthProject) => p.art === "Anfrage";
+  // Die Summe passt zum Balken: nur bestätigte Aufträge; Anfragen und Angebote stehen getrennt darunter
+  const gesamt = projects.filter((p) => !istAnfrage(p)).reduce((s, p) => s + (p.value || 0), 0);
+  const offenAnfragen = projects.filter(istAnfrage).reduce((s, p) => s + (p.value || 0), 0);
 
   function drucken() {
     window.print();
@@ -691,8 +694,9 @@ function MonthDrilldown({
                     <td className="px-3 py-2 text-[#86868b]">{p.customer}</td>
                     <td className="px-3 py-2 text-[#86868b]">
                       {p.status === "entwurf" ? "Entwurf" : p.status === "active" ? "Aktiv" : p.status === "completed" ? "Abgeschlossen" : p.status}
+                      {istAnfrage(p) && <span className="ml-1 px-2 py-0.5 rounded text-xs bg-blue-50 text-blue-700" data-testid="monat-art-anfrage">Anfrage</span>}
                     </td>
-                    <td className="px-3 py-2 text-emerald-600">
+                    <td className={`px-3 py-2 ${istAnfrage(p) ? "text-[#86868b]" : "text-emerald-600"}`}>
                       {p.value > 0 ? `${p.value.toLocaleString("de-DE")} €` : "–"}
                     </td>
                     <td className="px-3 py-2">{p.margin > 0 ? `${p.margin}%` : "–"}</td>
@@ -702,10 +706,17 @@ function MonthDrilldown({
               </tbody>
               <tfoot>
                 <tr className="border-t border-[var(--os-linie)] font-semibold">
-                  <td className="px-3 py-2" colSpan={3}>Summe</td>
-                  <td className="px-3 py-2 text-emerald-700">{gesamt.toLocaleString("de-DE")} €</td>
+                  <td className="px-3 py-2" colSpan={3}>Summe Aufträge</td>
+                  <td className="px-3 py-2 text-emerald-700" data-testid="monat-summe">{gesamt.toLocaleString("de-DE")} €</td>
                   <td className="px-3 py-2" colSpan={2} />
                 </tr>
+                {offenAnfragen > 0 && (
+                  <tr className="text-[#86868b]">
+                    <td className="px-3 py-2" colSpan={3}>Anfragen und Angebote (nicht im Umsatz)</td>
+                    <td className="px-3 py-2" data-testid="monat-summe-anfragen">{offenAnfragen.toLocaleString("de-DE")} €</td>
+                    <td className="px-3 py-2" colSpan={2} />
+                  </tr>
+                )}
               </tfoot>
             </table>
           </div>
