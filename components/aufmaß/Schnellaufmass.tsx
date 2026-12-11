@@ -1,8 +1,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { leseZahl } from '@/lib/freies-angebot'
 import { useRouter } from 'next/navigation'
-import { ZEILEN_ARTEN, MAX_ZEILEN, einheitVon, leseZeilen, mengeVon, pruefeZeilen, summeFlaeche, zeilenAusFassaden, zuAngebotsPositionen, type FassadeFuerListe, type ZeilenArt } from '@/lib/schnellaufmass'
+import { ZEILEN_ARTEN, MAX_ZEILEN, einheitVon, leseZeilen, mengeVon, pruefeZeilen, setzeFehlendeHoehen, summeFlaeche, zeilenAusFassaden, zuAngebotsPositionen, type FassadeFuerListe, type ZeilenArt } from '@/lib/schnellaufmass'
 
 // Aufmaß als Positionsliste im Projekt: Leistung, Maße, Menge – so wie bisher von Hand aufgeschrieben.
 // Die Liste liegt im Projekt; „Angebot aus diesen Positionen“ übernimmt Mengen und Einheiten ins Angebot, dort kommen die Preise dazu.
@@ -63,6 +64,16 @@ export default function Schnellaufmass({ projektId, projektName, customerId, ges
     } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Das Angebot konnte nicht angelegt werden.' }); setLaeuft(false) }
   }
   const flaeche = summeFlaeche(sauber)
+  // Eine Höhe für alle Flächenpositionen ohne Höhe (z. B. nach der Übernahme aus einem Grundriss)
+  const [hoeheAlle, setHoeheAlle] = useState('')
+  const ohneHoehe = zeilen.filter((z) => z.art === 'flaeche' && z.laenge.trim() !== '' && z.hoehe.trim() === '').length
+  const hoeheSetzen = () => {
+    const h = leseZahl(hoeheAlle)
+    if (h === null || h <= 0 || h > 200) { setMeldung({ ok: false, text: 'Bitte eine Höhe in Metern eintragen, zum Beispiel 9,50.' }); return }
+    const r = setzeFehlendeHoehen(leseZeilen(zeilen), h)
+    setZeilen(r.zeilen.map((x) => ({ text: x.text, art: x.art, laenge: alsText(x.laenge), hoehe: alsText(x.hoehe), anzahl: alsText(x.anzahl) })))
+    setMeldung({ ok: true, text: `Höhe bei ${r.gesetzt} ${r.gesetzt === 1 ? 'Position' : 'Positionen'} eingetragen. Mit „Aufmaß speichern“ sichern.` })
+  }
   const mitLaenge = (fassaden ?? []).filter((f) => f.laengeM !== null && f.laengeM > 0)
   const fassadenHolen = () => {
     const r = zeilenAusFassaden(fassaden ?? [], sauber)
@@ -108,6 +119,7 @@ export default function Schnellaufmass({ projektId, projektName, customerId, ges
           <div className="flex flex-wrap items-center gap-2 px-2">
             <button type="button" disabled={zeilen.length >= MAX_ZEILEN} onClick={() => setZeilen((l) => [...l, leer()])} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50" data-testid="sa-neu">Position hinzufügen</button>
             {mitLaenge.length > 0 && <button type="button" onClick={fassadenHolen} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50" data-testid="sa-fassaden">Fassaden aus dem Aufmaß übernehmen ({mitLaenge.length})</button>}
+            {ohneHoehe > 0 && <span className="flex items-center gap-1.5 text-xs text-slate-600" data-testid="sa-hoehe-alle">Höhe für {ohneHoehe} {ohneHoehe === 1 ? 'Position' : 'Positionen'} ohne Höhe<input className="h-9 w-20 rounded-md border border-slate-300 bg-white px-2 text-right text-sm text-slate-900" inputMode="decimal" value={hoeheAlle} onChange={(e) => setHoeheAlle(e.target.value)} placeholder="m" aria-label="Höhe für alle Positionen ohne Höhe" /><button type="button" onClick={hoeheSetzen} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50">eintragen</button></span>}
             {flaeche > 0 && <span className="text-sm text-slate-700">Fläche gesamt: <b>{de(flaeche)} m²</b></span>}
             <span className="flex-1" />
             <button type="button" onClick={nurSpeichern} disabled={laeuft} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50" data-testid="sa-speichern">Aufmaß speichern</button>

@@ -74,10 +74,11 @@ const k = (v: number) => (Math.round(v * 100) / 100).toFixed(2).replace('.', ','
  * eine schon eingetragene Höhe der Hauptfassade bleibt als Vorgabe für alle Seiten erhalten (der Grundriss kennt keine Höhe).
  * Alle übernommenen Fassaden tragen das Kennzeichen „aus dem Plan“, bis sie von Hand gespeichert sind.
  */
-export function uebernimmFassaden(step2: unknown, fassaden: PlanFassade[]): { step2: Obj; fassaden: number } | null {
+export function uebernimmFassaden(step2: unknown, fassaden: PlanFassade[], /** Wandhöhe in m für alle Fassaden, die der Plan ohne Höhe liefert */ hoeheFuerAlleM?: number | null): { step2: Obj; fassaden: number } | null {
   if (fassaden.length === 0) return null
   const s = obj(step2)
-  const hoeheAlt = typeof s.hoehe === 'string' ? s.hoehe.trim() : typeof s.hoehe === 'number' ? k(s.hoehe) : ''
+  const vorgabe = typeof hoeheFuerAlleM === 'number' && hoeheFuerAlleM > 0 && hoeheFuerAlleM <= 200 ? k(hoeheFuerAlleM) : ''
+  const hoeheAlt = vorgabe || (typeof s.hoehe === 'string' ? s.hoehe.trim() : typeof s.hoehe === 'number' ? k(s.hoehe) : '')
   const hoehe = (f: PlanFassade) => (f.hoeheM !== null ? k(f.hoeheM) : hoeheAlt)
   const [haupt, ...weitere] = fassaden
   const balkone = Array.isArray(s.balkone) ? s.balkone.filter((b) => obj(b).abschnitt === '0' || obj(b).abschnitt === 0) : undefined

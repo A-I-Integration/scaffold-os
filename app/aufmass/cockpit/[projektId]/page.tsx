@@ -418,12 +418,16 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     const g = pdfPlan?.geschosse.find((x) => x.ebene === pdfPlan.hauptEbene)
     return g ? { titel: g.titel, ...fassadenAusUmriss(g.umriss, { offen: g.umrissOffen === true }) } : null
   }, [pdfPlan])
+  const [planHoehe, setPlanHoehe] = useState('')
   async function planSeitenUebernehmen() {
     if (!planSeiten) return
     if (hatVorhandeneFassaden(step2) && !window.confirm('Im Aufmaß stehen schon Fassaden. Sie werden durch die Seiten aus dem Plan ersetzt. Fortfahren?')) return
-    const r = uebernimmFassaden(step2, planSeiten.fassaden)
+    const hTxt = planHoehe.trim().replace(',', '.')
+    const h = hTxt === '' ? null : Number(hTxt)
+    if (h !== null && (!Number.isFinite(h) || h <= 0 || h > 200)) { setGrundrissMeldung({ ok: false, text: 'Die Höhe für alle Fassaden ist ungültig. Bitte in Metern eintragen, zum Beispiel 9,50, oder das Feld leer lassen.' }); return }
+    const r = uebernimmFassaden(step2, planSeiten.fassaden, h)
     if (!r) return
-    if (await speichere(r.step2, 0)) { setGrundrissMeldung({ ok: true, text: `${r.fassaden} Fassaden aus dem Plan übernommen. Bitte je Fassade die Höhe eintragen und speichern, damit sie als geprüft gilt.` }); setPdfPlan(null); setPlanAuswertung(false) }
+    if (await speichere(r.step2, 0)) { setGrundrissMeldung({ ok: true, text: h !== null ? `${r.fassaden} Fassaden aus dem Plan übernommen, alle mit ${planHoehe.trim()} m Höhe. Bitte die Fassaden ansehen und speichern, damit sie als geprüft gelten.` : `${r.fassaden} Fassaden aus dem Plan übernommen. Bitte je Fassade die Höhe eintragen und speichern, damit sie als geprüft gilt.` }); setPdfPlan(null); setPlanAuswertung(false) }
     else setGrundrissMeldung({ ok: false, text: 'Die Übernahme konnte nicht gespeichert werden.' })
   }
   useEffect(() => {
@@ -699,6 +703,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
                     {planSeiten.versprunge > 0 && <li>{planSeiten.versprunge} {planSeiten.versprunge === 1 ? 'kurzer Versprung' : 'kurze Versprünge'} unter 1 m {planSeiten.versprunge === 1 ? 'ist' : 'sind'} keine eigene Fassade geworden.</li>}
                     {planSeiten.offeneSeite && <li className='text-amber-800'>Eine Seite ist im Plan offen (Anbau an ein anderes Gebäude). Dort ist keine Fassade angelegt, bitte prüfen.</li>}
                   </ul>
+                  <label className='mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-700'>Wandhöhe für alle Fassaden (m)<input className='h-10 w-24 rounded-lg border border-slate-300 bg-white px-2 text-right text-sm text-slate-900' inputMode='decimal' value={planHoehe} onChange={(e) => setPlanHoehe(e.target.value)} placeholder='z. B. 9,50' data-testid='cockpit-plan-hoehe' /><span className='text-xs text-slate-500'>leer lassen, wenn die Höhen verschieden sind</span></label>
                   <div className='mt-3'><button type='button' disabled={laeuft} onClick={() => void planSeitenUebernehmen()} className='h-10 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-plan-seiten-uebernehmen'>Als Fassaden ins Aufmaß übernehmen</button></div>
                 </div>
               )}
