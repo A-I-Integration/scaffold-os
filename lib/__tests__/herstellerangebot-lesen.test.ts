@@ -99,3 +99,14 @@ describe('Kundenpreis aus Listenpreis und Nachlass', () => {
     expect(pruefeVerkauf({ customer_name: 'X', lagerort_id: null, tax_rate: 19, positions: [] }, true)).toEqual(['Bitte mindestens ein Material hinzufügen.'])
   })
 })
+
+describe('Herstellerangebot lesen: Umlaute als eigene Textteile', () => {
+  it('setzt den Hinweis zusammen, auch wenn die PDF Umlaute als eigene Teile liefert', () => {
+    const geteilt = [
+      item(60, 500, 'F'), item(66, 500, 'ü'), item(72, 500, 'r das Entladen ist der Warenempf'), item(200, 500, 'ä'),
+      item(206, 500, 'nger zust'), item(240, 500, 'ä'), item(246, 500, 'ndig. Ein Stapler ist zur Entladung erforderlich.'),
+    ]
+    const e = leseHerstellerangebot([zeilenAusItems(kopfSeite), zeilenAusItems(seite1), zeilenAusItems([...seite2, ...geteilt])])
+    expect(e.hinweise).toEqual(['Für das Entladen ist der Warenempfänger zuständig. Ein Stapler ist zur Entladung erforderlich.'])
+  })
+})

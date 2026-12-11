@@ -42,7 +42,7 @@ export const lieferzeitLesbar = (t: string) => t.replace(/\bnach AE\b/g, 'nach A
 
 const PREIS = /^-?\d{1,3}(?:\.\d{3})*,\d{2}$/
 const PROZENT = /^-?\d+(?:,\d+)?\s*%$/
-const roh = (z: PdfZeile) => z.zellen.map((c) => c.s.trim()).filter(Boolean).join(' ')
+const roh = (z: PdfZeile) => verbinde(z.zellen.map((c) => c.s))
 const cent = (n: number) => Math.round(n * 100 + 1e-9)
 
 const UMLAUT = /^[äöüßÄÖÜ]$/
