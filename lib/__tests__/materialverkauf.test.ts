@@ -42,3 +42,18 @@ describe('Materialverkauf', () => {
     expect(bereinigeVerkaufPositionen('x')).toEqual([])
   })
 })
+
+describe('Alternativpositionen im Materialverkauf', () => {
+  const basis = { inventory_id: null, sku: 'A', bezeichnung: 'Variante', einheit: 'ST', menge: 1, einzelpreis: 100 }
+  it('Alternativen zählen nicht in die Endsumme', () => {
+    const s = verkaufSummen([{ menge: 1, einzelpreis: 100 }, { menge: 2, einzelpreis: 500, alternativ: true }], 19)
+    expect(s.nettoCent).toBe(10000)
+    expect(s.bruttoCent).toBe(11900)
+  })
+  it('Alternative und Beschreibung bleiben beim Bereinigen erhalten', () => {
+    const r = bereinigeVerkaufPositionen([{ ...basis, alternativ: true, beschreibung: 'Rahmen\r\nBelag' }, { ...basis, sku: 'B' }])
+    expect(r[0].alternativ).toBe(true)
+    expect(r[0].beschreibung).toBe('Rahmen\nBelag')
+    expect(r[1].alternativ).toBeUndefined()
+  })
+})

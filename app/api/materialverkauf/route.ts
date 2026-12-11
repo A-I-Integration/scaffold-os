@@ -21,10 +21,10 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-const SPALTEN = 'id,created_at,nummer,status,customer_id,customer_name,customer_address,ansprechpartner,verkaufsdatum,lagerort_id,uebergabe,zahlungsziel_tage,bemerkung,tax_rate,positions,netto,ust,brutto,invoice_id,invoice_number,beleg_id,abgerechnet_am,art,angebot_status,angebot_versendet_am,angenommen_am';
+const SPALTEN = 'id,created_at,nummer,status,customer_id,customer_name,customer_address,ansprechpartner,verkaufsdatum,lagerort_id,uebergabe,zahlungsziel_tage,bemerkung,tax_rate,positions,netto,ust,brutto,invoice_id,invoice_number,beleg_id,abgerechnet_am,art,angebot_status,angebot_versendet_am,angenommen_am,lieferzeit,hinweise';
 const SQL_HINWEIS = 'Die Tabelle des Materialverkaufs fehlt noch. Bitte supabase/phase-147-materialverkauf.sql im Supabase SQL-Editor ausführen.';
-const SQL_HINWEIS_192 = 'Der Herstellerverkauf braucht noch eine Datenbankerweiterung. Bitte supabase/phase-192-herstellerverkauf.sql im Supabase SQL-Editor ausführen.';
-const spalteFehlt = (t: string) => /material_sales/.test(t) && /(art|angebot_status|angebot_versendet_am|angenommen_am)/.test(t) && /(does not exist|schema cache|PGRST204|42703)/i.test(t);
+const SQL_HINWEIS_192 = 'Der Herstellerverkauf braucht noch eine Datenbankerweiterung. Bitte supabase/phase-192-herstellerverkauf.sql und supabase/phase-193-herstellerverkauf-texte.sql im Supabase SQL-Editor ausführen.';
+const spalteFehlt = (t: string) => /material_sales/.test(t) && /(art|angebot_status|angebot_versendet_am|angenommen_am|lieferzeit|hinweise)/.test(t) && /(does not exist|schema cache|PGRST204|42703)/i.test(t);
 const tabelleFehlt = (t: string) => /material_sales/.test(t) && /(does not exist|schema cache|PGRST205|42P01)/i.test(t);
 const fehler = (error: string, status = 400, extra: Record<string, unknown> = {}) => NextResponse.json({ success: false, error, ...extra }, { status });
 
@@ -32,6 +32,7 @@ type Verkauf = {
   id: string; nummer: string; status: string; customer_id: string | null; customer_name: string; customer_address: string | null; ansprechpartner: string | null
   verkaufsdatum: string; lagerort_id: string | null; uebergabe: string; zahlungsziel_tage: number; bemerkung: string | null; tax_rate: number
   positions: VerkaufPosition[]; netto: number; ust: number; brutto: number; invoice_id: string | null; invoice_number: string | null; beleg_id: string | null
+  lieferzeit?: string | null; hinweise?: string | null
   art?: string; angebot_status?: string | null; angebot_versendet_am?: string | null; angenommen_am?: string | null
 }
 
@@ -109,6 +110,7 @@ export async function POST(req: NextRequest) {
         customer_id: body.customer_id || null, customer_name: kunde, customer_address: String(body.customer_address ?? '').trim().slice(0, 400) || null,
         ansprechpartner: String(body.ansprechpartner ?? '').trim().slice(0, 120) || null, verkaufsdatum: datum, lagerort_id: lagerort,
         uebergabe: body.uebergabe === 'lieferung' ? 'lieferung' : 'abholung', zahlungsziel_tage: ziel, bemerkung: String(body.bemerkung ?? '').trim().slice(0, 500) || null,
+        lieferzeit: String(body.lieferzeit ?? '').replace(/\u0000/g, '').trim().slice(0, 200) || null, hinweise: String(body.hinweise ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 2000) || null,
         tax_rate: taxRate, positions, netto: centZuEuro(s.nettoCent), ust: centZuEuro(s.ustCent), brutto: centZuEuro(s.bruttoCent),
       };
       const NUR_HERSTELLER = 'Im Herstellerverkauf gibt es nur Material direkt vom Hersteller (Positionen ohne Lager).';
@@ -196,7 +198,7 @@ export async function POST(req: NextRequest) {
       // 2. Rechnung über die bestehende Rechnungsanlage (Nummernkreis, Steuer, Prüfungen); Idempotenzschlüssel verhindert eine zweite Rechnung
       const rechnungBody = {
         customer_id: v.customer_id, customer_name: v.customer_name, customer_address: v.customer_address ?? undefined,
-        positions: positions.map((p) => ({ bezeichnung: `${p.sku ? p.sku + ' ' : ''}${p.bezeichnung}`.trim(), menge: p.menge, einheit: p.einheit, einzelpreis: p.einzelpreis })),
+        positions: positions.filter((p) => !p.alternativ).map((p) => ({ bezeichnung: `${p.sku ? p.sku + ' ' : ''}${p.bezeichnung}`.trim(), menge: p.menge, einheit: p.einheit, einzelpreis: p.einzelpreis })),
         tax_rate: Number(v.tax_rate), invoice_date: v.verkaufsdatum, due_date: faelligAm(v.verkaufsdatum, v.zahlungsziel_tage), leistungsdatum: v.verkaufsdatum,
         notes: `Materialverkauf ${v.nummer}${v.bemerkung ? ` – ${v.bemerkung}` : ''}`, invoice_type: 'standard', grundstuecksbezug: false, steuerfall: 'regel',
       };

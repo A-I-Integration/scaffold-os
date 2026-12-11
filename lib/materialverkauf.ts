@@ -19,6 +19,10 @@ export interface VerkaufPosition {
   nachlass?: number
   /** Einkaufsbetrag der ganzen Position (€, Menge × Einkaufspreis) für die Marge-Anzeige. Erscheint nie auf Angebot oder Rechnung. */
   ek_betrag?: number
+  /** Alternativposition (Variante zum Vergleich): steht auf dem Angebot, zählt aber nicht in die Summe und kommt nicht auf die Rechnung. */
+  alternativ?: boolean
+  /** Beschreibung und enthaltene Artikel der Position (mehrzeilig), erscheint unter der Position im Angebot */
+  beschreibung?: string
 }
 
 export interface VerkaufSummen { nettoCent: number; ustCent: number; bruttoCent: number }
@@ -30,8 +34,8 @@ export const euroZuCent = (eur: number) => Math.round(eur * 100 + 1e-9)
 export const centZuEuro = (c: number) => c / 100
 
 /** Netto = Summe aus Menge × Einzelpreis je Position (auf Cent), Steuer auf den Nettobetrag, kaufmännisch gerundet. */
-export function verkaufSummen(positionen: Pick<VerkaufPosition, 'menge' | 'einzelpreis'>[], ustSatz: number): VerkaufSummen {
-  const nettoCent = positionen.reduce((s, p) => s + Math.round(p.menge * euroZuCent(p.einzelpreis)), 0)
+export function verkaufSummen(positionen: Pick<VerkaufPosition, 'menge' | 'einzelpreis' | 'alternativ'>[], ustSatz: number): VerkaufSummen {
+  const nettoCent = positionen.filter((p) => !p.alternativ).reduce((s, p) => s + Math.round(p.menge * euroZuCent(p.einzelpreis)), 0)
   const ustCent = Math.round((nettoCent * ustSatz) / 100)
   return { nettoCent, ustCent, bruttoCent: nettoCent + ustCent }
 }
@@ -70,6 +74,8 @@ export function bereinigeVerkaufPositionen(roh: unknown): VerkaufPosition[] {
       ...(listenpreis !== undefined ? { listenpreis } : {}),
       ...(nachlass !== undefined ? { nachlass } : {}),
       ...(ek !== undefined ? { ek_betrag: ek } : {}),
+      ...(o.alternativ === true ? { alternativ: true } : {}),
+      ...(typeof o.beschreibung === 'string' && o.beschreibung.trim() ? { beschreibung: o.beschreibung.replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 3000) } : {}),
       inventory_id: ohneLager ? '' : String(o.inventory_id ?? ''),
       sku: String(o.sku ?? '').trim().slice(0, 60),
       bezeichnung: String(o.bezeichnung ?? '').trim().slice(0, 300),
@@ -91,6 +97,7 @@ export function pruefeVerkauf(
   if (fuerAbrechnung && hatLager && (!v.lagerort_id || !UUID.test(v.lagerort_id))) f.push('Bitte den Lagerort wählen, aus dem das Material ausgegeben wird.')
   if (v.tax_rate !== undefined && !(UST_SAETZE as readonly number[]).includes(v.tax_rate)) f.push('Umsatzsteuersatz ungültig (19 %, 7 % oder 0 %).')
   if (fuerAbrechnung && v.positions.length === 0) f.push('Bitte mindestens ein Material hinzufügen.')
+  if (fuerAbrechnung && v.positions.length > 0 && v.positions.every((p) => p.alternativ)) f.push('Alle Positionen sind Alternativen. Bitte die gewählte Variante auf normal stellen (Haken bei „Alternativ“ entfernen).')
   const gesehen = new Set<string>()
   v.positions.forEach((p, i) => {
     const n = `Position ${i + 1}`

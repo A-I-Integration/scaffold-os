@@ -20,10 +20,10 @@ interface Verkauf {
   id: string; nummer: string; status: 'entwurf' | 'abrechnung' | 'abgerechnet'; customer_id: string | null; customer_name: string; customer_address: string | null; ansprechpartner: string | null
   verkaufsdatum: string; lagerort_id: string | null; uebergabe: string; zahlungsziel_tage: number; bemerkung: string | null; tax_rate: number
   positions: VerkaufPosition[]; netto: number; ust: number; brutto: number; invoice_number: string | null
-  art?: string; angebot_status?: string | null
+  art?: string; angebot_status?: string | null; lieferzeit?: string | null; hinweise?: string | null
 }
 // ohneLager: Material direkt vom Hersteller, nicht im Lager. Mit Listenpreis ergibt sich der Einzelpreis aus Listenpreis und Nachlass (in %).
-interface Zeile { inventory_id: string; sku: string; bezeichnung: string; einheit: string; menge: string; preis: string; hinweis?: string; ohneLager?: boolean; liste?: string; nachlass?: string; ek?: number }
+interface Zeile { inventory_id: string; sku: string; bezeichnung: string; einheit: string; menge: string; preis: string; hinweis?: string; ohneLager?: boolean; liste?: string; nachlass?: string; ek?: number; alternativ?: boolean; beschreibung?: string }
 const mitListe = (z: Zeile) => !!z.ohneLager && !!z.liste && z.liste.trim() !== '' && Number.isFinite(zahl(z.liste));
 const zeilePreis = (z: Zeile): number => {
   if (mitListe(z)) { const n = zahl(z.nachlass ?? '0'); return preisMitNachlass(zahl(z.liste!), Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0); }
@@ -50,6 +50,8 @@ export interface Einbettung {
 export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: Einbettung; art?: 'hersteller' } = {}) {
   const hersteller = art === 'hersteller';
   const [angebot, setAngebot] = useState<AngebotStand>(null);
+  const [lieferzeit, setLieferzeit] = useState('');
+  const [hinweise, setHinweise] = useState('');
   const [liste, setListe] = useState<Verkauf[]>([]);
   const [artikel, setArtikel] = useState<Artikel[]>([]);
   const [kunden, setKunden] = useState<Kunde[]>([]);
@@ -103,14 +105,15 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
   useEffect(() => { void laden(); }, [laden]);
 
   const neu = () => {
-    setId(null); setStatus('entwurf'); setAngebot(null); setNummer(''); setRechnungNr(null); setKundeId(''); setKundeName(''); setKundeAdresse(''); setAnsprech(''); setVdatum(heute());
+    setId(null); setStatus('entwurf'); setAngebot(null); setLieferzeit(''); setHinweise(''); setNummer(''); setRechnungNr(null); setKundeId(''); setKundeName(''); setKundeAdresse(''); setAnsprech(''); setVdatum(heute());
     setOrtId(orte.find((o) => o.schluessel === 'HAUPTLAGER')?.id ?? ''); setUebergabe('abholung'); setZiel('14'); setUst('19'); setBemerkung(''); setZeilen([]); setSuche(''); setAllgNachlass('0');
     setBestaetigen(false); setNeuerKunde(false); setOffen('neu'); setMeldung(null);
   };
   const oeffnen = (v: Verkauf) => {
     setId(v.id); setStatus(v.status); setAngebot((v.angebot_status ?? null) as AngebotStand); setNummer(v.nummer); setRechnungNr(v.invoice_number); setKundeId(v.customer_id ?? ''); setKundeName(v.customer_name); setKundeAdresse(v.customer_address ?? '');
     setAnsprech(v.ansprechpartner ?? ''); setVdatum(v.verkaufsdatum); setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setUst(String(Number(v.tax_rate)));
-    setBemerkung(v.bemerkung ?? ''); setZeilen(v.positions.map((p) => ({ inventory_id: p.inventory_id, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge).replace('.', ','), preis: String(p.einzelpreis).replace('.', ','), ...(p.ohne_lager ? { ohneLager: true, liste: p.listenpreis !== undefined ? String(p.listenpreis).replace('.', ',') : '', nachlass: p.nachlass !== undefined ? String(p.nachlass).replace('.', ',') : '', ek: p.ek_betrag } : {}) })));
+    setBemerkung(v.bemerkung ?? ''); setZeilen(v.positions.map((p) => ({ inventory_id: p.inventory_id, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge).replace('.', ','), preis: String(p.einzelpreis).replace('.', ','), ...(p.ohne_lager ? { ohneLager: true, liste: p.listenpreis !== undefined ? String(p.listenpreis).replace('.', ',') : '', nachlass: p.nachlass !== undefined ? String(p.nachlass).replace('.', ',') : '', ek: p.ek_betrag } : {}), ...(p.alternativ ? { alternativ: true } : {}), ...(p.beschreibung ? { beschreibung: p.beschreibung } : {}) })));
+    setLieferzeit(v.lieferzeit ?? ''); setHinweise(v.hinweise ?? '');
     setSuche(''); setBestaetigen(false); setNeuerKunde(false); setOffen(v.id); setMeldung(null);
   };
 
@@ -157,6 +160,8 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
     try {
       const erg = leseHerstellerangebot(await holePdfZeilen(datei));
       if (erg.positionen.length === 0) { setMeldung({ ok: false, text: erg.warnungen[0] || 'Es wurden keine Positionen erkannt. Bitte von Hand eintragen.' }); return; }
+      if (erg.lieferzeit) setLieferzeit(erg.lieferzeit);
+      if (erg.hinweise.length) setHinweise((alt) => [...new Set([...alt.split('\n').filter(Boolean), ...erg.hinweise])].join('\n'));
       const neue = zuVerkaufsPositionen(erg, nachlassZahl());
       const euroText = (n: number | undefined) => (n === undefined ? '' : String(n).replace('.', ','));
       setZeilen((l) => [...l, ...neue.map((p): Zeile => ({
@@ -174,7 +179,7 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
 
   const positionen = useMemo((): VerkaufPosition[] => zeilen.map((z) => {
     const p = zeilePreis(z);
-    const basis: VerkaufPosition = { inventory_id: z.inventory_id, sku: z.sku, bezeichnung: z.bezeichnung, einheit: z.einheit, menge: zahl(z.menge), einzelpreis: Number.isFinite(p) ? p : -1 };
+    const basis: VerkaufPosition = { inventory_id: z.inventory_id, sku: z.sku, bezeichnung: z.bezeichnung, einheit: z.einheit, menge: zahl(z.menge), einzelpreis: Number.isFinite(p) ? p : -1, ...(z.alternativ ? { alternativ: true } : {}), ...(z.beschreibung?.trim() ? { beschreibung: z.beschreibung } : {}) };
     if (!z.ohneLager) return basis;
     const n = zahl(z.nachlass ?? '');
     return { ...basis, ohne_lager: true, ...(mitListe(z) ? { listenpreis: zahl(z.liste!), nachlass: Number.isFinite(n) ? n : 0 } : {}), ...(z.ek !== undefined ? { ek_betrag: z.ek } : {}) };
@@ -182,17 +187,17 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
   const hatLager = zeilen.some((z) => !z.ohneLager);
   // interne Marge: nur für Positionen mit bekanntem Einkaufsbetrag (nicht auf Angebot oder Rechnung)
   const marge = useMemo(() => {
-    const mit = positionen.filter((p) => p.ek_betrag !== undefined && Number.isFinite(p.menge) && p.einzelpreis >= 0);
+    const mit = positionen.filter((p) => !p.alternativ && p.ek_betrag !== undefined && Number.isFinite(p.menge) && p.einzelpreis >= 0);
     if (mit.length === 0) return null;
     const vk = mit.reduce((a, p) => a + Math.round(p.menge * Math.round(p.einzelpreis * 100 + 1e-9)), 0) / 100;
     const ek = mit.reduce((a, p) => a + (p.ek_betrag ?? 0), 0);
     return { vk, ek, diff: vk - ek, prozent: vk > 0 ? ((vk - ek) / vk) * 100 : 0 };
   }, [positionen]);
-  const summen = useMemo(() => verkaufSummen(positionen.map((p) => ({ menge: Number.isFinite(p.menge) ? p.menge : 0, einzelpreis: Math.max(0, p.einzelpreis) })), Number(ust)), [positionen, ust]);
+  const summen = useMemo(() => verkaufSummen(positionen.map((p) => ({ menge: Number.isFinite(p.menge) ? p.menge : 0, einzelpreis: Math.max(0, p.einzelpreis), alternativ: p.alternativ })), Number(ust)), [positionen, ust]);
   const bestand = (invId: string) => artikel.find((a) => a.id === invId)?.quantity;
   const gesperrt = status !== 'entwurf';
 
-  const koerper = () => ({ aktion: 'speichern', id: id ?? undefined, customer_id: kundeId || null, customer_name: kundeName, customer_address: kundeAdresse, ansprechpartner: ansprech, verkaufsdatum: vdatum, lagerort_id: ortId || null, uebergabe, zahlungsziel_tage: Number(ziel), bemerkung, tax_rate: Number(ust), positions: positionen, ...(hersteller ? { art: 'hersteller' } : {}) });
+  const koerper = () => ({ aktion: 'speichern', id: id ?? undefined, customer_id: kundeId || null, customer_name: kundeName, customer_address: kundeAdresse, ansprechpartner: ansprech, verkaufsdatum: vdatum, lagerort_id: ortId || null, uebergabe, zahlungsziel_tage: Number(ziel), bemerkung, tax_rate: Number(ust), positions: positionen, lieferzeit, hinweise, ...(hersteller ? { art: 'hersteller' } : {}) });
   const post = async (body: object) => {
     const r = await fetch('/api/materialverkauf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return { status: r.status, j: await r.json().catch(() => ({})) };
@@ -291,6 +296,13 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
             </div>
           </div>
 
+          {hersteller && (
+            <div className="grid md:grid-cols-2 gap-3" data-testid="hv-texte">
+              <label className="text-xs text-gray-600">Lieferzeit (erscheint im Angebot)<input className={`${feld} w-full mt-1`} disabled={gesperrt} value={lieferzeit} onChange={(e) => setLieferzeit(e.target.value)} maxLength={200} placeholder="z. B. ca. 5 Arbeitstage nach Auftragseingang" data-testid="hv-lieferzeit" /></label>
+              <label className="text-xs text-gray-600">Hinweise zur Lieferung (erscheinen im Angebot)<textarea className={`${feld} w-full mt-1`} rows={2} disabled={gesperrt} value={hinweise} onChange={(e) => setHinweise(e.target.value)} maxLength={2000} placeholder="z. B. Für das Entladen ist der Warenempfänger zuständig." data-testid="hv-hinweise" /></label>
+            </div>
+          )}
+
           <div className="space-y-2">
             <label className="block text-xs font-semibold uppercase tracking-wide text-gray-600">Material</label>
             {!gesperrt && !hersteller && (
@@ -333,14 +345,21 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
                               <span className="inline-block text-xs px-1.5 rounded bg-slate-100 text-slate-700">ohne Lager</span>
                             </div>
                           ) : <>{z.sku} · {z.bezeichnung}</>}
-                          {z.hinweis && <span className="block text-xs text-gray-500">{z.hinweis}</span>}{!gesperrt && b !== undefined && Number.isFinite(m) && m > b && <span className="block text-xs text-amber-800">Mehr als im Lager (Bestand {b})</span>}</td>
+                          {z.hinweis && <span className="block text-xs text-gray-500">{z.hinweis}</span>}{!gesperrt && b !== undefined && Number.isFinite(m) && m > b && <span className="block text-xs text-amber-800">Mehr als im Lager (Bestand {b})</span>}
+                          {(hersteller || z.ohneLager) && (
+                            <div className="mt-1 space-y-1">
+                              <label className="flex items-center gap-1.5 text-xs text-gray-700"><input type="checkbox" disabled={gesperrt} checked={!!z.alternativ} onChange={(e) => aendern(i, { alternativ: e.target.checked })} data-testid="mv-alternativ" />Alternativposition (zum Vergleich, nicht in der Summe)</label>
+                              <textarea className={`${feld} w-full text-xs`} rows={z.beschreibung ? 3 : 1} disabled={gesperrt} placeholder="Beschreibung und enthaltene Artikel (erscheint unter der Position im Angebot)" aria-label={`Beschreibung ${z.bezeichnung}`} value={z.beschreibung ?? ''} onChange={(e) => aendern(i, { beschreibung: e.target.value })} maxLength={3000} />
+                            </div>
+                          )}
+                        </td>
                         <td className="text-right whitespace-nowrap"><input inputMode={z.ohneLager ? 'decimal' : 'numeric'} className={`${feld} w-24 text-right`} disabled={gesperrt} aria-label={`Menge ${z.bezeichnung}`} value={z.menge} onChange={(e) => aendern(i, { menge: e.target.value })} />{z.ohneLager ? <input className={`${feld} w-14 ml-1`} aria-label="Einheit" disabled={gesperrt} value={z.einheit} onChange={(e) => aendern(i, { einheit: e.target.value })} /> : <> <span className="text-xs text-gray-500">{z.einheit}</span></>}</td>
                         {zeilen.some((x) => x.ohneLager) && (z.ohneLager ? <>
                           <td className="text-right"><input inputMode="decimal" className={`${feld} w-24 text-right`} disabled={gesperrt} aria-label={`Listenpreis ${z.bezeichnung}`} value={z.liste ?? ''} onChange={(e) => aendern(i, { liste: e.target.value })} /></td>
                           <td className="text-right"><input inputMode="decimal" className={`${feld} w-16 text-right`} disabled={gesperrt || !abgeleitet} aria-label={`Nachlass ${z.bezeichnung}`} value={abgeleitet ? (z.nachlass ?? '') : ''} onChange={(e) => aendern(i, { nachlass: e.target.value })} /></td>
                         </> : <><td /><td /></>)}
                         <td className="text-right">{abgeleitet ? <span className="inline-block pt-2" data-testid="mv-einzelpreis">{Number.isFinite(p) ? p.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '–'}</span> : <input inputMode="decimal" className={`${feld} w-28 text-right`} disabled={gesperrt} aria-label={`Einzelpreis ${z.bezeichnung}`} value={z.preis} onChange={(e) => aendern(i, { preis: e.target.value })} />}</td>
-                        <td className="text-right pt-2">{Number.isFinite(m) && Number.isFinite(p) ? eur(m * p) : '–'}</td>
+                        <td className={`text-right pt-2 ${z.alternativ ? 'text-gray-400' : ''}`}>{Number.isFinite(m) && Number.isFinite(p) ? (z.alternativ ? `(${eur(m * p)}) Alternativ` : eur(m * p)) : '–'}</td>
                         <td className="text-right">{!gesperrt && <button type="button" className="text-xs underline" onClick={() => setZeilen((l) => l.filter((_, j) => j !== i))}>entfernen</button>}</td>
                       </tr>
                     );
@@ -367,7 +386,7 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
               </div>
               {kundeId ? (
                 <MaterialAngebotPanel
-                  verkauf={{ nummer, status, customer_name: kundeName, customer_address: kundeAdresse || null, ansprechpartner: ansprech || null, verkaufsdatum: vdatum, tax_rate: ust, bemerkung: bemerkung || null, positions: positionen }}
+                  verkauf={{ nummer, status, customer_name: kundeName, customer_address: kundeAdresse || null, ansprechpartner: ansprech || null, verkaufsdatum: vdatum, tax_rate: ust, bemerkung: bemerkung || null, positions: positionen, lieferzeit: lieferzeit || null, hinweise: hinweise || null }}
                   kunde={{ id: kundeId, email: kunden.find((k) => k.id === kundeId)?.email ?? null }}
                   onGesendet={() => void angebotSetzen('versendet')}
                 />

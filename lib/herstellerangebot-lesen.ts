@@ -30,8 +30,15 @@ export interface HerstellerLeseErgebnis {
   nebenkosten: HerstellerNebenkosten[]
   nettoLaut: number | null
   endLaut: number | null
+  /** Lieferzeit laut Angebot, Kürzel ausgeschrieben („ca. 5 Arbeitstage, nach Auftragseingang“) */
+  lieferzeit: string | null
+  /** Hinweise zur Lieferung, die an den Kunden weitergegeben werden (z. B. Entladung), wörtlich aus dem Angebot */
+  hinweise: string[]
   warnungen: string[]
 }
+
+/** Layher-Kürzel laut Legende im Angebot: AT = Arbeitstage, AE = Auftragseingang. */
+export const lieferzeitLesbar = (t: string) => t.replace(/\bnach AE\b/g, 'nach Auftragseingang').replace(/\bAT\b/g, 'Arbeitstage').replace(/\s+/g, ' ').trim()
 
 const PREIS = /^-?\d{1,3}(?:\.\d{3})*,\d{2}$/
 const PROZENT = /^-?\d+(?:,\d+)?\s*%$/
@@ -57,8 +64,12 @@ export const einheitNormal = (e: string) => EINHEITEN[e.trim().toUpperCase()] ??
 const istSeitenrand = (t: string) => /^Seite\s+\d+/i.test(t) || /^Belegnr\./i.test(t)
 
 export function leseHerstellerangebot(seiten: PdfZeile[][]): HerstellerLeseErgebnis {
-  const e: HerstellerLeseErgebnis = { positionen: [], nebenkosten: [], nettoLaut: null, endLaut: null, warnungen: [] }
+  const e: HerstellerLeseErgebnis = { positionen: [], nebenkosten: [], nettoLaut: null, endLaut: null, lieferzeit: null, hinweise: [], warnungen: [] }
   const zeilen = seiten.flat().map((z) => ({ ...z, t: roh(z) }))
+  // Lieferzeit (Kopf des Angebots) und der Hinweis zur Entladung: unabhängig von der Positionstabelle lesen
+  const lz = zeilen.find((z) => /^Lieferzeit\s+\S/i.test(z.t))
+  if (lz) e.lieferzeit = lieferzeitLesbar(lz.t.replace(/^Lieferzeit\s*/i, '')) || null
+  for (const z of zeilen) if (/Entladen|Entladung/i.test(z.t) && /Warenempf/i.test(z.t) && !e.hinweise.includes(z.t)) e.hinweise.push(z.t)
   // Spalten aus der Kopfzeile (Pos | Materialnummer / Bezeichnung | Menge | Preis … Betrag …)
   const kopf = zeilen.find((z) => /Materialnummer/i.test(z.t) && /Menge/.test(z.t))
   if (!kopf) { e.warnungen.push('In dieser PDF wurde keine Positionstabelle mit „Materialnummer“ und „Menge“ gefunden. Bitte die Positionen von Hand eintragen.'); return e }
