@@ -18,7 +18,7 @@ import type { MaterialItem } from '@/types/scaffold'
 import {
   erzeugeLeistungsverzeichnis, formatEuro, formatMenge,
   LV_STANDARD_EINGABEN, LASTKLASSEN, ZUSATZ_INFO, type LvEingaben, type LvStil, type LvZusatz,
-  aussenEckenAnzahl,
+  aussenEckenAnzahl, grundstandzeitVon,
 } from '@/lib/leistungsverzeichnis'
 import { FIRMENFELDER, firmenwerteAus, standardpreiseAus, lvStilFuerGebaeude, type LvStandardpreise } from '@/lib/lv-firmenwerte'
 import { leseStatikerLvXlsx, mengenAusAuftraggeberLv, type StatikerLvErgebnis } from '@/lib/statiker-lv-einlesen'
@@ -59,6 +59,8 @@ export default function LvDialog({ model, materials, aufbauStunden, abbauStunden
     } catch { return LV_STANDARD_EINGABEN }
   })
   const [fehler, setFehler] = useState<string | null>(null)
+  // „Andere Anzahl“ bei der Grundstandzeit gewählt (auch wenn der eingetragene Wert 0 oder 4 ist)
+  const [andereGrund, setAndereGrund] = useState(false)
   // Firmenwerte und Standardpreise aus der Datenbank (gelten auf allen Geräten)
   const [standardpreise, setStandardpreise] = useState<LvStandardpreise>({})
   const dbGeladen = useRef(false)
@@ -234,7 +236,7 @@ export default function LvDialog({ model, materials, aufbauStunden, abbauStunden
             <div className='text-[11px] font-semibold uppercase text-[#86868b]'>Aufbau des LV</div>
             <select className={feld} value={e.stil} onChange={(ev) => setze({ stil: ev.target.value as LvStil })}>
               <option value='getrennt'>Aufbau · Vorhaltung · Abbau getrennt</option>
-              <option value='grundstandzeit'>Auf-/Abbau inkl. 4 Wochen Vorhaltung</option>
+              <option value='grundstandzeit'>Auf-/Abbau inkl. Grundstandzeit (Wochen wählbar)</option>
               <option value='statiker'>Gliederung des Auftraggebers: Stück-Pauschalen, 2 Bauabschnitte (Turmeinrüstung)</option>
               <option value='preisliste'>Preisliste: nur berechnete Positionen mit Miete (Stück × Wochen) und %-Spalte</option>
             </select>
@@ -285,6 +287,26 @@ export default function LvDialog({ model, materials, aufbauStunden, abbauStunden
               <div><label className={label}>Standzeit gesamt (Wochen)</label>
                 <input type='number' min={0} step='1' className={feld} value={e.gesamtStandzeitWochen === 0 ? '' : e.gesamtStandzeitWochen}
                   onChange={(ev) => setze({ gesamtStandzeitWochen: zahl(ev.target.value), standzeitVon: undefined, standzeitBis: undefined })} /></div>
+              {e.stil === 'grundstandzeit' && (() => {
+                const gz = grundstandzeitVon(e)
+                const wahl = andereGrund || (gz !== 0 && gz !== 4) ? 'x' : String(gz)
+                return (
+                  <div className='col-span-2 grid grid-cols-2 gap-2' data-testid='lv-grundstandzeit'>
+                    <div><label className={label}>Grundstandzeit im Auf-/Abbau</label>
+                      <select className={feld} value={wahl} onChange={(ev) => {
+                        if (ev.target.value === 'x') { setAndereGrund(true); return }
+                        setAndereGrund(false); setze({ grundstandzeitWochen: Number(ev.target.value) })
+                      }}>
+                        <option value='0'>0 Wochen (Vorhaltung ganz extra)</option>
+                        <option value='4'>4 Wochen</option>
+                        <option value='x'>Andere Anzahl …</option>
+                      </select></div>
+                    {wahl === 'x' && <div><label className={label}>Grundstandzeit (Wochen)</label>
+                      <input type='number' min={0} max={520} step='1' className={feld} value={gz === 0 ? '' : gz} onChange={(ev) => setze({ grundstandzeitWochen: Math.round(zahl(ev.target.value)) })} /></div>}
+                    <p className='col-span-2 text-[11px] text-[#86868b]'>Die Grundstandzeit steckt im Preis der Auf-/Abbau-Position. Alles darüber hinaus wird als Verlängerung der Vorhaltung berechnet.</p>
+                  </div>
+                )
+              })()}
               <div className='col-span-2 grid grid-cols-2 gap-2'>
                 <div><label className={label}>oder: Aufbau ab (Datum)</label>
                   <input type='date' className={feld} value={e.standzeitVon ?? ''} onChange={(ev) => setzeStandzeit('standzeitVon', 'standzeitBis', 'gesamtStandzeitWochen', ev.target.value, e.standzeitBis)} /></div>
