@@ -38,6 +38,9 @@ interface Company {
   bank2_bic: string;
   steuer_zusatz_label: string;
   steuer_zusatz_nr: string;
+  fax: string;
+  handelsregister: string;
+  geschaeftsfuehrer: string;
   depot_address: string;
   // Kalkulations-Grundlagen (als String im Formular, Komma erlaubt)
   calc_hourly_rate: string;
@@ -56,7 +59,7 @@ interface Company {
 
 const EMPTY: Company = {
   company_name: '', street: '', zip: '', city: '', phone: '', email: '',
-  website: '', ansprechpartner: '', steuer_nr: '', ust_id: '', bank_name: '', iban: '', bic: '', bank2_name: '', bank2_iban: '', bank2_bic: '', steuer_zusatz_label: '', steuer_zusatz_nr: '',
+  website: '', ansprechpartner: '', steuer_nr: '', ust_id: '', bank_name: '', iban: '', bic: '', bank2_name: '', bank2_iban: '', bank2_bic: '', steuer_zusatz_label: '', steuer_zusatz_nr: '', fax: '', handelsregister: '', geschaeftsfuehrer: '',
   depot_address: '',
   calc_hourly_rate: '', calc_hours_per_sqm: '', calc_transport_per_kg: '',
   calc_transport_min: '', calc_trip_flat: '', calc_permit_low: '',
@@ -93,11 +96,14 @@ const FIELDS: { key: keyof Company; label: string; hint?: string; span?: boolean
   { key: 'zip', label: 'PLZ' },
   { key: 'city', label: 'Ort' },
   { key: 'phone', label: 'Telefon' },
+  { key: 'fax', label: 'Fax', hint: 'Freiwillig – steht in der Fußzeile' },
   { key: 'email', label: 'E-Mail (auf der Rechnung)' },
   { key: 'ansprechpartner', label: 'Ansprechpartner für Rechnungen', hint: 'Name; wird für XRechnung benötigt' },
   { key: 'website', label: 'Webseite' },
   { key: 'steuer_nr', label: 'Steuernummer', hint: 'Vom Finanzamt – Pflicht auf Rechnungen (§ 14 UStG)' },
   { key: 'ust_id', label: 'USt-IdNr.', hint: 'Alternativ zur Steuernummer (DE…)' },
+  { key: 'handelsregister', label: 'Handelsregister', hint: 'Freiwillig, z. B. „Amtsgericht Wittlich HRB 45152“ – steht in der Fußzeile (Anordnung „mit Registerzeile“ unter Einstellungen → Dokumente)' },
+  { key: 'geschaeftsfuehrer', label: 'Geschäftsführer', hint: 'Freiwillig, mehrere mit „u.“ oder Komma trennen – steht in der letzten Fußzeile' },
   { key: 'bank_name', label: 'Bank' },
   { key: 'iban', label: 'IBAN', hint: 'Für den Zahlungshinweis auf Rechnungen' },
   { key: 'bic', label: 'BIC' },

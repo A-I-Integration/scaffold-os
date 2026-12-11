@@ -16,6 +16,8 @@ export const KOPF_VARIANTEN = ['band', 'schlicht', 'briefbogen'] as const
 export type KopfVariante = (typeof KOPF_VARIANTEN)[number]
 export const FUSS_AUSRICHTUNGEN = ['mitte', 'links'] as const
 export type FussAusrichtung = (typeof FUSS_AUSRICHTUNGEN)[number]
+export const FUSS_ANORDNUNGEN = ['standard', 'register'] as const
+export type FussAnordnung = (typeof FUSS_ANORDNUNGEN)[number]
 export const AGB_MODI = ['aus', 'text', 'pdf'] as const
 export type AgbModus = (typeof AGB_MODI)[number]
 export const DOKUMENT_ARTEN = ['rechnung', 'angebot', 'auftragsbestaetigung', 'lieferschein'] as const
@@ -34,7 +36,7 @@ export interface DokumentLayout {
   logo: { pfad: string | null; position: LogoPosition; hoeheMm: number; fuer: Record<DokumentArt, boolean> }
   farbe: string
   kopf: { variante: KopfVariante; firmennameZeigen: boolean }
-  fuss: { adresse: boolean; kontakt: boolean; steuer: boolean; bank: boolean; freitext: string; ausrichtung: FussAusrichtung; seitenzahl: boolean }
+  fuss: { adresse: boolean; kontakt: boolean; steuer: boolean; bank: boolean; freitext: string; ausrichtung: FussAusrichtung; seitenzahl: boolean; anordnung: FussAnordnung }
   agb: { modus: AgbModus; text: string; pdfPfad: string | null; fuer: Record<DokumentArt, boolean> }
 }
 
@@ -43,7 +45,7 @@ export const STANDARD_LAYOUT: DokumentLayout = {
   logo: { pfad: null, position: 'rechts', hoeheMm: 22, fuer: { rechnung: true, angebot: true, auftragsbestaetigung: true, lieferschein: true } },
   farbe: '#1e3a8a',
   kopf: { variante: 'briefbogen', firmennameZeigen: true },
-  fuss: { adresse: true, kontakt: true, steuer: true, bank: true, freitext: '', ausrichtung: 'mitte', seitenzahl: true },
+  fuss: { adresse: true, kontakt: true, steuer: true, bank: true, freitext: '', ausrichtung: 'mitte', seitenzahl: true, anordnung: 'standard' },
   agb: { modus: 'aus', text: '', pdfPfad: null, fuer: { rechnung: true, angebot: true, auftragsbestaetigung: false, lieferschein: false } },
 }
 
@@ -77,7 +79,7 @@ export function normalisiereLayout(roh: unknown): DokumentLayout {
     },
     farbe: typeof r.farbe === 'string' && HEX.test(r.farbe) ? r.farbe.toLowerCase() : d.farbe,
     kopf: { variante: wahl(k.variante, KOPF_VARIANTEN, d.kopf.variante), firmennameZeigen: bool(k.firmennameZeigen, d.kopf.firmennameZeigen) },
-    fuss: { adresse: bool(f.adresse, true), kontakt: bool(f.kontakt, true), steuer: bool(f.steuer, true), bank: bool(f.bank, true), freitext: text(f.freitext, LIMITS.fussText), ausrichtung: wahl(f.ausrichtung, FUSS_AUSRICHTUNGEN, d.fuss.ausrichtung), seitenzahl: bool(f.seitenzahl, true) },
+    fuss: { adresse: bool(f.adresse, true), kontakt: bool(f.kontakt, true), steuer: bool(f.steuer, true), bank: bool(f.bank, true), freitext: text(f.freitext, LIMITS.fussText), ausrichtung: wahl(f.ausrichtung, FUSS_AUSRICHTUNGEN, d.fuss.ausrichtung), seitenzahl: bool(f.seitenzahl, true), anordnung: wahl(f.anordnung, FUSS_ANORDNUNGEN, d.fuss.anordnung) },
     // Modus „pdf“ ohne hochgeladenes PDF bzw. „text“ ohne Text hängt nichts an
     agb: {
       modus: modus === 'pdf' && !agbPdf ? 'aus' : modus === 'text' && !text(a.text, LIMITS.agbText).trim() ? 'aus' : modus,
@@ -131,19 +133,36 @@ export function dateiArt(bytes: Uint8Array): 'png' | 'jpg' | 'pdf' | null {
  * Fußzeile des Briefbogens in drei Spalten: Bank (auch die zweite), Anschrift mit Steuernummern, Kontakt.
  * Die Freitext-Zeilen (z. B. Geschäftsführer, Amtsgericht) stehen darunter über die ganze Breite.
  * Was im Layout abgeschaltet ist, fällt weg; leere Spalten werden nicht gezeichnet.
+ *
+ * Anordnung „register“ (Einstellungen → Dokumente): Anschrift ohne Firmenname (der steht in der Absenderzeile), darunter Handelsregister und
+ * Steuer-Nr.; Kontakt mit Fax, darunter die weitere Steuernummer (z. B. Luxemburg); in der letzten Zeile links „Geschäftsführer“ und „USt-IdNr.“
+ * (`zeile`), rechts die Seitenzahl. Die Angaben dafür stehen im Firmenprofil, sodass kein Freitext nötig ist.
  */
-export function fussSpalten(layout: DokumentLayout, cs: Record<string, unknown>): { spalten: string[][]; frei: string[] } {
+export function fussSpalten(layout: DokumentLayout, cs: Record<string, unknown>): { spalten: string[][]; frei: string[]; zeile: string } {
   const t = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+  const register = layout.fuss.anordnung === 'register'
   const bank: string[] = []
   if (layout.fuss.bank) {
     if (t(cs.iban)) bank.push(...[t(cs.bank_name), 'IBAN: ' + t(cs.iban), t(cs.bic) ? 'BIC: ' + t(cs.bic) : ''].filter(Boolean))
     if (t(cs.bank2_iban)) bank.push('', ...[t(cs.bank2_name), 'IBAN: ' + t(cs.bank2_iban), t(cs.bank2_bic) ? 'BIC: ' + t(cs.bank2_bic) : ''].filter(Boolean))
   }
+  const ortZeile = [t(cs.zip), t(cs.city)].filter(Boolean).join(' ')
+  const zusatz = t(cs.steuer_zusatz_nr) ? `${t(cs.steuer_zusatz_label) || 'Weitere Steuer-Nr.'}: ${t(cs.steuer_zusatz_nr)}` : ''
   const anschrift: string[] = []
-  if (layout.fuss.adresse) anschrift.push(...[t(cs.company_name), t(cs.street), [t(cs.zip), t(cs.city)].filter(Boolean).join(' ')].filter(Boolean))
-  if (layout.fuss.steuer) anschrift.push(...[t(cs.steuer_nr) ? 'Steuer-Nr.: ' + t(cs.steuer_nr) : '', t(cs.ust_id) ? 'USt-IdNr.: ' + t(cs.ust_id) : '', t(cs.steuer_zusatz_nr) ? `${t(cs.steuer_zusatz_label) || 'Weitere Steuer-Nr.'}: ${t(cs.steuer_zusatz_nr)}` : ''].filter(Boolean))
   const kontakt: string[] = []
-  if (layout.fuss.kontakt) kontakt.push(...[t(cs.phone) ? 'Telefon: ' + t(cs.phone) : '', t(cs.email) ? 'E-Mail: ' + t(cs.email) : '', t(cs.website)].filter(Boolean))
+  let zeile = ''
+  if (!register) {
+    if (layout.fuss.adresse) anschrift.push(...[t(cs.company_name), t(cs.street), ortZeile].filter(Boolean))
+    if (layout.fuss.steuer) anschrift.push(...[t(cs.steuer_nr) ? 'Steuer-Nr.: ' + t(cs.steuer_nr) : '', t(cs.ust_id) ? 'USt-IdNr.: ' + t(cs.ust_id) : '', zusatz].filter(Boolean))
+    if (layout.fuss.kontakt) kontakt.push(...[t(cs.phone) ? 'Telefon: ' + t(cs.phone) : '', t(cs.fax) ? 'Fax: ' + t(cs.fax) : '', t(cs.email) ? 'E-Mail: ' + t(cs.email) : '', t(cs.website)].filter(Boolean))
+  } else {
+    if (layout.fuss.adresse) anschrift.push(...[t(cs.street), ortZeile].filter(Boolean))
+    const gruppe = [layout.fuss.adresse ? t(cs.handelsregister) : '', layout.fuss.steuer && t(cs.steuer_nr) ? 'Steuer-Nr.: ' + t(cs.steuer_nr) : ''].filter(Boolean)
+    if (gruppe.length) anschrift.push(...(anschrift.length ? [''] : []), ...gruppe)
+    if (layout.fuss.kontakt) kontakt.push(...[t(cs.phone) ? 'Telefon: ' + t(cs.phone) : '', t(cs.fax) ? 'Fax: ' + t(cs.fax) : '', t(cs.email) ? 'E-Mail: ' + t(cs.email) : '', t(cs.website)].filter(Boolean))
+    if (layout.fuss.steuer && zusatz) kontakt.push(...(kontakt.length ? [''] : []), zusatz)
+    zeile = [layout.fuss.adresse && t(cs.geschaeftsfuehrer) ? 'Geschäftsführer: ' + t(cs.geschaeftsfuehrer) : '', layout.fuss.steuer && t(cs.ust_id) ? 'USt.ID-Nr.: ' + t(cs.ust_id) : ''].filter(Boolean).join('     ')
+  }
   const frei = layout.fuss.freitext.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(0, 2)
-  return { spalten: [bank, anschrift, kontakt].filter((c) => c.length), frei }
+  return { spalten: [bank, anschrift, kontakt].filter((c) => c.length), frei, zeile }
 }

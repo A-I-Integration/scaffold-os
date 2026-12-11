@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
     if (!erg.ok && zusatzSpalteFehlt(erg.text)) {
       // Die neuen Spalten fehlen noch: das übrige Profil trotzdem speichern und sagen, was fehlt
       erg = await schreibe(ohneZusatz(patch));
-      if (erg.ok && ZUSATZ_FELDER.some((f) => f in body && body[f] !== '' && body[f] != null)) hinweis = 'Zweite Bank und weitere Steuernummer wurden noch nicht gespeichert: bitte zuerst die SQL phase-155-firma-zweite-bank-steuer.sql in Supabase ausführen.';
+      if (erg.ok && ZUSATZ_FELDER.some((f) => f in body && body[f] !== '' && body[f] != null)) hinweis = 'Zweite Bank, weitere Steuernummer, Fax, Handelsregister und Geschäftsführer wurden noch nicht gespeichert: bitte zuerst die SQL phase-155-firma-zweite-bank-steuer.sql und phase-198-firma-fussangaben.sql in Supabase ausführen.';
     }
     if (!erg.ok) throw new Error(erg.text);
     return NextResponse.json({ success: true, company: erg.zeile, ...(hinweis ? { hinweis } : {}) });

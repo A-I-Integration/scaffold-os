@@ -5,10 +5,11 @@
 // eine zweite Bankverbindung und eine weitere Steuer- bzw. USt-IdNr. Beide Angaben sind freiwillig; ist nichts
 // eingetragen, bleibt die Fußzeile genau wie bisher.
 //
-// Felder im Firmenprofil (company_settings): bank2_name, bank2_iban, bank2_bic, steuer_zusatz_label, steuer_zusatz_nr
+// Felder im Firmenprofil (company_settings): bank2_name, bank2_iban, bank2_bic, steuer_zusatz_label, steuer_zusatz_nr (SQL phase-155);
+// fax, handelsregister, geschaeftsfuehrer für die Fußzeile (SQL phase-198)
 // ============================================================
 
-export const ZUSATZ_FELDER = ['bank2_name', 'bank2_iban', 'bank2_bic', 'steuer_zusatz_label', 'steuer_zusatz_nr'] as const
+export const ZUSATZ_FELDER = ['bank2_name', 'bank2_iban', 'bank2_bic', 'steuer_zusatz_label', 'steuer_zusatz_nr', 'fax', 'handelsregister', 'geschaeftsfuehrer'] as const
 export type ZusatzFeld = typeof ZUSATZ_FELDER[number]
 export const STEUER_ZUSATZ_VORGABE = 'Weitere Steuer-Nr.'
 

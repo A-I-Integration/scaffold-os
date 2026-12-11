@@ -235,3 +235,31 @@ describe('Schlussrechnung aus dem Angebot: Abschläge abziehen', () => {
     expect(abschlagAbzug({ ...abschlag, tax_rate: 0, tax_amount: 0, gross_amount: 2732.98 }).abziehbar).toBe(false)
   })
 })
+
+import { leseGrundstandzeit, setzeGrundstandzeit } from '../freies-angebot'
+describe('Grundstandzeit je Position', () => {
+  const text = 'Auf-/ Abbau einer Plattform 2,57x2,50m\nbis Unterkante Rinne\n\nGrundstandzeit: 4 Wochen'
+  it('liest 0, 4 und beliebige Wochen, sonst null', () => {
+    expect(leseGrundstandzeit(text)).toBe(4)
+    expect(leseGrundstandzeit('Grundstandzeit: 0 Wochen')).toBe(0)
+    expect(leseGrundstandzeit('x\nGrundstandzeit: 12 Wochen (nach Absprache)')).toBe(12)
+    expect(leseGrundstandzeit('Grundstandzeit: 1 Woche')).toBe(1)
+    expect(leseGrundstandzeit('Ohne Angabe')).toBeNull()
+    expect(leseGrundstandzeit('Die Grundstandzeit beträgt vier Wochen')).toBeNull()
+  })
+  it('ersetzt die vorhandene Zeile und lässt den übrigen Text unverändert', () => {
+    expect(setzeGrundstandzeit(text, 8)).toBe('Auf-/ Abbau einer Plattform 2,57x2,50m\nbis Unterkante Rinne\n\nGrundstandzeit: 8 Wochen')
+    expect(setzeGrundstandzeit(text, 0)).toContain('Grundstandzeit: 0 Wochen')
+    expect(setzeGrundstandzeit(text, 1)).toContain('Grundstandzeit: 1 Woche')
+  })
+  it('hängt die Zeile an, wenn keine da ist, und entfernt sie bei null', () => {
+    expect(setzeGrundstandzeit('Gerüst', 4)).toBe('Gerüst\n\nGrundstandzeit: 4 Wochen')
+    expect(setzeGrundstandzeit('', 4)).toBe('Grundstandzeit: 4 Wochen')
+    expect(setzeGrundstandzeit(text, null)).toBe('Auf-/ Abbau einer Plattform 2,57x2,50m\nbis Unterkante Rinne')
+    expect(setzeGrundstandzeit('Gerüst', null)).toBe('Gerüst')
+  })
+  it('Hin und Her ändert den Text nicht über die Zeile hinaus', () => {
+    const a = setzeGrundstandzeit(setzeGrundstandzeit(text, 6), 4)
+    expect(a).toBe(text)
+  })
+})
