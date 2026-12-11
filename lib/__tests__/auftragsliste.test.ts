@@ -69,3 +69,27 @@ describe('Filter, Sortierung, Summen, CSV', () => {
     expect(zeilenAlsCsv([z[0]]).split('\r\n')[1]).toContain('Anfrage')
   })
 })
+
+describe('Auftragsliste: freie Angebote (ohne Aufmaß)', () => {
+  const projekt = { id: 'p1', name: 'Pluwig', data: {} }
+  it('ein versendetes freies Angebot setzt den Haken „Angebot“ und den Betrag', () => {
+    const z = baueAuftragsZeilen([projekt], [], 850, [{ id: 'a1', nummer: '2026-12-001', project_id: 'p1', netto: 7900.5, status: 'versendet', datum: '2026-12-09' }])
+    expect(z[0]).toMatchObject({ angebot: true, angebotNetto: 7900.5, offen: 7900.5, freiesAngebot: { id: 'a1', nummer: '2026-12-001', status: 'versendet' } })
+  })
+  it('ein Entwurf ist verlinkt, zählt aber noch nicht als Angebot', () => {
+    const z = baueAuftragsZeilen([projekt], [], 850, [{ id: 'a1', nummer: 'N1', project_id: 'p1', netto: 100, status: 'entwurf', datum: '2026-12-09' }])
+    expect(z[0].angebot).toBe(false)
+    expect(z[0].freiesAngebot?.id).toBe('a1')
+  })
+  it('angenommen geht vor versendet, abgelehnte zählen nicht, ohne freies Angebot bleibt alles wie bisher', () => {
+    const z = baueAuftragsZeilen([projekt, { id: 'p2', name: 'Ohne', data: {} }], [], 850, [
+      { id: 'a1', nummer: 'N1', project_id: 'p1', netto: 100, status: 'versendet', datum: '2026-12-10' },
+      { id: 'a2', nummer: 'N2', project_id: 'p1', netto: 200, status: 'angenommen', datum: '2026-12-01' },
+      { id: 'a3', nummer: 'N3', project_id: 'p2', netto: 300, status: 'abgelehnt', datum: '2026-12-10' },
+    ])
+    expect(z[0].freiesAngebot?.id).toBe('a2')
+    expect(z[0].angebotNetto).toBe(200)
+    expect(z[1]).toMatchObject({ angebot: false, angebotNetto: 0 })
+    expect(z[1].freiesAngebot).toBeUndefined()
+  })
+})
