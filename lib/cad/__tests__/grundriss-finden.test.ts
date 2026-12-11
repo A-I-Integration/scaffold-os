@@ -48,3 +48,40 @@ describe('grundrisseFinden', () => {
     expect(grundrisseFinden([haus(0, 0, 1400, 1000)], [{ s: 'SCHNITT A-A', x: 0, y: 1200 }], M)).toEqual([])
   })
 })
+
+import { bandZuUmriss } from '../grundriss-finden'
+describe('Einzelblatt: Geschoss-Überschrift nur im Schriftfeld', () => {
+  it('nimmt die ganze Seite als Bereich, wenn über der einzigen Überschrift keine Wand steht', () => {
+    // Haus 28 m × 20 m mitten auf dem Blatt, Überschrift weit weg unten rechts im Plankopf (über 50 m entfernt)
+    const r = grundrisseFinden([haus(1000, 500, 2800, 2000)], [{ s: 'Grundriss - Erdgeschoss', x: 7000, y: 5500 }], M)
+    expect(r).toHaveLength(1)
+    expect(r[0].breiteM).toBeCloseTo(28, 1)
+    expect(r[0].tiefeM).toBeCloseTo(20, 1)
+  })
+  it('bei mehreren Überschriften bleibt es bei der Zuordnung über die Lage', () => {
+    const r = grundrisseFinden([haus(1000, 500, 1400, 1000)], [{ s: 'ERDGESCHOSS', x: 7000, y: 5500 }, { s: '1. OBERGESCHOSS', x: 9000, y: 5500 }], M)
+    expect(r).toEqual([])
+  })
+})
+
+describe('bandZuUmriss: offener Wandstreifen wird zum Gebäudeumriss', () => {
+  // C-förmiger Streifen (40 cm stark) um ein Haus 30 m × 20 m, linke Seite offen (Anbau): außen herum und innen zurück
+  const band = [
+    { x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 3000, y: 2000 }, { x: 0, y: 2000 }, { x: 0, y: 1960 },
+    { x: 2960, y: 1960 }, { x: 2960, y: 40 }, { x: 0, y: 40 },
+  ]
+  it('liefert die äußere Spur, über die offene Seite gerade geschlossen', () => {
+    const u = bandZuUmriss(band, M)
+    const xs = u.map((p) => p.x), ys = u.map((p) => p.y)
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(3000, 0)
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2000, 0)
+    let a = 0
+    for (let i = 0, j = u.length - 1; i < u.length; j = i++) a += (u[j].x + u[i].x) * (u[j].y - u[i].y)
+    expect(Math.abs(a / 2) * M * M).toBeGreaterThan(590) // rund 600 m² statt der 3 m² des Streifens
+    expect(u.length).toBeLessThanOrEqual(6)
+  })
+  it('lässt eine normale geschlossene Kontur unverändert', () => {
+    const haus = [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 3000, y: 2000 }, { x: 2000, y: 2000 }, { x: 2000, y: 1500 }, { x: 1000, y: 1500 }, { x: 1000, y: 2000 }, { x: 0, y: 2000 }]
+    expect(bandZuUmriss(haus, M)).toBe(haus)
+  })
+})
