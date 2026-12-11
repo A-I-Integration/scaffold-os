@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { erzeugeMaterialAngebotPdf, standardGueltigBis } from '@/lib/materialangebot-pdf'
+import { ersparnisGegenListenpreisCent, erzeugeMaterialAngebotPdf, standardGueltigBis } from '@/lib/materialangebot-pdf'
 import { verkaufSummen } from '@/lib/materialverkauf'
 
 const pos = [
@@ -29,5 +29,19 @@ describe('Materialangebot-PDF', () => {
     expect(roh).toContain('Nachlass')
     expect(roh).not.toContain('150,47')
     expect(roh).not.toContain('aus dem Lager ausgebucht')
+  })
+  it('Ersparnis gegenüber dem Listenpreis: nur feste Positionen mit Listenpreis, Alternativen zählen nicht', () => {
+    const p = (o: object) => ({ inventory_id: '', ohne_lager: true, sku: '', bezeichnung: 'X', einheit: 'Stk.', menge: 1, einzelpreis: 0, ...o })
+    expect(ersparnisGegenListenpreisCent([p({ listenpreis: 5946.79, nachlass: 15, einzelpreis: 5054.77 })])).toBe(89202)
+    expect(ersparnisGegenListenpreisCent([p({ menge: 3, listenpreis: 100, nachlass: 10, einzelpreis: 90 }), p({ listenpreis: 50, nachlass: 50, einzelpreis: 25, alternativ: true }), p({ einzelpreis: 10 })])).toBe(3000)
+    expect(ersparnisGegenListenpreisCent([])).toBe(0)
+  })
+  it('PDF nennt die Ersparnis, aber nicht ohne Listenpreis', () => {
+    const mit = [{ inventory_id: '', ohne_lager: true, sku: '1', bezeichnung: 'Stehleiter', einheit: 'Stk.', menge: 1, einzelpreis: 218.86, listenpreis: 273.58, nachlass: 20 }]
+    const a = erzeugeMaterialAngebotPdf({ nummer: 'MV-1', datum: '2026-12-10', gueltigBis: '2026-12-24', kundeName: 'K', kundeAdresse: null, ansprechpartner: null, taxRate: 19, positions: mit, bemerkung: null, firma: null }).output()
+    expect(a).toContain('Ihre Ersparnis')
+    expect(a).toContain('54,72')
+    const b = erzeugeMaterialAngebotPdf({ nummer: 'MV-1', datum: '2026-12-10', gueltigBis: '2026-12-24', kundeName: 'K', kundeAdresse: null, ansprechpartner: null, taxRate: 19, positions: [{ ...mit[0], listenpreis: undefined, nachlass: undefined }], bemerkung: null, firma: null }).output()
+    expect(b).not.toContain('Ihre Ersparnis')
   })
 })

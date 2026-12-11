@@ -30,6 +30,13 @@ const tag = (d: string) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('de
 export const ANGEBOT_GUELTIG_TAGE = 14
 export const standardGueltigBis = (datum: string) => faelligAm(datum, ANGEBOT_GUELTIG_TAGE)
 
+/** Ersparnis in Cent: Listenpreis minus Einzelpreis, mal Menge, nur feste Positionen (keine Alternativen) mit Listenpreis. */
+export function ersparnisGegenListenpreisCent(positions: VerkaufPosition[]): number {
+  return positions
+    .filter((p) => !p.alternativ && p.listenpreis !== undefined && Number.isFinite(p.menge))
+    .reduce((a, p) => a + Math.round(p.menge * Math.round(p.listenpreis! * 100 + 1e-9)) - Math.round(p.menge * Math.round(p.einzelpreis * 100 + 1e-9)), 0)
+}
+
 export function erzeugeMaterialAngebotPdf(e: MaterialAngebotEingabe): jsPDF {
   const doc = new jsPDF()
   const w = doc.internal.pageSize.getWidth()
@@ -81,13 +88,21 @@ export function erzeugeMaterialAngebotPdf(e: MaterialAngebotEingabe): jsPDF {
     }),
     headStyles: { fillColor: [30, 58, 138] },
     styles: { fontSize: 9 },
+    // Spaltenköpfe der Zahlenspalten rechtsbündig wie die Werte darunter
+    didParseCell: (d) => { if (d.section === 'head' && (mitNachlass ? [2, 4, 5, 6, 7] : [2, 4, 5]).includes(d.column.index)) d.cell.styles.halign = 'right' },
     columnStyles: mitNachlass
-      ? { 0: { cellWidth: 14 }, 2: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' } }
-      : { 0: { cellWidth: 16 }, 2: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+      ? { 0: { cellWidth: 12 }, 2: { halign: 'right', cellWidth: 14 }, 3: { cellWidth: 15 }, 4: { halign: 'right', cellWidth: 25 }, 5: { halign: 'right', cellWidth: 20 }, 6: { halign: 'right', cellWidth: 25 }, 7: { halign: 'right', cellWidth: 26 } }
+      : { 0: { cellWidth: 16 }, 2: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', cellWidth: 28 } },
   })
   const nachTabelle = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20
   let z = nachTabelle + 8
   doc.setFontSize(9)
+  const ersparnisCent = mitNachlass ? ersparnisGegenListenpreisCent(e.positions) : 0
+  if (ersparnisCent > 0) {
+    doc.setFont('helvetica', 'bold'); doc.setTextColor(22, 101, 52)
+    doc.text('Ihre Ersparnis gegenüber dem Listenpreis', w - 60, z, { align: 'right' }); doc.text(eur(centZuEuro(ersparnisCent)), w - 14, z, { align: 'right' }); z += 8
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(0, 0, 0)
+  }
   doc.text('Netto', w - 60, z); doc.text(eur(centZuEuro(s.nettoCent)), w - 14, z, { align: 'right' }); z += 6
   doc.text(`USt ${e.taxRate} %`, w - 60, z); doc.text(eur(centZuEuro(s.ustCent)), w - 14, z, { align: 'right' }); z += 6
   doc.setFont('helvetica', 'bold')
