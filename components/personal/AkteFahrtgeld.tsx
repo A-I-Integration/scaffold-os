@@ -82,7 +82,7 @@ export default function AkteFahrtgeld({ employeeId }: { employeeId: string }) {
           Entfernung (einfache Strecke): {km ? <strong>{zahl(km, 1)} km</strong> : <span className="text-[#86868b]">noch nicht festgelegt</span>}
           {km ? <span className="text-[#86868b]">{e.entfernung_manuell ? ' · von Hand eingetragen' : e.berechnet_am ? ` · berechnet am ${new Date(e.berechnet_am).toLocaleDateString('de-DE')}` : ''}</span> : null}
         </p>
-        <p className="text-xs text-[#86868b]">Der Routing-Dienst nimmt die schnellste Straßenverbindung. Weicht die Strecke vom Lohnbüro oder Steuerberater ab (z. B. kürzeste Verbindung), kann die Entfernung hier von Hand überschrieben werden. Ändert sich die Wohnadresse, bitte neu berechnen.</p>
+        <p className="text-xs text-[#86868b]">Der Routing-Dienst prüft die vorgeschlagenen Straßenrouten und nimmt die mit den wenigsten Kilometern. Er kennt nicht jede mögliche Verbindung. Weicht die Strecke vom Lohnbüro oder Steuerberater ab, kann die Entfernung hier von Hand überschrieben werden. Ändert sich die Wohnadresse, bitte neu berechnen.</p>
 
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={e.hin_rueck} disabled={laeuft} onChange={ev => senden({ hin_rueck: ev.target.checked }, ev.target.checked ? 'Hin- und Rückweg zählen.' : 'Nur die einfache Strecke zählt.')} data-testid="fahrtgeld-hinrueck" />
