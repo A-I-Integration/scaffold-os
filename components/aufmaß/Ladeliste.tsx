@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import type { MaterialPosition } from '@/lib/materialmanager'
 import { MAX_LADEZEILEN, fuegeHinzu, ladeGewicht, leseLadeliste, zeileAusKatalog } from '@/lib/ladeliste'
+import { leseZeilen } from '@/lib/schnellaufmass'
 
 // Ladeliste im Projekt: Material von Hand zusammenstellen (aus dem Katalog oder frei) und ans Lager geben.
 // Gespeichert im Projekt; die Verladeliste (PDF/Excel, Bauabschnitte) entsteht daraus im Materialmanager.
@@ -14,7 +15,7 @@ const leer = (): Eingabe => ({ name: '', quantity: '', unit: 'Stk.', articleNumb
 const FELD = 'h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-900'
 type Treffer = { nr: string; gruppe: string; untertitel: string; attribute: Record<string, string | number> }
 
-export default function Ladeliste({ projektId, gespeichert, onGespeichert }: { projektId: string; /** `projects.data.ladeliste` */ gespeichert: unknown; onGespeichert: (wert: { positionen: MaterialPosition[] }) => void }) {
+export default function Ladeliste({ projektId, gespeichert, aufmass, onGespeichert }: { projektId: string; /** `projects.data.ladeliste` */ gespeichert: unknown; /** `projects.data.schnellaufmass`: Grundlage für den Vorschlag */ aufmass?: unknown; onGespeichert: (wert: { positionen: MaterialPosition[] }) => void }) {
   const [zeilen, setZeilen] = useState<Eingabe[]>(() => leseLadeliste(gespeichert).map(alsEingabe))
   const [offen, setOffen] = useState(() => leseLadeliste(gespeichert).length > 0)
   const [gesichert, setGesichert] = useState(() => leseLadeliste(gespeichert).length > 0)
@@ -34,6 +35,17 @@ export default function Ladeliste({ projektId, gespeichert, onGespeichert }: { p
     setTreffer(sucheMjArtikel(wert).slice(0, 12))
   }
   const ausKatalog = (a: Treffer) => { setMeldung(null); setGesichert(false); setZeilen((l) => fuegeHinzu(leseLadeliste(l), zeileAusKatalog(a)).map(alsEingabe)); setSuche(''); setTreffer(null) }
+
+  // Vorschlag aus den Flächenpositionen des Aufmaßes (derselbe Rechenkern wie beim Aufmaß nach Fassaden); der Rechenkern wird erst hier geladen
+  const hatFlaechen = useMemo(() => leseZeilen(aufmass).some((z) => z.art === 'flaeche' && z.laenge !== null && z.hoehe !== null), [aufmass])
+  const vorschlagen = async () => {
+    if (zeilen.length > 0 && !window.confirm('Der Vorschlag ersetzt die jetzige Ladeliste. Fortfahren?')) return
+    const { ladeVorschlag } = await import('@/lib/ladeliste-vorschlag')
+    const v = ladeVorschlag(leseZeilen(aufmass))
+    if (v.positionen.length === 0) { setMeldung({ ok: false, text: 'Aus dem Aufmaß lässt sich kein Material vorschlagen. Dafür braucht es mindestens eine Flächenposition mit Länge und Höhe.' }); return }
+    setZeilen(v.positionen.map(alsEingabe)); setGesichert(false); setOffen(true)
+    setMeldung({ ok: true, text: `Vorschlag aus ${v.abschnitte} ${v.abschnitte === 1 ? 'Fläche' : 'Flächen'} mit den Standardwerten für ein Fassadengerüst.${v.ohneVorschlag > 0 ? ` ${v.ohneVorschlag} ${v.ohneVorschlag === 1 ? 'Position' : 'Positionen'} ohne Fläche (Stück, Länge, Pauschal) sind nicht enthalten.` : ''} Bitte prüfen, anpassen und speichern.` })
+  }
 
   const speichern = async () => {
     setLaeuft(true); setMeldung(null)
@@ -91,6 +103,7 @@ export default function Ladeliste({ projektId, gespeichert, onGespeichert }: { p
           <div className="flex flex-wrap items-center gap-2 px-2">
             <button type="button" disabled={zeilen.length >= MAX_LADEZEILEN} onClick={() => { setGesichert(false); setZeilen((l) => [...l, leer()]) }} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50" data-testid="ll-neu">Freie Zeile hinzufügen</button>
             {sauber.length > 0 && <span className="text-sm text-slate-700" data-testid="ll-gewicht">Gesamtgewicht: <b>{gewicht.kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg</b>{gewicht.ohneGewicht > 0 ? ` (${gewicht.ohneGewicht} Artikel ohne Gewicht nicht mitgerechnet)` : ''}</span>}
+            {hatFlaechen && <button type="button" onClick={() => void vorschlagen()} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50" data-testid="ll-vorschlag">Vorschlag aus dem Aufmaß</button>}
             <span className="flex-1" />
             <button type="button" onClick={speichern} disabled={laeuft} className="h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50" style={{ background: AKZENT }} data-testid="ll-speichern">Ladeliste speichern</button>
             {gesichert && sauber.length > 0 && <Link href={`/materialmanager?projekt=${projektId}`} className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50" data-testid="ll-verladeliste">Verladeliste (PDF/Excel) öffnen</Link>}
