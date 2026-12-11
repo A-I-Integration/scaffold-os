@@ -72,6 +72,76 @@ const flaecheM2 = (k: Pt[], m: number) => {
 const MIN_SEITE_M = 3
 
 /**
+ * Offenes Band → Gebäudeumriss. Ist nur die Dämmung bzw. Außenwand als schmaler Streifen gefüllt und an einer Seite offen
+ * (z. B. Anbau an ein Nachbarhaus), umfährt die Kontur den Streifen außen und innen. Für das Gerüst zählt die äußere Spur:
+ * Sie wird an den beiden Enden des Streifens getrennt und über die offene Seite gerade geschlossen.
+ * Kein Band (normale geschlossene Kontur) → unverändert.
+ */
+export function bandZuUmriss(kontur: Pt[], meterJePunkt: number): Pt[] {
+  const n = kontur.length
+  if (n < 8) return kontur
+  const d = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
+  const flaeche = (k: Pt[]) => { let a = 0; for (let i = 0, j = k.length - 1; i < k.length; j = i++) a += (k[j].x + k[i].x) * (k[j].y - k[i].y); return Math.abs(a / 2) }
+  const umfang = kontur.reduce((s, p, i) => s + d(p, kontur[(i + 1) % n]), 0)
+  const xs = kontur.map((p) => p.x), ys = kontur.map((p) => p.y)
+  const bb = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys))
+  const A = flaeche(kontur)
+  const breite = (2 * A) / umfang // Streifenbreite, wenn die Kontur ein Band ist
+  if (!(breite * meterJePunkt < 1.2) || A > bb * 0.3) return kontur
+  // Kontur verdichten (Punkte im Abstand der halben Streifenbreite): Ecken allein liegen zu weit auseinander
+  const schritt = breite / 2
+  const dicht: Pt[] = []
+  for (let i = 0; i < n; i++) {
+    const p = kontur[i], q = kontur[(i + 1) % n]
+    const teile = Math.max(1, Math.ceil(d(p, q) / schritt))
+    for (let t = 0; t < teile; t++) dicht.push({ x: p.x + ((q.x - p.x) * t) / teile, y: p.y + ((q.y - p.y) * t) / teile })
+  }
+  const m = dicht.length
+  if (m > 6000) return kontur
+  const s: number[] = [0]
+  for (let i = 1; i < m; i++) s.push(s[i - 1] + d(dicht[i - 1], dicht[i]))
+  const bogen = (i: number, k: number) => { const x = Math.abs(s[i] - s[k]); return Math.min(x, umfang - x) }
+  // Enden des Bands: Punkte, deren gegenüberliegende Spur auch entlang der Kontur nah ist (dort kehrt die Kontur um)
+  const enden: number[] = []
+  for (let i = 0; i < m; i++) {
+    for (let k = 0; k < m; k++) {
+      const b = bogen(i, k)
+      if (b < breite * 2.5 || b > breite * 7) continue
+      if (d(dicht[i], dicht[k]) <= breite * 1.6) { enden.push(i); break }
+    }
+  }
+  // zusammenhängende Gruppen entlang der Kontur (ringförmig)
+  const gruppen: number[][] = []
+  for (const i of enden) {
+    const letzte = gruppen[gruppen.length - 1]
+    if (letzte && s[i] - s[letzte[letzte.length - 1]] <= breite * 4) letzte.push(i); else gruppen.push([i])
+  }
+  if (gruppen.length > 2) {
+    const erste = gruppen[0], letzte = gruppen[gruppen.length - 1]
+    if (s[erste[0]] + umfang - s[letzte[letzte.length - 1]] <= breite * 4) { gruppen.pop(); gruppen[0] = [...letzte, ...erste] }
+  }
+  if (gruppen.length !== 2) return kontur
+  // Mitte einer Gruppe entlang der Kontur (bei einer Gruppe über den Anfang hinweg zählt die Bogenlänge ringförmig)
+  const mitte = (g: number[]) => {
+    const a0 = s[g[0]], a1 = s[g[g.length - 1]]
+    const ziel = a1 >= a0 ? (a0 + a1) / 2 : ((a0 + a1 + umfang) / 2) % umfang
+    let best = g[0], bd = Infinity
+    for (let i = 0; i < m; i++) { const x = Math.min(Math.abs(s[i] - ziel), umfang - Math.abs(s[i] - ziel)); if (x < bd) { bd = x; best = i } }
+    return best
+  }
+  const m1 = mitte(gruppen[0]), m2 = mitte(gruppen[1])
+  const a = Math.min(m1, m2), b = Math.max(m1, m2)
+  const spur1 = dicht.slice(a, b + 1), spur2 = [...dicht.slice(b), ...dicht.slice(0, a + 1)]
+  const roh = flaeche(spur1) >= flaeche(spur2) ? spur1 : spur2
+  // Zwischenpunkte auf geraden Strecken wieder entfernen
+  const aussen = roh.filter((p, i) => {
+    const v = roh[(i - 1 + roh.length) % roh.length], w = roh[(i + 1) % roh.length]
+    return Math.abs((p.x - v.x) * (w.y - p.y) - (p.y - v.y) * (w.x - p.x)) > 1e-6 * Math.max(1, d(v, p) * d(p, w))
+  })
+  return aussen.length >= 4 && flaeche(aussen) > A * 3 ? aussen : kontur
+}
+
+/**
  * Alle Grundrisse mit Geschoss-Überschrift finden. `meterJePunkt` ist der Maßstab der Seite.
  * Gibt je Überschrift höchstens einen Grundriss zurück (die größte Außenkontur über der Überschrift).
  */
@@ -106,10 +176,15 @@ export function grundrisseFinden(fl: VektorFlaeche[], texte: PlanText[], meterJe
       if (o.t === t) continue
       if (Math.abs(o.t.y - t.y) < pt(5) && o.t.x > t.x + pt(3)) xMax = Math.min(xMax, o.t.x - pt(1))
     }
-    const xMin = t.x - pt(4), yMin = t.y - pt(25), yMax = t.y + pt(0.5)
-    const innen = stuecke.filter((s) => {
-      return s.bbox[0] >= xMin && s.bbox[2] <= xMax && s.bbox[1] >= yMin && s.bbox[3] <= yMax
-    })
+    let xMin = t.x - pt(4), yMin = t.y - pt(25), yMax = t.y + pt(0.5)
+    const imFenster = (s: Stueck) => s.bbox[0] >= xMin && s.bbox[2] <= xMax && s.bbox[1] >= yMin && s.bbox[3] <= yMax
+    let innen = stuecke.filter(imFenster)
+    // Einzelblatt: Die Geschoss-Überschrift steht nur im Schriftfeld (Plankopf), die Zeichnung füllt das Blatt.
+    // Steht über der einzigen Überschrift der Seite keine Wand, gilt die ganze Seite als Bereich dieses Geschosses.
+    if (innen.length < 4 && titel.length === 1) {
+      xMin = -Infinity; xMax = Infinity; yMin = -Infinity; yMax = Infinity
+      innen = stuecke
+    }
     if (!innen.length) continue
     // Nur Flächen aus dem Bereich dieser Überschrift: sonst hängen sich Nachbarzeichnungen (Schnitt, anderes Geschoss) an
     const imBereich: VektorFlaeche[] = []
@@ -132,8 +207,9 @@ export function grundrisseFinden(fl: VektorFlaeche[], texte: PlanText[], meterJe
         if (!p) continue
         // liegt schon in einer gefundenen Kontur dieser Farbe → gleicher Grundriss
         if (gefunden.some((k) => inRing(k.map((q) => [q.x, q.y]), p.x, p.y))) continue
-        const k = aussenkonturMeter(imBereich, p, meterJePunkt)
-        if (!k) continue
+        const k0 = aussenkonturMeter(imBereich, p, meterJePunkt)
+        if (!k0) continue
+        const k = { ...k0, kontur: bandZuUmriss(k0.kontur, meterJePunkt) }
         gefunden.push(k.kontur)
         const xs = k.kontur.map((q) => q.x), ys = k.kontur.map((q) => q.y)
         const bm = (Math.max(...xs) - Math.min(...xs)) * meterJePunkt, hm = (Math.max(...ys) - Math.min(...ys)) * meterJePunkt
