@@ -9,9 +9,11 @@ interface Props {
   // Projekt läuft der Abruf über project_id, sonst verschwinden Fotos beim
   // Wiederöffnen des Projekts.
   projectId?: string | null;
+  /** öffnet die Planerkennung (Kachel „Grundrisse“): dort werden aus PDF-Plänen die Maße gelesen */
+  onGrundrisse?: () => void;
 }
 
-export default function PhotoUpload({ sessionId, projectId }: Props) {
+export default function PhotoUpload({ sessionId, projectId, onGrundrisse }: Props) {
   const [photos, setPhotos] = useState<ProjectMedia[]>([]);
   const [uploading, setUploading] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
@@ -122,6 +124,13 @@ export default function PhotoUpload({ sessionId, projectId }: Props) {
             </div>
           ))}
         </div>
+      )}
+
+      {onGrundrisse && photos.some(istPdfMedium) && (
+        <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700" data-testid="foto-pdf-hinweis">
+          PDF-Dateien werden hier abgelegt. Ist eine davon ein Plan (Grundriss oder Ansicht) und sollen die Maße daraus gelesen werden?{' '}
+          <button type="button" onClick={onGrundrisse} className="font-semibold underline">Unter „Grundrisse“ auswerten</button>
+        </p>
       )}
 
       {preview && (
