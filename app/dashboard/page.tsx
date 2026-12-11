@@ -72,6 +72,7 @@ interface Stats {
   pendingAbsences: number;
   hoursThisWeek: number;
   withValueCount: number;
+  anfragenCount?: number;
 }
 
 interface RevenueMonth { month: string; revenue: number; count: number }
@@ -371,9 +372,9 @@ export default function DashboardPage() {
             {zahlenGesperrt && <p className="text-xs text-[#86868b] mt-3" data-testid="dashboard-zahlen-gesperrt">Umsatz, Kosten, Gewinn und Marge sind für diesen Zugang nicht freigeschaltet.</p>}
             {!zahlenGesperrt && stats.withValueCount === 0 && stats.totalProjects > 0 && (
               <p className="text-xs text-[#86868b] mt-3">
-                Umsatz/Kosten/Gewinn/Marge stehen auf 0, weil noch kein Projekt einen
-                KI-Preis aus Aufmaß Schritt 6 hat. Sobald ein Aufmaß komplett
-                durchgerechnet ist, füllen sich diese Werte automatisch.
+                {(stats.anfragenCount ?? 0) > 0
+                  ? `Umsatz/Kosten/Gewinn/Marge stehen auf 0, weil sie nur bestätigte Aufträge zählen. Aktuell sind ${stats.anfragenCount} von ${stats.totalProjects} Projekten noch Anfrage oder Angebot. Mit „Auftrag erteilt“ in der Projektliste zählt ein Projekt mit.`
+                  : "Umsatz/Kosten/Gewinn/Marge stehen auf 0, weil noch kein Auftrag einen Preis hat. Sobald ein Aufmaß komplett durchgerechnet ist, füllen sich diese Werte automatisch."}
               </p>
             )}
           </Section>
@@ -400,7 +401,7 @@ export default function DashboardPage() {
             <div className="bg-white border border-[var(--os-linie)] rounded-md p-6">
               <h3 className="text-lg font-semibold text-[#1d1d1f] mb-4">📊 Umsatz pro Monat</h3>
               {charts.revenueByMonth.length === 0 ? (
-                <p className="text-[#86868b] text-sm">Noch kein Umsatz – gezählt werden bestätigte Aufträge, Anfragen und Angebote noch nicht.</p>
+                <p className="text-[#86868b] text-sm">Noch kein Umsatz – gezählt werden nur bestätigte Aufträge, nicht Anfragen und Angebote.</p>
               ) : (
                 <div className="space-y-3">
                   {charts.revenueByMonth.map((d) => (
