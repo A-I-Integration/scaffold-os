@@ -26,3 +26,24 @@ describe('Layher in den Auswahllisten (Aufmaß und CAD)', () => {
     expect(new Set(GERUEST_SYSTEME.map((s) => s.id)).size).toBe(GERUEST_SYSTEME.length)
   })
 })
+
+describe('Layher Blitz: Katalog und Systemdaten', () => {
+  it('Feldlängen des Systems stehen als Beläge und Geländer in der Blitz-Preisliste', async () => {
+    const { alleMjArtikel } = await import('@/lib/mj-katalog')
+    const blitz = alleMjArtikel().filter((a) => a.liste === 'layher-blitz')
+    const s = findeSystem('layher-speedyscaf')!
+    for (const l of s.feldlangenM) {
+      expect(blitz.some((a) => a.untertitel.startsWith('U-Stahlboden LW') && a.attribute['Länge (m)'] === l)).toBe(true)
+      expect(blitz.some((a) => /^Geländer/.test(a.untertitel) && a.attribute['Länge (m)'] === l)).toBe(true)
+    }
+  })
+  it('Stellrahmen 2,00 × 0,73 und 2,00 × 1,09 m stehen mit Preis und Gewicht im Katalog', async () => {
+    const { alleMjArtikel } = await import('@/lib/mj-katalog')
+    const f = (nr: string) => alleMjArtikel().find((a) => a.liste === 'layher-blitz' && a.nr === nr)!
+    expect(f('1773.200').preis).toBe(88.8)
+    expect(f('1773.200').attribute['Gewicht (kg)']).toBe(19.3)
+    expect(f('1773.200').attribute['Breite (m)']).toBe(0.73)
+    expect(f('1782.200').preis).toBe(111.8)
+    expect(f('1782.200').attribute['Breite (m)']).toBe(1.09)
+  })
+})

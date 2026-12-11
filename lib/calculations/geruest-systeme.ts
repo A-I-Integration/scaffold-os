@@ -164,10 +164,10 @@ const ALLE_SYSTEME: GeruestSystem[] = [
     systemName: 'Blitz Gerüst (SpeedyScaf)',
     bauart: 'rahmen',
     rasterHoeheM: 2.0,
-    feldlangenM: [2.07, 2.57, 3.07],
+    feldlangenM: [1.57, 2.07, 2.57, 3.07],
     standardFeldlangeM: 3.07,
     rahmenBreitenM: [0.73, 1.09],
-    hinweis: 'Layher Blitz Gerüst (international SpeedyScaf), Rahmengerüst: Blitz 70 (0,73 m, Z-8.1-16.2) und Blitz 100 (1,09 m, Z-8.1-840). Artikel: Menü „MJ-Katalog“ (Layher Zubehör und Schutz); eine eigene Blitz-Preisliste ist noch nicht eingelesen.',
+    hinweis: 'Layher Blitz Gerüst (international SpeedyScaf), Rahmengerüst: Blitz 70 (0,73 m, Z-8.1-16.2) und Blitz 100 (1,09 m, Z-8.1-840). Stellrahmen 2,00 m hoch, Feldlängen 1,57 bis 3,07 m (Beläge und Geländer laut Blitz-Preisliste 2025/2026). Artikel und Preise: Menü „MJ-Katalog“ (Layher Blitz Gerüst).',
   },
   {
     id: 'mj-uniconnect',
