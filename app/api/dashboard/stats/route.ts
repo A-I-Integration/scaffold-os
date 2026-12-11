@@ -123,6 +123,7 @@ export async function GET() {
         value: p.total_value,
         margin: p.margin_percent,
         profit: p.estimated_costs > 0 ? Math.round(p.estimated_profit) : 0,
+        kostenBekannt: p.estimated_costs > 0,
         created_at: p.created_at,
         art: p.istAuftrag ? 'Auftrag' : 'Anfrage',
         // NEU (Dashboard "Letzte Projekte" jetzt monatsgefiltert statt
