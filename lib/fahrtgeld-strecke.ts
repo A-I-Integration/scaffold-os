@@ -1,10 +1,24 @@
 // ============================================================
 // SCAFFOLD OS – Strecke Wohnadresse → Firmenadresse (nur auf dem Server)
 // Adressen werden über OpenStreetMap (Nominatim) gefunden, die Strecke kommt vom Routing-Dienst OSRM
-// (Straßenroute, schnellste Verbindung). Beide Dienste sind kostenlos und für gelegentliche Abfragen gedacht.
+// (Straßenroute: die kürzeste der vorgeschlagenen Routen, sonst die schnellste). Beide Dienste sind kostenlos und für gelegentliche Abfragen gedacht.
 // Kann ein Dienst nicht antworten, gibt es keine erfundene Zahl, sondern eine klare Meldung.
 // ============================================================
 import { buildTable, geocodeAddress, type GeoPoint } from './routing'
+
+const OSRM_ROUTE = 'https://router.project-osrm.org/route/v1/driving'
+
+/** Kürzeste der vom Routing-Dienst vorgeschlagenen Straßenrouten in Metern (schnellste und Alternativen), oder null. */
+async function kuerzesteRouteMeter(a: { lat: number; lng: number }, b: { lat: number; lng: number }): Promise<number | null> {
+  try {
+    const res = await fetch(`${OSRM_ROUTE}/${a.lng},${a.lat};${b.lng},${b.lat}?alternatives=3&overview=false`, { headers: { 'User-Agent': 'SCAFFOLD-OS/1.0 (Geruestbau; Kontakt: noreply@scaffoldos.de)' } })
+    if (!res.ok) return null
+    const j = await res.json()
+    if (j.code !== 'Ok' || !Array.isArray(j.routes)) return null
+    const m = (j.routes as { distance?: number }[]).map(r => r.distance).filter((d): d is number => typeof d === 'number' && d > 0)
+    return m.length ? Math.min(...m) : null
+  } catch { return null }
+}
 
 export type StreckeErgebnis = { ok: true; km: number } | { ok: false; fehler: string }
 
@@ -24,7 +38,8 @@ export async function berechneStreckeKm(wohnadresse: string, firmenadresse: stri
     { label: 'Betrieb', address: firma, lat: b.lat, lng: b.lng },
   ]
   const t = await buildTable(punkte)
-  const meter = t.distances?.[0]?.[1]
+  const kurz = await kuerzesteRouteMeter(a, b)
+  const meter = kurz ?? t.distances?.[0]?.[1]
   if (typeof meter !== 'number' || !Number.isFinite(meter) || meter <= 0) return { ok: false, fehler: 'Der Routing-Dienst hat gerade keine Strecke geliefert. Bitte später noch einmal versuchen oder die Entfernung von Hand eintragen.' }
   return { ok: true, km: Math.round(meter / 100) / 10 }
 }
