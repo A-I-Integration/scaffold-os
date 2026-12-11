@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { importLeseZeilen, importProtokollieren } from '@/lib/import-auth';
+import { bereinigeKundenname } from '@/lib/import-kunden';
+import { pruefeLand } from '@/lib/land';
 
 // ============================================================
 // SCAFFOLD OS – CSV-Import: Kundenstamm
@@ -79,6 +81,7 @@ export async function POST(req: NextRequest) {
     console.error('customers-Bestand nicht lesbar (Import läuft ohne Dubletten-Check):', e);
   }
   const nummernSpalteDa = vorhandenNr.size > 0 || await spalteAltNummerDa();
+  const landSpalteDa = await spalteLandDa();
   // Kundennummer (phase-kundennummer.sql): die Nummer der Altsoftware wird zur Kundennummer, damit neue Kunden sie fortführen
   const kundennummerSpalteDa = await spalteKundennummerDa();
   const vergebeneNummern = new Set<string>();
@@ -98,7 +101,9 @@ export async function POST(req: NextRequest) {
   rows.forEach((roh, i) => {
     const zeile = i + 1;
     const r = (roh || {}) as Record<string, unknown>;
-    const name = s(r.name, 200);
+    // Mehrzeilige Namen aus der Altsoftware: eine Zeile, „z.Hd. …“ wird Ansprechpartner
+    const bereinigt = bereinigeKundenname(r.name);
+    const name = s(bereinigt.name, 200);
     if (!name) {
       fehler.push({ zeile, grund: 'Name fehlt' });
       return;
@@ -118,13 +123,16 @@ export async function POST(req: NextRequest) {
     }
     const zip = s(r.zip, 10);
     if (zip && !/^\d{4,5}$/.test(zip)) hinweise.push({ zeile, text: `PLZ ungewöhnlich: ${zip}` });
+    const landPruef = pruefeLand(r.land);
+    if (!landPruef.ok) hinweise.push({ zeile, text: `Land nicht übernommen: ${landPruef.fehler}` });
+    const land = landPruef.ok ? landPruef.land : null;
     vorhanden.add(nameKey); // gegen Dubletten INNERHALB derselben Import-Datei
     const nrFrei = !!nr && !vergebeneNummern.has(nr);
     if (nr && kundennummerSpalteDa && !nrFrei) hinweise.push({ zeile, text: `Die Nummer ${nr} ist als Kundennummer schon vergeben – Kunde „${name}“ bekommt keine Kundennummer aus der Altsoftware (später automatisch).` });
     if (nr) { vorhandenNr.add(nr); vergebeneNummern.add(nr); }
     eintraege.push({
       name,
-      contact_person: s(r.contact_person, 200),
+      contact_person: s(r.contact_person, 200) ?? s(bereinigt.ansprechpartner, 200),
       email,
       phone: s(r.phone, 50),
       street: s(r.street, 200),
@@ -132,6 +140,7 @@ export async function POST(req: NextRequest) {
       city: s(r.city, 100),
       notes: s(r.notes, 2000),
       is_active: true,
+      ...(land && landSpalteDa ? { land } : {}),
       ...(nr && nummernSpalteDa ? { alt_nummer: nr } : {}),
       ...(nr && nummernSpalteDa && kundennummerSpalteDa && nrFrei ? { kundennummer: nr } : {}),
     });
@@ -139,6 +148,10 @@ export async function POST(req: NextRequest) {
   });
   if (!nummernSpalteDa && rows.some((r) => s((r as Record<string, unknown>).alt_nummer, 60))) {
     hinweise.push({ zeile: 0, text: 'Kundennummern wurden nicht gespeichert: Die Datenbank-Erweiterung phase-106-wechsel-import.sql fehlt noch.' });
+  }
+
+  if (!landSpalteDa && rows.some((r) => s((r as Record<string, unknown>).land, 60))) {
+    hinweise.push({ zeile: 0, text: 'Das Land wurde nicht gespeichert: Die Datenbank-Erweiterung phase-142-land.sql fehlt noch.' });
   }
 
   // Trockenlauf: nur zählen und melden, nichts schreiben
@@ -174,6 +187,14 @@ export async function POST(req: NextRequest) {
 async function spalteAltNummerDa(): Promise<boolean> {
   try {
     const res = await fetch(`${url}/rest/v1/customers?select=alt_nummer&limit=1`, { headers: adminHeaders });
+    return res.ok;
+  } catch { return false; }
+}
+
+/** Gibt es die Spalte customers.land (phase-142)? */
+async function spalteLandDa(): Promise<boolean> {
+  try {
+    const res = await fetch(`${url}/rest/v1/customers?select=land&limit=1`, { headers: adminHeaders });
     return res.ok;
   } catch { return false; }
 }
