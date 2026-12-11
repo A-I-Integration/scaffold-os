@@ -236,6 +236,7 @@ export async function GET() {
         // Richtig ist 'on_leave' (Urlaub/Krank über längeren Zeitraum).
         absentEmployees: allEmployees.filter((e: any) => e.status === 'on_leave').length,
         // NEU: Anzahl Projekte mit Preisdaten (für Hinweis im Dashboard)
+        anfragenCount: enrichedProjects.length - auftraege.length,
         withValueCount: auftraege.filter((p: any) => p.total_value > 0).length,
         pendingTransports: activeTransports.filter((t: any) => t.status === 'pending').length,
         inTransitTransports: activeTransports.filter((t: any) => t.status === 'in_transit').length,
