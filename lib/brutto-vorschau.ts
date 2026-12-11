@@ -9,6 +9,7 @@
 //  • Abwesenheiten als Kalendertage (nicht bewertet – dafür fehlen Soll-Arbeitszeit und Regeln)
 // Stunden ohne hinterlegten Lohn werden nicht mit 0 € bewertet, sondern ausgewiesen.
 // ============================================================
+import { istKrankArt } from './abwesenheit'
 import { berechneLohnkosten, type ZeitBuchung } from './stundenzettel'
 import type { Stundenlohn } from './stundenlohn'
 
@@ -34,7 +35,7 @@ export interface BruttoZeile {
 }
 
 const runde2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
-const TYP: Record<string, string> = { vacation: 'Urlaub', urlaub: 'Urlaub', sick: 'Krank', sickness: 'Krank', krank: 'Krank', flextime: 'Gleitzeit', gleitzeit: 'Gleitzeit', schlechtwetter: 'Schlechtwetter' }
+const TYP: Record<string, string> = { vacation: 'Urlaub', urlaub: 'Urlaub', vacation_unpaid: 'Urlaub unbezahlt', sick_unpaid: 'Krank ohne Lohnfortzahlung', rehab: 'Reha / Kur mit Entgeltfortzahlung', special_leave: 'Sonderurlaub', sick: 'Krank', sickness: 'Krank', krank: 'Krank', flextime: 'Gleitzeit', gleitzeit: 'Gleitzeit', schlechtwetter: 'Schlechtwetter' }
 
 function tage(von: string, bis: string, monat: string): number {
   const [y, m] = monat.split('-').map(Number)
@@ -75,13 +76,15 @@ export function bruttoVorschau(e: {
       const label = s.art_label + (s.bezeichnung ? `: ${s.bezeichnung}` : '')
       if (s.betrag == null) { ohneBetrag.push(label); continue }
       if (s.art === 'vorschuss') { vorschuss = runde2(vorschuss + s.betrag); continue }
+      // Abzug (nur im Büro sichtbar): mindert die Summe, der Grund steht in der Bezeichnung
+      if (s.art === 'abzug') { zulagen.push({ label, betrag: -Math.abs(s.betrag) }); continue }
       zulagen.push({ label, betrag: s.betrag })
     }
     const zulagenSumme = runde2(zulagen.reduce((s, z) => s + z.betrag, 0))
     const abwes = new Map<string, number>()
     for (const a of e.abwesenheiten) {
       if (a.employee_id !== m.id) continue
-      if (a.status && a.status !== 'approved' && TYP[a.type] !== 'Krank') continue
+      if (a.status && a.status !== 'approved' && !istKrankArt(a.type) && TYP[a.type] !== 'Krank') continue
       const t = tage(a.start_date, a.end_date, e.monat)
       if (t > 0) abwes.set(TYP[a.type] || a.type, (abwes.get(TYP[a.type] || a.type) ?? 0) + t)
     }

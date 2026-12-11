@@ -65,6 +65,10 @@ describe('Zulagen', () => {
   it('Kilometergeld: km mal Satz; Handbetrag hat Vorrang; ohne km Fehler', () => {
     expect(pruefeSonderzahlung({ art: 'kilometergeld', monat: '2026-11', menge: '120,5', satz: '0,30' })).toMatchObject({ ok: true, betrag: 36.15, menge: 120.5, satz: 0.3 })
     expect(pruefeSonderzahlung({ art: 'kilometergeld', monat: '2026-11', menge: '100', betrag: '25' })).toMatchObject({ ok: true, betrag: 25, menge: 100, satz: null })
+    // Abzug braucht Grund und Betrag
+    expect(pruefeSonderzahlung({ art: 'abzug', monat: '2026-11', betrag: '30' })).toMatchObject({ ok: false })
+    expect(pruefeSonderzahlung({ art: 'abzug', monat: '2026-11', bezeichnung: 'Schaden' })).toMatchObject({ ok: false })
+    expect(pruefeSonderzahlung({ art: 'abzug', monat: '2026-11', bezeichnung: 'Schaden', betrag: '30' })).toMatchObject({ ok: true, betrag: 30, bezeichnung: 'Schaden' })
     expect(pruefeSonderzahlung({ art: 'kilometergeld', monat: '2026-11', satz: '0,30' }).ok).toBe(false)
     expect(pruefeSonderzahlung({ art: 'kilometergeld', monat: '2026-11', menge: '100' }).ok).toBe(false)
     expect(pruefeSonderzahlung({ art: 'gutschein', monat: '2026-11', betrag: '30' })).toMatchObject({ ok: true, betrag: 30, menge: null, satz: null })

@@ -96,4 +96,12 @@ describe('Route Personalstamm', () => {
     expect(leer.status).toBe(200)
     expect(db.employees[0].fuehrerschein_module_gueltig_bis).toBeNull()
   })
+  it('speichert die Kostenstelle Büro oder Lager und lehnt andere Werte ab', async () => {
+    const ok = await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', kostenstelle: 'lager' })
+    expect(ok.status).toBe(200)
+    expect(db.employee_personal[0]).toMatchObject({ kostenstelle: 'lager' })
+    expect((await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', kostenstelle: 'kueche' })).status).toBe(400)
+    await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', kostenstelle: '' })
+    expect((db.employee_personal[0] as any).kostenstelle).toBeNull()
+  })
 })

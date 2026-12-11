@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { AUSWEISARTEN, BESCHAEFTIGUNGSARTEN, KONFESSIONEN } from '@/lib/personalstamm';
+import { AUSWEISARTEN, BESCHAEFTIGUNGSARTEN, KONFESSIONEN, KOSTENSTELLEN } from '@/lib/personalstamm';
 import { faelligkeit, faelligkeitText } from '@/lib/personal-dokumente';
 import { addEmployeeSkill, deleteSkill } from '@/lib/actions/employees';
 import { FUEHRERSCHEIN_KLASSEN } from '@/lib/touren/fuehrerschein';
@@ -15,7 +15,7 @@ import PersonalDokumente from '@/components/PersonalDokumente';
 interface MaListe { id: string; first_name: string; last_name: string; status: string; fuehrerschein_klassen: string[] | null; license_expires: string | null }
 type Form = Record<string, string> & { fuehrerschein_klassen_liste?: never };
 
-const FELDER = ['land', 'ausweisart', 'ausweis_gueltig_bis', 'reisepass_gueltig_bis', 'geburtsname', 'geburtsdatum', 'geburtsort', 'staatsangehoerigkeit', 'strasse', 'plz', 'ort', 'telefon_privat', 'notfall_name', 'notfall_telefon', 'sv_nummer', 'steuer_id', 'steuerklasse', 'kinderfreibetraege', 'konfession', 'krankenkasse', 'iban', 'bic', 'eintrittsdatum', 'austrittsdatum', 'beschaeftigungsart', 'taetigkeit', 'notiz'] as const;
+const FELDER = ['land', 'ausweisart', 'ausweis_gueltig_bis', 'reisepass_gueltig_bis', 'geburtsname', 'geburtsdatum', 'geburtsort', 'staatsangehoerigkeit', 'strasse', 'plz', 'ort', 'telefon_privat', 'notfall_name', 'notfall_telefon', 'sv_nummer', 'steuer_id', 'steuerklasse', 'kinderfreibetraege', 'konfession', 'krankenkasse', 'iban', 'bic', 'eintrittsdatum', 'austrittsdatum', 'beschaeftigungsart', 'taetigkeit', 'kostenstelle', 'notiz'] as const;
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#e8590c] focus:outline-none';
 const leereForm = (): Form => Object.fromEntries([['first_name', ''], ['last_name', ''], ['phone', ''], ['role', 'monteur'], ['status', 'active'], ['weekly_hours', ''], ['zeitkonto_ab', ''], ['personalnummer', ''], ['befaehigte_person', ''], ['license_expires', ''], ['fahrerkarte_gueltig_bis', ''], ['fahrerkarte_nummer', ''], ['fuehrerschein_module_gueltig_bis', ''], ...FELDER.map(f => [f, ''])]) as Form;
 
@@ -161,6 +161,12 @@ export default function PersonalStamm({ festerMitarbeiter }: { festerMitarbeiter
               <label className="block text-xs text-[#86868b] mb-1">Beschäftigungsart</label>
               <select value={form.beschaeftigungsart} onChange={set('beschaeftigungsart')} className={inputCls}>
                 <option value="">–</option>{BESCHAEFTIGUNGSARTEN.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-[#86868b] mb-1">Kostenstelle</label>
+              <select value={form.kostenstelle} onChange={set('kostenstelle')} className={inputCls} data-testid="stamm-kostenstelle">
+                <option value="">–</option>{KOSTENSTELLEN.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
               </select>
             </div>
             <div>

@@ -19,6 +19,7 @@ export const SONDERZAHLUNG_ARTEN = [
   { value: 'geburtstag', label: 'Geschenk zum Geburtstag' },
   { value: 'zulage', label: 'Zulage' },
   { value: 'vorschuss', label: 'Vorschuss' },
+  { value: 'abzug', label: 'Abzug (nur im Büro sichtbar)' },
   { value: 'sonstiges', label: 'Sonstiges' },
 ] as const;
 
@@ -35,6 +36,7 @@ export function pruefeSonderzahlung(e: { art?: unknown; bezeichnung?: unknown; b
   if (!SONDERZAHLUNG_ARTEN.some(a => a.value === art)) return { ok: false, fehler: 'Bitte die Art der Zahlung wählen.' };
   const bezeichnung = leer(e.bezeichnung) ? null : String(e.bezeichnung).trim().slice(0, 120);
   if (art === 'sonstiges' && !bezeichnung) return { ok: false, fehler: 'Bei „Sonstiges“ bitte eine Bezeichnung angeben.' };
+  if (art === 'abzug' && !bezeichnung) return { ok: false, fehler: 'Bei einem Abzug bitte den Grund angeben.' };
   const monat = String(e.monat ?? '').trim();
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monat)) return { ok: false, fehler: 'Bitte den Monat wählen, für den die Zahlung gilt.' };
   let betrag: number | null = null;
@@ -43,6 +45,7 @@ export function pruefeSonderzahlung(e: { art?: unknown; bezeichnung?: unknown; b
     if (!Number.isFinite(n) || n <= 0 || n > 100000) return { ok: false, fehler: 'Der Betrag muss eine Zahl zwischen 0,01 und 100.000 € sein (z. B. 250 oder 250,50).' };
     betrag = Math.round(n * 100) / 100;
   }
+  if (art === 'abzug' && betrag === null) return { ok: false, fehler: 'Bei einem Abzug bitte den Betrag angeben.' };
   // Kilometergeld: gefahrene km mal Satz (EUR je km); ein von Hand eingetragener Betrag hat Vorrang.
   let menge: number | null = null, satz: number | null = null;
   if (art === 'kilometergeld') {

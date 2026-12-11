@@ -62,7 +62,8 @@ export async function POST(req: NextRequest) {
       lesen(`invoices?invoice_date=gte.${monat}-01&invoice_date=lte.${bis}&select=invoice_number,invoice_date,invoice_type,customer_name,net_amount,tax_rate,tax_amount,gross_amount,status,reference_invoice_number&order=invoice_date.asc`, false),
     ]);
     const fahrt = await fahrtgeldFuerMonat({ url, headers, monat, buchungen: eintraege as any });
-    const sonder = [...((sonderRoh as any[]) || []), ...sachbezuegeImMonat(sachRoh as any, monat), ...fahrt.zeilen];
+    // Abzüge sind nur für das Büro gedacht und gehen nicht ins Paket an den Steuerberater
+    const sonder = [...((sonderRoh as any[]) || []).filter((s) => s.art !== 'abzug'), ...sachbezuegeImMonat(sachRoh as any, monat), ...fahrt.zeilen];
     const versatz = satzAm(saetze, 'betrieb', 'auszahlung_monate_versatz', `${monat}-01`) ?? 1;
     const paket = baueMonatspaket({ monat, employees, eintraege, spesenTage, auszahlung: auszahlungsMonat(monat, versatz), sonder, sonderLabel: SONDERZAHLUNG_LABEL as Record<string, string>, abwesenheiten, rechnungen });
     if (paket.dateien.length === 0) return fehler(`Für ${m}/${y} gibt es keine Daten zum Senden (keine Rechnungen, Stunden, Spesen, Zulagen oder Abwesenheiten).`);

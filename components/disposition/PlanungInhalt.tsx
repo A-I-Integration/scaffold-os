@@ -531,7 +531,11 @@ function PlanungContent() {
                 <label className="block text-sm font-medium text-gray-700 mb-1">Typ *</label>
                 <select name="type" required className="w-full px-3 py-2 border rounded-xl text-sm">
                   <option value="vacation">Urlaub</option>
+                  <option value="vacation_unpaid">Urlaub unbezahlt</option>
                   <option value="sick">Krankheit</option>
+                  <option value="sick_unpaid">Krank ohne Lohnfortzahlung</option>
+                  <option value="rehab">Reha / Kur mit Entgeltfortzahlung</option>
+                  <option value="special_leave">Sonderurlaub</option>
                   <option value="training">Schulung</option>
                   <option value="weather">Schlechtwetter</option>
                   <option value="flextime">Gleitzeit</option>
@@ -576,7 +580,11 @@ function PlanungContent() {
                   <label className="block text-sm font-medium text-gray-700 mb-1">Typ *</label>
                   <select name="type" required defaultValue={editAbsence.type} className="w-full px-3 py-2 border rounded-xl text-sm">
                     <option value="vacation">Urlaub</option>
+                    <option value="vacation_unpaid">Urlaub unbezahlt</option>
                     <option value="sick">Krankheit</option>
+                    <option value="sick_unpaid">Krank ohne Lohnfortzahlung</option>
+                    <option value="rehab">Reha / Kur mit Entgeltfortzahlung</option>
+                    <option value="special_leave">Sonderurlaub</option>
                     <option value="training">Schulung</option>
                     <option value="weather">Schlechtwetter</option>
                     <option value="flextime">Gleitzeit</option>

@@ -1,3 +1,4 @@
+import { istKrankArt } from '@/lib/abwesenheit'
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
@@ -109,7 +110,7 @@ export async function POST(req: NextRequest) {
     // Abwesenheiten des Mitarbeiters laden (genehmigter Urlaub/Abwesenheit und Krankmeldungen, wie in der Wochenplan-Ansicht).
     const absRes = await fetch(`${url}/rest/v1/absences?employee_id=eq.${employee_id}&select=type,status,start_date,end_date`, { headers });
     const absenzen: { type: string; status: string; start_date: string; end_date: string }[] = absRes.ok ? await absRes.json() : [];
-    const abwesend = (tag: string) => absenzen.some((a) => (a.status === 'approved' || a.type === 'sick') && a.start_date <= tag && tag <= a.end_date);
+    const abwesend = (tag: string) => absenzen.some((a) => (a.status === 'approved' || istKrankArt(a.type)) && a.start_date <= tag && tag <= a.end_date);
 
     // Der gezogene Tag selbst: an einem Abwesenheitstag wird nicht eingeplant (die Oberfläche sperrt das schon, der Server auch).
     if (project_id && abwesend(einsatz_datum)) {

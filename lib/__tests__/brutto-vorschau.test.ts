@@ -31,6 +31,22 @@ describe('bruttoVorschau', () => {
     expect(r.zeilen[0]).toMatchObject({ zulagenSumme: 50, vorschuss: 100, summe: 250 })
     expect(r.zeilen[0].hinweise.join(' ')).toMatch(/ohne Betrag: Gutschein/)
   })
+  it('Abzug mindert die Summe, der Grund steht in der Bezeichnung', () => {
+    const r = bruttoVorschau({ ...basis, buchungen: [buch('a', '2026-11-03', 10)], sonder: [{ employee_id: 'a', art: 'abzug', art_label: 'Abzug', bezeichnung: 'Schaden am Fahrzeug', betrag: 30 }] })
+    expect(r.zeilen[0].zulagen).toEqual([{ label: 'Abzug: Schaden am Fahrzeug', betrag: -30 }])
+    expect(r.zeilen[0]).toMatchObject({ zulagenSumme: -30, summe: 170 })
+  })
+  it('neue Abwesenheitsarten erscheinen mit eigener Bezeichnung; unbezahlte Krankheit zählt auch ohne Genehmigung', () => {
+    const r = bruttoVorschau({ ...basis, buchungen: [], abwesenheiten: [
+      { employee_id: 'a', start_date: '2026-11-02', end_date: '2026-11-03', type: 'vacation_unpaid', status: 'approved' },
+      { employee_id: 'a', start_date: '2026-11-09', end_date: '2026-11-09', type: 'sick_unpaid', status: 'pending' },
+      { employee_id: 'a', start_date: '2026-11-10', end_date: '2026-11-12', type: 'rehab', status: 'approved' },
+      { employee_id: 'a', start_date: '2026-11-16', end_date: '2026-11-16', type: 'special_leave', status: 'approved' },
+    ] })
+    expect(r.zeilen[0].abwesenheiten).toEqual(expect.arrayContaining([
+      { art: 'Urlaub unbezahlt', tage: 2 }, { art: 'Krank ohne Lohnfortzahlung', tage: 1 }, { art: 'Reha / Kur mit Entgeltfortzahlung', tage: 3 }, { art: 'Sonderurlaub', tage: 1 },
+    ]))
+  })
   it('Spesen stehen getrennt und sind nicht in der Summe', () => {
     const r = bruttoVorschau({ ...basis, buchungen: [buch('a', '2026-11-03', 10)], spesenJeMitarbeiter: { a: 28 } })
     expect(r.zeilen[0]).toMatchObject({ spesen: 28, summe: 200 })

@@ -1,3 +1,4 @@
+import { istKrankArt } from './abwesenheit'
 // ============================================================
 // SCAFFOLD OS – Zeitkonto (Plus-/Minusstunden), reine Logik
 //
@@ -19,7 +20,7 @@ export interface KontoAbwesenheit { start_date: string; end_date: string; type: 
 export interface KontoTag { datum: string; ist_min: number; soll_min: number; saldo_min: number; laeuft: boolean; abwesenheit: string | null }
 
 /** Abwesenheitsarten, die das Soll des Tages auf 0 setzen. */
-export const SOLL_NULL_ARTEN = ['vacation', 'sick', 'training', 'other'] as const
+export const SOLL_NULL_ARTEN = ['vacation', 'vacation_unpaid', 'sick', 'sick_unpaid', 'rehab', 'special_leave', 'training', 'other'] as const
 
 const zahl = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const tagPlus = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
@@ -75,7 +76,7 @@ export function berechneZeitkonto(e: KontoEingabe): KontoErgebnis {
   const start = e.kontoAb && /^\d{4}-\d{2}-\d{2}$/.test(e.kontoAb) ? e.kontoAb : null
   const aktiv = !!start
   const frei = (tag: string): string | null => {
-    const a = e.abwesenheiten.find((x) => (x.status === 'approved' || x.type === 'sick') && (SOLL_NULL_ARTEN as readonly string[]).includes(x.type) && x.start_date <= tag && tag <= x.end_date)
+    const a = e.abwesenheiten.find((x) => (x.status === 'approved' || istKrankArt(x.type)) && (SOLL_NULL_ARTEN as readonly string[]).includes(x.type) && x.start_date <= tag && tag <= x.end_date)
     return a ? a.type : null
   }
   const tag = (datum: string): KontoTag => {

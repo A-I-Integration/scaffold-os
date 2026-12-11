@@ -1,3 +1,4 @@
+import { istKrankArt } from './abwesenheit'
 // ============================================================
 // SCAFFOLD OS – Automatisch umplanen bei Urlaub / Krankmeldung
 //
@@ -33,7 +34,7 @@ export async function planeEinsaetzeUm(employeeId: string, start: string, ende: 
       // genehmigter Urlaub und Krankmeldungen (auch noch nicht bestätigte) sperren den Ersatz
       rest<(PlanAbwesenheit & { status: string; type: string })[]>(`absences?end_date=gte.${start}&start_date=lte.${ende}&select=employee_id,start_date,end_date,status,type`),
     ])
-    const sperr = abwesenheiten.filter((a) => a.status === 'approved' || a.type === 'sick')
+    const sperr = abwesenheiten.filter((a) => a.status === 'approved' || istKrankArt(a.type))
     const namen = new Map(mitarbeiter.map((m) => [m.id, `${m.first_name} ${m.last_name}`]))
     const pm: PlanMitarbeiter[] = mitarbeiter.map((m) => ({ id: m.id, name: namen.get(m.id)! }))
     // Fenster für die Nachbartage-Prüfung etwas größer laden

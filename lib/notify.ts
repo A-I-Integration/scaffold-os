@@ -1,3 +1,4 @@
+import { istKrankArt } from './abwesenheit'
 // ============================================================
 // SCAFFOLD OS – E-Mail-Benachrichtigungen (Nr. 5, Stufe 1)
 //
@@ -30,7 +31,11 @@ const headers = { apikey: key, Authorization: `Bearer ${key}` };
 
 const TYPE_LABEL: Record<string, string> = {
   vacation: 'Urlaub',
+  vacation_unpaid: 'Urlaub unbezahlt',
   sick: 'Krankmeldung',
+  sick_unpaid: 'Krankmeldung ohne Lohnfortzahlung',
+  rehab: 'Reha / Kur',
+  special_leave: 'Sonderurlaub',
   training: 'Schulung',
   other: 'Abwesenheit',
   weather: 'Schlechtwetter',
@@ -112,7 +117,7 @@ export async function notifyAbsenceCreated(absenceId: string): Promise<void> {
 
     // Bei Krankmeldung: KI-Umdisposition direkt mit in die Mail (nie blockierend)
     let umdispoHtml = '';
-    if (a.type === 'sick') {
+    if (istKrankArt(a.type)) {
       const heute = new Date().toISOString().slice(0, 10);
       const zielDatum = a.start_date >= heute ? a.start_date : heute;
       const v = await buildUmdispositionSuggestion(zielDatum);
