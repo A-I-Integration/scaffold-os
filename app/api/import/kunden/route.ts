@@ -82,6 +82,7 @@ export async function POST(req: NextRequest) {
   }
   const nummernSpalteDa = vorhandenNr.size > 0 || await spalteAltNummerDa();
   const landSpalteDa = await spalteLandDa();
+  const zusatzSpalteDa = await spalteZusatzDa();
   // Kundennummer (phase-kundennummer.sql): die Nummer der Altsoftware wird zur Kundennummer, damit neue Kunden sie fortführen
   const kundennummerSpalteDa = await spalteKundennummerDa();
   const vergebeneNummern = new Set<string>();
@@ -126,6 +127,12 @@ export async function POST(req: NextRequest) {
     const landPruef = pruefeLand(r.land);
     if (!landPruef.ok) hinweise.push({ zeile, text: `Land nicht übernommen: ${landPruef.fehler}` });
     const land = landPruef.ok ? landPruef.land : null;
+    // Zusatzfelder (phase-203): Mobil, Webseite, Branche, Anrede – nur gefüllte, getrimmt und gekürzt
+    const zusatz: Record<string, string> = {};
+    for (const [f, max] of [['mobil', 50], ['webseite', 200], ['branche', 100], ['anrede', 60]] as const) {
+      const v = s((r as Record<string, unknown>)[f], max)?.replace(/\s+/g, ' ');
+      if (v && !/[<>]/.test(v)) zusatz[f] = v;
+    }
     vorhanden.add(nameKey); // gegen Dubletten INNERHALB derselben Import-Datei
     const nrFrei = !!nr && !vergebeneNummern.has(nr);
     if (nr && kundennummerSpalteDa && !nrFrei) hinweise.push({ zeile, text: `Die Nummer ${nr} ist als Kundennummer schon vergeben – Kunde „${name}“ bekommt keine Kundennummer aus der Altsoftware (später automatisch).` });
@@ -141,6 +148,7 @@ export async function POST(req: NextRequest) {
       notes: s(r.notes, 2000),
       is_active: true,
       ...(land && landSpalteDa ? { land } : {}),
+      ...(zusatzSpalteDa ? zusatz : {}),
       ...(nr && nummernSpalteDa ? { alt_nummer: nr } : {}),
       ...(nr && nummernSpalteDa && kundennummerSpalteDa && nrFrei ? { kundennummer: nr } : {}),
     });
@@ -152,6 +160,10 @@ export async function POST(req: NextRequest) {
 
   if (!landSpalteDa && rows.some((r) => s((r as Record<string, unknown>).land, 60))) {
     hinweise.push({ zeile: 0, text: 'Das Land wurde nicht gespeichert: Die Datenbank-Erweiterung phase-142-land.sql fehlt noch.' });
+  }
+
+  if (!zusatzSpalteDa && rows.some((r) => ['mobil', 'webseite', 'branche', 'anrede'].some((f) => s((r as Record<string, unknown>)[f], 200)))) {
+    hinweise.push({ zeile: 0, text: 'Mobil, Webseite, Branche und Anrede wurden nicht gespeichert: Die Datenbank-Erweiterung phase-203-kunden-zusatzfelder.sql fehlt noch.' });
   }
 
   // Trockenlauf: nur zählen und melden, nichts schreiben
@@ -195,6 +207,14 @@ async function spalteAltNummerDa(): Promise<boolean> {
 async function spalteLandDa(): Promise<boolean> {
   try {
     const res = await fetch(`${url}/rest/v1/customers?select=land&limit=1`, { headers: adminHeaders });
+    return res.ok;
+  } catch { return false; }
+}
+
+/** Gibt es die Zusatzspalten customers.mobil/webseite/branche/anrede (phase-203)? */
+async function spalteZusatzDa(): Promise<boolean> {
+  try {
+    const res = await fetch(`${url}/rest/v1/customers?select=mobil,webseite,branche,anrede&limit=1`, { headers: adminHeaders });
     return res.ok;
   } catch { return false; }
 }

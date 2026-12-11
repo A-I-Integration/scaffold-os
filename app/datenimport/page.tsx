@@ -36,10 +36,14 @@ const KUNDEN_FELDER: FeldDef[] = [
   { key: 'contact_person', label: 'Ansprechpartner', raten: ['ansprechpartner', 'kontakt', 'kontaktperson', 'ansprechperson'] },
   { key: 'email', label: 'E-Mail', raten: ['email', 'e-mail', 'emailadresse', 'mail'] },
   { key: 'phone', label: 'Telefon', raten: ['telefon', 'tel', 'phone', 'telefonnummer', 'fon', 'telefon1'] },
+  { key: 'mobil', label: 'Mobil', raten: ['mobil', 'mobiltelefon', 'handy', 'mobilnummer'] },
   { key: 'street', label: 'Straße', raten: ['strasse', 'street', 'adresse', 'anschrift'] },
   { key: 'zip', label: 'PLZ', raten: ['plz', 'zip', 'postleitzahl'] },
   { key: 'city', label: 'Ort', raten: ['ort', 'stadt', 'city', 'wohnort'] },
   { key: 'land', label: 'Land', raten: ['land', 'staat', 'country'], hilfe: 'Leer oder „Deutschland“ = Inland. Bei „Luxemburg“ schlägt die Software 17 % TVA vor.' },
+  { key: 'anrede', label: 'Anrede', raten: ['anrede'] },
+  { key: 'branche', label: 'Branche', raten: ['branche', 'gewerk'] },
+  { key: 'webseite', label: 'Webseite', raten: ['webseite', 'website', 'homepage', 'internet', 'url'] },
   { key: 'notes', label: 'Notizen', raten: ['notiz', 'notizen', 'bemerkung', 'bemerkungen', 'notes', 'kommentar'] },
 ];
 

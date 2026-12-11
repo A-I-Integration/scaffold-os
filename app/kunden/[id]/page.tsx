@@ -99,6 +99,10 @@ interface Kunde {
   street: string | null
   land?: string | null
   kundennummer?: string | null
+  mobil?: string | null
+  webseite?: string | null
+  branche?: string | null
+  anrede?: string | null
   zip: string | null
   city: string | null
   // NEU (Phase 95, DATEV-Sammeldebitor-Fix): optionale, vom Steuerberater
@@ -1236,6 +1240,10 @@ export default function KundenDetailPage() {
               <input value={kundeForm.name || ''} onChange={(e) => setKundeForm({ ...kundeForm, name: e.target.value })} placeholder="Name" className={inputCls} />
               <input value={kundeForm.email || ''} onChange={(e) => setKundeForm({ ...kundeForm, email: e.target.value })} placeholder="E-Mail" className={inputCls} />
               <input value={kundeForm.phone || ''} onChange={(e) => setKundeForm({ ...kundeForm, phone: e.target.value })} placeholder="Telefon" className={inputCls} />
+              <input value={kundeForm.mobil || ''} onChange={(e) => setKundeForm({ ...kundeForm, mobil: e.target.value })} placeholder="Mobil" className={inputCls} data-testid="kunde-mobil" />
+              <input value={kundeForm.anrede || ''} onChange={(e) => setKundeForm({ ...kundeForm, anrede: e.target.value })} placeholder="Anrede (z. B. Herr, Frau, Firma)" className={inputCls} data-testid="kunde-anrede" />
+              <input value={kundeForm.branche || ''} onChange={(e) => setKundeForm({ ...kundeForm, branche: e.target.value })} placeholder="Branche" className={inputCls} data-testid="kunde-branche" />
+              <input value={kundeForm.webseite || ''} onChange={(e) => setKundeForm({ ...kundeForm, webseite: e.target.value })} placeholder="Webseite" className={inputCls} data-testid="kunde-webseite" />
               <input value={kundeForm.street || ''} onChange={(e) => setKundeForm({ ...kundeForm, street: e.target.value })} placeholder="Straße" className={inputCls} />
               <input value={kundeForm.zip || ''} onChange={(e) => setKundeForm({ ...kundeForm, zip: e.target.value })} placeholder="PLZ" className={inputCls} />
               <input value={kundeForm.city || ''} onChange={(e) => setKundeForm({ ...kundeForm, city: e.target.value })} placeholder="Ort" className={inputCls} />
