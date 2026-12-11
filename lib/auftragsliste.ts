@@ -18,6 +18,7 @@ import { istIso, kostenpflichtigAb, normalisiereVereinbarung, plusTage } from '@
 
 export interface ListenProjekt {
   id: string
+  customer_id?: string | null
   name?: string | null
   adresse?: string | null
   status?: string | null
@@ -38,6 +39,19 @@ export function freiesAngebotJeProjekt(liste: ListenFreiesAngebot[]): Map<string
     const alt = m.get(a.project_id)
     const besser = !alt || FREI_RANG[a.status!] > FREI_RANG[alt.status!] || (FREI_RANG[a.status!] === FREI_RANG[alt.status!] && String(a.datum || '') > String(alt.datum || ''))
     if (besser) m.set(a.project_id, a)
+  }
+  return m
+}
+/** Angebot aus einem Nachunternehmer-Angebot (PDF des Lieferanten eingelesen, mit Aufschlag) an einem Projekt */
+export interface ListenFremdAngebot { id: string; project_id?: string | null; bezeichnung?: string | null; angebotsnummer?: string | null; status?: string | null; /** Verkaufssumme netto in Euro (Positionen mit Aufschlag) */ netto?: number | null; created_at?: string | null }
+/** Je Projekt das neueste Nachunternehmer-Angebot; die Summe aller Angebote des Projekts steht in `netto`. */
+export function fremdAngebotJeProjekt(liste: ListenFremdAngebot[]): Map<string, ListenFremdAngebot & { anzahl: number }> {
+  const m = new Map<string, ListenFremdAngebot & { anzahl: number }>()
+  for (const a of liste) {
+    if (!a.project_id) continue
+    const alt = m.get(a.project_id)
+    const neuer = !alt || String(a.created_at || '') > String(alt.created_at || '')
+    m.set(a.project_id, { ...(neuer ? a : alt!), netto: runde(zahl(alt?.netto) + zahl(a.netto)), anzahl: (alt?.anzahl ?? 0) + 1 })
   }
   return m
 }
@@ -63,6 +77,8 @@ export interface AuftragsZeile {
   angebotNetto: number
   /** freies Angebot (ohne Aufmaß) an diesem Projekt, falls vorhanden */
   freiesAngebot?: { id: string; nummer: string; status: string }
+  /** Angebot aus einem Nachunternehmer-Angebot an diesem Projekt; `kundeId` für den Sprung in die Kundenakte */
+  fremdAngebot?: { id: string; bezeichnung: string; nummer: string; anzahl: number; kundeId: string }
   fakturiert: number
   vorhaltungNetto: number
   offen: number
@@ -86,8 +102,9 @@ const hatInhalt = (v: unknown): boolean => {
   return true
 }
 
-export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: ListenRechnung[], kranSatz = 850, freieAngebote: ListenFreiesAngebot[] = []): AuftragsZeile[] {
+export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: ListenRechnung[], kranSatz = 850, freieAngebote: ListenFreiesAngebot[] = [], fremdAngebote: ListenFremdAngebot[] = []): AuftragsZeile[] {
   const frei = freiesAngebotJeProjekt(freieAngebote)
+  const fremd = fremdAngebotJeProjekt(fremdAngebote)
   const nachProjekt = new Map<string, { fakt: number; vorh: number }>()
   for (const r of rechnungen) {
     if (!r.project_id || r.status === 'storniert') continue
@@ -103,7 +120,9 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
     const ausAufmass = runde(angebotNettoAusProjekt(data, kranSatz))
     const fa = frei.get(p.id)
     // Ohne Angebot aus dem Aufmaß gilt das freie Angebot (Pauschalen, Miete, Fremdleistungen)
-    const angebotNetto = ausAufmass > 0 ? ausAufmass : fa ? runde(zahl(fa.netto)) : 0
+    const fr = fremd.get(p.id)
+    // Reihenfolge: Angebot aus dem Aufmaß, sonst freies Angebot, sonst Angebot aus dem Nachunternehmer-Angebot
+    const angebotNetto = ausAufmass > 0 ? ausAufmass : fa ? runde(zahl(fa.netto)) : fr ? runde(zahl(fr.netto)) : 0
     const summen = nachProjekt.get(p.id) ?? { fakt: 0, vorh: 0 }
     const ab = v ? kostenpflichtigAb(v) : null
     const st = p.status === 'completed' ? 'completed' : p.status === 'entwurf' ? 'entwurf' : 'active'
@@ -114,7 +133,7 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       einsatzort: text(s1.adresse) || text(p.adresse),
       status: st,
       phase: text(p.dispo_phase),
-      angebot: ausAufmass > 0 || (!!fa && fa.status !== 'entwurf'),
+      angebot: ausAufmass > 0 || (!!fa && fa.status !== 'entwurf') || (!!fr && zahl(fr.netto) > 0),
       aufmass: hatInhalt(data.step2) || hatInhalt(data.s2),
       aufbau: !!(v && istIso(v.beginn)),
       miete: !!(v && v.aktiv),
@@ -125,6 +144,7 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       abbauDatum: v && istIso(v.abbauDatum) ? v.abbauDatum : '',
       angebotNetto,
       ...(fa ? { freiesAngebot: { id: fa.id, nummer: text(fa.nummer), status: text(fa.status) } } : {}),
+      ...(fr ? { fremdAngebot: { id: fr.id, bezeichnung: text(fr.bezeichnung), nummer: text(fr.angebotsnummer), anzahl: fr.anzahl, kundeId: text(p.customer_id) } } : {}),
       fakturiert: runde(summen.fakt),
       vorhaltungNetto: runde(summen.vorh),
       offen: angebotNetto > 0 ? Math.max(0, runde(angebotNetto - summen.fakt)) : 0,

@@ -93,3 +93,22 @@ describe('Auftragsliste: freie Angebote (ohne Aufmaß)', () => {
     expect(z[1].freiesAngebot).toBeUndefined()
   })
 })
+
+describe('Auftragsliste: Angebote aus Nachunternehmer-Angeboten', () => {
+  const projekt = { id: 'p1', name: 'Pluwig, NB Feuerwehrwache', customer_id: 'k1', data: {} }
+  const fremd = { id: 'n1', project_id: 'p1', bezeichnung: 'Auffangnetze', angebotsnummer: '2026-12-001', status: 'entwurf', netto: 7900.5, created_at: '2026-12-09T10:00:00Z' }
+  it('setzt den Haken „Angebot“, den Betrag und den Sprung in die Kundenakte', () => {
+    const z = baueAuftragsZeilen([projekt], [], 850, [], [fremd])
+    expect(z[0]).toMatchObject({ angebot: true, angebotNetto: 7900.5, offen: 7900.5, fremdAngebot: { id: 'n1', nummer: '2026-12-001', bezeichnung: 'Auffangnetze', anzahl: 1, kundeId: 'k1' } })
+  })
+  it('mehrere Angebote einer Baustelle werden summiert, verlinkt ist das neueste', () => {
+    const z = baueAuftragsZeilen([projekt], [], 850, [], [fremd, { ...fremd, id: 'n2', angebotsnummer: '2026-12-005', netto: 1000, created_at: '2026-12-10T10:00:00Z' }])
+    expect(z[0].angebotNetto).toBe(8900.5)
+    expect(z[0].fremdAngebot).toMatchObject({ id: 'n2', anzahl: 2 })
+  })
+  it('ein freies Angebot geht beim Betrag vor; ohne Positionen gibt es keinen Haken', () => {
+    const mitFrei = baueAuftragsZeilen([projekt], [], 850, [{ id: 'a1', nummer: 'F1', project_id: 'p1', netto: 500, status: 'versendet', datum: '2026-12-10' }], [fremd])
+    expect(mitFrei[0].angebotNetto).toBe(500)
+    expect(baueAuftragsZeilen([projekt], [], 850, [], [{ ...fremd, netto: 0 }])[0].angebot).toBe(false)
+  })
+})

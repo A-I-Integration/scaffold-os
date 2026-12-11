@@ -93,3 +93,24 @@ describe('Projektablauf: Auftrag, Auftragsbestätigung und Materialliste', () =>
     expect(a.aktionen[0]).toMatchObject({ text: 'Materialliste für das Lager (Verladeliste)', href: '/materialmanager?projekt=p1' })
   })
 })
+
+describe('Projektablauf: Angebot aus einem Nachunternehmer-Angebot', () => {
+  const b = { projektId: 'p1', heute: '2026-12-11', customerId: 'k1', data: { step1: { name: 'HS Hallensysteme', adresse: 'Gusterather Str. 5, Pluwig' } } }
+  it('zählt als Aufmaß und Angebot erstellt; der Versand ist nicht erfasst und wird von Hand festgehalten', () => {
+    const a = projektAblauf({ ...b, fremdAngebot: { status: 'entwurf', nummer: '2026-12-001' } })
+    expect(a.schritte[1]).toMatchObject({ fertig: true, stand: 'Ohne Aufmaß: Angebot aus Nachunternehmer-Angebot' })
+    expect(a.schritte[2]).toMatchObject({ fertig: false, stand: 'Angebot erstellt, Versand nicht erfasst' })
+    expect(a.aktionen[0]).toMatchObject({ art: 'link', href: '/kunden/k1?baustelle=p1&tab=subangebote' })
+    expect(a.aktionen[1]).toMatchObject({ art: 'phase', phase: 'angebot' })
+  })
+  it('als versendet eingetragen (Phase „Angebot“): es fehlt die Zusage, der Knopf erteilt den Auftrag', () => {
+    const a = projektAblauf({ ...b, dispoPhase: 'angebot', fremdAngebot: { status: 'entwurf', nummer: '2026-12-001' } })
+    expect(a.naechster?.nr).toBe(4)
+    expect(a.aktionen[0].art).toBe('beauftragen')
+  })
+  it('Nachunternehmer beauftragt: Angebot und Auftrag sind erledigt', () => {
+    const a = projektAblauf({ ...b, fremdAngebot: { status: 'beauftragt' } })
+    expect(a.schritte.slice(0, 4).every((s) => s.fertig)).toBe(true)
+    expect(a.naechster?.nr).toBe(5)
+  })
+})

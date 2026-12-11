@@ -3,6 +3,8 @@ import { createClient } from '@/lib/supabase/server'
 import { serverErrorResponse } from '@/lib/auth'
 import { ladeAlleRechnungen, ListeZuGross } from '@/lib/forderung-server'
 import { baueAuftragsZeilen } from '@/lib/auftragsliste'
+import { berechneAngebot } from '@/lib/fremdangebot'
+import type { FremdPosition } from '@/lib/fremdangebot-lesen'
 
 // Auftragsliste: alle Projekte mit Status-Haken, Vorhaltungsdaten und Beträgen. Nur Büro (Beträge).
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -18,8 +20,8 @@ export async function GET() {
     if (!['admin', 'disponent'].includes(profil?.role || '')) return NextResponse.json({ success: false, error: 'Dafür hast du keine Berechtigung.' }, { status: 403 })
 
     // dispo_phase (SQL phase-150) fehlt es noch: ohne Phase laden, die Liste funktioniert weiter
-    let rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,dispo_phase,data,created_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
-    if (!rp.ok) rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,data,created_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
+    let rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,customer_id,dispo_phase,data,created_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
+    if (!rp.ok) rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,customer_id,data,created_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
     if (!rp.ok) throw new Error(await rp.text())
     const projekte = await rp.json()
 
@@ -35,7 +37,12 @@ export async function GET() {
     const ra = await fetch(`${url}/rest/v1/freie_angebote?project_id=not.is.null&select=id,nummer,project_id,netto,status,datum&limit=5000`, { headers, cache: 'no-store' })
     const freie = ra.ok ? await ra.json() : []
 
-    return NextResponse.json({ success: true, zeilen: baueAuftragsZeilen(projekte, rechnungen, kranSatz, freie) })
+    // Angebote aus Nachunternehmer-Angeboten (PDF des Lieferanten mit Aufschlag): Verkaufssumme je Angebot. Fehlt die Tabelle, bleibt die Liste wie bisher.
+    const rn = await fetch(`${url}/rest/v1/fremd_angebote?select=id,project_id,bezeichnung,angebotsnummer,status,positionen,aufschlag_prozent,created_at&limit=5000`, { headers, cache: 'no-store' })
+    const fremdRoh: { id: string; project_id: string; bezeichnung: string; angebotsnummer: string | null; status: string; positionen: FremdPosition[]; aufschlag_prozent: number | string; created_at: string }[] = rn.ok ? await rn.json() : []
+    const fremd = fremdRoh.map((a) => ({ id: a.id, project_id: a.project_id, bezeichnung: a.bezeichnung, angebotsnummer: a.angebotsnummer, status: a.status, created_at: a.created_at, netto: berechneAngebot(Array.isArray(a.positionen) ? a.positionen : [], Number(a.aufschlag_prozent) || 0).vkNettoCent / 100 }))
+
+    return NextResponse.json({ success: true, zeilen: baueAuftragsZeilen(projekte, rechnungen, kranSatz, freie, fremd) })
   } catch (err) {
     return serverErrorResponse(err)
   }
