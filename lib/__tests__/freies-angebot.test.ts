@@ -182,3 +182,38 @@ describe('Freies Angebot', () => {
     expect(teileInSeiten([10, 10, 10], 25, 25)).toEqual([[0, 1], [2]])
   })
 })
+
+import { abschlagAnteile, abschlagAusZeilen, istMietPosition, abrechnungsZeilen as zeilenFuerAbschlag } from '@/lib/freies-angebot'
+describe('Abschlagsrechnung aus dem Angebot', () => {
+  const positionen = [
+    { text: 'Montage von Personenauffangnetzen', menge: 1, einheit: 'Psch.', ep: 2219.5, eventual: false },
+    { text: 'Miete von Personenauffangnetzen für 4 Wochen (Grundeinsatzzeit)', menge: 1, einheit: 'Psch.', ep: 333.5, eventual: false },
+    { text: 'Verlängerung je angefangene Folgewoche', menge: 1, einheit: 'Woch', ep: 82.8, eventual: true },
+    { text: 'Demontage nach Freimeldung', menge: 1, einheit: 'Psch.', ep: 1472, eventual: false },
+  ]
+  it('erkennt Mietpositionen am Text oder an der Zeiteinheit', () => {
+    expect(positionen.map(istMietPosition)).toEqual([false, true, true, false])
+    expect(istMietPosition({ text: 'Vorhaltung Fassadengerüst', einheit: 'm²' })).toBe(true)
+    expect(istMietPosition({ text: 'Fassadengerüst', einheit: 'm²' })).toBe(false)
+    expect(istMietPosition({ text: 'Gerüstmiete nach der Grundstandzeit', einheit: 'm²' })).toBe(true)
+    expect(istMietPosition({ text: 'Mietverlängerung', einheit: 'Psch.' })).toBe(true)
+  })
+  it('schlägt 65 % auf die Leistung und 100 % auf die Miete vor', () => {
+    expect(abschlagAnteile(positionen)).toEqual([65, 100, 100, 65])
+    expect(abschlagAnteile(positionen, 50)).toEqual([50, 100, 100, 50])
+  })
+  it('rechnet den Anteil je Position auf den Cent und nennt ihn im Text; Miete bleibt voll, nicht Angehaktes fehlt', () => {
+    const z = zeilenFuerAbschlag(positionen)
+    const r = abschlagAusZeilen(z, abschlagAnteile(z))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.positionen.map((p) => p.einzelpreis)).toEqual([1442.68, 333.5, 956.8])
+    expect(r.positionen[0].bezeichnung).toBe('Montage von Personenauffangnetzen\nAbschlag 65 % von 2.219,50 €')
+    expect(r.positionen[1].bezeichnung).toBe('Miete von Personenauffangnetzen für 4 Wochen (Grundeinsatzzeit)')
+  })
+  it('lehnt einen Anteil außerhalb von 1 bis 100 % ab', () => {
+    const z = zeilenFuerAbschlag(positionen)
+    expect(abschlagAusZeilen(z, [0, 100, 100, 65])).toEqual({ ok: false, fehler: 'Position 1: Der Anteil muss zwischen 1 und 100 % liegen.' })
+    expect(abschlagAusZeilen(z, [65, 100, 100, 120]).ok).toBe(false)
+  })
+})

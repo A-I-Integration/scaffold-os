@@ -366,6 +366,8 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
       }
       setProjectId(draft.project_id || null);
       setLvId(draft.lv_id || null);
+      // Rechnungsart aus der Abrechnung des Angebots (Abschlag bzw. Schlussrechnung)
+      if (draft.invoice_type === 'abschlag' || draft.invoice_type === 'schluss') setInvoiceType(draft.invoice_type);
       freiesAngebotId.current = typeof draft.freies_angebot_id === 'string' ? draft.freies_angebot_id : null;
       setShowForm(true);
       sessionStorage.removeItem('scaffold_invoice_draft');

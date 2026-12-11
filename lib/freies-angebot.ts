@@ -172,6 +172,36 @@ export function rechnungAusZeilen(zeilen: AbrechZeile[]): { ok: true; positionen
   if (!positionen.length) return { ok: false, fehler: 'Bitte mindestens eine Position zum Abrechnen ankreuzen.' }
   return { ok: true, positionen }
 }
+// ---- Abschlagsrechnung aus dem Angebot ----
+/** Üblicher Abschlag auf die Leistung nach dem Aufbau; Miete wird voll berechnet. Beides ist je Position änderbar. */
+export const ABSCHLAG_STANDARD_PROZENT = 65
+/** Mietposition (Miete, Vorhaltung, Standzeit, Gebrauchsüberlassung oder Abrechnung je Woche/Monat/Tag): wird voll berechnet. */
+export function istMietPosition(z: { text: string; einheit: string }): boolean {
+  return /miet|vorhalt|standzeit|gebrauchsüberlassung/i.test(z.text) || /^(woche|wochen|woch|wo|monat|monate|mon|tag|tage|kw)\.?$/i.test(z.einheit.trim())
+}
+/** Vorgeschlagener Anteil je Zeile: Miete 100 %, alles andere der Abschlagssatz. */
+export function abschlagAnteile(zeilen: { text: string; einheit: string }[], prozent: number = ABSCHLAG_STANDARD_PROZENT): number[] {
+  return zeilen.map((z) => (istMietPosition(z) ? 100 : prozent))
+}
+/**
+ * Rechnungspositionen einer Abschlagsrechnung: jede angehakte Position mit ihrem Anteil am Einzelpreis (in Cent gerundet).
+ * Der Anteil steht im Positionstext, damit die Rechnung für den Kunden nachvollziehbar ist. 100 % bleibt ohne Zusatz.
+ */
+export function abschlagAusZeilen(zeilen: AbrechZeile[], anteile: (number | string)[]): ReturnType<typeof rechnungAusZeilen> {
+  const voll = rechnungAusZeilen(zeilen)
+  if (!voll.ok) return voll
+  const aktive = zeilen.map((z, i) => ({ z, i })).filter(({ z }) => z.aktiv)
+  const positionen = [] as (typeof voll.positionen)
+  for (const [k, p] of voll.positionen.entries()) {
+    const nr = aktive[k].i
+    const a = leseZahl(anteile[nr])
+    if (a === null || a <= 0 || a > 100) return { ok: false, fehler: `Position ${nr + 1}: Der Anteil muss zwischen 1 und 100 % liegen.` }
+    const anteil = Math.round(a * 100) / 100
+    positionen.push(anteil === 100 ? p : { ...p, bezeichnung: `${p.bezeichnung}\nAbschlag ${String(anteil).replace('.', ',')} % von ${(p.einzelpreis).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`, einzelpreis: Math.round(p.einzelpreis * anteil) / 100 })
+  }
+  return { ok: true, positionen }
+}
+
 /** Positionen und Summen für die Auftragsbestätigung (Euro). Eventualpositionen stehen mit Einzelpreis und Gesamtpreis 0 als Hinweis dabei. */
 export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
   const s = rechne(positionen, ustSatz)
