@@ -20,6 +20,7 @@ import { sichtbareGeruesttypen, leseAngeboteneTypen } from '@/lib/geruesttypen'
 import Schrittleiste from '@/components/aufmaß/Schrittleiste'
 import FreieAngeboteBlock from '@/components/FreieAngeboteBlock'
 import Projektablauf from '@/components/aufmaß/Projektablauf'
+import Schnellaufmass from '@/components/aufmaß/Schnellaufmass'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
 import { leseDxfUmriss, type DxfLeseErgebnis } from '@/lib/cad/dxf-umriss'
 import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } from '@/lib/aufmass-planerkennung'
@@ -552,8 +553,10 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       {projekt && <Projektablauf projekt={{ ...projekt, id: projektId }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onPhase={(phase) => setProjekt((p) => (p ? { ...p, dispo_phase: phase } : p))} />}
       {/* Angebote ohne Aufmaß (Pauschalen, Miete, Fremdleistungen) gehören zum Projekt und stehen deshalb hier oben */}
       <FreieAngeboteBlock projectId={projektId} />
+      {/* Aufmaß als Positionsliste (schneller Weg ins Angebot); die Erfassung nach Fassaden steht darunter */}
+      <div id='cockpit-aufmass' className='scroll-mt-4'>{projekt && <Schnellaufmass projektId={projektId} projektName={c.projekt} customerId={(projekt as { customer_id?: string | null }).customer_id} gespeichert={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} darfAngebot={rolle === 'admin' || rolle === 'disponent'} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), schnellaufmass: wert } } : p))} />}</div>
       {/* Die sechs Schritte des Aufmaßes */}
-      <h2 id='cockpit-aufmass' className='scroll-mt-4 px-2 text-xs font-semibold uppercase tracking-wide text-slate-500'>Aufmaß im Einzelnen</h2>
+      <h2 className='px-2 text-xs font-semibold uppercase tracking-wide text-slate-500'>Aufmaß nach Fassaden</h2>
       <Schrittleiste schritte={c.schritte} hervor={bereichEdit ? bereichEdit.nr : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr >= 2 && nr <= 5 && c.art !== 'bruecke'} onWahl={(nr) => { if (nr === 2) { setBereichEdit(null); if (offen === null) oeffne(0) } else bereichOeffnen(nr as 3 | 4 | 5) }} />
       {freiNeu > 0 && <a href='#cockpit-freimeldungen' className='block rounded-xl border border-sky-300 bg-sky-50 p-3 text-sm font-semibold text-sky-900 hover:bg-sky-100' data-testid='cockpit-freimeldung-banner'>{freiNeu === 1 ? 'Eine Freimeldung vom Auftraggeber ist eingegangen' : `${freiNeu} Freimeldungen vom Auftraggeber sind eingegangen`} – ansehen</a>}
       {cadMeldung && <p role='alert' className='rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900' data-testid='cockpit-cad-meldung'>{cadMeldung}</p>}

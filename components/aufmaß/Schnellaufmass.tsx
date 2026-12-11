@@ -1,0 +1,111 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { ZEILEN_ARTEN, MAX_ZEILEN, einheitVon, leseZeilen, mengeVon, pruefeZeilen, summeFlaeche, zuAngebotsPositionen, type ZeilenArt } from '@/lib/schnellaufmass'
+
+// Aufmaß als Positionsliste im Projekt: Leistung, Maße, Menge – so wie bisher von Hand aufgeschrieben.
+// Die Liste liegt im Projekt; „Angebot aus diesen Positionen“ übernimmt Mengen und Einheiten ins Angebot, dort kommen die Preise dazu.
+const AKZENT = '#e8590c'
+interface Eingabe { text: string; art: ZeilenArt; laenge: string; hoehe: string; anzahl: string }
+const leer = (): Eingabe => ({ text: '', art: 'flaeche', laenge: '', hoehe: '', anzahl: '' })
+const alsText = (n: number | null) => (n === null ? '' : String(n).replace('.', ','))
+const de = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const FELD = 'h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:bg-slate-100'
+
+export default function Schnellaufmass({ projektId, projektName, customerId, gespeichert, darfAngebot, onGespeichert }: {
+  projektId: string
+  projektName: string
+  customerId?: string | null
+  /** `projects.data.schnellaufmass` */
+  gespeichert: unknown
+  /** Büro (Chef, Disposition): darf ein Angebot anlegen */
+  darfAngebot: boolean
+  onGespeichert: (wert: { zeilen: unknown[] }) => void
+}) {
+  const router = useRouter()
+  const [zeilen, setZeilen] = useState<Eingabe[]>(() => {
+    const z = leseZeilen(gespeichert).map((x) => ({ text: x.text, art: x.art, laenge: alsText(x.laenge), hoehe: alsText(x.hoehe), anzahl: alsText(x.anzahl) }))
+    return z.length ? z : [leer()]
+  })
+  const [offen, setOffen] = useState(() => leseZeilen(gespeichert).length > 0)
+  const [laeuft, setLaeuft] = useState(false)
+  const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  const sauber = useMemo(() => leseZeilen(zeilen), [zeilen])
+  const aendern = (i: number, teil: Partial<Eingabe>) => { setMeldung(null); setZeilen((l) => l.map((z, j) => (j === i ? { ...z, ...teil } : z))) }
+
+  const speichern = async (): Promise<boolean> => {
+    const wert = { zeilen: sauber }
+    const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, autosave: true, data: { schnellaufmass: wert } }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) throw new Error(j.error || 'Das Aufmaß konnte nicht gespeichert werden.')
+    onGespeichert(wert)
+    return true
+  }
+  const nurSpeichern = async () => {
+    setLaeuft(true); setMeldung(null)
+    try { await speichern(); setMeldung({ ok: true, text: 'Aufmaß gespeichert.' }) }
+    catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' }) }
+    finally { setLaeuft(false) }
+  }
+  const angebot = async () => {
+    const luecke = pruefeZeilen(sauber)
+    if (luecke) { setMeldung({ ok: false, text: luecke }); return }
+    setLaeuft(true); setMeldung(null)
+    try {
+      await speichern()
+      const r = await fetch('/api/freie-angebote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: projektId, ...(customerId ? { customer_id: customerId } : {}), objekt: projektName, positionen: zuAngebotsPositionen(sauber) }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success || !j.angebot?.id) throw new Error(j.error || 'Das Angebot konnte nicht angelegt werden.')
+      router.push(`/freies-angebot/${j.angebot.id}`)
+    } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Das Angebot konnte nicht angelegt werden.' }); setLaeuft(false) }
+  }
+  const flaeche = summeFlaeche(sauber)
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" data-testid="schnellaufmass">
+      <div className="flex flex-wrap items-center gap-3 px-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold text-slate-900">Aufmaß als Positionsliste</h2>
+          <p className="text-xs text-slate-600">Leistung und Maße eintragen, die Menge wird gerechnet. Daraus entsteht das Angebot, ohne die Mengen noch einmal zu tippen. Auch für „1 Psch.“.</p>
+        </div>
+        <button type="button" onClick={() => setOffen(!offen)} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50" aria-expanded={offen} data-testid="sa-umschalten">{offen ? 'Zuklappen' : sauber.length ? `Öffnen (${sauber.length} ${sauber.length === 1 ? 'Position' : 'Positionen'})` : 'Positionsliste öffnen'}</button>
+      </div>
+      {offen && (
+        <div className="mt-3 space-y-2">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-sm text-slate-900">
+              <thead><tr className="text-left text-xs text-slate-500"><th className="w-8 px-1 py-1">Pos.</th><th className="px-1 py-1">Leistung</th><th className="w-48 px-1 py-1">Art</th><th className="w-24 px-1 py-1 text-right">Länge m</th><th className="w-24 px-1 py-1 text-right">Höhe m</th><th className="w-20 px-1 py-1 text-right">Anzahl</th><th className="w-32 px-1 py-1 text-right">Menge</th><th className="w-8" /></tr></thead>
+              <tbody>
+                {zeilen.map((z, i) => {
+                  const m = mengeVon(leseZeilen([{ ...z, text: z.text || '-' }])[0] ?? { text: '', art: z.art, laenge: null, hoehe: null, anzahl: null })
+                  const ohneLaenge = z.art === 'stueck' || z.art === 'pauschal'
+                  return (
+                    <tr key={i} className="border-t border-slate-100 align-top" data-testid="sa-zeile">
+                      <td className="px-1 py-1.5 text-slate-500">{i + 1}</td>
+                      <td className="px-1 py-1"><input className={FELD} value={z.text} onChange={(e) => aendern(i, { text: e.target.value })} placeholder="z. B. Fassadengerüst Nordseite" aria-label={`Leistung Zeile ${i + 1}`} maxLength={1000} /></td>
+                      <td className="px-1 py-1"><select className={FELD} value={z.art} onChange={(e) => aendern(i, { art: e.target.value as ZeilenArt })} aria-label={`Art Zeile ${i + 1}`}>{ZEILEN_ARTEN.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></td>
+                      <td className="px-1 py-1"><input className={`${FELD} text-right`} inputMode="decimal" disabled={ohneLaenge} value={ohneLaenge ? '' : z.laenge} onChange={(e) => aendern(i, { laenge: e.target.value })} aria-label={`Länge Zeile ${i + 1}`} /></td>
+                      <td className="px-1 py-1"><input className={`${FELD} text-right`} inputMode="decimal" disabled={z.art !== 'flaeche'} value={z.art === 'flaeche' ? z.hoehe : ''} onChange={(e) => aendern(i, { hoehe: e.target.value })} aria-label={`Höhe Zeile ${i + 1}`} /></td>
+                      <td className="px-1 py-1"><input className={`${FELD} text-right`} inputMode="decimal" disabled={z.art === 'pauschal'} value={z.art === 'pauschal' ? '' : z.anzahl} onChange={(e) => aendern(i, { anzahl: e.target.value })} placeholder={z.art === 'stueck' ? '' : '1'} aria-label={`Anzahl Zeile ${i + 1}`} /></td>
+                      <td className="px-1 py-1.5 text-right tabular-nums" data-testid="sa-menge">{m === null ? <span className="text-slate-400">–</span> : `${de(m)} ${einheitVon(z.art)}`}</td>
+                      <td className="px-1 py-1.5 text-right"><button type="button" onClick={() => { setMeldung(null); setZeilen((l) => (l.length > 1 ? l.filter((_, j) => j !== i) : [leer()])) }} className="text-xs text-slate-500 underline" aria-label={`Zeile ${i + 1} entfernen`}>×</button></td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 px-2">
+            <button type="button" disabled={zeilen.length >= MAX_ZEILEN} onClick={() => setZeilen((l) => [...l, leer()])} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50" data-testid="sa-neu">Position hinzufügen</button>
+            {flaeche > 0 && <span className="text-sm text-slate-700">Fläche gesamt: <b>{de(flaeche)} m²</b></span>}
+            <span className="flex-1" />
+            <button type="button" onClick={nurSpeichern} disabled={laeuft} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50" data-testid="sa-speichern">Aufmaß speichern</button>
+            {darfAngebot && <button type="button" onClick={angebot} disabled={laeuft} className="h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50" style={{ background: AKZENT }} data-testid="sa-angebot">Angebot aus diesen Positionen</button>}
+          </div>
+          {meldung && <p role={meldung.ok ? 'status' : 'alert'} className={`px-2 text-sm ${meldung.ok ? 'text-emerald-700' : 'text-red-700'}`}>{meldung.text}</p>}
+        </div>
+      )}
+    </section>
+  )
+}

@@ -56,3 +56,17 @@ describe('Projektablauf: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau 
     expect(projektAblauf({ ...basis, data: null }).schritte).toHaveLength(6)
   })
 })
+
+describe('Projektablauf: Aufmaß als Positionsliste', () => {
+  const kunde = { step1: { name: 'Kunde', adresse: 'Weg 1' } }
+  it('eine vollständige Positionsliste erledigt das Aufmaß und führt zum Angebot daraus', () => {
+    const a = projektAblauf({ projektId: 'p1', heute: '2026-12-11', data: { ...kunde, schnellaufmass: { zeilen: [{ text: 'Fassadengerüst', art: 'flaeche', laenge: 20, hoehe: 8 }] } } })
+    expect(a.schritte[1]).toMatchObject({ fertig: true, stand: '1 Position erfasst' })
+    expect(a.naechster?.nr).toBe(3)
+    expect(a.aktionen[0]).toMatchObject({ text: 'Angebot aus der Positionsliste erstellen', href: '#cockpit-aufmass' })
+  })
+  it('eine Zeile ohne Maß lässt das Aufmaß offen', () => {
+    const a = projektAblauf({ projektId: 'p1', heute: '2026-12-11', data: { ...kunde, schnellaufmass: { zeilen: [{ text: 'Fassadengerüst', art: 'flaeche', laenge: 20 }] } } })
+    expect(a.schritte[1]).toMatchObject({ fertig: false, stand: 'Positionsliste unvollständig' })
+  })
+})
