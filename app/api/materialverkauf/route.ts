@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
 import { POST as rechnungAnlegen } from '@/app/api/invoices/route';
+import { angebotWechsel, artVon, darfAbrechnen, type AngebotStand } from '@/lib/herstellerverkauf';
 import { bereinigeVerkaufPositionen, centZuEuro, faelligAm, istLagerPosition, pruefeVerkauf, verkaufSummen, type VerkaufPosition } from '@/lib/materialverkauf';
 
 // ============================================================
@@ -20,8 +21,10 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-const SPALTEN = 'id,created_at,nummer,status,customer_id,customer_name,customer_address,ansprechpartner,verkaufsdatum,lagerort_id,uebergabe,zahlungsziel_tage,bemerkung,tax_rate,positions,netto,ust,brutto,invoice_id,invoice_number,beleg_id,abgerechnet_am';
+const SPALTEN = 'id,created_at,nummer,status,customer_id,customer_name,customer_address,ansprechpartner,verkaufsdatum,lagerort_id,uebergabe,zahlungsziel_tage,bemerkung,tax_rate,positions,netto,ust,brutto,invoice_id,invoice_number,beleg_id,abgerechnet_am,art,angebot_status,angebot_versendet_am,angenommen_am';
 const SQL_HINWEIS = 'Die Tabelle des Materialverkaufs fehlt noch. Bitte supabase/phase-147-materialverkauf.sql im Supabase SQL-Editor ausführen.';
+const SQL_HINWEIS_192 = 'Der Herstellerverkauf braucht noch eine Datenbankerweiterung. Bitte supabase/phase-192-herstellerverkauf.sql im Supabase SQL-Editor ausführen.';
+const spalteFehlt = (t: string) => /material_sales/.test(t) && /(art|angebot_status|angebot_versendet_am|angenommen_am)/.test(t) && /(does not exist|schema cache|PGRST204|42703)/i.test(t);
 const tabelleFehlt = (t: string) => /material_sales/.test(t) && /(does not exist|schema cache|PGRST205|42P01)/i.test(t);
 const fehler = (error: string, status = 400, extra: Record<string, unknown> = {}) => NextResponse.json({ success: false, error, ...extra }, { status });
 
@@ -29,6 +32,7 @@ type Verkauf = {
   id: string; nummer: string; status: string; customer_id: string | null; customer_name: string; customer_address: string | null; ansprechpartner: string | null
   verkaufsdatum: string; lagerort_id: string | null; uebergabe: string; zahlungsziel_tage: number; bemerkung: string | null; tax_rate: number
   positions: VerkaufPosition[]; netto: number; ust: number; brutto: number; invoice_id: string | null; invoice_number: string | null; beleg_id: string | null
+  art?: string; angebot_status?: string | null; angebot_versendet_am?: string | null; angenommen_am?: string | null
 }
 
 async function lade(id: string): Promise<Verkauf | null> {
@@ -50,7 +54,7 @@ async function rpc(name: string, args: Record<string, unknown>): Promise<{ ok: b
   let meldung = text; try { meldung = JSON.parse(text).message || text; } catch { /* kein JSON */ }
   return { ok: false, meldung };
 }
-const alsFehler = (err: unknown) => (err instanceof Error && tabelleFehlt(err.message) ? NextResponse.json({ success: false, code: 'TABELLE_FEHLT', error: SQL_HINWEIS }, { status: 503 }) : null);
+const alsFehler = (err: unknown) => (err instanceof Error && spalteFehlt(err.message) ? NextResponse.json({ success: false, code: 'SPALTE_FEHLT', error: SQL_HINWEIS_192 }, { status: 503 }) : null) ?? (err instanceof Error && tabelleFehlt(err.message) ? NextResponse.json({ success: false, code: 'TABELLE_FEHLT', error: SQL_HINWEIS }, { status: 503 }) : null);
 
 // Ein Baukunde, an den Material verkauft wird, ist ab dann „Beides“ (erscheint in beiden Kundenreitern). Fehlt die Spalte noch, passiert nichts.
 async function kundenartAufwerten(customerId: string | null | undefined) {
@@ -72,7 +76,8 @@ export async function GET(req: NextRequest) {
     }
     const kunde = req.nextUrl.searchParams.get('kunde');
     if (kunde && !UUID.test(kunde)) return fehler('Kunde ungültig.');
-    const filter = kunde ? `&customer_id=eq.${kunde}` : '';
+    const art = req.nextUrl.searchParams.get('art');
+    const filter = (kunde ? `&customer_id=eq.${kunde}` : '') + (art === 'hersteller' ? '&art=eq.hersteller' : '');
     const res = await fetch(`${url}/rest/v1/material_sales?select=${SPALTEN}${filter}&order=created_at.desc&limit=200`, { headers });
     if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true });
     return NextResponse.json({ success: true, verkaeufe: await res.json() }, { headers: { 'Cache-Control': 'no-store' } });
@@ -106,14 +111,44 @@ export async function POST(req: NextRequest) {
         uebergabe: body.uebergabe === 'lieferung' ? 'lieferung' : 'abholung', zahlungsziel_tage: ziel, bemerkung: String(body.bemerkung ?? '').trim().slice(0, 500) || null,
         tax_rate: taxRate, positions, netto: centZuEuro(s.nettoCent), ust: centZuEuro(s.ustCent), brutto: centZuEuro(s.bruttoCent),
       };
+      const NUR_HERSTELLER = 'Im Herstellerverkauf gibt es nur Material direkt vom Hersteller (Positionen ohne Lager).';
+      if (!body.id && body.art === 'hersteller' && positions.some(istLagerPosition)) return fehler(NUR_HERSTELLER, 400);
       if (body.id) {
         if (!UUID.test(String(body.id))) return fehler('Verkauf ungültig.');
-        const neu = await patch(String(body.id), werte, 'entwurf');
-        return neu ? NextResponse.json({ success: true, verkauf: neu }) : fehler('Dieser Verkauf ist kein Entwurf mehr und kann nicht geändert werden.', 409);
+        // Herstellerverkauf: Ändern sich Positionen oder Beträge nach dem Versand, gilt das versendete Angebot nicht mehr (neu versenden, neu annehmen)
+        let zurueck = false;
+        const vorher = await lade(String(body.id));
+        if (vorher && artVon(vorher.art) === 'hersteller' && positions.some(istLagerPosition)) return fehler(NUR_HERSTELLER, 400);
+        const werteUpdate: Record<string, unknown> = { ...werte };
+        if (vorher && artVon(vorher.art) === 'hersteller' && vorher.angebot_status && (JSON.stringify(vorher.positions) !== JSON.stringify(positions) || Math.abs(Number(vorher.brutto) - centZuEuro(s.bruttoCent)) > 0.004)) {
+          werteUpdate.angebot_status = null; werteUpdate.angenommen_am = null; zurueck = true;
+        }
+        const neu = await patch(String(body.id), werteUpdate, 'entwurf');
+        return neu ? NextResponse.json({ success: true, verkauf: neu, ...(zurueck ? { angebotZurueckgesetzt: true } : {}) }) : fehler('Dieser Verkauf ist kein Entwurf mehr und kann nicht geändert werden.', 409);
       }
-      const res = await fetch(`${url}/rest/v1/material_sales`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ ...werte, created_by: r.userId }) });
+      const res = await fetch(`${url}/rest/v1/material_sales`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ ...werte, ...(body.art === 'hersteller' ? { art: 'hersteller' } : {}), created_by: r.userId }) });
       if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true });
       return NextResponse.json({ success: true, verkauf: (await res.json())[0] });
+    }
+
+    if (aktion === 'angebot_status') {
+      const id = String(body.id || '');
+      if (!UUID.test(id)) return fehler('Verkauf ungültig.');
+      const ziel = String(body.status || '');
+      if (!['versendet', 'angenommen', 'abgelehnt', 'offen'].includes(ziel)) return fehler('Status ungültig.');
+      const v = await lade(id);
+      if (!v) return fehler('Verkauf nicht gefunden.', 404);
+      if (artVon(v.art) !== 'hersteller') return fehler('Einen Angebotsstand gibt es nur im Herstellerverkauf.', 400);
+      if (v.status !== 'entwurf') return fehler('Dieser Verkauf ist schon abgerechnet.', 409);
+      const w = angebotWechsel((v.angebot_status ?? null) as AngebotStand, ziel as 'versendet' | 'angenommen' | 'abgelehnt' | 'offen');
+      if (!w.ok) return fehler(w.fehler, 409);
+      const jetzt = new Date().toISOString();
+      const neu = await patch(id, {
+        angebot_status: w.neu,
+        ...(w.neu === 'versendet' && ziel === 'versendet' ? { angebot_versendet_am: jetzt } : {}),
+        angenommen_am: w.neu === 'angenommen' ? jetzt : null,
+      }, 'entwurf');
+      return neu ? NextResponse.json({ success: true, verkauf: neu }) : fehler('Der Stand konnte nicht gespeichert werden.', 409);
     }
 
     if (aktion === 'verwerfen') {
@@ -130,6 +165,8 @@ export async function POST(req: NextRequest) {
       const v = await lade(id);
       if (!v) return fehler('Verkauf nicht gefunden.', 404);
       if (v.status !== 'entwurf') return fehler(v.status === 'abgerechnet' ? `Dieser Verkauf ist schon abgerechnet (Rechnung ${v.invoice_number ?? ''}).` : 'Dieser Verkauf wird gerade abgerechnet.', 409);
+      const freigabe = darfAbrechnen(artVon(v.art), (v.angebot_status ?? null) as AngebotStand);
+      if (!freigabe.ok) return fehler(freigabe.grund, 409);
       const positions = bereinigeVerkaufPositionen(v.positions);
       const f = pruefeVerkauf({ customer_name: v.customer_name, lagerort_id: v.lagerort_id, tax_rate: Number(v.tax_rate), positions }, true);
       if (f.length) return fehler(f[0], 400, { fehler: f });
