@@ -87,6 +87,9 @@ export async function GET() {
     });
     // Umsatz, Kosten, Gewinn und Marge zählen nur bestätigte Aufträge, nicht Anfragen und Angebote
     const auftraege = enrichedProjects.filter((p: any) => p.istAuftrag);
+    // Kosten und Gewinn nur dort, wo Kosten bekannt sind (Marge oder Kalkulation). Ohne Kosten wäre der „Gewinn“ sonst der ganze Umsatz.
+    const mitKosten = auftraege.filter((p: any) => p.total_value > 0 && p.estimated_costs > 0);
+    const ohneKosten = auftraege.filter((p: any) => p.total_value > 0 && !(p.estimated_costs > 0));
 
     const activeProjects = enrichedProjects.filter((p: any) => p.status !== 'completed');
     const completedProjects = enrichedProjects.filter((p: any) => p.status === 'completed');
@@ -119,7 +122,7 @@ export async function GET() {
         status: p.status,
         value: p.total_value,
         margin: p.margin_percent,
-        profit: Math.round(p.estimated_profit),
+        profit: p.estimated_costs > 0 ? Math.round(p.estimated_profit) : 0,
         created_at: p.created_at,
         art: p.istAuftrag ? 'Auftrag' : 'Anfrage',
         // NEU (Dashboard "Letzte Projekte" jetzt monatsgefiltert statt
@@ -143,15 +146,15 @@ export async function GET() {
     });
 
     // ─── CHART: Top-Profit-Projekte ───
-    const topProfitProjects = [...auftraege]
+    const topProfitProjects = [...mitKosten]
       .filter((p: any) => p.estimated_profit > 0)
       .sort((a: any, b: any) => b.estimated_profit - a.estimated_profit)
       .slice(0, 5);
 
     // ─── KPIs ───
     const totalRevenue = auftraege.reduce((s: number, p: any) => s + p.total_value, 0);
-    const totalEstimatedCosts = auftraege.reduce((s: number, p: any) => s + p.estimated_costs, 0);
-    const totalEstimatedProfit = auftraege.reduce((s: number, p: any) => s + p.estimated_profit, 0);
+    const totalEstimatedCosts = mitKosten.reduce((s: number, p: any) => s + p.estimated_costs, 0);
+    const totalEstimatedProfit = mitKosten.reduce((s: number, p: any) => s + p.estimated_profit, 0);
     const mitMarge = auftraege.filter((p: any) => p.margin_percent > 0);
     const avgMargin = mitMarge.length > 0 ? mitMarge.reduce((s: number, p: any) => s + p.margin_percent, 0) / mitMarge.length : 0;
 
@@ -239,6 +242,8 @@ export async function GET() {
         // Richtig ist 'on_leave' (Urlaub/Krank über längeren Zeitraum).
         absentEmployees: allEmployees.filter((e: any) => e.status === 'on_leave').length,
         // NEU: Anzahl Projekte mit Preisdaten (für Hinweis im Dashboard)
+        gewinnProjekte: mitKosten.length,
+        ohneKostenCount: ohneKosten.length,
         anfragenCount: enrichedProjects.length - auftraege.length,
         withValueCount: auftraege.filter((p: any) => p.total_value > 0).length,
         pendingTransports: activeTransports.filter((t: any) => t.status === 'pending').length,
