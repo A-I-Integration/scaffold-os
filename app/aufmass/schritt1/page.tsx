@@ -242,7 +242,7 @@ function Schritt1Content() {
   ];
 
   const erfassungKacheln = [
-    { id: 'fotos', label: 'Fotos', icon: '📸' },
+    { id: 'fotos', label: 'Fotos / PDF', icon: '📸' },
     { id: 'lidar', label: 'LiDAR / 3D', icon: '📐' },
     { id: 'drohnen', label: 'Drohnen', icon: '🚁' },
     { id: 'grundrisse', label: 'Grundrisse', icon: '📋' },
@@ -780,7 +780,7 @@ function Schritt1Content() {
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
               <h3 className="text-lg font-bold text-[#1d1d1f] mb-2 flex items-center gap-2"><SymbolIcon e="📸" className="w-5 h-5 shrink-0 text-[#e8590c]" />Baustellen-Fotos</h3>
               <p className="text-sm text-[#86868b] mb-4">
-                Fotos werden mit dem Projekt verknüpft, sobald es gespeichert wird.
+                Fotos und PDF-Dateien (z. B. Pläne oder Schreiben des Kunden) werden mit dem Projekt verknüpft, sobald es gespeichert wird.
               </p>
               <PhotoUpload sessionId={sessionId} projectId={projectId} />
               <div className="mt-4">
