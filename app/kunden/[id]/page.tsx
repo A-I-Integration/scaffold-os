@@ -16,6 +16,7 @@ import { bedingungenDerFirma, bedingungKurz, type Zahlungsbedingung } from '@/li
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import FremdAngebotBlock from '@/components/FremdAngebotBlock'
 import FreieAngeboteBlock, { nochAbzurechnen, useFreieAngebote } from '@/components/FreieAngeboteBlock'
+import { angebotsStand, freiesAngebotJeProjekt } from '@/lib/auftragsliste'
 import GenehmigungenBlock from '@/components/GenehmigungenBlock'
 import LieferantenBestellungen from '@/components/baustelle/LieferantenBestellungen'
 import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab'
@@ -989,6 +990,8 @@ export default function KundenDetailPage() {
   const fakturaDaten = useFakturaDaten({ kundeId: id, projektId: baustelle?.id ?? null, rechnungen: kundenInvoices, rechnungenBereit: rechnungsLadung === 'ok', nachladen: mailTick })
   const freieAngebote = useFreieAngebote(baustelle ? undefined : id, baustelle?.id)
   const freieOffen = freieAngebote.filter(nochAbzurechnen).length
+  // Freie Angebote je Baustelle: ihr Stand zählt in der Baustellenliste und im Reiter Angebote mit, wenn das Aufmaß keinen Angebotsstatus hat
+  const freiJeProjekt = useMemo(() => freiesAngebotJeProjekt(freieAngebote.map((a) => ({ id: a.id, nummer: a.nummer, project_id: a.project_id, netto: a.netto, status: a.status, datum: a.datum }))), [freieAngebote])
   // Aufträge abrechnen: Liste der Aufträge, daraus wird einer einzeln geöffnet
   const [abrechnenProjekt, setAbrechnenProjekt] = useState<string | null>(null)
   const [nurOhneRechnung, setNurOhneRechnung] = useState(false)
@@ -1144,7 +1147,7 @@ export default function KundenDetailPage() {
                         <td className={zelle} style={{ borderColor: WIN.randHell }}>Baustelle</td>
                         <td className={`${zelle} font-semibold`} style={{ borderColor: WIN.randHell, color: '#171b20' }}>{pr.name || 'Unbenannte Baustelle'}</td>
                         <td className={zelle} style={{ borderColor: WIN.randHell }}>{pr.adresse || ''}</td>
-                        <td className={zelle} style={{ borderColor: WIN.randHell }}>{status ? (ANGEBOT_LABEL[status] || status) : 'Noch kein Angebot'}</td>
+                        <td className={zelle} style={{ borderColor: WIN.randHell }}>{angebotsStand(status, freiJeProjekt.get(pr.id), ANGEBOT_LABEL) || 'Noch kein Angebot'}</td>
                         <td className={zelle} style={{ borderColor: WIN.randHell }}><FreigabeBadge status={freigaben[pr.id]} /></td>
                         <td className={`${zelle} text-right tabular-nums`} style={{ borderColor: WIN.randHell }}>{invs.length}</td>
                         <td className={`${zelle} text-right tabular-nums font-semibold ${offen > 0 ? 'text-red-600' : ''}`} style={{ borderColor: WIN.randHell }}>{rechnungsLadung !== 'ok' ? '…' : offen > 0 ? `${fmtEur(offen)} €` : ''}</td>
@@ -1574,11 +1577,13 @@ export default function KundenDetailPage() {
                     <div>
                       <p className="font-semibold text-[#1d1d1f] flex items-center gap-1.5"><FileSignature className="h-4 w-4 text-[#e8590c]" /> {project.name || 'Unbenanntes Projekt'}</p>
                       <p className="text-xs text-[#86868b] mt-1">
-                        {angebotsStatus ? (ANGEBOT_LABEL[angebotsStatus] || angebotsStatus) : 'Noch kein Angebot erstellt'}
+                        {angebotsStand(angebotsStatus, freiJeProjekt.get(project.id), ANGEBOT_LABEL) || 'Noch kein Angebot erstellt'}
                         {angebotMails.length > 0 && ` · zuletzt versendet ${new Date(angebotMails[0].sent_at).toLocaleDateString('de-DE')}`}
                       </p>
                     </div>
-                    <a href={`/aufmass/schritt6?id=${project.id}`} className={btnPrimary}>{angebotsStatus ? 'Angebot öffnen' : 'Angebot erstellen'}</a>
+                    {!angebotsStatus && freiJeProjekt.get(project.id)
+                      ? <a href={`/freies-angebot/${freiJeProjekt.get(project.id)!.id}`} className={btnPrimary}>Angebot öffnen</a>
+                      : <a href={`/aufmass/schritt6?id=${project.id}`} className={btnPrimary}>{angebotsStatus ? 'Angebot öffnen' : 'Angebot erstellen'}</a>}
                   </div>
                   {project.data?.gaeb?.quelle_xml && <div className="mt-2"><GaebDateien data={project.data} klein /></div>}
                   <AngebotRueckmeldungHinweis verlauf={project.data?.angebotRueckmeldungen} />
