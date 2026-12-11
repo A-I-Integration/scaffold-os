@@ -78,5 +78,30 @@ export function zuAngebotsPositionen(zeilen: AufmassZeile[]): FreiePosition[] {
   return zeilen.map((z) => { const w = rechenweg(z); return { text: w ? `${z.text}\n${w}` : z.text, menge: mengeVon(z) ?? 0, einheit: einheitVon(z.art), ep: 0, eventual: false } })
 }
 
+/** Fassade aus dem Aufmaß nach Fassaden (Länge und Höhe in Metern; fehlende Maße bleiben offen). */
+export interface FassadeFuerListe { name: string; laengeM: number | null; hoeheM: number | null }
+export const FASSADEN_TEXT = 'Fassadengerüst'
+/**
+ * Zeilen für die Positionsliste aus den Fassaden des Aufmaßes: je Fassade eine Flächenposition „Fassadengerüst <Name>“.
+ * Schon vorhandene Zeilen bleiben unverändert; eine Fassade, deren Zeile es schon gibt (gleicher Text), wird nicht doppelt angelegt.
+ * Fassaden ohne Länge werden übersprungen, eine fehlende Höhe bleibt offen und wird in der Liste eingetragen.
+ */
+export function zeilenAusFassaden(fassaden: FassadeFuerListe[], vorhandene: AufmassZeile[]): { zeilen: AufmassZeile[]; neu: number; ohneHoehe: number; ohneLaenge: number } {
+  const da = new Set(vorhandene.map((z) => z.text.toLowerCase()))
+  const zeilen = [...vorhandene]
+  let neu = 0, ohneHoehe = 0, ohneLaenge = 0
+  for (const f of fassaden) {
+    if (f.laengeM === null || !(f.laengeM > 0)) { ohneLaenge++; continue }
+    const text = `${FASSADEN_TEXT} ${f.name}`.trim().slice(0, 1000)
+    if (da.has(text.toLowerCase()) || zeilen.length >= MAX_ZEILEN) continue
+    da.add(text.toLowerCase())
+    const hoehe = f.hoeheM !== null && f.hoeheM > 0 ? r2(f.hoeheM) : null
+    if (hoehe === null) ohneHoehe++
+    zeilen.push({ text, art: 'flaeche', laenge: r2(f.laengeM), hoehe, anzahl: null })
+    neu++
+  }
+  return { zeilen, neu, ohneHoehe, ohneLaenge }
+}
+
 /** Summe der Flächenpositionen in m². */
 export const summeFlaeche = (zeilen: AufmassZeile[]) => r2(zeilen.reduce((s, z) => s + (z.art === 'flaeche' ? mengeVon(z) ?? 0 : 0), 0))

@@ -48,3 +48,27 @@ describe('Positionsliste beim stillen Speichern', () => {
     expect(r).toEqual({ schnellaufmass: { zeilen: [{ text: 'A', art: 'stueck', laenge: null, hoehe: null, anzahl: 2 }] } })
   })
 })
+
+import { zeilenAusFassaden } from '@/lib/schnellaufmass'
+describe('Fassaden aus dem Aufmaß in die Positionsliste', () => {
+  const fassaden = [
+    { name: 'Hauptfassade (Seite oben im Plan 1)', laengeM: 29.71, hoeheM: 9.5 },
+    { name: 'Fassade Seite rechts im Plan 1', laengeM: 6.72, hoeheM: null },
+    { name: 'Rückseite', laengeM: null, hoeheM: 9.5 },
+  ]
+  it('legt je Fassade mit Länge eine Flächenposition an; fehlende Höhe bleibt offen', () => {
+    const r = zeilenAusFassaden(fassaden, [])
+    expect(r).toMatchObject({ neu: 2, ohneHoehe: 1, ohneLaenge: 1 })
+    expect(r.zeilen[0]).toEqual({ text: 'Fassadengerüst Hauptfassade (Seite oben im Plan 1)', art: 'flaeche', laenge: 29.71, hoehe: 9.5, anzahl: null })
+    expect(mengeVon(r.zeilen[0])).toBe(282.25)
+    expect(mengeVon(r.zeilen[1])).toBeNull()
+    expect(pruefeZeilen(r.zeilen)).toBe('Zeile 2: Länge oder Höhe fehlt.')
+  })
+  it('lässt vorhandene Zeilen stehen und legt nichts doppelt an', () => {
+    const erste = zeilenAusFassaden(fassaden, leseZeilen([{ text: 'Treppenturm', art: 'stueck', anzahl: 1 }]))
+    expect(erste.zeilen.map((z) => z.text)[0]).toBe('Treppenturm')
+    const zweite = zeilenAusFassaden(fassaden, erste.zeilen)
+    expect(zweite.neu).toBe(0)
+    expect(zweite.zeilen).toHaveLength(3)
+  })
+})
