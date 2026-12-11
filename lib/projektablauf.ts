@@ -21,6 +21,8 @@ export interface AblaufEingabe {
   customerId?: string | null
   /** maßgebliches freies Angebot (ohne Aufmaß) an diesem Projekt */
   freiesAngebot?: { id: string; nummer?: string; status: string; /** Auftragsbestätigung schon erstellt */ abErstellt?: boolean } | null
+  /** Angebot aus einem Nachunternehmer-Angebot (PDF des Lieferanten mit Aufschlag); der Versand an den Kunden wird dort nicht erfasst */
+  fremdAngebot?: { status: string; nummer?: string } | null
   /** Anzahl nicht stornierter Rechnungen zu diesem Projekt */
   rechnungen?: number
   /** heutiges Datum JJJJ-MM-TT (für Tests einstellbar) */
@@ -31,6 +33,8 @@ export type AblaufAktion =
   | { art: 'link'; text: string; href: string }
   /** Auftrag erteilen: setzt das freie Angebot auf „angenommen“ (falls vorhanden) und das Projekt auf „Beauftragt“ */
   | { art: 'beauftragen'; text: string }
+  /** Stand von Hand festhalten: setzt die Phase des Projekts (z. B. „Angebot“, wenn das Angebot beim Kunden ist und der Versand nicht erfasst wird) */
+  | { art: 'phase'; phase: 'angebot'; text: string }
 export interface Ablauf {
   schritte: AblaufSchritt[]
   /** Sprungziel je Schritt (Index 0 = Schritt 1) */
@@ -63,9 +67,12 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   // Aufmaß als Positionsliste: vollständig, sobald jede Zeile Text und Menge hat
   const liste = leseZeilen(d.schnellaufmass)
   const listeFertig = liste.length > 0 && pruefeZeilen(liste) === ''
-  const aufmass = masseErfasst || listeFertig || !!fa
-  const angebotRaus = ['versendet', 'gelesen', 'korrektur', 'angenommen'].includes(status) || (!!fa && fa.status !== 'entwurf')
-  const beauftragt = status === 'angenommen' || fa?.status === 'angenommen' || phaseAb(e.dispoPhase, 'beauftragt')
+  const fr = e.fremdAngebot ?? null
+  // Ist der Nachunternehmer beauftragt oder freigemeldet, hat der Kunde das Angebot angenommen
+  const frBeauftragt = !!fr && (fr.status === 'beauftragt' || fr.status === 'freigemeldet')
+  const aufmass = masseErfasst || listeFertig || !!fa || !!fr
+  const angebotRaus = ['versendet', 'gelesen', 'korrektur', 'angenommen'].includes(status) || (!!fa && fa.status !== 'entwurf') || frBeauftragt || (!!fr && phaseAb(e.dispoPhase, 'angebot'))
+  const beauftragt = status === 'angenommen' || fa?.status === 'angenommen' || frBeauftragt || phaseAb(e.dispoPhase, 'beauftragt')
   const heute = e.heute || new Date().toISOString().slice(0, 10)
   // Der Beginn der Vorhaltung kann vorab eingetragen sein: aufgebaut ist erst ab diesem Tag
   const steht = !!(v && istIso(v.beginn) && v.beginn <= heute)
@@ -75,8 +82,8 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const schritt = (nr: number, fertig: boolean, stand: string): AblaufSchritt => ({ nr, name: ABLAUF_SCHRITTE[nr - 1], fertig, stand })
   const schritte: AblaufSchritt[] = [
     schritt(1, anfrage, c.schritte[0].stand),
-    schritt(2, aufmass, masseErfasst ? c.schritte[1].stand : listeFertig ? `${liste.length} ${liste.length === 1 ? 'Position' : 'Positionen'} erfasst` : fa ? 'Ohne Aufmaß: freies Angebot' : liste.length ? 'Positionsliste unvollständig' : c.schritte[1].stand),
-    schritt(3, angebotRaus, angebotRaus ? (fa && !status ? `Angebot ${fa.nummer || ''} ${fa.status}`.replace(/\s+/g, ' ').trim() : `Angebot ${status || 'versendet'}`) : status === 'erstellt' || fa ? 'Angebot erstellt, noch nicht versendet' : 'Noch kein Angebot'),
+    schritt(2, aufmass, masseErfasst ? c.schritte[1].stand : listeFertig ? `${liste.length} ${liste.length === 1 ? 'Position' : 'Positionen'} erfasst` : fa ? 'Ohne Aufmaß: freies Angebot' : fr ? 'Ohne Aufmaß: Angebot aus Nachunternehmer-Angebot' : liste.length ? 'Positionsliste unvollständig' : c.schritte[1].stand),
+    schritt(3, angebotRaus, angebotRaus ? (fa && !status ? `Angebot ${fa.nummer || ''} ${fa.status}`.replace(/\s+/g, ' ').trim() : `Angebot ${status || 'versendet'}`) : status === 'erstellt' || fa ? 'Angebot erstellt, noch nicht versendet' : fr ? 'Angebot erstellt, Versand nicht erfasst' : 'Noch kein Angebot'),
     schritt(4, beauftragt, beauftragt ? 'Auftrag erteilt' : 'Wartet auf die Zusage des Kunden'),
     schritt(5, aufgebaut, aufgebaut ? (steht && v ? `Gerüst steht seit ${v.beginn.slice(8, 10)}.${v.beginn.slice(5, 7)}.${v.beginn.slice(0, 4)}` : 'Gerüst steht') : 'Noch nicht aufgebaut'),
     schritt(6, abgerechnet, abgerechnet ? 'Abgerechnet' : rechnungen > 0 ? `${rechnungen} ${rechnungen === 1 ? 'Rechnung' : 'Rechnungen'} erstellt` : 'Noch keine Rechnung'),
@@ -87,9 +94,10 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const hatMaterial = ki(d.step4) || ki(d) || leseLadeliste(d.ladeliste).length > 0
 
   const id = e.projektId
-  const zumAngebot: AblaufAktion = fa && !status
+  const zuNachunternehmer: AblaufAktion | null = fr && !fa && !status && e.customerId ? { art: 'link', text: `Angebot ${fr.nummer || ''} öffnen (Nachunternehmer-Angebote)`.replace(/\s+/g, ' '), href: `/kunden/${e.customerId}?baustelle=${id}&tab=subangebote` } : null
+  const zumAngebot: AblaufAktion = zuNachunternehmer ?? (fa && !status
     ? { art: 'link', text: `Angebot ${fa.nummer || ''} öffnen`.replace(/\s+/g, ' '), href: `/freies-angebot/${fa.id}` }
-    : { art: 'link', text: 'Zum Angebot', href: `/aufmass/schritt6?id=${id}` }
+    : { art: 'link', text: 'Zum Angebot', href: `/aufmass/schritt6?id=${id}` })
   const faktura: AblaufAktion = e.customerId
     ? { art: 'link', text: 'Rechnung schreiben (Abschlag oder Schluss)', href: `/kunden/${e.customerId}?baustelle=${id}&tab=rechnungen` }
     : { art: 'link', text: 'Rechnungen', href: '/rechnungen' }
@@ -97,9 +105,9 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   switch (naechster?.nr) {
     case 1: aktionen = [{ art: 'link', text: 'Kunde und Baustelle eintragen', href: `/aufmass/schritt1?id=${id}` }]; break
     case 2: aktionen = [{ art: 'link', text: 'Aufmaß erfassen', href: '#cockpit-aufmass' }, { art: 'link', text: 'Ohne Aufmaß: Angebot frei schreiben (z. B. 1 psch.)', href: '/freies-angebot/neu' }]; break
-    case 3: aktionen = listeFertig && !fa && !status ? [{ art: 'link', text: 'Angebot aus der Positionsliste erstellen', href: '#cockpit-aufmass' }, zumAngebot] : [zumAngebot]; break
+    case 3: aktionen = zuNachunternehmer ? [zuNachunternehmer, { art: 'phase', phase: 'angebot', text: 'Angebot ist beim Kunden: als versendet eintragen' }] : listeFertig && !fa && !status ? [{ art: 'link', text: 'Angebot aus der Positionsliste erstellen', href: '#cockpit-aufmass' }, zumAngebot] : [zumAngebot]; break
     // Angebot aus dem Aufmaß: die Annahme wird im Angebot gesetzt, weil dort Lager-Reservierung und Transport mit ausgelöst werden
-    case 4: aktionen = fa && !status ? [{ art: 'beauftragen', text: 'Kunde hat angenommen: Auftrag erteilen' }, zumAngebot] : [{ art: 'link', text: 'Kunde hat angenommen: im Angebot auf „angenommen“ setzen', href: `/aufmass/schritt6?id=${id}` }]; break
+    case 4: aktionen = (fa || fr) && !status ? [{ art: 'beauftragen', text: 'Kunde hat angenommen: Auftrag erteilen' }, zumAngebot] : [{ art: 'link', text: 'Kunde hat angenommen: im Angebot auf „angenommen“ setzen', href: `/aufmass/schritt6?id=${id}` }]; break
     case 5: aktionen = [
       ...(fa && fa.status === 'angenommen' && !fa.abErstellt ? [{ art: 'link', text: 'Auftragsbestätigung erstellen', href: `/freies-angebot/${fa.id}` } as AblaufAktion] : []),
       hatMaterial ? { art: 'link', text: 'Materialliste für das Lager (Verladeliste)', href: `/materialmanager?projekt=${id}` } : { art: 'link', text: 'Ladeliste für das Lager schreiben', href: '#cockpit-ladeliste' },

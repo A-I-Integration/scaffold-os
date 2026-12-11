@@ -20,6 +20,16 @@ export default function Projektablauf({ projekt, darfBuero, onPhase }: {
 }) {
   const freie = useFreieAngebote(undefined, projekt.id)
   const [rechnungen, setRechnungen] = useState(0)
+  // Angebote aus Nachunternehmer-Angeboten dieser Baustelle (nur Büro)
+  const [fremd, setFremd] = useState<{ status: string; angebotsnummer: string | null; created_at: string }[]>([])
+  useEffect(() => {
+    if (!darfBuero) return
+    let aktuell = true
+    fetch(`/api/fremdangebote?project_id=${projekt.id}`, { cache: 'no-store' }).then((r) => r.json())
+      .then((j) => { if (aktuell && j?.success && Array.isArray(j.angebote)) setFremd(j.angebote) })
+      .catch(() => { /* ohne Nachunternehmer-Angebote weiter */ })
+    return () => { aktuell = false }
+  }, [projekt.id, darfBuero])
   // eben hier angenommenes Angebot (die Liste wird nicht neu geladen)
   const [angenommen, setAngenommen] = useState<string | null>(null)
   const [laeuft, setLaeuft] = useState(false)
@@ -37,9 +47,10 @@ export default function Projektablauf({ projekt, darfBuero, onPhase }: {
     const fa = freiesAngebotJeProjekt(freie.map((a) => ({ id: a.id, nummer: a.nummer, project_id: projekt.id, netto: a.netto, status: a.status, datum: a.datum }))).get(projekt.id)
     return projektAblauf({
       projektId: projekt.id, name: projekt.name, adresse: projekt.adresse, data: projekt.data, dispoPhase: projekt.dispo_phase, customerId: projekt.customer_id,
+      fremdAngebot: fremd.length ? (() => { const n = [...fremd].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]; const st = fremd.some((x) => x.status === 'beauftragt') ? 'beauftragt' : fremd.some((x) => x.status === 'freigemeldet') ? 'freigemeldet' : n.status; return { status: st, nummer: n.angebotsnummer || '' } })() : null,
       freiesAngebot: fa ? { id: fa.id, nummer: fa.nummer || '', status: angenommen === fa.id ? 'angenommen' : fa.status || '', abErstellt: !!freie.find((a) => a.id === fa.id)?.ab_erstellt_am } : null, rechnungen,
     })
-  }, [freie, projekt, rechnungen, angenommen])
+  }, [freie, projekt, rechnungen, angenommen, fremd])
   const offenesAngebot = useMemo(() => { const fa = freiesAngebotJeProjekt(freie.map((a) => ({ id: a.id, project_id: projekt.id, status: a.status, datum: a.datum }))).get(projekt.id); return fa && fa.status === 'versendet' ? fa.id : null }, [freie, projekt.id])
 
   const beauftragen = async () => {
@@ -60,9 +71,21 @@ export default function Projektablauf({ projekt, darfBuero, onPhase }: {
     finally { setLaeuft(false) }
   }
 
+  const phaseSetzen = async (phase: string) => {
+    setLaeuft(true); setFehler('')
+    try {
+      const r = await fetch('/api/disposition/baustellen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projekt.id, dispo_phase: phase }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Der Stand konnte nicht gespeichert werden.')
+      onPhase(phase)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Der Stand konnte nicht gespeichert werden.') }
+    finally { setLaeuft(false) }
+  }
+
   const knopf = (a: AblaufAktion, haupt: boolean) => {
     const klasse = haupt ? 'inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' : 'inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50'
     const stil = haupt ? { background: AKZENT } : undefined
+    if (a.art === 'phase') return darfBuero ? <button key={a.text} type="button" onClick={() => void phaseSetzen(a.phase)} disabled={laeuft} className={klasse} style={stil} data-testid="ablauf-phase">{a.text}</button> : null
     if (a.art === 'beauftragen') return darfBuero ? <button key={a.text} type="button" onClick={beauftragen} disabled={laeuft} className={klasse} style={stil} data-testid="ablauf-beauftragen">{a.text}</button> : null
     return a.href.startsWith('#')
       ? <a key={a.text} href={a.href} className={klasse} style={stil} data-testid="ablauf-aktion">{a.text}{haupt && <ArrowRight className="h-4 w-4" aria-hidden="true" />}</a>

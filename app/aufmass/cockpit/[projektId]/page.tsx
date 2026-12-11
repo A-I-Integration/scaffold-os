@@ -22,6 +22,7 @@ import FreieAngeboteBlock from '@/components/FreieAngeboteBlock'
 import Projektablauf from '@/components/aufmaß/Projektablauf'
 import Schnellaufmass from '@/components/aufmaß/Schnellaufmass'
 import Ladeliste from '@/components/aufmaß/Ladeliste'
+import NachunternehmerAngebote from '@/components/aufmaß/NachunternehmerAngebote'
 import { fassadenAusUmriss, uebernimmFassaden } from '@/lib/aufmass-plan-fassaden'
 import type { PlanImport } from '@/lib/cad/plan-import'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
@@ -588,6 +589,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       {projekt && <Projektablauf projekt={{ ...projekt, id: projektId }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onPhase={(phase) => setProjekt((p) => (p ? { ...p, dispo_phase: phase } : p))} />}
       {/* Angebote ohne Aufmaß (Pauschalen, Miete, Fremdleistungen) gehören zum Projekt und stehen deshalb hier oben */}
       <FreieAngeboteBlock projectId={projektId} />
+      {(rolle === 'admin' || rolle === 'disponent') && <NachunternehmerAngebote projectId={projektId} customerId={(projekt as { customer_id?: string | null } | null)?.customer_id} />}
       {/* Aufmaß als Positionsliste (schneller Weg ins Angebot); die Erfassung nach Fassaden steht darunter */}
       <div id='cockpit-aufmass' className='scroll-mt-4'>{projekt && <Schnellaufmass projektId={projektId} projektName={c.projekt} customerId={(projekt as { customer_id?: string | null }).customer_id} gespeichert={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} darfAngebot={rolle === 'admin' || rolle === 'disponent'} fassaden={c.art === 'bruecke' ? [] : c.fassaden.map((f) => ({ name: f.name, laengeM: f.laengeM, hoeheM: f.hoeheM }))} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), schnellaufmass: wert } } : p))} />}</div>
       {/* Ladeliste von Hand (ohne berechnete Stückliste): Grundlage der Verladeliste für das Lager */}
