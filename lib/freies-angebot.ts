@@ -230,3 +230,27 @@ export function rechneEingabe(zeilen: { menge: unknown; ep: unknown; eventual: b
     const m = leseZahl(z.menge), e = leseZahl(z.ep); return m === null || e === null ? [] : [{ text: '-', menge: m, einheit: '', ep: e, eventual: z.eventual }]
   }), ustSatz)
 }
+
+// ── Grundstandzeit je Position (0, 4 oder eine beliebige Anzahl Wochen) ──
+// Die Angabe steht als Zeile „Grundstandzeit: 4 Wochen“ im Beschreibungstext der Position. Die Auswahl im Angebot liest und schreibt nur diese
+// Zeile; der Text bleibt von Hand änderbar, und ältere Angebote mit dieser Zeile werden richtig erkannt.
+const GRUND_ZEILE = /^[ \t]*Grundstandzeit:[ \t]*(\d{1,3})[ \t]*Wochen?\b.*$/im
+
+/** Gelesene Grundstandzeit in Wochen oder null, wenn die Position keine Angabe hat. */
+export function leseGrundstandzeit(text: string): number | null {
+  const m = GRUND_ZEILE.exec(text || '')
+  return m ? Number(m[1]) : null
+}
+
+/** Setzt oder ersetzt die Zeile „Grundstandzeit: N Wochen“ am Ende des Textes; null entfernt sie. Der übrige Text bleibt unverändert. */
+export function setzeGrundstandzeit(text: string, wochen: number | null): string {
+  const t = text || ''
+  const neu = wochen === null ? null : `Grundstandzeit: ${wochen} ${wochen === 1 ? 'Woche' : 'Wochen'}`
+  if (GRUND_ZEILE.test(t)) {
+    if (neu === null) return t.replace(GRUND_ZEILE, '').replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '')
+    return t.replace(GRUND_ZEILE, neu)
+  }
+  if (neu === null) return t
+  const kopf = t.replace(/\s+$/, '')
+  return kopf ? `${kopf}\n\n${neu}` : neu
+}

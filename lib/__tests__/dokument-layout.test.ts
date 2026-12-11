@@ -56,3 +56,36 @@ describe('Briefbogen', () => {
   })
   it('lässt leere Spalten weg', () => { expect(_fussSpalten(_STD, { company_name: 'X' }).spalten).toHaveLength(1) })
 })
+
+describe('Fußzeile mit Registerzeile', () => {
+  const firma = { company_name: 'Spanier & Bichler GmbH', street: 'Gewerbegebiet Im Paesch 17 - 18', zip: '54340', city: 'Longuich', bank_name: 'Volksbank Trier', iban: 'DE98 5866', bic: 'GENODED1TVB', bank2_name: 'Sparkasse Trier', bank2_iban: 'DE65 5855', bank2_bic: 'TRISDE55XXX', phone: '06502/994220', fax: '06502/994221', email: 'info@spanier-bichler.de', handelsregister: 'Amtsgericht Wittlich HRB 45152', steuer_nr: '42/658/02498', ust_id: 'DE333017410', steuer_zusatz_label: 'USt-IdNr. Luxemburg', steuer_zusatz_nr: 'LU32370310', geschaeftsfuehrer: 'Jeanette Spanier-Stark u. Sebastian Bichler' }
+  const reg = normalisiereLayout({ fuss: { anordnung: 'register' } })
+  it('Standard bleibt unverändert und kennt keine Registerzeile', () => {
+    expect(STANDARD_LAYOUT.fuss.anordnung).toBe('standard')
+    const f = _fussSpalten(_STD, firma)
+    expect(f.zeile).toBe('')
+    expect(f.spalten[1][0]).toBe('Spanier & Bichler GmbH')
+    expect(f.spalten[1]).toContain('USt-IdNr.: DE333017410')
+  })
+  it('ungültige Anordnung fällt auf Standard zurück', () => { expect(normalisiereLayout({ fuss: { anordnung: 'quatsch' } }).fuss.anordnung).toBe('standard') })
+  it('Registerzeile: drei Spalten, Handelsregister, Fax, weitere Steuernummer und Geschäftsführerzeile', () => {
+    const f = _fussSpalten(reg, firma)
+    expect(f.spalten[0]).toEqual(['Volksbank Trier', 'IBAN: DE98 5866', 'BIC: GENODED1TVB', '', 'Sparkasse Trier', 'IBAN: DE65 5855', 'BIC: TRISDE55XXX'])
+    expect(f.spalten[1]).toEqual(['Gewerbegebiet Im Paesch 17 - 18', '54340 Longuich', '', 'Amtsgericht Wittlich HRB 45152', 'Steuer-Nr.: 42/658/02498'])
+    expect(f.spalten[2]).toEqual(['Telefon: 06502/994220', 'Fax: 06502/994221', 'E-Mail: info@spanier-bichler.de', '', 'USt-IdNr. Luxemburg: LU32370310'])
+    expect(f.zeile).toBe('Geschäftsführer: Jeanette Spanier-Stark u. Sebastian Bichler     USt.ID-Nr.: DE333017410')
+    expect(f.frei).toEqual([])
+  })
+  it('Registerzeile ohne Angaben: keine leeren Zeilen, keine Zeile', () => {
+    const f = _fussSpalten(reg, { company_name: 'X', street: 'S 1', zip: '1', city: 'C' })
+    expect(f.zeile).toBe('')
+    expect(f.spalten).toEqual([['S 1', '1 C']])
+  })
+  it('abgeschaltete Bausteine fallen auch in der Registerzeile weg', () => {
+    const l = normalisiereLayout({ fuss: { anordnung: 'register', steuer: false, bank: false } })
+    const f = _fussSpalten(l, firma)
+    expect(f.zeile).toBe('Geschäftsführer: Jeanette Spanier-Stark u. Sebastian Bichler')
+    expect(f.spalten[0].join(' ')).not.toContain('Steuer-Nr.')
+    expect(f.spalten.flat().join(' ')).not.toContain('LU32370310')
+  })
+})

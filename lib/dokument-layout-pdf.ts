@@ -165,7 +165,7 @@ export function schliesseDokumentAb(doc: jsPDF, art: DokumentArt, cs: Record<str
   if (brief) {
     // Briefbogen: dreispaltige Fußzeile auf jeder Seite, „Seite X von Y“ zählt auch die angehängten AGB-Seiten, Folgeseiten tragen „N. Seite zum …“
     const gesamt = doc.getNumberOfPages()
-    const { spalten, frei: freiRoh } = fussSpalten(layout, cs)
+    const { spalten, frei: freiRoh, zeile } = fussSpalten(layout, cs)
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7)
     const frei = umbrechen(doc, freiRoh, B - 28)
     const zeilenMax = Math.max(0, ...spalten.map((c) => c.length))
@@ -176,11 +176,13 @@ export function schliesseDokumentAb(doc: jsPDF, art: DokumentArt, cs: Record<str
       if (s > 1 && s > hauptSeiten && opts?.folgeTitel) {
         doc.setFontSize(8); doc.text(opts.folgeTitel(s), 14, 16); doc.setFontSize(7)
       }
-      const hoehe = 3.3 * (zeilenMax + (frei.length ? frei.length + 1 : 0))
+      const hoehe = 3.3 * (zeilenMax + (frei.length ? frei.length + 1 : 0) + (zeile ? 1 : 0))
       let y0 = 289 - hoehe
       spalten.forEach((c, i) => c.forEach((t, j) => { if (t) doc.text(t, 14 + i * breite, y0 + j * 3.3) }))
       y0 += 3.3 * zeilenMax + 3.3
       frei.forEach((t, j) => doc.text(t, 14, y0 + j * 3.3))
+      // Letzte Zeile (Anordnung „mit Registerzeile“): Geschäftsführer und USt-IdNr. links, Seitenzahl rechts
+      if (zeile) doc.text((doc.splitTextToSize(zeile, B - 28 - 30) as string[])[0], 14, 289)
       if (layout.fuss.seitenzahl) doc.text(`Seite ${s} von ${gesamt}`, B - 14, 289, { align: 'right' })
     }
     return true

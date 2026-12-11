@@ -13,7 +13,7 @@ import { bedingungenDerFirma, waehleBedingung, bedingungKurz } from '@/lib/zahlu
 import { abArt, setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
 import { generateAbPdf } from '@/lib/ab-pdf'
 import {
-  EVENTUAL_TEXT, MAIL_PRUEFUNG, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
+  EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
   type AngebotStatus, type FreiePosition,
 } from '@/lib/freies-angebot'
 
@@ -56,6 +56,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [kundenSuche, setKundenSuche] = useState('')
   const [neuerKunde, setNeuerKunde] = useState<null | { name: string; kundentyp: string; contact_person: string; street: string; zip: string; city: string; email: string }>(null)
   const [mail, setMail] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
+  // Position, bei der „Andere Anzahl“ gewählt wurde, solange noch keine Zahl im Text steht
+  const [andereGrund, setAndereGrund] = useState<number | null>(null)
   const [vorschau, setVorschau] = useState<string | null>(null)
   const [bestellnummer, setBestellnummer] = useState('')
   // Adresse der Vorschau wieder freigeben
@@ -369,6 +371,36 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
                   {reihe}
                 </div>
                 <label className="mt-2 block text-xs">Beschreibung{!z.text.trim() && z.ep.trim() !== '' && <span className="ml-2 font-semibold text-red-700">fehlt: Ohne Beschreibung kann die Position nicht gespeichert werden.</span>}<textarea rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} placeholder="z. B. Auf-/Abbau eines Arbeits- und Schutzgerüsts … Grundstandzeit: 4 Wochen" value={z.text} onChange={(e) => setzeZeile(i, { text: e.target.value })} /></label>
+                {!z.eventual && (() => {
+                  const gz = leseGrundstandzeit(z.text)
+                  const wahl = andereGrund === i ? 'x' : gz === null ? '' : gz === 0 ? '0' : gz === 4 ? '4' : 'x'
+                  return (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="fa-grundstandzeit">
+                      <label className="flex items-center gap-2">Grundstandzeit
+                        <select className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" value={wahl} data-testid="fa-grund-wahl" onChange={(e) => {
+                          const v = e.target.value
+                          if (v === '') { setAndereGrund(null); setzeZeile(i, { text: setzeGrundstandzeit(z.text, null) }) }
+                          else if (v === 'x') { setAndereGrund(i) }
+                          else { setAndereGrund(null); setzeZeile(i, { text: setzeGrundstandzeit(z.text, Number(v)) }) }
+                        }}>
+                          <option value="">nicht angeben</option>
+                          <option value="0">0 Wochen</option>
+                          <option value="4">4 Wochen</option>
+                          <option value="x">Andere Anzahl …</option>
+                        </select>
+                      </label>
+                      {wahl === 'x' && (
+                        <label className="flex items-center gap-2">Wochen
+                          <input className="w-20 rounded-md border border-slate-300 px-2 py-1.5 text-sm" inputMode="numeric" maxLength={3} value={gz === null ? '' : String(gz)} data-testid="fa-grund-wochen" onChange={(e) => {
+                            const n = e.target.value.replace(/\D/g, '').slice(0, 3)
+                            setzeZeile(i, { text: setzeGrundstandzeit(z.text, n === '' ? null : Number(n)) })
+                          }} />
+                        </label>
+                      )}
+                      <span className="text-xs text-slate-600">Die Auswahl schreibt die Zeile „Grundstandzeit: … Wochen“ unter die Beschreibung. Du kannst sie dort auch von Hand ändern.</span>
+                    </div>
+                  )
+                })()}
                 <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={z.eventual} onChange={(e) => setzeZeile(i, { eventual: e.target.checked })} data-testid="fa-eventual" /><span>Eventualposition, zum Beispiel Miete nach der Grundstandzeit<span className="block text-xs text-slate-600">{z.eventual ? `Im Angebot steht „${EVENTUAL_TEXT}“ nur mit Einzelpreis; die Position zählt nicht in die Summe. Die tatsächliche Mietzeit trägst du später beim Abrechnen ein.` : 'Nicht angekreuzt: Die Position zählt voll in die Summe.'}</span></span></label>
               </div>
             )
