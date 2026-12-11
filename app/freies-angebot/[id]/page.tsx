@@ -12,6 +12,7 @@ import { erzeugeFreiesAngebotPdf } from '@/lib/freies-angebot-pdf'
 import { bedingungenDerFirma, waehleBedingung, bedingungKurz } from '@/lib/zahlungsbedingungen'
 import { abArt, setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
 import { generateAbPdf } from '@/lib/ab-pdf'
+import { briefanrede, ersetzeStandardAnrede } from '@/lib/briefanrede'
 import {
   EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
   type AngebotStatus, type FreiePosition,
@@ -22,7 +23,7 @@ import {
 // Umsatzsteuersatz wählen, als PDF ansehen und per E-Mail versenden. „neu“ als Kennung legt ein neues Angebot an.
 // ============================================================
 
-interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
+interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; anrede?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null }
 interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean }
 interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null }
@@ -89,9 +90,9 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   function vorlagenTexte(k: Kunde | null, f: Record<string, unknown> | null, nummer: string, objekt: string) {
     const art = waehleArt(k?.kundentyp === 'privat' ? 'angebot_privat' : 'angebot_gewerblich', f)
     const v = vorlageFuer(art, f)
-    const ein = (t: string) => setzeEin(t, { kunde: k?.name || '', anrede: 'Sehr geehrte Damen und Herren', angebot_nummer: nummer, kundennummer: k?.kundennummer || '', datum: heuteIso().split('-').reverse().join('.'), objekt, projekt: objekt, firmenname: String(f?.company_name || '') }).trim()
+    const ein = (t: string) => setzeEin(t, { kunde: k?.name || '', anrede: briefanrede({ anrede: k?.anrede, ansprechpartner: k?.contact_person, name: k?.name, kundentyp: k?.kundentyp }), angebot_nummer: nummer, kundennummer: k?.kundennummer || '', datum: heuteIso().split('-').reverse().join('.'), objekt, projekt: objekt, firmenname: String(f?.company_name || '') }).trim()
     const schluss = [...v.hinweise.map((h) => [h.titel, h.text].filter(Boolean).join('\n')), v.schluss, v.hervorgehoben, v.fusshinweis].map((t) => ein(t || '')).filter(Boolean).join('\n\n')
-    return { einleitung: ein(v.einleitung) || STANDARD_EINLEITUNG, schlusstext: schluss || STANDARD_SCHLUSS, sachbearbeiter: ein(v.sachbearbeiter) }
+    return { einleitung: ein(v.einleitung) || ersetzeStandardAnrede(STANDARD_EINLEITUNG, briefanrede({ anrede: k?.anrede, ansprechpartner: k?.contact_person, name: k?.name, kundentyp: k?.kundentyp })), schlusstext: schluss || STANDARD_SCHLUSS, sachbearbeiter: ein(v.sachbearbeiter) }
   }
   const zahlungFuer = (k: Kunde | null, liste = bedingungen) => { const b = waehleBedingung(liste, k?.zahlungsbedingung_id); return b ? satzAus(b) : 'Zahlbar innerhalb von 14 Tagen ohne Abzug.' }
 
@@ -225,7 +226,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     if (!kunde) { setMeldung({ ok: false, text: 'Bitte zuerst einen Kunden wählen.' }); return }
     const g = await speichere()
     if (!g) return
-    setMail({ to: kunde.email || '', ...mailEntwurf({ nummer: g.nummer, objekt: kopf.objekt, ansprechpartner: null, firmenname: String(firma?.company_name || '') }) })
+    setMail({ to: kunde.email || '', ...mailEntwurf({ nummer: g.nummer, objekt: kopf.objekt, ansprechpartner: null, briefanrede: briefanrede({ anrede: kunde.anrede, ansprechpartner: kunde.contact_person, name: kunde.name, kundentyp: kunde.kundentyp }), firmenname: String(firma?.company_name || '') }) })
   }
   /** Legt die PDF-Anlage beim gespeicherten Angebot ab (höchstens 3 MB, eine je Angebot). */
   async function ladeAnlageHoch(datei: File | undefined) {
@@ -277,7 +278,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       await stelleLayoutSicher()
       const f = firma || {}
       const doc = generateAbPdf({
-        abNummer: g.ab_nummer, bestellnummer: bestellnummer.trim() || null, kundenNr: kunde.kundennummer || null, objekt: kopf.objekt.trim() || null, datum: heuteIso(), kundenname: kunde.name, ansprechpartner: kunde.contact_person || null,
+        abNummer: g.ab_nummer, bestellnummer: bestellnummer.trim() || null, kundenNr: kunde.kundennummer || null, objekt: kopf.objekt.trim() || null, datum: heuteIso(), kundenname: kunde.name, ansprechpartner: kunde.contact_person || null, anrede: kunde.anrede || null, kundentyp: kunde.kundentyp || null,
         kundenadresse: [kunde.street || '', [kunde.zip, kunde.city].filter(Boolean).join(' '), kunde.land && kunde.land !== 'Deutschland' ? kunde.land : ''].filter(Boolean),
         ...abPositionen(positionen.positionen, ustSatz), zahlungsziel: kopf.zahlungsbedingung.trim() || null, rechnungen: [], firma: f, vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), f), f),
       })

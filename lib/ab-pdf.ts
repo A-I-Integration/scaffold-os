@@ -12,6 +12,7 @@ import autoTable from 'jspdf-autotable'
 import { zeichneKopf, schliesseDokumentAb, akzent } from './dokument-layout-pdf'
 import { zeichneKopfName } from './invoice-pdf'
 import { setzeEin, type Belegvorlage } from './belegvorlage-maker'
+import { briefanrede } from './briefanrede'
 
 export interface AbPosition {
   beschreibung: string; menge: number; einheit: string; einzelpreisEur: number; gesamtpreisEur: number
@@ -31,6 +32,9 @@ export interface AbDaten {
   datum: string
   kundenname: string
   ansprechpartner: string | null
+  /** Kundenfeld „Anrede“ (Herr, Frau, Familie, Firma …); steuert die Briefanrede */
+  anrede?: string | null
+  kundentyp?: string | null
   kundenadresse: string[]
   positionen: AbPosition[]
   nettoEur: number
@@ -54,8 +58,9 @@ export function generateAbPdf(d: AbDaten): jsPDF {
   const cs = d.firma || {}
   const firmenname = String(cs.company_name || '').trim()
   const v = d.vorlage
+  const anredeZeile = briefanrede({ anrede: d.anrede, ansprechpartner: d.ansprechpartner, name: d.kundenname, kundentyp: d.kundentyp })
   const werte = {
-    kunde: d.kundenname, anrede: '', bestellnummer: d.bestellnummer || '', ab_nummer: d.abNummer, kundennummer: d.kundenNr || '',
+    kunde: d.kundenname, anrede: anredeZeile, bestellnummer: d.bestellnummer || '', ab_nummer: d.abNummer, kundennummer: d.kundenNr || '',
     datum: tag(d.datum), projekt: d.objekt || '', objekt: d.objekt || '', sachbearbeiter: String(cs.ansprechpartner || ''), firmenname, zahlungsziel: d.zahlungsziel || '',
   }
   const t = (s: string) => setzeEin(s, werte).trim()
@@ -112,7 +117,7 @@ export function generateAbPdf(d: AbDaten): jsPDF {
   kopfZeile('Bestellnummer:', d.bestellnummer)
   y += 5
 
-  absatz('Sehr geehrte Damen und Herren,')
+  absatz(`${anredeZeile},`)
   absatz(t(v.einleitung))
   y += 1
 
