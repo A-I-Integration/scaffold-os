@@ -32,4 +32,22 @@ describe('Dashboard: Umsatz nur aus Aufträgen', () => {
     expect(j.recentProjects.filter((p: { art: string }) => p.art === 'Anfrage').map((p: { id: string }) => p.id).sort()).toEqual(['anfrage', 'angebot'])
     expect(j.recentProjects.find((p: { id: string }) => p.id === 'ohnePhase').art).toBe('Auftrag')
   })
+  it('Gewinn und Kosten rechnen nur Aufträge mit bekannten Kosten; die anderen zählen nur im Umsatz', async () => {
+    const { GET } = await import('@/app/api/dashboard/stats/route')
+    const j = await (await GET()).json()
+    // Aufträge mit Umsatz: auftrag 1000, ohnePhase 500, angenommen 2000, mitRechnung 300 – jeweils Marge 20 %
+    expect(j.stats.gewinnProjekte).toBe(4)
+    expect(j.stats.ohneKostenCount).toBe(0)
+    expect(j.stats.totalEstimatedProfit).toBe(760)
+  })
+  it('Auftrag ohne Marge verfälscht den Gewinn nicht', async () => {
+    zeilen.push({ ...projekt('ohneMarge', 65000, 'beauftragt'), margin_percent: 0 })
+    const { GET } = await import('@/app/api/dashboard/stats/route')
+    const j = await (await GET()).json()
+    expect(j.stats.totalRevenue).toBe(3800 + 65000)
+    expect(j.stats.totalEstimatedProfit).toBe(760)
+    expect(j.stats.ohneKostenCount).toBe(1)
+    expect(j.charts.topProfitProjects.map((p: { id: string }) => p.id)).not.toContain('ohneMarge')
+    zeilen.pop()
+  })
 })

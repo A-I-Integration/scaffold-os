@@ -73,6 +73,8 @@ interface Stats {
   hoursThisWeek: number;
   withValueCount: number;
   anfragenCount?: number;
+  gewinnProjekte?: number;
+  ohneKostenCount?: number;
 }
 
 interface RevenueMonth { month: string; revenue: number; count: number }
@@ -369,6 +371,11 @@ export default function DashboardPage() {
               <KpiCard label="Ø Marge" value={`${stats.avgMargin}%`} color={stats.avgMargin < 15 ? "text-red-600" : "text-emerald-600"} href="#projekte" />
               </>}
             </div>
+            {!zahlenGesperrt && (stats.ohneKostenCount ?? 0) > 0 && (
+              <p className="text-xs text-[#86868b] mt-3" data-testid="dashboard-gewinn-hinweis">
+                Kosten, Gewinn und Marge rechnen nur Aufträge, bei denen Kosten bekannt sind ({stats.gewinnProjekte ?? 0} Projekte). Bei {stats.ohneKostenCount} Aufträgen mit Umsatz fehlt eine Marge oder Kalkulation; sie zählen nur im Umsatz.
+              </p>
+            )}
             {zahlenGesperrt && <p className="text-xs text-[#86868b] mt-3" data-testid="dashboard-zahlen-gesperrt">Umsatz, Kosten, Gewinn und Marge sind für diesen Zugang nicht freigeschaltet.</p>}
             {!zahlenGesperrt && stats.withValueCount === 0 && stats.totalProjects > 0 && (
               <p className="text-xs text-[#86868b] mt-3">
