@@ -23,7 +23,7 @@ const ohnePreis = (p: unknown): Obj => { const o = { ...obj(p) }; for (const k o
 /** Antwort der Übersicht ohne Geschäftszahlen: Beträge auf 0, Auswertungen leer, Margen-Warnung entfernt, Kennzeichen gesetzt. */
 export function ohneZahlen<T extends Obj>(antwort: T): T & { zahlenGesperrt: true } {
   const stats = { ...obj(antwort.stats) }
-  for (const k of ['avgMargin', 'totalRevenue', 'totalEstimatedCosts', 'totalEstimatedProfit', 'inventoryValue', 'withValueCount']) if (k in stats) stats[k] = 0
+  for (const k of ['avgMargin', 'totalRevenue', 'totalEstimatedCosts', 'totalEstimatedProfit', 'inventoryValue', 'withValueCount', 'kalkPruefenCount']) if (k in stats) stats[k] = 0
   const monate: Record<string, unknown[]> = {}
   for (const [m, liste] of Object.entries(obj(antwort.projectsByMonth))) monate[m] = (Array.isArray(liste) ? liste : []).map(ohnePreis)
   const aus: Obj = {

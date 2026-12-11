@@ -75,6 +75,8 @@ interface Stats {
   anfragenCount?: number;
   gewinnProjekte?: number;
   ohneKostenCount?: number;
+  kalkPruefenCount?: number;
+  kalkPruefenNamen?: string[];
 }
 
 interface RevenueMonth { month: string; revenue: number; count: number }
@@ -369,15 +371,20 @@ export default function DashboardPage() {
               <KpiCard label="Aktive Projekte" value={stats.activeProjectsCount} color="text-[#e8590c]" href="#projekte" />
               <KpiCard label="Abgeschlossen" value={stats.completedProjectsCount} color="text-[#86868b]" href="#projekte" />
               {!zahlenGesperrt && <>
-              <KpiCard label="Gesamtumsatz" value={formatCurrency(stats.totalRevenue)} color="text-emerald-600" href="#projekte" />
+              <KpiCard label="Umsatz (bezahlt)" value={formatCurrency(stats.totalRevenue)} color="text-emerald-600" href="#projekte" />
               <KpiCard label="Gesch. Kosten" value={formatCurrency(stats.totalEstimatedCosts)} color="text-red-600" href="#projekte" />
               <KpiCard label="Gesch. Gewinn" value={formatCurrency(stats.totalEstimatedProfit)} color="text-emerald-600" href="#projekte" />
               <KpiCard label="Ø Marge" value={`${stats.avgMargin}%`} color={stats.avgMargin < 15 ? "text-red-600" : "text-emerald-600"} href="#projekte" />
               </>}
             </div>
+            {!zahlenGesperrt && (stats.kalkPruefenCount ?? 0) > 0 && (
+              <p className="text-xs text-red-600 mt-2" data-testid="dashboard-kalk-pruefen">
+                Kalkulation prüfen: {stats.kalkPruefenCount} Projekt{stats.kalkPruefenCount === 1 ? '' : 'e'} mit Marge unter −100 % ({(stats.kalkPruefenNamen ?? []).join(', ')}) – nicht in Kosten, Gewinn und Marge enthalten.
+              </p>
+            )}
             {!zahlenGesperrt && (stats.ohneKostenCount ?? 0) > 0 && (
               <p className="text-xs text-[#86868b] mt-3" data-testid="dashboard-gewinn-hinweis">
-                Kosten, Gewinn und Marge rechnen nur Aufträge, bei denen Kosten bekannt sind ({stats.gewinnProjekte ?? 0} Projekte). Bei {stats.ohneKostenCount} Aufträgen mit Umsatz fehlt eine Marge oder Kalkulation; sie zählen nur im Umsatz.
+                Kosten, Gewinn und Marge rechnen nur Aufträge, bei denen Kosten bekannt sind ({stats.gewinnProjekte ?? 0} Projekte). Bei {stats.ohneKostenCount} Aufträgen mit Wert fehlt eine Marge oder Kalkulation; sie fehlen in Kosten, Gewinn und Marge. Der Umsatz zählt nur bezahlte Rechnungen.
               </p>
             )}
             {zahlenGesperrt && <p className="text-xs text-[#86868b] mt-3" data-testid="dashboard-zahlen-gesperrt">Umsatz, Kosten, Gewinn und Marge sind für diesen Zugang nicht freigeschaltet.</p>}

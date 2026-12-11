@@ -28,7 +28,7 @@ describe('Dashboard: Umsatz nur aus Aufträgen', () => {
   it('Anfragen und Angebote zählen nicht; angenommene Angebote und Projekte mit Rechnung schon', async () => {
     const { GET } = await import('@/app/api/dashboard/stats/route')
     const j = await (await GET()).json()
-    expect(j.stats.totalRevenue).toBe(3800)
+    expect(j.stats.gewinnProjekte).toBe(4)
   })
   it('Umsatz pro Monat zählt nur bezahlte Rechnungen, nach Rechnungsmonat', async () => {
     const { GET } = await import('@/app/api/dashboard/stats/route')
@@ -52,11 +52,17 @@ describe('Dashboard: Umsatz nur aus Aufträgen', () => {
     expect(j.stats.ohneKostenCount).toBe(0)
     expect(j.stats.totalEstimatedProfit).toBe(760)
   })
+  it('Gesamtumsatz = Summe bezahlter Rechnungen, unabhängig von der Auftragsphase', async () => {
+    const { GET } = await import('@/app/api/dashboard/stats/route')
+    const j = await (await GET()).json()
+    expect(j.stats.totalRevenue).toBe(1651)
+    expect(j.stats.totalRevenue).toBe(j.charts.revenueByMonth.reduce((x: number, m: { revenue: number }) => x + m.revenue, 0))
+  })
   it('Auftrag ohne Marge verfälscht den Gewinn nicht', async () => {
     zeilen.push({ ...projekt('ohneMarge', 65000, 'beauftragt'), margin_percent: 0 })
     const { GET } = await import('@/app/api/dashboard/stats/route')
     const j = await (await GET()).json()
-    expect(j.stats.totalRevenue).toBe(3800 + 65000)
+    expect(j.stats.totalRevenue).toBe(1651)
     expect(j.stats.totalEstimatedProfit).toBe(760)
     expect(j.stats.ohneKostenCount).toBe(1)
     expect(j.charts.topProfitProjects.map((p: { id: string }) => p.id)).not.toContain('ohneMarge')
