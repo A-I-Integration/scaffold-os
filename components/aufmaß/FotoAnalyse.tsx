@@ -19,8 +19,10 @@ interface Props {
 const POLL_INTERVAL_MS = 3000;
 const POLL_MAX = 200; // 200 × 3 s = max. 10 Minuten Wartezeit
 
-export default function FotoAnalyse({ sessionId, projectId }: Props) {
+export default function FotoAnalyse({ sessionId, projectId, onGrundrisse }: Props & { /** öffnet die Planerkennung (Kachel „Grundrisse“) */ onGrundrisse?: () => void }) {
   const [analyzing, setAnalyzing] = useState(false);
+  // Meldung unter dem Knopf statt eines Browser-Fensters; `plan` = es liegen nur PDF-Dateien vor
+  const [meldung, setMeldung] = useState<{ text: string; plan?: boolean } | null>(null);
   const [result, setResult] = useState<string | null>(null);
 
   // Gespeichertes Ergebnis wiederherstellen (z.B. nach Zurück-Navigation).
@@ -32,7 +34,7 @@ export default function FotoAnalyse({ sessionId, projectId }: Props) {
   }, [storageKey]);
 
   const handleAnalyze = useCallback(async () => {
-    setAnalyzing(true);
+    setAnalyzing(true); setMeldung(null);
     try {
       // 1) Job anlegen — antwortet sofort mit { jobId, status: 'queued' }
       const res = await fetch('/api/foto-analyse', {
@@ -41,6 +43,8 @@ export default function FotoAnalyse({ sessionId, projectId }: Props) {
         body: JSON.stringify({ sessionId, projectId }),
       });
       const json = await res.json();
+      // Keine Bilder vorhanden (z. B. nur PDF-Dateien abgelegt): Hinweis statt Fehler
+      if (res.status === 404) { setMeldung({ text: 'Die Foto-Analyse wertet Bilder aus, hier liegt noch kein Foto. Pläne als PDF (Grundriss, Ansicht) liest die Planerkennung unter „Grundrisse“ aus.', plan: true }); return; }
       if (!res.ok || !json.success) throw new Error(json.error || 'Analyse fehlgeschlagen');
       const jobId = json.jobId as string;
 
@@ -61,7 +65,7 @@ export default function FotoAnalyse({ sessionId, projectId }: Props) {
       setResult(data.analysis);
       localStorage.setItem(storageKey, data.analysis);
     } catch (err: any) {
-      alert('KI-Analyse fehlgeschlagen: ' + err.message);
+      setMeldung({ text: 'Die KI-Analyse ist fehlgeschlagen: ' + err.message });
     } finally {
       setAnalyzing(false);
     }
@@ -83,6 +87,12 @@ export default function FotoAnalyse({ sessionId, projectId }: Props) {
           <span>🔮 KI-Foto-Analyse starten (Fassade, Hindernisse, Hinweise)</span>
         )}
       </button>
+      {meldung && (
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="foto-analyse-meldung">
+          {meldung.text}
+          {meldung.plan && onGrundrisse && <button type="button" onClick={onGrundrisse} className="ml-2 font-semibold underline">Grundrisse öffnen</button>}
+        </div>
+      )}
       <KiHinweis text="KI-gestützte Foto-Analyse – erkannte Merkmale bitte vor Ort gegenprüfen." />
 
       {result && (
