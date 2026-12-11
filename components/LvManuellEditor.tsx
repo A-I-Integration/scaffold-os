@@ -15,7 +15,7 @@ import { LV_ARTEN, LV_ART_LABEL, type LvArt, type ProjektLv } from '@/lib/projek
 const eur = (n: number) => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })
 const feld = 'w-full px-2 py-1.5 border border-black/10 rounded-lg text-sm bg-white focus:outline-none focus:border-[#e8590c]'
 const zahl = (v: string): number => { const n = parsePreis(v); return n ?? 0 }
-type Zeile = { titel: string; menge: string; einheit: string; ep: string; text: string }
+type Zeile = { titel: string; menge: string; einheit: string; ep: string; text: string; freitext?: boolean }
 type TitelState = { titel: string; positionen: Zeile[] }
 
 interface Props {
@@ -68,7 +68,7 @@ export default function LvManuellEditor({ projectId, kundeName = '', kundeAdress
 
   const setZeile = (ti: number, pi: number, patch: Partial<Zeile>) => setTitel((l) => l.map((t, i) => (i === ti ? { ...t, positionen: t.positionen.map((p, j) => (j === pi ? { ...p, ...patch } : p)) } : t)))
   const addZeile = (z: Zeile) => setTitel((l) => l.map((t, i) => (i === Math.min(aktiv, l.length - 1) ? { ...t, positionen: [...t.positionen, z] } : t)))
-  const ausKatalog = (e: LeistungKatalogEintrag) => addZeile({ titel: e.bezeichnung, menge: '1', einheit: e.einheit, ep: e.preis !== null ? String(e.preis).replace('.', ',') : '', text: e.beschreibung ?? '' })
+  const ausKatalog = (e: LeistungKatalogEintrag) => addZeile({ titel: e.bezeichnung, menge: '1', einheit: e.einheit, ep: e.preis !== null ? String(e.preis).replace('.', ',') : '', text: e.beschreibung ?? '', ...(e.freitext ? { freitext: true } : {}) })
 
   async function speichern() {
     const fehler = pruefeManuellesLv(roh)
@@ -127,13 +127,16 @@ export default function LvManuellEditor({ projectId, kundeName = '', kundeAdress
               {t.positionen.map((p, pi) => {
                 const gp = lv.titel.find((x) => x.titel === t.titel.trim())?.positionen.find((x) => x.titel === p.titel.trim())?.gp
                 return (
-                  <div key={pi} className="grid grid-cols-[1fr_70px_70px_90px_90px_auto] gap-1.5 items-center">
+                  <div key={pi} className="space-y-1">
+                  <div className="grid grid-cols-[1fr_70px_70px_90px_90px_auto] gap-1.5 items-center">
                     <input aria-label="Bezeichnung" className={feld} value={p.titel} placeholder="Bezeichnung" onChange={(e) => setZeile(ti, pi, { titel: e.target.value })} />
                     <input aria-label="Menge" className={feld} inputMode="decimal" value={p.menge} onChange={(e) => setZeile(ti, pi, { menge: e.target.value })} />
                     <input aria-label="Einheit" className={feld} value={p.einheit} onChange={(e) => setZeile(ti, pi, { einheit: e.target.value })} />
                     <input aria-label="Einheitspreis" className={feld} inputMode="decimal" placeholder="EP €" value={p.ep} onChange={(e) => setZeile(ti, pi, { ep: e.target.value })} />
                     <span className="text-xs text-right tabular-nums">{gp !== undefined ? eur(gp) : eur(zahl(p.menge) * zahl(p.ep))}</span>
                     <button type="button" aria-label="Position entfernen" onClick={() => setTitel((l) => l.map((x, i) => (i === ti ? { ...x, positionen: x.positionen.filter((_, j) => j !== pi) } : x)))} className="p-1 text-[#86868b] hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </div>
+                  {p.freitext && <input aria-label="Freitext" data-testid="lv-position-freitext" className={`${feld} ${p.text.trim() ? '' : 'border-amber-400'}`} value={p.text} placeholder="Freitext ausfüllen (z. B. Straße, Zeitraum)" onChange={(e) => setZeile(ti, pi, { text: e.target.value })} />}
                   </div>
                 )
               })}

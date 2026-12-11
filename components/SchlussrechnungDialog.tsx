@@ -12,7 +12,7 @@ import {
 } from '@/lib/schlussrechnung';
 import type { Invoice, Position } from '@/lib/invoice-pdf';
 import { aktualisierePosition, bereinigePosition } from '@/lib/rechnung-position';
-import { katalogAlsPosition, normalisiereKatalog, type LeistungKatalogEintrag } from '@/lib/leistungskatalog';
+import { katalogAlsPosition, normalisiereKatalog, type KatalogPosition, type LeistungKatalogEintrag } from '@/lib/leistungskatalog';
 import PositionDetails from '@/components/rechnung/PositionDetails';
 import { normalisiereBauphasen, berechneBauphasen, baueBauphasenPosition, markiereBauphaseAbgerechnet, type Bauphase, type BauphasenEinstellung } from '@/lib/bauphasen';
 import { aufmassStand } from '@/lib/aufmass-integritaet';
@@ -600,6 +600,9 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
                   <input value={p.einheit} onChange={(e) => setExtra(extra.map((x, n) => (n === i ? aktualisierePosition(x, 'einheit', e.target.value) : x)))} aria-label="Einheit" className={`${inputCls} col-span-3`} />
                   <input value={String(p.einzelpreis)} onChange={(e) => setExtra(extra.map((x, n) => (n === i ? aktualisierePosition(x, 'einzelpreis', e.target.value) : x)))} aria-label="Einzelpreis netto" className={`${inputCls} col-span-4 text-right`} />
                   <button type="button" onClick={() => setExtra(extra.filter((_, n) => n !== i))} className="col-span-2 text-xs text-red-600 hover:underline">Entfernen</button>
+                  {(p as KatalogPosition).freitext && (
+                    <input value={p.bemerkung ?? ''} onChange={(e) => setExtra(extra.map((x, n) => (n === i ? aktualisierePosition(x, 'bemerkung', e.target.value) : x)))} placeholder="Freitext ausfüllen (z. B. Straße, Zeitraum)" aria-label="Freitext" data-testid="position-freitext" className={`${inputCls} col-span-12 ${(p.bemerkung ?? '').trim() ? '' : 'border-amber-400'}`} />
+                  )}
                   <div className="col-span-12">
                     <button type="button" onClick={() => setExtraDetail((d) => ({ ...d, [i]: !d[i] }))} className="text-xs text-blue-600 hover:underline">{extraDetail[i] ? 'Details ausblenden' : 'Details (Art, Maße L × B × H, Gerüst-ID, Faktor, Bemerkung)'}</button>
                   </div>

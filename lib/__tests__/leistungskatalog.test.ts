@@ -66,3 +66,18 @@ describe('Import aus Warenwirtschaft (Kurztext, mehrzeilig, uneinheitliche Einhe
     expect(mit.eintraege[0].kategorie).toBe('Meine Gruppe')
   })
 })
+
+describe('Freitext beim Einfügen', () => {
+  it('Katalogeintrag mit Freitext-Häkchen: bleibt beim Lesen erhalten und kennzeichnet die Position', () => {
+    const [e] = normalisiereKatalog([{ id: 'a', bezeichnung: 'Sondernutzung Stadt Trier', einheit: 'Stck', preis: null, freitext: true }])
+    expect(e.freitext).toBe(true)
+    expect(katalogAlsPosition(e, 1)).toMatchObject({ bezeichnung: 'Sondernutzung Stadt Trier', freitext: true })
+  })
+  it('ohne Häkchen kein Freitext-Kennzeichen, auch wenn die Spalte fehlt oder falsch befüllt ist', () => {
+    for (const roh of [{}, { freitext: false }, { freitext: 'ja' }, { freitext: null }]) {
+      const [e] = normalisiereKatalog([{ bezeichnung: 'Aufbau', einheit: 'm²', preis: 8, ...roh }])
+      expect(e.freitext).toBeUndefined()
+      expect(katalogAlsPosition(e)).not.toHaveProperty('freitext')
+    }
+  })
+})

@@ -17,6 +17,8 @@ export interface LeistungKatalogEintrag {
   preis: number | null
   sortierung?: number
   is_active?: boolean
+  /** true: beim Einfügen in ein Dokument erscheint ein Feld für einen individuellen Text (z. B. Straße, Zeitraum). */
+  freitext?: boolean
 }
 
 export const KATALOG_VORLAGE: LeistungKatalogEintrag[] = [
@@ -128,8 +130,11 @@ export function istDoppelt(e: Pick<LeistungKatalogEintrag, 'bezeichnung' | 'einh
 }
 
 /** Katalogeintrag als Rechnungs-/Angebotsposition (Menge 1, Preis 0 wenn „nach Aufwand“ – Person trägt ein) */
-export function katalogAlsPosition(e: LeistungKatalogEintrag, menge = 1): Position {
-  return { bezeichnung: e.bezeichnung, menge, einheit: e.einheit, einzelpreis: e.preis ?? 0 }
+/** Position aus dem Katalog; „freitext“ ist nur ein Hinweis für die Eingabemaske (der Text steht in „bemerkung“). */
+export type KatalogPosition = Position & { freitext?: boolean }
+
+export function katalogAlsPosition(e: LeistungKatalogEintrag, menge = 1): KatalogPosition {
+  return { bezeichnung: e.bezeichnung, menge, einheit: e.einheit, einzelpreis: e.preis ?? 0, ...(e.freitext ? { freitext: true } : {}) }
 }
 
 /** Defensiv lesen (Datenbankzeilen) */
@@ -142,7 +147,7 @@ export function normalisiereKatalog(raw: unknown): LeistungKatalogEintrag[] {
     const bez = norm(o.bezeichnung)
     if (!bez) continue
     const preis = o.preis === null || o.preis === undefined || o.preis === '' ? null : Number(o.preis)
-    aus.push({ id: typeof o.id === 'string' ? o.id : undefined, kategorie: norm(o.kategorie), bezeichnung: bez, einheit: norm(o.einheit) || 'Stk.', preis: preis !== null && Number.isFinite(preis) ? preis : null, ...(norm(o.beschreibung) ? { beschreibung: norm(o.beschreibung) } : {}), sortierung: Number(o.sortierung) || 0, is_active: o.is_active !== false })
+    aus.push({ id: typeof o.id === 'string' ? o.id : undefined, kategorie: norm(o.kategorie), bezeichnung: bez, einheit: norm(o.einheit) || 'Stk.', preis: preis !== null && Number.isFinite(preis) ? preis : null, ...(norm(o.beschreibung) ? { beschreibung: norm(o.beschreibung) } : {}), sortierung: Number(o.sortierung) || 0, is_active: o.is_active !== false, ...(o.freitext === true ? { freitext: true } : {}) })
   }
   return aus
 }
