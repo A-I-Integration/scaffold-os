@@ -22,6 +22,8 @@ import FreieAngeboteBlock from '@/components/FreieAngeboteBlock'
 import Projektablauf from '@/components/aufmaß/Projektablauf'
 import Schnellaufmass from '@/components/aufmaß/Schnellaufmass'
 import Ladeliste from '@/components/aufmaß/Ladeliste'
+import { fassadenAusUmriss, uebernimmFassaden } from '@/lib/aufmass-plan-fassaden'
+import type { PlanImport } from '@/lib/cad/plan-import'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
 import { leseDxfUmriss, type DxfLeseErgebnis } from '@/lib/cad/dxf-umriss'
 import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } from '@/lib/aufmass-planerkennung'
@@ -410,13 +412,29 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   // Eine eben in Schritt 1 gelaufene Plan-Auswertung (Kachel „Grundrisse“) wartet im Browser: hier zur Übernahme anbieten.
   // Das Kennzeichen „frisch“ wird dabei verbraucht, damit dieselbe Auswertung nicht bei einem anderen Projekt erscheint.
   const [ausSchritt1, setAusSchritt1] = useState(false)
+  // Aus den Zeichenlinien gelesener PDF-Plan: Fassadenseiten des Hauptgeschosses zur Übernahme
+  const [pdfPlan, setPdfPlan] = useState<PlanImport | null>(null)
+  const planSeiten = useMemo(() => {
+    const g = pdfPlan?.geschosse.find((x) => x.ebene === pdfPlan.hauptEbene)
+    return g ? { titel: g.titel, ...fassadenAusUmriss(g.umriss, { offen: g.umrissOffen === true }) } : null
+  }, [pdfPlan])
+  async function planSeitenUebernehmen() {
+    if (!planSeiten) return
+    if (hatVorhandeneFassaden(step2) && !window.confirm('Im Aufmaß stehen schon Fassaden. Sie werden durch die Seiten aus dem Plan ersetzt. Fortfahren?')) return
+    const r = uebernimmFassaden(step2, planSeiten.fassaden)
+    if (!r) return
+    if (await speichere(r.step2, 0)) { setGrundrissMeldung({ ok: true, text: `${r.fassaden} Fassaden aus dem Plan übernommen. Bitte je Fassade die Höhe eintragen und speichern, damit sie als geprüft gilt.` }); setPdfPlan(null); setPlanAuswertung(false) }
+    else setGrundrissMeldung({ ok: false, text: 'Die Übernahme konnte nicht gespeichert werden.' })
+  }
   useEffect(() => {
     try {
       if (localStorage.getItem('scaffold_grundriss_fresh') !== '1') return
       const d = JSON.parse(localStorage.getItem('scaffold_grundriss_daten') || 'null')
       localStorage.removeItem('scaffold_grundriss_fresh')
       if (!d || typeof d !== 'object' || Object.keys(d).length === 0) return
-      Promise.resolve().then(() => { setGrundrissDaten(d as Record<string, unknown>); setAusSchritt1(true); setPlanAuswertung(true); setBereichEdit(null) })
+      let pl: PlanImport | null = null
+      try { pl = JSON.parse(localStorage.getItem('scaffold_plan_import') || 'null') } catch { pl = null }
+      Promise.resolve().then(() => { setGrundrissDaten(d as Record<string, unknown>); if (pl && Array.isArray(pl.geschosse)) setPdfPlan(pl); setAusSchritt1(true); setPlanAuswertung(true); setBereichEdit(null) })
     } catch { /* ohne Browser-Speicher: Auswertung im Projekt neu starten */ }
   }, [projektId])
   const uploadSitzung = useMemo(() => { try { return (typeof window !== 'undefined' && localStorage.getItem('scaffold_session_id')) || 'cockpit' } catch { return 'cockpit' } }, [])
@@ -665,7 +683,25 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             <div className='space-y-4 p-4'>
               {ausSchritt1 && <p className='rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900' data-testid='cockpit-grundriss-aus-schritt1'>Die Auswertung deines Plans aus Schritt 1 liegt vor. Prüfe unten, was erkannt wurde, und übernimm es mit einem Klick ins Aufmaß.</p>}
               <p className='text-xs text-slate-600'>Grundriss oder Ansicht als PDF oder Bild hochladen. Aus Vektor-Plänen werden die Maße aus den Zeichenlinien gelesen, sonst schätzt die KI. Übernommen wird erst auf deinen Klick.</p>
-              <GrundrissUpload sessionId={uploadSitzung} projectId={projektId} onDaten={grundrissMelden} />
+              <GrundrissUpload sessionId={uploadSitzung} projectId={projektId} onDaten={grundrissMelden} onPlan={setPdfPlan} />
+              {planSeiten && planSeiten.fassaden.length > 0 && (
+                <div className='rounded-lg border border-slate-300 bg-slate-50 p-3' data-testid='cockpit-plan-seiten'>
+                  <p className='text-sm font-semibold text-slate-900'>Fassadenseiten aus dem Plan ({planSeiten.titel})</p>
+                  <p className='mt-0.5 text-xs text-slate-600'>Aus den Zeichenlinien gelesen: jede Außenkante als eigene Fassade, Umfang {planSeiten.umfangM.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m. Die Lage ist so benannt, wie sie auf dem Plan liegt.</p>
+                  <table className='mt-2 w-full text-sm'>
+                    <thead><tr className='text-left text-[11px] uppercase tracking-wide text-slate-500'><th className='py-1 font-medium'>Fassade</th><th className='py-1 text-right font-medium'>Länge</th></tr></thead>
+                    <tbody className='divide-y divide-slate-200'>
+                      {planSeiten.fassaden.map((f, i) => <tr key={i} data-testid='cockpit-plan-seite'><td className='py-1.5 pr-3 text-slate-700'>{f.name}</td><td className='py-1.5 text-right font-semibold tabular-nums text-slate-900'>{f.laengeM.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m</td></tr>)}
+                    </tbody>
+                  </table>
+                  <ul className='mt-2 space-y-0.5 text-xs text-slate-600'>
+                    <li>Ein Grundriss enthält keine Wandhöhen. Die Höhe trägst du nach der Übernahme je Fassade ein.</li>
+                    {planSeiten.versprunge > 0 && <li>{planSeiten.versprunge} {planSeiten.versprunge === 1 ? 'kurzer Versprung' : 'kurze Versprünge'} unter 1 m {planSeiten.versprunge === 1 ? 'ist' : 'sind'} keine eigene Fassade geworden.</li>}
+                    {planSeiten.offeneSeite && <li className='text-amber-800'>Eine Seite ist im Plan offen (Anbau an ein anderes Gebäude). Dort ist keine Fassade angelegt, bitte prüfen.</li>}
+                  </ul>
+                  <div className='mt-3'><button type='button' disabled={laeuft} onClick={() => void planSeitenUebernehmen()} className='h-10 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-plan-seiten-uebernehmen'>Als Fassaden ins Aufmaß übernehmen</button></div>
+                </div>
+              )}
               {grundrissDaten && (() => {
                 const zeilen = grundrissVorschau(step2, grundrissDaten)
                 return zeilen.length === 0 ? <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-grundriss-leer'>Aus der Auswertung ließ sich nichts für das Aufmaß ableiten.</p> : (

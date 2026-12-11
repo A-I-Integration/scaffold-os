@@ -22,6 +22,8 @@ import { geschossHoehenAusPlan, geschossHoehenAusKotenVorschlag, type GeschossHo
 export interface PlanImportGeschoss { titel: string; ebene: number; /** Rahmen der Kontur in Seiten-Punkten [x0, y0, x1, y1]; dient dem Abgleich mit Maßketten neben dem Geschoss */ bboxPt?: [number, number, number, number]; laengeM: number; breiteM: number; flaecheM2: number; fenster?: number; tueren?: number
   /** Vollständige erkannte Außenkontur des Geschosses in Metern, auf den Gebäude-Mittelpunkt zentriert. */
   umriss?: UmrissPunkt[]
+  /** Die Kante vom letzten zum ersten Punkt von `umriss` ist nur eine Hilfslinie (offene Seite, z. B. Anbau an ein Nachbarhaus) */
+  umrissOffen?: boolean
   /** Vorsprünge (z. B. WC-Erker), die nicht in Länge/Breite stecken – diese beschreiben den Hauptkörper */
   vorbauten?: Vorbau[]
   /** Fenster und Türen an den Kanten des Hauptkörpers (für das 3D-Modell); fehlt bei Konturen ohne klaren Hauptkörper */
@@ -105,6 +107,7 @@ export function planImportAus(dateiname: string, massstab: number, gefunden: Gef
       // Alle Geschosse verwenden dieselbe Seiten-Koordinatenbasis (Meter, z nach unten im Plan).
       ...(g.kontur.length >= 3 ? {
         umriss: g.kontur.map((p) => ({ x: runde((p.x - mitteX) * mpp), z: runde((p.y - mitteY) * mpp) })),
+        ...(g.offeneSeite ? { umrissOffen: true } : {}),
       } : {}),
       ...(hk && hk.vorbauten.length ? { vorbauten: hk.vorbauten.map((v) => ({ laengeM: v.laengeM, tiefeM: v.tiefeM, flaecheM2: v.flaecheM2 })), vorbautenAnKante: vorbautenAnKanten(hk.vorbauten, hk.rechteck, mpp) } : {}),
       ...(flaechen.length ? (() => {
