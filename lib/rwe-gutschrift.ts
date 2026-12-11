@@ -142,3 +142,14 @@ export function findeEinsatzZurGutschrift<T extends { ses_nr?: string | null }>(
   const t = einsaetze.filter((e) => (e.ses_nr || '').trim() === g.sesNr)
   return t.length === 1 ? t[0] : null
 }
+
+/**
+ * Skonto wird bei der Zahlung vom BRUTTOBETRAG (Endbetrag der Gutschrift) abgezogen.
+ * Liefert den Skontobetrag und den Betrag, der nach Abzug überwiesen wird (auf Cent gerundet).
+ */
+export function skontoBetraege(endbetrag: number | null | undefined, prozent: number | null | undefined): { skonto: number; zahlbetrag: number } | null {
+  if (typeof endbetrag !== 'number' || !Number.isFinite(endbetrag) || endbetrag <= 0) return null
+  if (typeof prozent !== 'number' || !Number.isFinite(prozent) || prozent <= 0 || prozent > 100) return null
+  const skonto = Math.round(endbetrag * prozent) / 100
+  return { skonto, zahlbetrag: Math.round((endbetrag - skonto) * 100) / 100 }
+}
