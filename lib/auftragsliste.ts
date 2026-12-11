@@ -42,6 +42,14 @@ export function freiesAngebotJeProjekt(liste: ListenFreiesAngebot[]): Map<string
   }
   return m
 }
+const FREI_STAND: Record<string, string> = { entwurf: 'Freies Angebot erstellt', versendet: 'Angebot versendet', angenommen: 'Angebot angenommen' }
+/** Stand des Angebots einer Baustelle für die Kundenseite: zuerst der Status aus dem Aufmaß/CAD, sonst das freie Angebot; null = noch kein Angebot. */
+export function angebotsStand(status: string | null | undefined, frei: ListenFreiesAngebot | null | undefined, labels: Record<string, string>): string | null {
+  if (status) return labels[status] || status
+  if (!frei) return null
+  const text = FREI_STAND[frei.status || ''] || 'Freies Angebot'
+  return frei.nummer ? `${text} (${frei.nummer})` : text
+}
 /** Angebot aus einem Nachunternehmer-Angebot (PDF des Lieferanten eingelesen, mit Aufschlag) an einem Projekt */
 export interface ListenFremdAngebot { id: string; project_id?: string | null; bezeichnung?: string | null; angebotsnummer?: string | null; status?: string | null; /** Verkaufssumme netto in Euro (Positionen mit Aufschlag) */ netto?: number | null; created_at?: string | null }
 /** Je Projekt das neueste Nachunternehmer-Angebot; die Summe aller Angebote des Projekts steht in `netto`. */
