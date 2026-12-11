@@ -103,5 +103,13 @@ export function zeilenAusFassaden(fassaden: FassadeFuerListe[], vorhandene: Aufm
   return { zeilen, neu, ohneHoehe, ohneLaenge }
 }
 
+/** Trägt eine Höhe in alle Flächenpositionen ein, denen sie noch fehlt. Vorhandene Höhen bleiben. */
+export function setzeFehlendeHoehen(zeilen: AufmassZeile[], hoeheM: number | null): { zeilen: AufmassZeile[]; gesetzt: number } {
+  if (hoeheM === null || !(hoeheM > 0) || hoeheM > 200) return { zeilen, gesetzt: 0 }
+  let gesetzt = 0
+  const neu = zeilen.map((z) => { if (z.art !== 'flaeche' || z.hoehe !== null) return z; gesetzt++; return { ...z, hoehe: r2(hoeheM) } })
+  return { zeilen: neu, gesetzt }
+}
+
 /** Summe der Flächenpositionen in m². */
 export const summeFlaeche = (zeilen: AufmassZeile[]) => r2(zeilen.reduce((s, z) => s + (z.art === 'flaeche' ? mengeVon(z) ?? 0 : 0), 0))

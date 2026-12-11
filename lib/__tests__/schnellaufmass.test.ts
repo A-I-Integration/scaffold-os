@@ -72,3 +72,18 @@ describe('Fassaden aus dem Aufmaß in die Positionsliste', () => {
     expect(zweite.zeilen).toHaveLength(3)
   })
 })
+
+import { setzeFehlendeHoehen } from '@/lib/schnellaufmass'
+describe('Höhe für alle Positionen ohne Höhe', () => {
+  const zeilen = leseZeilen([{ text: 'A', art: 'flaeche', laenge: 10 }, { text: 'B', art: 'flaeche', laenge: 5, hoehe: 4 }, { text: 'C', art: 'laenge', laenge: 20 }, { text: 'D', art: 'stueck', anzahl: 2 }])
+  it('füllt nur Flächenpositionen ohne Höhe; vorhandene Höhen und andere Arten bleiben', () => {
+    const r = setzeFehlendeHoehen(zeilen, 9.5)
+    expect(r.gesetzt).toBe(1)
+    expect(r.zeilen.map((z) => z.hoehe)).toEqual([9.5, 4, null, null])
+    expect(mengeVon(r.zeilen[0])).toBe(95)
+  })
+  it('eine ungültige Höhe ändert nichts', () => {
+    expect(setzeFehlendeHoehen(zeilen, 0)).toEqual({ zeilen, gesetzt: 0 })
+    expect(setzeFehlendeHoehen(zeilen, null).gesetzt).toBe(0)
+  })
+})

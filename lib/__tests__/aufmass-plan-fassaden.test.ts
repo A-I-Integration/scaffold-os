@@ -53,3 +53,16 @@ describe('Fassadenseiten aus dem Umriss eines PDF-Plans', () => {
     expect(uebernimmFassaden({}, [])).toBeNull()
   })
 })
+
+describe('Wandhöhe für alle Fassaden bei der Übernahme', () => {
+  const r = fassadenAusUmriss([{ x: 0, z: 0 }, { x: 12, z: 0 }, { x: 12, z: 8 }, { x: 0, z: 8 }])
+  it('trägt die Höhe bei allen Fassaden ein und geht einer schon eingetragenen Höhe vor', () => {
+    const u = uebernimmFassaden({ hoehe: '7,50' }, r.fassaden, 9.5)!
+    expect(u.step2.hoehe).toBe('9,50')
+    expect((u.step2.abschnitte as { hoehe: string }[]).every((a) => a.hoehe === '9,50')).toBe(true)
+  })
+  it('ohne Angabe bleibt die Höhe offen; eine ungültige Angabe zählt nicht', () => {
+    expect(uebernimmFassaden({}, r.fassaden)!.step2.hoehe).toBe('')
+    expect(uebernimmFassaden({}, r.fassaden, -3)!.step2.hoehe).toBe('')
+  })
+})
