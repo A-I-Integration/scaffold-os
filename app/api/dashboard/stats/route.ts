@@ -254,7 +254,7 @@ export async function GET() {
         gewinnProjekte: mitKosten.length,
         ohneKostenCount: ohneKosten.length,
         kalkPruefenCount: kalkPruefen.length,
-        kalkPruefenNamen: kalkPruefen.slice(0, 5).map((p: any) => p.name),
+        kalkPruefenListe: kalkPruefen.slice(0, 10).map((p: any) => ({ id: p.id, name: p.name, kunde: p.customer, wert: Math.round(p.total_value), marge: Math.round(p.margin_percent) })),
         anfragenCount: enrichedProjects.length - auftraege.length,
         withValueCount: auftraege.filter((p: any) => p.total_value > 0).length,
         pendingTransports: activeTransports.filter((t: any) => t.status === 'pending').length,

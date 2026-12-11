@@ -76,7 +76,7 @@ interface Stats {
   gewinnProjekte?: number;
   ohneKostenCount?: number;
   kalkPruefenCount?: number;
-  kalkPruefenNamen?: string[];
+  kalkPruefenListe?: { id: string; name: string; kunde: string; wert: number; marge: number }[];
 }
 
 interface RevenueMonth { month: string; revenue: number; count: number }
@@ -378,9 +378,18 @@ export default function DashboardPage() {
               </>}
             </div>
             {!zahlenGesperrt && (stats.kalkPruefenCount ?? 0) > 0 && (
-              <p className="text-xs text-red-600 mt-2" data-testid="dashboard-kalk-pruefen">
-                Kalkulation prüfen: {stats.kalkPruefenCount} Projekt{stats.kalkPruefenCount === 1 ? '' : 'e'} mit Marge unter −100 % ({(stats.kalkPruefenNamen ?? []).join(', ')}) – nicht in Kosten, Gewinn und Marge enthalten.
-              </p>
+              <div className="text-xs text-red-600 mt-2" data-testid="dashboard-kalk-pruefen">
+                <p>Kalkulation prüfen: {stats.kalkPruefenCount} Projekt{stats.kalkPruefenCount === 1 ? '' : 'e'} mit Marge unter −100 % – nicht in Kosten, Gewinn und Marge enthalten.</p>
+                <ul className="mt-1 space-y-0.5">
+                  {(stats.kalkPruefenListe ?? []).map((k) => (
+                    <li key={k.id}>
+                      <button onClick={() => router.push(`/aufmass/cockpit/${k.id}`)} className="underline hover:text-red-800 text-left">
+                        {k.name}{k.kunde && k.kunde !== k.name ? ` (${k.kunde})` : ''} – Wert {formatCurrency(k.wert)}, Marge {k.marge} %
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {!zahlenGesperrt && (stats.ohneKostenCount ?? 0) > 0 && (
               <p className="text-xs text-[#86868b] mt-3" data-testid="dashboard-gewinn-hinweis">
