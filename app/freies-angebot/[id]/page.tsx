@@ -25,9 +25,9 @@ import {
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null }
 interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean }
-interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[] }
+interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null }
 /** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
-const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [] })
+const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [], anlage_name: (a.anlage_name as string) ?? null })
 
 const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
 const knopf = 'rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50'
@@ -226,6 +226,30 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     const g = await speichere()
     if (!g) return
     setMail({ to: kunde.email || '', ...mailEntwurf({ nummer: g.nummer, objekt: kopf.objekt, ansprechpartner: null, firmenname: String(firma?.company_name || '') }) })
+  }
+  /** Legt die PDF-Anlage beim gespeicherten Angebot ab (höchstens 3 MB, eine je Angebot). */
+  async function ladeAnlageHoch(datei: File | undefined) {
+    if (!datei || !gespeichert) return
+    if (datei.size > 3 * 1024 * 1024) { setMeldung({ ok: false, text: 'Die Anlage ist zu groß (höchstens 3 MB).' }); return }
+    if (!/\.pdf$/i.test(datei.name) && datei.type !== 'application/pdf') { setMeldung({ ok: false, text: 'Bitte eine PDF-Datei wählen.' }); return }
+    setArbeit('Anlage wird hochgeladen …'); setMeldung(null)
+    try {
+      const pdfBase64 = await new Promise<string>((ok, nein) => { const l = new FileReader(); l.onload = () => ok(String(l.result)); l.onerror = () => nein(new Error('Datei nicht lesbar.')); l.readAsDataURL(datei) })
+      const r = await fetch('/api/freie-angebote/anlage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: gespeichert.id, name: datei.name, pdfBase64 }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Die Anlage konnte nicht abgelegt werden.')
+      setGespeichert({ ...gespeichert, anlage_name: j.anlage_name })
+      setMeldung({ ok: true, text: 'Anlage abgelegt. Sie wird beim Versand des Angebots mitgeschickt.' })
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
+  }
+  async function entferneAnlage() {
+    if (!gespeichert) return
+    setArbeit('Anlage wird entfernt …'); setMeldung(null)
+    try {
+      const j = await fetch(`/api/freie-angebote/anlage?id=${gespeichert.id}`, { method: 'DELETE' }).then((r) => r.json()).catch(() => null)
+      if (!j?.success) throw new Error(j?.error || 'Die Anlage konnte nicht entfernt werden.')
+      setGespeichert({ ...gespeichert, anlage_name: null })
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
   }
   async function sende() {
     if (!mail || !gespeichert) return
@@ -475,6 +499,19 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         </section>
       )}
 
+      <section className="mb-4 rounded-lg border border-slate-200 bg-white p-4" data-testid="fa-anlage">
+        <h2 className="mb-1 text-base font-semibold">Anlage zum Angebot</h2>
+        <p className="mb-2 text-xs text-slate-500">Optional eine PDF ablegen, z. B. ein Angebot eines Partners. Sie wird beim Versand per E-Mail als zweiter Anhang mitgeschickt und hat keine Wirkung auf Positionen, Summen oder Abrechnung.</p>
+        {!gespeichert ? <p className="text-sm text-slate-600">Bitte das Angebot zuerst speichern, dann kann eine Anlage abgelegt werden.</p>
+          : gespeichert.anlage_name ? (
+            <p className="flex flex-wrap items-center gap-3 text-sm"><span data-testid="fa-anlage-name">{gespeichert.anlage_name}</span>
+              <label className={knopf + ' cursor-pointer'}>Ersetzen<input type="file" accept="application/pdf,.pdf" className="hidden" disabled={!!arbeit} onChange={(e) => { void ladeAnlageHoch(e.target.files?.[0]); e.target.value = '' }} /></label>
+              <button type="button" disabled={!!arbeit} onClick={() => void entferneAnlage()} className="text-sm text-red-600 underline" data-testid="fa-anlage-entfernen">Entfernen</button></p>
+          ) : (
+            <label className={knopf + ' inline-block cursor-pointer'}>PDF auswählen<input type="file" accept="application/pdf,.pdf" className="hidden" disabled={!!arbeit} data-testid="fa-anlage-datei" onChange={(e) => { void ladeAnlageHoch(e.target.files?.[0]); e.target.value = '' }} /></label>
+          )}
+      </section>
+
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-slate-200 bg-white px-4 py-3">
         <button type="button" disabled={!!arbeit} onClick={() => void speichere()} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50" data-testid="fa-speichern">{arbeit || 'Speichern'}</button>
         <button type="button" disabled={!!arbeit} onClick={() => void zeigeVorschau()} className={knopf} data-testid="fa-vorschau">Vorschau</button>
@@ -509,7 +546,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <label className="mb-2 block text-sm">An<input type="email" className={feld} value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Betreff<input className={feld} maxLength={200} value={mail.betreff} onChange={(e) => setMail({ ...mail, betreff: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Nachricht<textarea rows={9} className={feld} maxLength={6000} value={mail.nachricht} onChange={(e) => setMail({ ...mail, nachricht: e.target.value })} /></label>
-            <p className="mb-3 text-xs text-slate-500">Anhang: {pdfName(gespeichert?.nummer || '')}. Die Mail enthält zusätzlich einen Knopf, über den der Kunde das Angebot online ansehen und annehmen kann (gilt 60 Tage). Gesendet wird erst mit dem Klick auf „Jetzt senden“.</p>
+            <p className="mb-3 text-xs text-slate-500">Anhang: {pdfName(gespeichert?.nummer || '')}{gespeichert?.anlage_name ? ` und ${gespeichert.anlage_name}` : ''}. Die Mail enthält zusätzlich einen Knopf, über den der Kunde das Angebot online ansehen und annehmen kann (gilt 60 Tage). Gesendet wird erst mit dem Klick auf „Jetzt senden“.</p>
             <div className="flex gap-3">
               <button type="button" disabled={!!arbeit} onClick={() => void sende()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-senden">{arbeit || 'Jetzt senden'}</button>
               <button type="button" disabled={!!arbeit} className={knopf} onClick={() => setMail(null)}>Abbrechen</button>

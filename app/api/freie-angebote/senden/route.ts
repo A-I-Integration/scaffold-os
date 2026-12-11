@@ -8,6 +8,7 @@ import { LINK_TAGE, MAIL_PRUEFUNG, pdfName } from '@/lib/freies-angebot'
 // POST JSON: id, to, betreff, nachricht, pdfBase64 (im Browser mit dem Dokumenten-Layout erzeugt), absender_id?, mitLink?
 // mitLink (Standard an): Die Mail enthält einen Link, über den der Kunde das Angebot ohne Login ansehen, annehmen oder ablehnen kann.
 // Der Link gilt 60 Tage; ein erneuter Versand verlängert ihn.
+// Hat das Angebot eine Anlage (phase-200), wird sie als zweiter Anhang mitgeschickt.
 // Gesendet wird nur auf ausdrücklichen Klick. Erst nach erfolgreichem Versand wird das Angebot als „versendet“ markiert
 // und der Versand im E-Mail-Protokoll abgelegt.
 // ============================================================
@@ -37,7 +38,9 @@ export async function POST(req: NextRequest) {
   if (!pdf || !/^[A-Za-z0-9+/=\s]+$/.test(pdf)) return fehler('Die Angebots-PDF fehlt.')
   if (pdf.length * 0.75 > MAX_PDF) return fehler('Die Angebots-PDF ist zu groß.')
   try {
-    const r = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id,nummer,status,customer_id,project_id`, { headers, cache: 'no-store' })
+    // anlage_pfad/anlage_name kommen per SQL (phase-200); fehlen die Spalten noch, wird ohne Anlage gelesen
+    let r = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id,nummer,status,customer_id,project_id,anlage_pfad,anlage_name`, { headers, cache: 'no-store' })
+    if (!r.ok) r = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id,nummer,status,customer_id,project_id`, { headers, cache: 'no-store' })
     if (!r.ok) { const t = await r.text(); if (/PGRST205|schema cache|does not exist/i.test(t)) return fehler('Die Datenbank-Erweiterung für freie Angebote fehlt noch (SQL phase-175-freie-angebote.sql ausführen).', 503); throw new Error(t) }
     const a = (await r.json())[0]
     if (!a) return fehler('Angebot nicht gefunden.', 404)
@@ -45,6 +48,13 @@ export async function POST(req: NextRequest) {
     const apiKey = process.env.RESEND_API_KEY
     if (!apiKey && !(await mailVersandMoeglich())) return fehler('E-Mail-Versand ist nicht eingerichtet.', 503)
     const dateiname = pdfName(a.nummer)
+    // Anlage (z. B. Fremdangebot) aus dem Speicher holen und als zweiten Anhang mitschicken; fehlt die Datei, wird nicht gesendet
+    const anhaenge: { filename: string; content: string }[] = [{ filename: dateiname, content: pdf.replace(/\s/g, '') }]
+    if (a.anlage_pfad) {
+      const f = await fetch(`${url}/storage/v1/object/project-media/${a.anlage_pfad}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' })
+      if (!f.ok) return fehler('Die Anlage zum Angebot konnte nicht gelesen werden. Bitte die Anlage entfernen oder neu hochladen.', 502)
+      anhaenge.push({ filename: String(a.anlage_name || 'Anlage.pdf'), content: Buffer.from(await f.arrayBuffer()).toString('base64') })
+    }
     // Annahme-Link: vorhandenen weiterverwenden, Frist neu setzen. Vor Phase 176 gibt es die Spalten nicht: dann ohne Link senden.
     let link = ''
     if (b.mitLink !== false) {
@@ -63,7 +73,7 @@ export async function POST(req: NextRequest) {
     const resend = await mailClient(apiKey, 'angebot', b.absender_id)
     const { data, error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
-      to: [to], subject: betreff, html, attachments: [{ filename: dateiname, content: pdf.replace(/\s/g, '') }],
+      to: [to], subject: betreff, html, attachments: anhaenge,
     })
     if (error) throw new Error(error.message)
 
