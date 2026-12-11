@@ -46,8 +46,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const anhangMailId = body.anhangMailId ? String(body.anhangMailId) : null;
     // Angebot zu einem Materialverkauf: PDF ohne Rechnungsnummer (es ist keine Rechnung, deshalb kein Rechnungsbezug)
     const materialAngebot = body.materialAngebot === true;
+    // Zusätzliche PDF-Anhänge (Datenblätter) nur beim Angebot zu einem Materialverkauf: höchstens 8 PDF-Dateien, zusammen mit dem Angebot ca. 10 MB
+    const zusatz: { filename: string; content: string }[] = [];
+    let zusatzFehler: string | null = null;
+    if (materialAngebot && Array.isArray(body.zusatzAnhaenge)) {
+      if (body.zusatzAnhaenge.length > 8) zusatzFehler = 'Es sind höchstens 8 zusätzliche Anhänge möglich.';
+      for (const a of body.zusatzAnhaenge.slice(0, 8)) {
+        const name = String(a?.name || '').replace(/[^\w.\- äöüÄÖÜß]/g, '_').slice(0, 100);
+        const inhalt = String(a?.content || '');
+        if (!/\.pdf$/i.test(name) || !/^[A-Za-z0-9+/=\r\n]+$/.test(inhalt) || inhalt.length < 100) { zusatzFehler = 'Zusätzliche Anhänge müssen PDF-Dateien sein.'; break; }
+        zusatz.push({ filename: name, content: inhalt.replace(/\s+/g, '') });
+      }
+      if (!zusatzFehler && (pdfBase64 ? pdfBase64.length : 0) + zusatz.reduce((s, z) => s + z.content.length, 0) > 14_000_000) zusatzFehler = 'Die Anhänge sind zusammen zu groß (max. ca. 10 MB).';
+    }
     const pdfName = String(body.pdfName || 'Anhang.pdf').replace(/[^\w.\- äöüÄÖÜß]/g, '_').slice(0, 100);
 
+    if (zusatzFehler) return NextResponse.json({ success: false, error: zusatzFehler }, { status: 400 });
     if (!istGueltigeEmail(to)) return NextResponse.json({ success: false, error: 'Bitte eine gültige Empfänger-Adresse angeben.' }, { status: 400 });
     if (!subject || subject.length > 200) return NextResponse.json({ success: false, error: 'Betreff fehlt oder ist zu lang (max. 200 Zeichen).' }, { status: 400 });
     if (!text.trim() || text.length > 20000) return NextResponse.json({ success: false, error: 'Nachricht fehlt oder ist zu lang.' }, { status: 400 });
@@ -106,7 +120,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         ${textZuHtml(text)}
       </div>`;
     const attachments = pdfBase64
-      ? [{ filename: pdfName, content: pdfBase64 }]
+      ? [{ filename: pdfName, content: pdfBase64 }, ...zusatz]
       : altPdfBase64 && altAngebot
       ? [{ filename: altAngebot.attachment_name || 'Angebot.pdf', content: altPdfBase64 }]
       : undefined;

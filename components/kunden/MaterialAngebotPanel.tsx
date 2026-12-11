@@ -16,6 +16,8 @@ export interface AngebotVerkauf {
   tax_rate: number | string
   bemerkung: string | null
   positions: VerkaufPosition[] | null
+  lieferzeit?: string | null
+  hinweise?: string | null
 }
 
 /** Reiter „Angebote“ im Materialverkauf: Angebot als PDF aus den Positionen und Preisen des Verkaufs. */
@@ -28,6 +30,20 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
   const [empfaenger, setEmpfaenger] = useState(kunde.email ?? '')
   const [betreff, setBetreff] = useState(`Angebot ${verkauf.nummer}`)
   const [text, setText] = useState('Guten Tag,\n\nanbei erhalten Sie unser Angebot.\n\nBei Fragen melden Sie sich gerne.\n\nMit freundlichen Grüßen')
+  // Datenblätter (PDF), die mit dem Angebot an den Kunden gehen; sie werden nicht gespeichert und müssen vor dem Senden gewählt werden
+  const [blaetter, setBlaetter] = useState<{ name: string; content: string; groesse: number }[]>([])
+  const blattWaehlen = async (dateien: FileList | null) => {
+    if (!dateien) return
+    const neu: { name: string; content: string; groesse: number }[] = []
+    for (const d of Array.from(dateien)) {
+      if (!/\.pdf$/i.test(d.name)) { setMeldung({ ok: false, text: `„${d.name}“ ist keine PDF-Datei.` }); continue }
+      const bytes = new Uint8Array(await d.arrayBuffer())
+      let bin = ''
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      neu.push({ name: d.name, content: btoa(bin), groesse: d.size })
+    }
+    setBlaetter((l) => [...l, ...neu].slice(0, 8))
+  }
   const [sendet, setSendet] = useState(false)
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -37,7 +53,7 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
 
   const baue = () => erzeugeMaterialAngebotPdf({
     nummer: verkauf.nummer, datum: heute, gueltigBis, kundeName: verkauf.customer_name, kundeAdresse: verkauf.customer_address,
-    ansprechpartner: verkauf.ansprechpartner, taxRate: Number(verkauf.tax_rate), positions: positionen, bemerkung: verkauf.bemerkung, firma,
+    ansprechpartner: verkauf.ansprechpartner, taxRate: Number(verkauf.tax_rate), positions: positionen, bemerkung: verkauf.bemerkung, lieferzeit: verkauf.lieferzeit, hinweise: verkauf.hinweise, firma,
   })
 
   const senden = async () => {
@@ -49,7 +65,7 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
       const pdfBase64 = baue().output('datauristring').split(',')[1]
       const res = await fetch(`/api/kunden/${kunde.id}/mail`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: empfaenger.trim(), subject: betreff.trim(), text, pdfBase64, pdfName: `Angebot_${verkauf.nummer}.pdf`, materialAngebot: true, zweck: 'angebot', ...absenderFeld('angebot') }),
+        body: JSON.stringify({ to: empfaenger.trim(), subject: betreff.trim(), text, pdfBase64, pdfName: `Angebot_${verkauf.nummer}.pdf`, materialAngebot: true, zweck: 'angebot', zusatzAnhaenge: blaetter.map((b) => ({ name: b.name, content: b.content })), ...absenderFeld('angebot') }),
       })
       const j = await res.json().catch(() => ({}))
       if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
@@ -88,6 +104,14 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
         <input value={empfaenger} onChange={(e) => setEmpfaenger(e.target.value)} placeholder="E-Mail des Kunden" aria-label="Empfänger" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
         <input value={betreff} onChange={(e) => setBetreff(e.target.value)} aria-label="Betreff" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} aria-label="Nachricht" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
+        <div className="space-y-1" data-testid="mv-datenblaetter">
+          <label className="inline-block px-3 py-1.5 text-sm border border-[#b8b8b8] bg-white cursor-pointer">
+            Datenblätter anhängen (PDF)
+            <input type="file" accept="application/pdf,.pdf" multiple className="sr-only" aria-label="Datenblätter als PDF auswählen" onChange={(e) => { void blattWaehlen(e.target.files); e.target.value = '' }} />
+          </label>
+          {blaetter.map((b, i) => <p key={`${b.name}-${i}`} className="text-xs text-[#1d1d1f]">{b.name} ({(b.groesse / 1024 / 1024).toFixed(1).replace('.', ',')} MB) <button type="button" className="underline ml-2" onClick={() => setBlaetter((l) => l.filter((_, j) => j !== i))}>entfernen</button></p>)}
+          <p className="text-xs text-[#86868b]">Die Datenblätter gehen als weitere Anhänge mit dem Angebot an den Kunden (höchstens 8 Dateien, zusammen ca. 10 MB).</p>
+        </div>
         <AbsenderWahl zweck="angebot" className="max-w-sm" />
         {meldung && <p role="status" className={`text-sm ${meldung.ok ? 'text-green-800' : 'text-red-700'}`}>{meldung.text}</p>}
         <button type="button" onClick={senden} disabled={sendet || positionen.length === 0 || !gueltigBis || !betreff.trim() || !text.trim()} className="px-3 py-1.5 text-sm text-white bg-slate-800 disabled:opacity-50" data-testid="mv-angebot-mail">{sendet ? 'Sendet …' : 'Angebot per E-Mail senden'}</button>

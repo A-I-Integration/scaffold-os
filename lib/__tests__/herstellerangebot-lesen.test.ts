@@ -23,7 +23,26 @@ const seite2 = [
 ]
 const lesen = (a = seite1, b = seite2) => leseHerstellerangebot([zeilenAusItems(a), zeilenAusItems(b)])
 
+const kopfSeite = [
+  item(60, 400, 'Lieferzeit'), item(150, 400, 'ca. 5 AT, nach AE'),
+  item(60, 388, 'Zahlungsbedingungen'), item(150, 388, 'Innerhalb 14 Tagen 3% Skonto'),
+]
+const fussSeite = [
+  item(60, 500, 'Für das Entladen ist der Warenempfänger zuständig. Ein Stapler ist zur Entladung erforderlich.'),
+  item(60, 480, 'Es gelten ausschließlich unsere AGB.'),
+]
+
 describe('Herstellerangebot lesen', () => {
+  it('übernimmt Lieferzeit (Kürzel ausgeschrieben) und den Hinweis zur Entladung wörtlich', () => {
+    const e = leseHerstellerangebot([zeilenAusItems(kopfSeite), zeilenAusItems(seite1), zeilenAusItems([...seite2, ...fussSeite])])
+    expect(e.lieferzeit).toBe('ca. 5 Arbeitstage, nach Auftragseingang')
+    expect(e.hinweise).toEqual(['Für das Entladen ist der Warenempfänger zuständig. Ein Stapler ist zur Entladung erforderlich.'])
+    expect(e.positionen).toHaveLength(1)
+  })
+  it('ohne Lieferzeit und Hinweis bleibt beides leer', () => {
+    const e = lesen()
+    expect(e.lieferzeit).toBeNull(); expect(e.hinweise).toEqual([])
+  })
   it('liest Position, Rabatt, Betrag, Fracht und prüft die Summen', () => {
     const e = lesen()
     expect(e.warnungen).toEqual([])
