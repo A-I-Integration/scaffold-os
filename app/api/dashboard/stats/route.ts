@@ -36,6 +36,8 @@ export async function GET() {
     // ─── PROJEKTE ───
     const allProjects = await safeFetch('projects?select=*&order=created_at.desc');
     const now = new Date();
+    // Projekte mit Rechnung sind sicher Aufträge, auch wenn die Phase nie von „Anfrage“ weitergestellt wurde
+    const rechnungsProjekte = new Set<string>((await safeFetch('invoices?select=project_id&status=neq.storniert&project_id=not.is.null')).map((i: any) => String(i.project_id)));
     // Kransatz der Firma: geht wie im Angebot in den Angebotswert ein (Standard 850 €)
     const firma = await safeFetch('company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=calc_crane_day');
     const kranSatz = Number(firma?.[0]?.calc_crane_day) || 850;
@@ -78,8 +80,9 @@ export async function GET() {
         estimated_costs,
         estimated_profit,
         monthKey: getMonthKey(p.created_at),
-        // Anfrage/Angebot = noch kein bestätigter Auftrag (wie in der Projektliste); ohne Phase gilt ein Projekt als Auftrag
-        istAuftrag: !istAnfragePhase(String(p.dispo_phase ?? '')),
+        // Auftrag = Phase über „Angebot“ hinaus, ODER Angebot als angenommen markiert, ODER es gibt eine Rechnung.
+        // Die Phase steht von Anfang an auf „Anfrage“ und wird nicht überall weitergestellt, deshalb reicht sie allein nicht.
+        istAuftrag: !istAnfragePhase(String(p.dispo_phase ?? '')) || data?.angebotsStatus === 'angenommen' || rechnungsProjekte.has(String(p.id)),
       };
     });
     // Umsatz, Kosten, Gewinn und Marge zählen nur bestätigte Aufträge, nicht Anfragen und Angebote
