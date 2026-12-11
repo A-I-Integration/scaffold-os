@@ -1,0 +1,58 @@
+import { describe, it, expect } from 'vitest'
+import { projektAblauf } from '@/lib/projektablauf'
+
+const basis = { projektId: 'p1', heute: '2026-12-11' }
+const mitKunde = { step1: { name: 'HS Hallensysteme', adresse: 'Gusterather Str. 5, Pluwig' } }
+const mitMassen = { ...mitKunde, step2: { laenge: '20', hoehe: '8' } }
+
+describe('Projektablauf: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau → Abrechnung', () => {
+  it('leeres Projekt: nächster Schritt ist die Anfrage', () => {
+    const a = projektAblauf({ ...basis, data: {} })
+    expect(a.schritte.map((s) => s.name)).toEqual(['Anfrage', 'Aufmaß', 'Angebot', 'Auftrag', 'Aufbau', 'Abrechnung'])
+    expect(a.naechster?.nr).toBe(1)
+    expect(a.aktionen[0]).toMatchObject({ art: 'link', href: '/aufmass/schritt1?id=p1' })
+  })
+  it('Kunde eingetragen, keine Maße: Aufmaß ist dran, mit dem Weg ohne Aufmaß (1 psch.)', () => {
+    const a = projektAblauf({ ...basis, data: mitKunde })
+    expect(a.naechster?.nr).toBe(2)
+    expect(a.aktionen.map((x) => x.art === 'link' && x.href)).toEqual(['#cockpit-aufmass', '/freies-angebot/neu'])
+  })
+  it('Maße erfasst, Angebot nur erstellt: Angebot ist noch offen', () => {
+    const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'erstellt' } })
+    expect(a.naechster?.nr).toBe(3)
+    expect(a.schritte[2].stand).toBe('Angebot erstellt, noch nicht versendet')
+  })
+  it('Angebot versendet: es fehlt die Zusage, der Knopf erteilt den Auftrag', () => {
+    const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'versendet' } })
+    expect(a.naechster?.nr).toBe(4)
+    expect(a.aktionen[0].art).toBe('beauftragen')
+  })
+  it('ein versendetes freies Angebot ersetzt Aufmaß und Angebot (Pauschalauftrag)', () => {
+    const a = projektAblauf({ ...basis, data: mitKunde, freiesAngebot: { id: 'a1', nummer: '2026-12-001', status: 'versendet' } })
+    expect(a.schritte.slice(0, 3).every((s) => s.fertig)).toBe(true)
+    expect(a.schritte[1].stand).toBe('Ohne Aufmaß: freies Angebot')
+    expect(a.naechster?.nr).toBe(4)
+    expect(a.links[2]).toBe('/freies-angebot/a1')
+  })
+  it('Auftrag erteilt (Phase der Disposition): Aufbau ist dran', () => {
+    const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'versendet' }, dispoPhase: 'beauftragt' })
+    expect(a.schritte[3].fertig).toBe(true)
+    expect(a.naechster?.nr).toBe(5)
+  })
+  it('ein Vorhaltebeginn in der Zukunft heißt noch nicht aufgebaut, ab dem Tag schon', () => {
+    const daten = (beginn: string) => ({ ...mitMassen, angebotsStatus: 'angenommen', vorhaltung: { aktiv: true, beginn, freiTage: 28, intervall: 'woche' } })
+    expect(projektAblauf({ ...basis, data: daten('2026-12-20') }).naechster?.nr).toBe(5)
+    const steht = projektAblauf({ ...basis, data: daten('2026-12-01'), customerId: 'k1', rechnungen: 1 })
+    expect(steht.naechster?.nr).toBe(6)
+    expect(steht.schritte[5].stand).toBe('1 Rechnung erstellt')
+    expect(steht.aktionen[0]).toMatchObject({ href: '/kunden/k1?baustelle=p1&tab=rechnungen' })
+  })
+  it('abgerechnet: alles erledigt', () => {
+    const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'angenommen' }, dispoPhase: 'abgerechnet' })
+    expect(a.naechster).toBeNull()
+  })
+  it('beschädigte Daten führen nie zu einem Fehler', () => {
+    expect(projektAblauf({ ...basis, data: 'kaputt' }).naechster?.nr).toBe(1)
+    expect(projektAblauf({ ...basis, data: null }).schritte).toHaveLength(6)
+  })
+})
