@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { generateCADModel, generateBillOfMaterials, calculateLogistics, type BuildingParams } from '../calculations/cad-engine'
 import { rechteckUmriss } from '../calculations/cad-umriss'
-import { erzeugeLeistungsverzeichnis, aussenEckenAnzahl, breitenklasse, breitenklasseZuSchmal, LV_STANDARD_EINGABEN, LASTKLASSEN, type LvEingaben } from '../leistungsverzeichnis'
+import { erzeugeLeistungsverzeichnis, grundstandzeitVon, aussenEckenAnzahl, breitenklasse, breitenklasseZuSchmal, LV_STANDARD_EINGABEN, LASTKLASSEN, type LvEingaben } from '../leistungsverzeichnis'
 import type { MaterialItem } from '@/types/scaffold'
 
 const gebaeude: BuildingParams = {
@@ -74,6 +74,47 @@ describe('Leistungsverzeichnis', () => {
   it('Vorhaltung entfällt bei Standzeit ≤ Grundstandzeit', () => {
     const lv = erzeugeLeistungsverzeichnis(quelle(), { ...grund, gesamtStandzeitWochen: 4 })
     expect(g(lv).some((p) => p.einheit.endsWith('Wo'))).toBe(false)
+  })
+
+  describe('Grundstandzeit wählbar', () => {
+    const gerueste = (lv: ReturnType<typeof erzeugeLeistungsverzeichnis>) => g(lv)[0]
+    const verl = (lv: ReturnType<typeof erzeugeLeistungsverzeichnis>) => g(lv).find((p) => p.titel.startsWith('Verlängerung'))
+    it('ohne Angabe gelten 4 Wochen, ungültige Werte werden begrenzt', () => {
+      expect(grundstandzeitVon({})).toBe(4)
+      expect(grundstandzeitVon({ grundstandzeitWochen: 0 })).toBe(0)
+      expect(grundstandzeitVon({ grundstandzeitWochen: 6.4 })).toBe(6)
+      expect(grundstandzeitVon({ grundstandzeitWochen: -3 })).toBe(0)
+      expect(grundstandzeitVon({ grundstandzeitWochen: 9999 })).toBe(520)
+      expect(grundstandzeitVon({ grundstandzeitWochen: Number.NaN })).toBe(4)
+    })
+    it('4 Wochen (Standard) und ausdrücklich 4 geben dasselbe LV', () => {
+      const a = erzeugeLeistungsverzeichnis(quelle(), { ...grund, gesamtStandzeitWochen: 8 })
+      const b = erzeugeLeistungsverzeichnis(quelle(), { ...grund, gesamtStandzeitWochen: 8, grundstandzeitWochen: 4 })
+      expect(JSON.stringify(b.titel)).toBe(JSON.stringify(a.titel))
+      expect(b.summeNetto).toBe(a.summeNetto)
+      expect(JSON.stringify(b.annahmen)).toBe(JSON.stringify(a.annahmen))
+      expect(gerueste(a).text.join(' ')).toMatch(/Grundstandzeit \(4 Wochen\)/)
+    })
+    it('0 Wochen: Grundposition ohne Vorhaltungsanteil, Verlängerung für die ganze Standzeit', () => {
+      const vier = erzeugeLeistungsverzeichnis(quelle(), { ...grund, gesamtStandzeitWochen: 8 })
+      const null_ = erzeugeLeistungsverzeichnis(quelle(), { ...grund, gesamtStandzeitWochen: 8, grundstandzeitWochen: 0 })
+      expect(gerueste(null_).ep).toBeLessThan(gerueste(vier).ep)
+      expect(gerueste(null_).text.join(' ')).not.toMatch(/Grundstandzeit \(0 Wochen\)/)
+      expect(gerueste(null_).text.join(' ')).toMatch(/Vorhaltung wird gesondert vergütet/)
+      expect(verl(null_)!.menge).toBeCloseTo(verl(vier)!.menge * 2, 2)
+    })
+    it('6 Wochen bei 8 Wochen Standzeit: Verlängerung 2 statt 4 Wochen, Grundposition teurer', () => {
+      const vier = erzeugeLeistungsverzeichnis(quelle(), { ...grund, gesamtStandzeitWochen: 8 })
+      const sechs = erzeugeLeistungsverzeichnis(quelle(), { ...grund, gesamtStandzeitWochen: 8, grundstandzeitWochen: 6 })
+      expect(verl(sechs)!.menge).toBeCloseTo(verl(vier)!.menge / 2, 2)
+      expect(gerueste(sechs).ep).toBeGreaterThan(gerueste(vier).ep)
+      expect(gerueste(sechs).text.join(' ')).toMatch(/Grundstandzeit \(6 Wochen\)/)
+    })
+    it('Die Grundstandzeit-Wochen wirken nur im Stil „grundstandzeit“', () => {
+      const a = erzeugeLeistungsverzeichnis(quelle(), { ...mitPreisen, gesamtStandzeitWochen: 8 })
+      const b = erzeugeLeistungsverzeichnis(quelle(), { ...mitPreisen, gesamtStandzeitWochen: 8, grundstandzeitWochen: 0 })
+      expect(b.summeNetto).toBe(a.summeNetto)
+    })
   })
 
   it('Ohne Eingaben: keine erfundenen Preise, Pflichtangaben werden gemeldet', () => {

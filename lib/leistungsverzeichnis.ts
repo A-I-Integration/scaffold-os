@@ -38,6 +38,12 @@ function datumDe(iso: string): string {
 import { nachbarDach, nachbarDachHinweis } from '@/lib/cad/nachbardach'
 
 export const GRUNDSTANDZEIT_WOCHEN = 4
+/** Grundstandzeit dieses LV in ganzen Wochen: Eingabe, sonst 4; negative oder ungültige Werte gelten als 0, höchstens 520. */
+export const grundstandzeitVon = (e: { grundstandzeitWochen?: number }): number => {
+  const w = e.grundstandzeitWochen
+  if (w === undefined || w === null) return GRUNDSTANDZEIT_WOCHEN
+  return Number.isFinite(w) ? Math.min(520, Math.max(0, Math.round(w))) : GRUNDSTANDZEIT_WOCHEN
+}
 
 /** Lastklassen nach DIN EN 12811-1 (gleichmäßig verteilte Last in kN/m²) – Normtext nicht geprüft. */
 export const LASTKLASSEN: Record<number, number> = { 1: 0.75, 2: 1.5, 3: 2.0, 4: 3.0, 5: 4.5, 6: 6.0 }
@@ -96,6 +102,8 @@ export interface LvEingaben {
   auftragnehmer: string
   /** Gesamt-Standzeit in Wochen; über die Grundstandzeit (4 Wochen) hinaus wird Vorhaltung berechnet */
   gesamtStandzeitWochen: number
+  /** Grundstandzeit in Wochen für den Stil „grundstandzeit“ (0 = keine enthalten, Vorhaltung komplett als Verlängerung); fehlt der Wert, gelten 4 Wochen */
+  grundstandzeitWochen?: number
   lastklasse: number
   hoehenklasse: 'H1' | 'H2'
   /** € je Stunde (netto) */
@@ -307,6 +315,7 @@ export function erzeugeLeistungsverzeichnis(quelle: LvQuelle, e: LvEingaben): Le
   const abbauStunden = e.abbauStundenManuell !== undefined && e.abbauStundenManuell >= 0 ? e.abbauStundenManuell : quelle.abbauStunden
   const comps = model.components3D
   const faktor = 1 + Math.max(0, e.zuschlagProzent) / 100
+  const gz = grundstandzeitVon(e)
 
   // Herkunft prüfen: gehören Stückliste und Stunden zu diesem Modellstand? (Stunden von Hand eingegeben: keine Prüfung)
   const stundenVonHand = (e.aufbauStundenManuell !== undefined && e.aufbauStundenManuell >= 0) && (e.abbauStundenManuell !== undefined && e.abbauStundenManuell >= 0)
@@ -333,7 +342,7 @@ export function erzeugeLeistungsverzeichnis(quelle: LvQuelle, e: LvEingaben): Le
 
   const epGrund = (g: Gruppe, menge: number): number => {
     if (!(menge > 0)) return 0
-    const kosten = stundenVon(g) * e.stundensatzFach + mat[g] * (e.mietsatzProzentJeWoche / 100) * GRUNDSTANDZEIT_WOCHEN
+    const kosten = stundenVon(g) * e.stundensatzFach + mat[g] * (e.mietsatzProzentJeWoche / 100) * gz
     return cent((kosten * faktor) / menge)
   }
   const epWoche = (g: Gruppe, menge: number): number => {
@@ -389,11 +398,12 @@ export function erzeugeLeistungsverzeichnis(quelle: LvQuelle, e: LvEingaben): Le
   const bauart = model.system?.bauart === 'rahmen' ? 'Rahmengerüst' : 'Modulgerüst'
   const ankerAnzahl = model.anchors?.length ?? 0
   const woGesamt = Math.max(0, e.gesamtStandzeitWochen)
+  const grundText = gz > 0 ? `, inkl. Grundstandzeit (${gz} Wochen)` : ''
 
   // Kopfzeilen des Gerüsttextes wie in den Muster-LVs (Klassen, Abstand, Verankerung, Untergrund, Aufstellung, Höhe)
   const geruestText = (modus: 'auf' | 'grund'): string[] => [
     modus === 'grund'
-      ? `Arbeits- und Schutzgerüst nach DIN EN 12811-1 und DIN 4420-1 als Fassadengerüst an lotrechter Fassade auf- und abbauen und für die Dauer der Grundstandzeit (${GRUNDSTANDZEIT_WOCHEN} Wochen) vorhalten.`
+      ? `Arbeits- und Schutzgerüst nach DIN EN 12811-1 und DIN 4420-1 als Fassadengerüst an lotrechter Fassade auf- und abbauen${gz > 0 ? ` und für die Dauer der Grundstandzeit (${gz} Wochen) vorhalten.` : '. Die Vorhaltung wird gesondert vergütet.'}`
       : 'Arbeits- und Schutzgerüst DIN EN 12811-1 und DIN 4420-1 als Fassadengerüst an lotrechter Fassade erstellen, Abbau und Vorhaltung werden gesondert vergütet.',
     `Standgerüst, längenorientiert, Fassadengerüst DIN EN 12810-1 als ${bauart}, Lastklasse ${e.lastklasse} (${de(kn ?? 0, 0)} kN/m²), Breitenklasse ${bk.replace(/^W/, 'SW')}, Höhenklasse ${e.hoehenklasse}.`,
     `${e.lagen === 'alle' ? 'Alle' : 'Obere'} Gerüstlagen genutzt, Einrüstung für Fassadenarbeiten und Dacharbeiten, an senkrechten Bauwerksaußenflächen.`,
@@ -470,29 +480,29 @@ export function erzeugeLeistungsverzeichnis(quelle: LvQuelle, e: LvEingaben): Le
     if (treppen > 0) T2.add('Treppenaufgang – Abbau', ['Abbau Treppenaufgang der Bezugsposition.'], treppen, 'St', epAbbau('treppe', treppen))
   } else {
     // Auf- und Abbau mit Grundvorhaltung in einer Position, danach Verlängerung (St.-Kilian-Aufbau)
-    const zusatzWo = Math.max(0, Math.round((e.gesamtStandzeitWochen - GRUNDSTANDZEIT_WOCHEN) * 100) / 100)
+    const zusatzWo = Math.max(0, Math.round((e.gesamtStandzeitWochen - gz) * 100) / 100)
     const verl = (art: string, g: Gruppe, menge: number, einheitWo: string, bezug: string) => {
       if (!(zusatzWo > 0) || !(menge > 0)) return
-      T2.add(`Verlängerung der Vorhaltung ${art}`, [`Verlängerung der Vorhaltung zur Vorposition ${bezug} über die Grundstandzeit (${GRUNDSTANDZEIT_WOCHEN} Wochen) hinaus.`], r2(menge * zusatzWo), einheitWo, epWoche(g, menge))
+      T2.add(`Verlängerung der Vorhaltung ${art}`, [gz > 0 ? `Verlängerung der Vorhaltung zur Vorposition ${bezug} über die Grundstandzeit (${gz} Wochen) hinaus.` : `Vorhaltung zur Vorposition ${bezug} für die gesamte Standzeit.`], r2(menge * zusatzWo), einheitWo, epWoche(g, menge))
     }
     T2.add('Arbeits- und Schutzgerüst als längenorientiertes Fassadengerüst', geruestText('grund'), flaecheM2, 'm²', epGrund('geruest', flaecheM2))
-    if (giebelM2 > 0) T2.add('Einrüsten der Giebelflächen der Dachgauben', ['Einrüsten der Giebelflächen der Dachgauben auf der Dachfläche, als Zulage zur Gerüstposition, inkl. Grundstandzeit.'], giebelM2, 'm²', epGrund('geruest', flaecheM2))
+    if (giebelM2 > 0) T2.add('Einrüsten der Giebelflächen der Dachgauben', ['Einrüsten der Giebelflächen der Dachgauben auf der Dachfläche, als Zulage zur Gerüstposition' + (gz > 0 ? ', inkl. Grundstandzeit' : '') + '.'], giebelM2, 'm²', epGrund('geruest', flaecheM2))
     verl('Fassadengerüst', 'geruest', flaecheM2 + giebelM2, 'm²Wo', 'Arbeits- und Schutzgerüst')
     for (const z of aktiveZusatz) {
       const i = ZUSATZ_INFO[z.art]
-      T2.add(i.name, [...(i.text ? [i.text] : []), `${i.name} auf- und abbauen, inkl. Grundstandzeit (${GRUNDSTANDZEIT_WOCHEN} Wochen).`], z.menge, i.einheit, cent(z.epAuf + z.epAb + z.epVorh * GRUNDSTANDZEIT_WOCHEN))
+      T2.add(i.name, [...(i.text ? [i.text] : []), `${i.name} auf- und abbauen${grundText}.`], z.menge, i.einheit, cent(z.epAuf + z.epAb + z.epVorh * gz))
       if (zusatzWo > 0) T2.add(`Verlängerung der Vorhaltung ${i.name}`, [`Verlängerung der Vorhaltung zur Vorposition ${i.name}.`], r2(z.menge * zusatzWo), i.woEinheit, cent(z.epVorh))
     }
-    if (konsolenM > 0) T2.add('Konsolen', ['Konsolen, herausnehmbar, als Belagsverbreiterung am vorgenannten Gerüst montieren und später wieder demontieren, inkl. Grundstandzeit (' + GRUNDSTANDZEIT_WOCHEN + ' Wochen).'], konsolenM, 'm', epGrund('konsolen', konsolenM))
+    if (konsolenM > 0) T2.add('Konsolen', ['Konsolen, herausnehmbar, als Belagsverbreiterung am vorgenannten Gerüst montieren und später wieder demontieren' + grundText + '.'], konsolenM, 'm', epGrund('konsolen', konsolenM))
     verl('Konsolen', 'konsolen', konsolenM, 'mWo', 'Konsolen')
     if (schutzdachM > 0) T2.add('Schutzdach', [
-      'Schutzdach am vorgenannten Gerüst herstellen, später wieder demontieren, inkl. Grundstandzeit (' + GRUNDSTANDZEIT_WOCHEN + ' Wochen).',
+      'Schutzdach am vorgenannten Gerüst herstellen, später wieder demontieren' + grundText + '.',
       ...(einbauhoeheM > 0 ? [`Einbauhöhe ca. ${de(einbauhoeheM, 2)} m über dem Gelände (aus dem CAD-Modell).`] : []),
       ...(e.fanggeruestHoeheM > 0 ? [`Höhe Fanggerüst: ${de(e.fanggeruestHoeheM, 2)} m.`] : []),
     ], schutzdachM, 'm', epGrund('schutzdach', schutzdachM))
     verl('Schutzdach', 'schutzdach', schutzdachM, 'mWo', 'Schutzdach')
     if (treppen > 0) T2.add('Gerüsttreppe', [
-      'Gerüsttreppe nach DIN EN 12811-1 vor dem Gerüst, mit Zwischenpodesten je Gerüstlage, als Zugang zum Arbeitsbereich montieren und später wieder demontieren, inkl. Grundstandzeit (' + GRUNDSTANDZEIT_WOCHEN + ' Wochen).',
+      'Gerüsttreppe nach DIN EN 12811-1 vor dem Gerüst, mit Zwischenpodesten je Gerüstlage, als Zugang zum Arbeitsbereich montieren und später wieder demontieren' + grundText + '.',
       `Bauhöhe ca. ${de(geruestTopM, 2)} m.`,
     ], treppen, 'St', epGrund('treppe', treppen))
     verl('Gerüsttreppe', 'treppe', treppen, 'StWo', 'Gerüsttreppe')
@@ -852,12 +862,12 @@ export function erzeugeLeistungsverzeichnis(quelle: LvQuelle, e: LvEingaben): Le
       `Mengen aus dem CAD-Modell. Gerüstfläche = Länge × Höhe der eingerüsteten Fassade${e.hoehenZuschlagM > 0 ? ` + Höhenzuschlag ${de(e.hoehenZuschlagM, 2)} m` : ''}${(e.eckenZuschlagM ?? 0) > 0 ? ` + Ecken-Zuschlag ${de(e.eckenZuschlagM as number, 2)} m × ${eckenAnzahl} Außenecken × ${de(model.totalHeightM || 0, 2)} m Höhe` : ''}${e.oeffnungenAbzugM2 > 0 ? ` − Öffnungen ${de(e.oeffnungenAbzugM2, 2)} m²` : ''}. Höhenzuschlag, Ecken-Zuschlag und Öffnungsabzug sind Eingaben nach deinen vertraglichen Regeln (ATV DIN 18451); der Normtext ist nicht hinterlegt und nicht geprüft.`,
       ...(giebelM2 > 0 ? ['Giebelflächen der Dachgauben sind eine Eingabe (nicht im CAD). Der EP der Zulage (Pos. 1.09) entspricht dem EP von Pos. 1.01 – Annahme.'] : []),
       `Einheitspreise abgeleitet aus dem Materialwert der Stückliste (${de(matGesamt, 2)} €), Aufbau-/Abbaustunden (${de(stundenAufAb, 0)} h, nach Materialwert auf die Positionen verteilt) und den eingegebenen Faktoren.`,
-      `Vorhaltung je Woche = Materialwert × Mietsatz × (1 + Zuschlag), geteilt durch die Menge.${e.stil === 'grundstandzeit' ? ` Grundposition = (Stunden × Stundensatz Facharbeiter + Materialwert × Mietsatz × ${GRUNDSTANDZEIT_WOCHEN} Wochen) × (1 + Zuschlag), geteilt durch die Menge.` : ''}`,
+      `Vorhaltung je Woche = Materialwert × Mietsatz × (1 + Zuschlag), geteilt durch die Menge.${e.stil === 'grundstandzeit' ? ` Grundposition = (Stunden × Stundensatz Facharbeiter + Materialwert × Mietsatz × ${gz} Wochen) × (1 + Zuschlag), geteilt durch die Menge.` : ''}`,
       e.stil === 'statiker'
         ? `Gliederung wie im LV des Auftraggebers (Turmeinrüstung): Stück-Pauschalen mit Vorhaltung in Wochen (Standzeit ${de(e.gesamtStandzeitWochen, 0)} Wochen). Preis der Gerüstposition = Aufbau + Abbau (Stunden × Stundensatz, mit Zuschlag) aus dem CAD; Vorhaltung je Woche = Materialwert × Mietsatz × (1 + Zuschlag). Annahme: 1. Bauabschnitt = gesamtes CAD-Gerüst; 2. Bauabschnitt (Gerüst, Treppenturm) = dasselbe CAD, gekappt auf die eingestellte Höhe (Standard 21,5 m, oberste Lage = nächstgelegene Lagenoberkante), Preis wie 1. BA (Aufbau + Abbau + Vorhaltung); Plane: 1. BA nur oberhalb der Teilungshöhe (minus Überlappung), 2. BA darunter; Aufzug 2. BA: bleibt zu 100 % stehen, Vorhaltung wie 1. BA für die Standzeit des 2. BA; Haltestellen 2. BA bleiben ohne Wert. Positionen ohne Wert im CAD (Kederplane-Preis, Haltestellen, Dachschutz, Umbau am Bestandsgerüst, Baustelleneinrichtung außer der Pauschale) haben Menge und Preis zum Selbsteintragen in der Tabelle.`
       : e.stil === 'getrennt'
         ? `Aufbau, Vorhaltung und Abbau sind getrennte Positionen (Aufbau wie in den Muster-LVs). Vorhaltung über die gesamte Standzeit von ${de(e.gesamtStandzeitWochen, 0)} Wochen (Menge × Wochen). Aufbau-EP = Aufbaustunden × Stundensatz Facharbeiter, Abbau-EP = Abbaustunden × Stundensatz (je mit Zuschlag, nach Materialwert verteilt); das Material steckt in der Vorhaltung.`
-        : `Gesamt-Standzeit ${de(e.gesamtStandzeitWochen, 0)} Wochen, davon ${GRUNDSTANDZEIT_WOCHEN} Wochen Grundstandzeit in der Aufbauposition, danach Verlängerung der Vorhaltung.`,
+        : gz > 0 ? `Gesamt-Standzeit ${de(e.gesamtStandzeitWochen, 0)} Wochen, davon ${gz} Wochen Grundstandzeit in der Aufbauposition, danach Verlängerung der Vorhaltung.` : `Gesamt-Standzeit ${de(e.gesamtStandzeitWochen, 0)} Wochen, ohne Grundstandzeit in der Aufbauposition; die Vorhaltung wird für die gesamte Standzeit als Verlängerung berechnet.`,
       ...(e.standzeitVon && e.standzeitBis ? [`Standzeit gesamt: ${datumDe(e.standzeitVon)} bis ${datumDe(e.standzeitBis)} (${de(e.gesamtStandzeitWochen, 0)} Wochen, angefangene Woche voll).`] : []),
       ...(e.stil === 'statiker' && e.standzeitBa2Von && e.standzeitBa2Bis ? [`Standzeit 2. BA: ${datumDe(e.standzeitBa2Von)} bis ${datumDe(e.standzeitBa2Bis)} (${de(e.standzeitBa2Wochen ?? 0, 0)} Wochen).`] : []),
       ...(e.stil === 'statiker' && e.pauschalFaktorProzent && e.pauschalFaktorProzent !== 100 ? [`Auf alle Positionen außer Vorhaltung und Stundenlohn wird ein Faktor von ${de(e.pauschalFaktorProzent, 0)} % angewendet (Gesamtpreis = Menge × EP × Faktor).`] : []),
