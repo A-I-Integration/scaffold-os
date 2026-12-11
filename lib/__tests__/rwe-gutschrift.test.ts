@@ -81,3 +81,14 @@ describe('Einsatz zur Gutschrift finden', () => {
     expect(findeEinsatzZurGutschrift(g, [{ ses_nr: '1' }])).toBeNull()
   })
 })
+
+import { skontoBetraege } from '../rwe-gutschrift'
+describe('skontoBetraege', () => {
+  it('rechnet Skonto vom Bruttobetrag und rundet auf Cent', () => {
+    expect(skontoBetraege(1000, 3)).toEqual({ skonto: 30, zahlbetrag: 970 })
+    expect(skontoBetraege(333.33, 3)).toEqual({ skonto: 10, zahlbetrag: 323.33 })
+  })
+  it('liefert nichts ohne gültigen Betrag oder Prozentsatz', () => {
+    expect(skontoBetraege(null, 3)).toBeNull(); expect(skontoBetraege(100, null)).toBeNull(); expect(skontoBetraege(0, 3)).toBeNull(); expect(skontoBetraege(100, 0)).toBeNull(); expect(skontoBetraege(100, 150)).toBeNull()
+  })
+})
