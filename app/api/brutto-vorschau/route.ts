@@ -7,6 +7,7 @@ import { verteileSpesen } from '@/lib/spesen-zentral';
 import { ladeSpesenTage } from '@/lib/spesen-server';
 import { SONDERZAHLUNG_LABEL } from '@/lib/konditionen';
 import { sachbezuegeImMonat } from '@/lib/sachbezuege';
+import { fahrtgeldFuerMonat } from '@/lib/fahrtgeld-server';
 import { bruttoVorschau } from '@/lib/brutto-vorschau';
 
 // ============================================================
@@ -42,7 +43,8 @@ export async function GET(req: NextRequest) {
       lies('employee_sachbezuege?select=employee_id,bezeichnung,betrag,ab_monat,bis_monat', false),
       lies(`absences?end_date=gte.${g.von}&start_date=lte.${g.bis}&select=employee_id,start_date,end_date,type,status`, false),
     ]);
-    const sonder = [...((sonderRoh || []) as any[]), ...sachbezuegeImMonat(sachRoh as any, monat)];
+    const fahrt = await fahrtgeldFuerMonat({ url, headers, monat, buchungen: buchungen as any });
+    const sonder = [...((sonderRoh || []) as any[]), ...sachbezuegeImMonat(sachRoh as any, monat), ...fahrt.zeilen];
     const loehne: Record<string, Pick<Stundenlohn, 'stundenlohn' | 'gueltig_ab'>[]> = {};
     for (const l of wages as any[]) (loehne[l.employee_id] ??= []).push({ stundenlohn: Number(l.stundenlohn), gueltig_ab: l.gueltig_ab });
 

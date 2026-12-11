@@ -5,6 +5,7 @@ import { baueMonatspaket } from '@/lib/steuerberater-paket';
 import { neuesToken, hashToken, GUELTIG_TAGE } from '@/lib/steuerberater-token';
 import { SONDERZAHLUNG_LABEL } from '@/lib/konditionen';
 import { sachbezuegeImMonat } from '@/lib/sachbezuege';
+import { fahrtgeldFuerMonat } from '@/lib/fahrtgeld-server';
 import { satzAm, auszahlungsMonat } from '@/lib/spesen';
 
 // ============================================================
@@ -60,7 +61,8 @@ export async function POST(req: NextRequest) {
       lesen(`absences?end_date=gte.${monat}-01&start_date=lte.${bis}&select=employee_id,start_date,end_date,type,status,reason&order=start_date.asc`, false),
       lesen(`invoices?invoice_date=gte.${monat}-01&invoice_date=lte.${bis}&select=invoice_number,invoice_date,invoice_type,customer_name,net_amount,tax_rate,tax_amount,gross_amount,status,reference_invoice_number&order=invoice_date.asc`, false),
     ]);
-    const sonder = [...((sonderRoh as any[]) || []), ...sachbezuegeImMonat(sachRoh as any, monat)];
+    const fahrt = await fahrtgeldFuerMonat({ url, headers, monat, buchungen: eintraege as any });
+    const sonder = [...((sonderRoh as any[]) || []), ...sachbezuegeImMonat(sachRoh as any, monat), ...fahrt.zeilen];
     const versatz = satzAm(saetze, 'betrieb', 'auszahlung_monate_versatz', `${monat}-01`) ?? 1;
     const paket = baueMonatspaket({ monat, employees, eintraege, spesenTage, auszahlung: auszahlungsMonat(monat, versatz), sonder, sonderLabel: SONDERZAHLUNG_LABEL as Record<string, string>, abwesenheiten, rechnungen });
     if (paket.dateien.length === 0) return fehler(`Für ${m}/${y} gibt es keine Daten zum Senden (keine Rechnungen, Stunden, Spesen, Zulagen oder Abwesenheiten).`);
