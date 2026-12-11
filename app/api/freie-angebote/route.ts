@@ -155,6 +155,8 @@ export async function DELETE(req: NextRequest) {
     const id = new URL(req.url).searchParams.get('id') || ''
     if (!UUID.test(id)) return fehler('Angebot ungültig.')
     await rest(`freie_angebote?id=eq.${id}`, { method: 'DELETE' })
+    // Anlage (phase-200) mit aufräumen; ein Fehler hier ändert am Löschen nichts
+    await fetch(`${url}/storage/v1/object/project-media/freie-angebote-anlagen/${id}.pdf`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => null)
     return NextResponse.json({ success: true })
   } catch (err) { return antwortFehler(err, 'freie-angebote DELETE') }
 }
