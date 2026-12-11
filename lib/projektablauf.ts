@@ -19,7 +19,7 @@ export interface AblaufEingabe {
   dispoPhase?: string | null
   customerId?: string | null
   /** maßgebliches freies Angebot (ohne Aufmaß) an diesem Projekt */
-  freiesAngebot?: { id: string; nummer?: string; status: string } | null
+  freiesAngebot?: { id: string; nummer?: string; status: string; /** Auftragsbestätigung schon erstellt */ abErstellt?: boolean } | null
   /** Anzahl nicht stornierter Rechnungen zu diesem Projekt */
   rechnungen?: number
   /** heutiges Datum JJJJ-MM-TT (für Tests einstellbar) */
@@ -28,6 +28,7 @@ export interface AblaufEingabe {
 export interface AblaufSchritt { nr: number; name: string; fertig: boolean; stand: string }
 export type AblaufAktion =
   | { art: 'link'; text: string; href: string }
+  /** Auftrag erteilen: setzt das freie Angebot auf „angenommen“ (falls vorhanden) und das Projekt auf „Beauftragt“ */
   | { art: 'beauftragen'; text: string }
 export interface Ablauf {
   schritte: AblaufSchritt[]
@@ -80,6 +81,9 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
     schritt(6, abgerechnet, abgerechnet ? 'Abgerechnet' : rechnungen > 0 ? `${rechnungen} ${rechnungen === 1 ? 'Rechnung' : 'Rechnungen'} erstellt` : 'Noch keine Rechnung'),
   ]
   const naechster = schritte.find((s) => !s.fertig) ?? null
+  // Stückliste aus der Materialberechnung (dieselben Stellen wie im Materialmanager)
+  const ki = (o: unknown) => { const l = obj(obj(o).kiResult).materialList ?? obj(obj(o).ki_result).materialList; return Array.isArray(l) && l.length > 0 }
+  const hatMaterial = ki(d.step4) || ki(d)
 
   const id = e.projektId
   const zumAngebot: AblaufAktion = fa && !status
@@ -93,8 +97,13 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
     case 1: aktionen = [{ art: 'link', text: 'Kunde und Baustelle eintragen', href: `/aufmass/schritt1?id=${id}` }]; break
     case 2: aktionen = [{ art: 'link', text: 'Aufmaß erfassen', href: '#cockpit-aufmass' }, { art: 'link', text: 'Ohne Aufmaß: Angebot frei schreiben (z. B. 1 psch.)', href: '/freies-angebot/neu' }]; break
     case 3: aktionen = listeFertig && !fa && !status ? [{ art: 'link', text: 'Angebot aus der Positionsliste erstellen', href: '#cockpit-aufmass' }, zumAngebot] : [zumAngebot]; break
-    case 4: aktionen = [{ art: 'beauftragen', text: 'Kunde hat angenommen: Auftrag erteilen' }, zumAngebot]; break
-    case 5: aktionen = [{ art: 'link', text: 'Materialliste für das Lager', href: `/aufmass/schritt6?id=${id}` }, { art: 'link', text: 'Aufbau einplanen (Disposition)', href: '/disposition?bereich=baustellen' }]; break
+    // Angebot aus dem Aufmaß: die Annahme wird im Angebot gesetzt, weil dort Lager-Reservierung und Transport mit ausgelöst werden
+    case 4: aktionen = fa && !status ? [{ art: 'beauftragen', text: 'Kunde hat angenommen: Auftrag erteilen' }, zumAngebot] : [{ art: 'link', text: 'Kunde hat angenommen: im Angebot auf „angenommen“ setzen', href: `/aufmass/schritt6?id=${id}` }]; break
+    case 5: aktionen = [
+      ...(fa && fa.status === 'angenommen' && !fa.abErstellt ? [{ art: 'link', text: 'Auftragsbestätigung erstellen', href: `/freies-angebot/${fa.id}` } as AblaufAktion] : []),
+      hatMaterial ? { art: 'link', text: 'Materialliste für das Lager (Verladeliste)', href: `/materialmanager?projekt=${id}` } : { art: 'link', text: 'Material berechnen', href: `/aufmass/schritt6?id=${id}` },
+      { art: 'link', text: 'Aufbau einplanen (Disposition)', href: '/disposition?bereich=baustellen' },
+    ]; break
     case 6: aktionen = [faktura]; break
     default: aktionen = [faktura]
   }

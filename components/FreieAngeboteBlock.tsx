@@ -12,7 +12,7 @@ import { STATUS_TEXT, type AngebotStatus, type FreiePosition } from '@/lib/freie
 // (bei Eventualpositionen mit der tatsächlichen Mietzeit) und danach das Rechnungsformular.
 // ============================================================
 
-export interface FreiesAngebotZeile { id: string; nummer: string; objekt: string | null; datum: string; netto: number | string; status: AngebotStatus; projects: { name: string } | null; project_id: string | null; positionen?: FreiePosition[]; ab_nummer?: string | null; bestellnummer?: string | null; rechnungen?: { id: string; nummer: string; datum?: string }[] | null; customers?: { name: string; street?: string | null; zip?: string | null; city?: string | null } | null }
+export interface FreiesAngebotZeile { id: string; nummer: string; objekt: string | null; datum: string; netto: number | string; status: AngebotStatus; projects: { name: string } | null; project_id: string | null; positionen?: FreiePosition[]; ab_nummer?: string | null; ab_erstellt_am?: string | null; bestellnummer?: string | null; rechnungen?: { id: string; nummer: string; datum?: string }[] | null; customers?: { name: string; street?: string | null; zip?: string | null; city?: string | null } | null }
 const FARBE: Record<AngebotStatus, string> = { entwurf: 'bg-slate-100 text-slate-700', versendet: 'bg-blue-100 text-blue-800', angenommen: 'bg-green-100 text-green-800', abgelehnt: 'bg-red-100 text-red-700' }
 const tag = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`
 /** Angenommen und noch keine Rechnung daraus erstellt */

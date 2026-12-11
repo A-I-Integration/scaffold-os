@@ -70,6 +70,8 @@ export default function MaterialmanagerPage() {
   const gesamt = useMemo(() => fasseZusammen(positionen), [positionen])
   const teilung = useMemo(() => teileStueckliste(positionen, abschnitte), [positionen, abschnitte])
   const darfSchreiben = rolle !== 'lager'
+  // Aufruf aus dem Projekt (?projekt=ID): die Baustelle ist gleich gewählt
+  const [vorwahlErledigt, setVorwahlErledigt] = useState(false)
 
   const waehle = useCallback(async (id: string) => {
     setProjektId(id); setAbschnitte([]); setMeldung(''); setFehler(''); setUngespeichert(false)
@@ -80,6 +82,12 @@ export default function MaterialmanagerPage() {
       setAbschnitte(j.abschnitte || [])
     } catch (e) { setFehler((e instanceof Error && e.message) || 'Abschnitte konnten nicht geladen werden.') }
   }, [])
+
+  useEffect(() => {
+    if (vorwahlErledigt || projekte.length === 0) return
+    const id = new URLSearchParams(window.location.search).get('projekt') || ''
+    Promise.resolve().then(() => { setVorwahlErledigt(true); if (id && projekte.some((p) => p.id === id)) void waehle(id) })
+  }, [projekte, vorwahlErledigt, waehle])
 
   const aendere = (neu: Bauabschnitt[]) => { setAbschnitte(neu); setUngespeichert(true); setMeldung('') }
   const neueId = () => 'a' + Math.random().toString(36).slice(2, 9)
