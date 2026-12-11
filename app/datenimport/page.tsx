@@ -169,7 +169,7 @@ async function dateiLesen(datei: File): Promise<string> {
 
 const FELDER: Record<ImportArt, FeldDef[]> = { kunden: KUNDEN_FELDER, material: MATERIAL_FELDER, baustellen: BAUSTELLEN_FELDER, rechnungen: RECHNUNGEN_FELDER };
 const NAMEN: Record<ImportArt, string> = { kunden: 'Kunden', material: 'Artikel', baustellen: 'Baustellen', rechnungen: 'Rechnungen' };
-const QUELLEN = ['CP-PRO', 'WinWorker', 'SORBA', 'Excel / andere Software'];
+const QUELLEN = ['CP-PRO', 'WinWorker', 'SORBA', 'Optimus', 'Excel / andere Software'];
 
 interface Antwort {
   trockenlauf?: boolean;
