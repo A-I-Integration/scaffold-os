@@ -155,11 +155,12 @@ function umbrechen(doc: jsPDF, zeilen: string[], breite: number): string[] {
  * Abschluss eines Dokuments: AGB-Text anhängen und Fußzeile (mit Seitenzahl) auf alle Seiten des eigentlichen Dokuments setzen.
  * Gibt false zurück, wenn kein Layout aktiv ist (dann bleibt es beim bisherigen Abschluss des Aufrufers).
  */
-export function schliesseDokumentAb(doc: jsPDF, art: DokumentArt, cs: Record<string, any>, opts?: { folgeTitel?: (n: number) => string }): boolean {
+export function schliesseDokumentAb(doc: jsPDF, art: DokumentArt | null, cs: Record<string, any>, opts?: { folgeTitel?: (n: number) => string }): boolean {
   if (!aktiv) return false
   const { layout } = aktiv
   const hauptSeiten = doc.getNumberOfPages()
-  if (agbFuer(layout, art) === 'text') haengeAgbTextAn(doc, layout)
+  // Ohne Dokumentart (z. B. Schreiben aus der Mitarbeiterakte) werden keine AGB angehängt
+  if (art && agbFuer(layout, art) === 'text') haengeAgbTextAn(doc, layout)
   const B = doc.internal.pageSize.getWidth()
   const brief = layout.kopf.variante === 'briefbogen'
   if (brief) {

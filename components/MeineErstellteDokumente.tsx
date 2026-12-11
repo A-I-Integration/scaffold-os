@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import SignaturePad from '@/components/aufmaß/SignaturePad'
-import { druckHtml } from '@/lib/vorlagen'
+import { oeffneBriefPdf } from '@/lib/brief-pdf-client'
 
 // ============================================================
 // SCAFFOLD OS – Meine Dokumente: vom Büro bereitgestellte Dokumente lesen und digital unterschreiben (Mitarbeiter-Zugang)
@@ -34,9 +34,9 @@ export default function MeineErstellteDokumente() {
     if (!r.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Unterschreiben fehlgeschlagen.' }); return }
     setZeichnen(null); setMeldung({ ok: true, text: 'Danke, das Dokument ist unterschrieben.' }); await lade()
   }
-  function drucken(d: Dok) {
-    const w = window.open('', '_blank'); if (!w) return
-    w.document.open(); w.document.write(druckHtml(d.titel, d.inhalt)); w.document.close(); w.focus(); w.print()
+  async function drucken(d: Dok) {
+    setMeldung(null)
+    try { await oeffneBriefPdf(d.titel, d.inhalt) } catch { setMeldung({ ok: false, text: 'Das PDF konnte nicht erstellt werden.' }) }
   }
 
   if (!liste || liste.length === 0) return null

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { textAusDatei } from '@/lib/vorlage-datei'
 import DateiDrop from '@/components/DateiDrop'
-import { PLATZHALTER, VORLAGE_ARTEN, artLabel, druckHtml, fuelleVorlage, type PlatzhalterWerte } from '@/lib/vorlagen'
+import { PLATZHALTER, VORLAGE_ARTEN, artLabel, fuelleVorlage, type PlatzhalterWerte } from '@/lib/vorlagen'
+import { oeffneBriefPdf } from '@/lib/brief-pdf-client'
 
 // ============================================================
 // SCAFFOLD OS – Mitarbeiterakte, Reiter „Dokument erstellen“ (nur Chef)
@@ -15,12 +16,6 @@ interface Erstellt { id: string; art: string; titel: string; inhalt: string; cre
 const zeit = (iso: string) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Berlin' })
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm'
 const btn = 'rounded-xl px-4 py-2 text-sm font-semibold'
-
-function drucken(titel: string, text: string, unterschrift?: { bild: string; am: string; hash?: string | null }) {
-  const w = window.open('', '_blank')
-  if (!w) return
-  w.document.open(); w.document.write(druckHtml(titel, text, unterschrift)); w.document.close(); w.focus(); w.print()
-}
 
 export default function AkteErstellen({ employeeId }: { employeeId: string }) {
   const [vorlagen, setVorlagen] = useState<Record<string, string>>({})
@@ -71,6 +66,11 @@ export default function AkteErstellen({ employeeId }: { employeeId: string }) {
     if (!r.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Speichern fehlgeschlagen.' }); return }
     setVorlagen((v) => ({ ...v, [art]: vorlageText })); setText(fuelleVorlage(vorlageText, werte).text)
     setMeldung({ ok: true, text: 'Vorlage gespeichert. Der Entwurf wurde neu aus der Vorlage gebaut.' })
+  }
+  // Öffnet das Schreiben als PDF auf dem Briefpapier aus Einstellungen → Dokumente (dort Drucken oder Speichern)
+  async function drucken(titelText: string, inhalt: string, unterschrift?: { bild: string; am: string; hash?: string | null }) {
+    setMeldung(null)
+    try { await oeffneBriefPdf(titelText, inhalt, unterschrift) } catch { setMeldung({ ok: false, text: 'Das PDF konnte nicht erstellt werden.' }) }
   }
   async function ablegen() {
     setMeldung(null)
