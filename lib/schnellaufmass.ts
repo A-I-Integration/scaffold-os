@@ -1,0 +1,82 @@
+// ============================================================
+// SCAFFOLD OS – Aufmaß als Positionsliste (reine Logik): so wie das Büro bisher von Hand aufschreibt.
+// Je Zeile eine Leistung mit Maßen; daraus wird die Menge gerechnet (Fläche, Länge, Stück oder Pauschale).
+// Die Zeilen liegen im Projekt (`projects.data.schnellaufmass`) und werden als Positionen ins Angebot übernommen,
+// damit Mengen nicht zweimal getippt werden.
+// ============================================================
+import { leseZahl, type FreiePosition } from '@/lib/freies-angebot'
+
+export const ZEILEN_ARTEN = [
+  { id: 'flaeche', name: 'Fläche (Länge × Höhe)', einheit: 'm²' },
+  { id: 'laenge', name: 'Länge', einheit: 'm' },
+  { id: 'stueck', name: 'Stück', einheit: 'Stk.' },
+  { id: 'pauschal', name: 'Pauschal', einheit: 'Psch.' },
+] as const
+export type ZeilenArt = (typeof ZEILEN_ARTEN)[number]['id']
+export interface AufmassZeile {
+  text: string
+  art: ZeilenArt
+  /** Meter */
+  laenge: number | null
+  /** Meter (nur Fläche) */
+  hoehe: number | null
+  /** Anzahl gleicher Teile bzw. Stückzahl; leer = 1 */
+  anzahl: number | null
+}
+export const MAX_ZEILEN = 200
+export const leereZeile = (): AufmassZeile => ({ text: '', art: 'flaeche', laenge: null, hoehe: null, anzahl: null })
+export const einheitVon = (art: ZeilenArt) => ZEILEN_ARTEN.find((a) => a.id === art)!.einheit
+
+const r2 = (n: number) => Math.round(n * 100) / 100
+const mass = (v: unknown): number | null => { const n = leseZahl(v); return n !== null && n > 0 && n <= 1e6 ? r2(n) : null }
+
+/** Menge einer Zeile; null, solange ein Maß fehlt. */
+export function mengeVon(z: AufmassZeile): number | null {
+  const n = z.anzahl ?? 1
+  if (z.art === 'pauschal') return 1
+  if (z.art === 'stueck') return z.anzahl
+  if (z.art === 'laenge') return z.laenge === null ? null : r2(z.laenge * n)
+  return z.laenge === null || z.hoehe === null ? null : r2(z.laenge * z.hoehe * n)
+}
+
+/** Liest gespeicherte oder eingegebene Zeilen; ganz leere Zeilen fallen weg, beschädigte Daten ergeben eine leere Liste. */
+export function leseZeilen(roh: unknown): AufmassZeile[] {
+  const liste = Array.isArray(roh) ? roh : roh && typeof roh === 'object' && Array.isArray((roh as { zeilen?: unknown }).zeilen) ? (roh as { zeilen: unknown[] }).zeilen : []
+  const aus: AufmassZeile[] = []
+  for (const r of liste.slice(0, MAX_ZEILEN)) {
+    const p = (r ?? {}) as Record<string, unknown>
+    const art = ZEILEN_ARTEN.some((a) => a.id === p.art) ? (p.art as ZeilenArt) : 'flaeche'
+    const z: AufmassZeile = { text: String(p.text ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 1000), art, laenge: mass(p.laenge), hoehe: art === 'flaeche' ? mass(p.hoehe) : null, anzahl: mass(p.anzahl) }
+    if (art === 'pauschal' || art === 'stueck') z.laenge = null
+    if (!z.text && z.laenge === null && z.hoehe === null && z.anzahl === null) continue
+    aus.push(z)
+  }
+  return aus
+}
+
+/** Was vor dem Angebot noch fehlt (erste Lücke), sonst ''. */
+export function pruefeZeilen(zeilen: AufmassZeile[]): string {
+  if (zeilen.length === 0) return 'Bitte mindestens eine Position eintragen.'
+  for (const [i, z] of zeilen.entries()) {
+    if (!z.text) return `Zeile ${i + 1}: Bitte die Leistung beschreiben.`
+    if (mengeVon(z) === null) return `Zeile ${i + 1}: ${z.art === 'stueck' ? 'Die Stückzahl fehlt.' : z.art === 'laenge' ? 'Die Länge fehlt.' : 'Länge oder Höhe fehlt.'}`
+  }
+  return ''
+}
+
+const de = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** Rechenweg einer Zeile für das Angebot („20,00 m × 8,00 m“), bei Stück und Pauschale leer. */
+export function rechenweg(z: AufmassZeile): string {
+  const mal = z.anzahl !== null && z.anzahl !== 1 ? `${de(z.anzahl).replace(/,00$/, '')} × ` : ''
+  if (z.art === 'flaeche' && z.laenge !== null && z.hoehe !== null) return `${mal}${de(z.laenge)} m × ${de(z.hoehe)} m`
+  if (z.art === 'laenge' && z.laenge !== null && mal) return `${mal}${de(z.laenge)} m`
+  return ''
+}
+
+/** Positionen für das Angebot: Menge und Einheit aus dem Aufmaß, der Preis wird im Angebot eingetragen. */
+export function zuAngebotsPositionen(zeilen: AufmassZeile[]): FreiePosition[] {
+  return zeilen.map((z) => { const w = rechenweg(z); return { text: w ? `${z.text}\n${w}` : z.text, menge: mengeVon(z) ?? 0, einheit: einheitVon(z.art), ep: 0, eventual: false } })
+}
+
+/** Summe der Flächenpositionen in m². */
+export const summeFlaeche = (zeilen: AufmassZeile[]) => r2(zeilen.reduce((s, z) => s + (z.art === 'flaeche' ? mengeVon(z) ?? 0 : 0), 0))

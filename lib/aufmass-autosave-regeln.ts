@@ -8,6 +8,8 @@
 // abgeschlossenen Projekten.
 // ============================================================
 
+import { leseZeilen } from '@/lib/schnellaufmass';
+
 export const AUTOSAVE_SCHRITTE = ['step1', 'step2', 'step3', 'step4', 'step5'] as const;
 export type AutosaveSchritt = (typeof AUTOSAVE_SCHRITTE)[number];
 
@@ -32,7 +34,7 @@ export function istSchrittGeaendert(basis: string | undefined, aktuell: unknown)
   return basis === undefined || basis !== stabilJson(aktuell);
 }
 
-/** Server: nur data.step1–step5 durchlassen, alles andere (angebotsStatus, entwurf, …) verwerfen. */
+/** Server: nur data.step1–step5 und die Positionsliste des Aufmaßes durchlassen, alles andere (angebotsStatus, entwurf, …) verwerfen. */
 export function filtereAutosaveData(data: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (!data || typeof data !== 'object' || Array.isArray(data)) return out;
@@ -40,6 +42,8 @@ export function filtereAutosaveData(data: unknown): Record<string, unknown> {
   for (const k of AUTOSAVE_SCHRITTE) {
     if (k in d && d[k] && typeof d[k] === 'object' && !Array.isArray(d[k])) out[k] = d[k];
   }
+  // Aufmaß als Positionsliste: nur geprüfte Zeilen (Text, Art, Maße) werden gespeichert
+  if ('schnellaufmass' in d) out.schnellaufmass = { zeilen: leseZeilen(d.schnellaufmass) };
   return out;
 }
 
