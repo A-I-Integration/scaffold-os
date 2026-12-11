@@ -18,6 +18,7 @@ import AnfrageBaustelleFelder from '@/components/AnfrageBaustelleFelder';
 import { LEERE_BAUSTELLE, baustelleAusgefuellt, haengeAnfrageDateienAn, legeAnfrageBaustelleAn, type AnfrageBaustelle } from '@/lib/anfrage-neu';
 import { bereinigeKontakte, LEERER_KONTAKT, type KontaktEntwurf } from '@/lib/kunden-kontakte';
 import { lokalesDatumIso } from '@/lib/datum'
+import { kundenAlsCsv } from '@/lib/kunden-csv'
 import { WIN } from '@/components/win/Win'
 import { FELD, KNOPF, KNOPF_HAUPT, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile } from '@/components/fachtabelle/dicht'
 
@@ -40,6 +41,10 @@ interface Kunde {
   contact_person: string | null;
   email: string | null;
   phone: string | null;
+  mobil?: string | null;
+  webseite?: string | null;
+  branche?: string | null;
+  anrede?: string | null;
   street: string | null;
   zip: string | null;
   city: string | null;
@@ -59,7 +64,7 @@ interface Kunde {
 }
 
 const LEER_FORM = {
-  name: '', contact_person: '', email: '', phone: '',
+  name: '', contact_person: '', email: '', phone: '', mobil: '', anrede: '', branche: '', webseite: '',
   street: '', zip: '', city: '', land: 'Deutschland', notes: '', datev_konto: '', kundentyp: 'gewerblich', kundenart: 'bau', ust_id: '', leitweg_id: '', bauleister_nachweis_bis: '',
 };
 
@@ -351,7 +356,10 @@ export default function KundenPage() {
       (k.zip || '').toLowerCase().includes(q) ||
       (k.contact_person || '').toLowerCase().includes(q) ||
       (k.email || '').toLowerCase().includes(q) ||
-      (k.phone || '').toLowerCase().includes(q)
+      (k.phone || '').toLowerCase().includes(q) ||
+      (k.mobil || '').toLowerCase().includes(q) ||
+      (k.branche || '').toLowerCase().includes(q) ||
+      (k.webseite || '').toLowerCase().includes(q)
     )
     .filter((k) => !nurOffen || (rechnungenLadung === 'ok' && offenGesamt(k) > 0))
     .sort((a, b) => {
@@ -359,6 +367,12 @@ export default function KundenPage() {
       const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'de');
       return (sortAuf ? c : -c) || a.name.localeCompare(b.name, 'de');
     });
+  const exportCsv = () => {
+    const blob = new Blob(['\uFEFF' + kundenAlsCsv(gefiltert)], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `Kunden_${lokalesDatumIso()}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
   const sortiere = (k: SortKey) => {
     if (k === sortKey) setSortAuf(!sortAuf);
     else { setSortKey(k); setSortAuf(k !== 'rechnungen' && k !== 'offen' && k !== 'angelegt'); }
@@ -430,12 +444,13 @@ export default function KundenPage() {
         {error && <Fehlerzeile>Fehler: {error}</Fehlerzeile>}
 
         <div className="flex flex-wrap items-end gap-3 border bg-white px-3 py-2" style={{ borderColor: '#b8b8b8' }}>
-          <label className="text-[12px] flex flex-col gap-0.5">Suche (Kundennummer, Name, Ort, Ansprechpartner, E-Mail, Telefon)
+          <label className="text-[12px] flex flex-col gap-0.5">Suche (Kundennummer, Name, Ort, Ansprechpartner, E-Mail, Telefon, Mobil, Branche)
             <input ref={sucheRef} value={search} onChange={(e) => setSearch(e.target.value)} className={`${FELD} w-[300px]`} />
           </label>
           <label className="text-[12px] flex items-center gap-1.5 h-[24px]"><input type="checkbox" checked={nurOffen} onChange={(e) => setNurOffen(e.target.checked)} />nur mit offenem Betrag</label>
           <label className="text-[12px] flex items-center gap-1.5 h-[24px]"><input type="checkbox" checked={inaktivZeigen} onChange={(e) => setInaktivZeigen(e.target.checked)} />inaktive zeigen</label>
           <span className="ml-auto flex gap-2">
+            <button type="button" className={KNOPF} onClick={exportCsv} data-testid="kunden-csv">CSV-Export</button>
             <button type="button" className={KNOPF} onClick={() => setKiAnfrage(true)} data-testid="ki-anfrage-oeffnen">KI-Angebot</button>
             <a href="/kunden/import" className={`${KNOPF} inline-flex items-center`}>Import</a>
             <button type="button" className={KNOPF_HAUPT} style={{ background: '#d9622b' }} onClick={neuAnlegen}>Neuer Kunde</button>
@@ -453,6 +468,8 @@ export default function KundenPage() {
                     <th key={k} className={`${TH_L} cursor-pointer`} onClick={() => sortiere(k)}>{l}{sortKey === k ? (sortAuf ? ' ▲' : ' ▼') : ''}</th>
                   ))}
                   <th className={TH_L}>Telefon</th>
+                  <th className={TH_L}>Mobil</th>
+                  <th className={TH_L}>Branche</th>
                   <th className={TH_L}>E-Mail</th>
                   <th className={TH_L} style={{ width: 84 }}>Typ</th>
                   <th className={`${TH_R} cursor-pointer`} style={{ width: 84 }} onClick={() => sortiere('rechnungen')}>Rechnungen{sortKey === 'rechnungen' ? (sortAuf ? ' ▲' : ' ▼') : ''}</th>
@@ -479,6 +496,8 @@ export default function KundenPage() {
                       <td className={TD_TEXT} style={{ maxWidth: 200 }} title={ortVon(k)}>{ortVon(k)}</td>
                       <td className={TD_TEXT} style={{ maxWidth: 160 }}>{k.contact_person || ''}</td>
                       <td className={TD_TEXT} style={{ maxWidth: 130 }}>{k.phone || ''}</td>
+                      <td className={TD_TEXT} style={{ maxWidth: 130 }} data-testid="kunde-liste-mobil">{k.mobil || ''}</td>
+                      <td className={TD_TEXT} style={{ maxWidth: 140 }} title={k.webseite || ''} data-testid="kunde-liste-branche">{k.branche || ''}</td>
                       <td className={TD_TEXT} style={{ maxWidth: 200 }} title={k.email || ''}>{k.email || ''}</td>
                       <td className={TD_TEXT}>{k.kundentyp === 'privat' ? 'Privat' : 'Gewerblich'}</td>
                       <td className={`${TD_TEXT} text-right tabular-nums`}>{rechnungenVon(k).length || ''}</td>
@@ -542,6 +561,22 @@ export default function KundenPage() {
                     <div>
                       <label className="block text-[12px] mb-0.5">Telefon</label>
                       <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputCls} placeholder="0123 456789" />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] mb-0.5">Mobil</label>
+                      <input value={form.mobil} onChange={(e) => setForm({ ...form, mobil: e.target.value })} className={inputCls} placeholder="0170 1234567" data-testid="neu-mobil" />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] mb-0.5">Anrede</label>
+                      <input value={form.anrede} onChange={(e) => setForm({ ...form, anrede: e.target.value })} className={inputCls} placeholder="Herr, Frau, Familie oder Firma" data-testid="neu-anrede" />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] mb-0.5">Branche</label>
+                      <input value={form.branche} onChange={(e) => setForm({ ...form, branche: e.target.value })} className={inputCls} data-testid="neu-branche" />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] mb-0.5">Webseite</label>
+                      <input value={form.webseite} onChange={(e) => setForm({ ...form, webseite: e.target.value })} className={inputCls} placeholder="www.beispiel.de" data-testid="neu-webseite" />
                     </div>
                     <div>
                       <label className="block text-[12px] mb-0.5">E-Mail (für Rechnungsversand)</label>

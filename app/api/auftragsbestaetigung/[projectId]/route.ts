@@ -60,6 +60,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pro
       datum: new Date().toISOString().slice(0, 10),
       kundenname: kunde?.name || String(data.step1?.kunde || data.auftraggeber || '').trim() || 'Kunde',
       ansprechpartner: kunde?.contact_person ?? null,
+      anrede: kunde?.anrede ?? null,
+      kundentyp: kunde?.kundentyp ?? null,
       kundenadresse: [kunde?.street, [kunde?.zip, kunde?.city].filter(Boolean).join(' ')].filter(Boolean),
       positionen, nettoEur, ustSatz, ustEur, bruttoEur: runde(nettoEur + ustEur),
       zahlungsziel: bedingung ? bedingungKurz(bedingung) : null,

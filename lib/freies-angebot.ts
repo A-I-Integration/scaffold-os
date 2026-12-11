@@ -108,11 +108,11 @@ export function naechsteNummer(vorhandene: (string | null | undefined)[], jahr: 
 }
 
 /** Vorschlag für die Mail an den Kunden; vollständig änderbar. */
-export function mailEntwurf(e: { nummer: string; objekt?: string | null; ansprechpartner?: string | null; firmenname?: string | null }): { betreff: string; nachricht: string } {
+export function mailEntwurf(e: { nummer: string; objekt?: string | null; ansprechpartner?: string | null; firmenname?: string | null; briefanrede?: string | null }): { betreff: string; nachricht: string } {
   const objekt = (e.objekt || '').trim()
   return {
     betreff: `Angebot ${e.nummer}${objekt ? ` – ${objekt}` : ''}`.slice(0, 200),
-    nachricht: `${e.ansprechpartner?.trim() ? `Guten Tag ${e.ansprechpartner.trim()},` : 'Sehr geehrte Damen und Herren,'}\n\nvielen Dank für Ihre Anfrage. Im Anhang erhalten Sie unser Angebot ${e.nummer}${objekt ? ` für das Objekt ${objekt}` : ''}.\n\nFür Rückfragen stehen wir Ihnen gern zur Verfügung.\n\nMit freundlichen Grüßen${e.firmenname?.trim() ? `\n${e.firmenname.trim()}` : ''}`,
+    nachricht: `${e.briefanrede?.trim() ? `${e.briefanrede.trim()},` : e.ansprechpartner?.trim() ? `Guten Tag ${e.ansprechpartner.trim()},` : 'Sehr geehrte Damen und Herren,'}\n\nvielen Dank für Ihre Anfrage. Im Anhang erhalten Sie unser Angebot ${e.nummer}${objekt ? ` für das Objekt ${objekt}` : ''}.\n\nFür Rückfragen stehen wir Ihnen gern zur Verfügung.\n\nMit freundlichen Grüßen${e.firmenname?.trim() ? `\n${e.firmenname.trim()}` : ''}`,
   }
 }
 /** Dateiname der PDF: „Angebot_AN26_0285.pdf“. */
