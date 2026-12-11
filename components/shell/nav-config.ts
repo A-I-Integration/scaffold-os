@@ -106,6 +106,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     key: 'abrechnung', nummer: 6, label: 'Abrechnung & Finanzen',
     eintraege: [
       { href: '/rechnungen', label: 'Rechnungen', icon: Euro, roles: BUERO, stichwoerter: 'rechnung liste faktura offen bezahlt' },
+      { href: '/herstellerverkauf', label: 'Herstellerverkauf', icon: ShoppingCart, roles: BUERO, stichwoerter: 'hersteller verkauf material angebot layher mj nachlass listenpreis annahme' },
       { href: '/rechnung-erfassen', label: 'Rechnung erfassen', icon: FilePlus2, roles: BUERO, stichwoerter: 'rechnung erfassen neu faktura positionen basispreis' },
       { href: '/monatsabrechnung', label: 'Monatsabrechnung', icon: Receipt, roles: BUERO, stichwoerter: 'monatsende monatsrechnung miete abschlag controlling umsatz cockpit' },
       { href: '/monatsabrechnung?bereich=cockpit#cockpit', label: 'Umsatz-Cockpit', icon: BarChart3, roles: BUERO, nurMit: 'cockpit', stichwoerter: 'umsatz cockpit monatsumsatz fakturiert controlling' },

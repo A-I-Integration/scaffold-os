@@ -5,6 +5,8 @@ import { bedingungenDerFirma, waehleBedingung, type Zahlungsbedingung } from '@/
 import { centZuEuro, preisMitNachlass, verkaufSummen, type VerkaufPosition } from '@/lib/materialverkauf';
 import { holePdfZeilen } from '@/lib/fremdangebot-pdftext';
 import { leseHerstellerangebot, zuVerkaufsPositionen } from '@/lib/herstellerangebot-lesen';
+import { artVon, darfAbrechnen, verkaufStatusText, ANGEBOT_TEXT, type AngebotStand } from '@/lib/herstellerverkauf';
+import MaterialAngebotPanel from '@/components/kunden/MaterialAngebotPanel';
 
 // ============================================================
 // SCAFFOLD OS – Lager, Reiter „Materialverkauf" (Phase 147)
@@ -12,12 +14,13 @@ import { leseHerstellerangebot, zuVerkaufsPositionen } from '@/lib/herstellerang
 // ============================================================
 
 interface Artikel { id: string; sku: string; name: string; unit: string; quantity: number; unit_price?: number | null }
-interface Kunde { id: string; name: string; contact_person: string | null; street: string | null; zip: string | null; city: string | null; zahlungsbedingung_id?: string | null }
+interface Kunde { id: string; name: string; email?: string | null; contact_person: string | null; street: string | null; zip: string | null; city: string | null; zahlungsbedingung_id?: string | null }
 interface Ort { id: string; schluessel: string; name: string; typ: string }
 interface Verkauf {
   id: string; nummer: string; status: 'entwurf' | 'abrechnung' | 'abgerechnet'; customer_id: string | null; customer_name: string; customer_address: string | null; ansprechpartner: string | null
   verkaufsdatum: string; lagerort_id: string | null; uebergabe: string; zahlungsziel_tage: number; bemerkung: string | null; tax_rate: number
   positions: VerkaufPosition[]; netto: number; ust: number; brutto: number; invoice_number: string | null
+  art?: string; angebot_status?: string | null
 }
 // ohneLager: Material direkt vom Hersteller, nicht im Lager. Mit Listenpreis ergibt sich der Einzelpreis aus Listenpreis und Nachlass (in %).
 interface Zeile { inventory_id: string; sku: string; bezeichnung: string; einheit: string; menge: string; preis: string; hinweis?: string; ohneLager?: boolean; liste?: string; nachlass?: string; ek?: number }
@@ -43,7 +46,10 @@ export interface Einbettung {
   onRechnung?: () => void
 }
 
-export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbettung } = {}) {
+/** art = 'hersteller': eigener Bereich „Herstellerverkauf“ (Material direkt vom Hersteller): erst Angebot, nach der Annahme die Rechnung. Ohne art: Materialverkauf im Lager. */
+export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: Einbettung; art?: 'hersteller' } = {}) {
+  const hersteller = art === 'hersteller';
+  const [angebot, setAngebot] = useState<AngebotStand>(null);
   const [liste, setListe] = useState<Verkauf[]>([]);
   const [artikel, setArtikel] = useState<Artikel[]>([]);
   const [kunden, setKunden] = useState<Kunde[]>([]);
@@ -82,26 +88,27 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
 
   const laden = useCallback(async () => {
     const [v, a, k, o] = await Promise.all([
-      fetch('/api/materialverkauf').then((r) => r.json()).catch(() => ({})),
-      fetch('/api/inventory').then((r) => r.json()).catch(() => ({})),
+      fetch(hersteller ? '/api/materialverkauf?art=hersteller' : '/api/materialverkauf').then((r) => r.json()).catch(() => ({})),
+      hersteller ? Promise.resolve({}) : fetch('/api/inventory').then((r) => r.json()).catch(() => ({})),
       fetch('/api/kunden').then((r) => r.json()).catch(() => ({})),
-      fetch('/api/lager/orte').then((r) => r.json()).catch(() => ({})),
+      hersteller ? Promise.resolve({}) : fetch('/api/lager/orte').then((r) => r.json()).catch(() => ({})),
     ]);
-    if (v.success) setListe(v.verkaeufe); else setMeldung({ ok: false, text: v.error || 'Der Materialverkauf konnte nicht geladen werden.' });
+    // Der Lager-Reiter zeigt nur Lager-Verkäufe; der Herstellerverkauf hat seinen eigenen Bereich
+    if (v.success) setListe(hersteller ? v.verkaeufe : (v.verkaeufe as Verkauf[]).filter((x) => artVon(x.art) !== 'hersteller')); else setMeldung({ ok: false, text: v.error || 'Der Materialverkauf konnte nicht geladen werden.' });
     if (a.success) setArtikel(a.items);
     if (k.success) setKunden(k.kunden);
     if (o.success) setOrte(o.orte.filter((x: Ort) => ['standort', 'lagerbereich', 'lagerplatz'].includes(x.typ)));
     setBereit(true);
-  }, []);
+  }, [hersteller]);
   useEffect(() => { void laden(); }, [laden]);
 
   const neu = () => {
-    setId(null); setStatus('entwurf'); setNummer(''); setRechnungNr(null); setKundeId(''); setKundeName(''); setKundeAdresse(''); setAnsprech(''); setVdatum(heute());
+    setId(null); setStatus('entwurf'); setAngebot(null); setNummer(''); setRechnungNr(null); setKundeId(''); setKundeName(''); setKundeAdresse(''); setAnsprech(''); setVdatum(heute());
     setOrtId(orte.find((o) => o.schluessel === 'HAUPTLAGER')?.id ?? ''); setUebergabe('abholung'); setZiel('14'); setUst('19'); setBemerkung(''); setZeilen([]); setSuche(''); setAllgNachlass('0');
     setBestaetigen(false); setNeuerKunde(false); setOffen('neu'); setMeldung(null);
   };
   const oeffnen = (v: Verkauf) => {
-    setId(v.id); setStatus(v.status); setNummer(v.nummer); setRechnungNr(v.invoice_number); setKundeId(v.customer_id ?? ''); setKundeName(v.customer_name); setKundeAdresse(v.customer_address ?? '');
+    setId(v.id); setStatus(v.status); setAngebot((v.angebot_status ?? null) as AngebotStand); setNummer(v.nummer); setRechnungNr(v.invoice_number); setKundeId(v.customer_id ?? ''); setKundeName(v.customer_name); setKundeAdresse(v.customer_address ?? '');
     setAnsprech(v.ansprechpartner ?? ''); setVdatum(v.verkaufsdatum); setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setUst(String(Number(v.tax_rate)));
     setBemerkung(v.bemerkung ?? ''); setZeilen(v.positions.map((p) => ({ inventory_id: p.inventory_id, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge).replace('.', ','), preis: String(p.einzelpreis).replace('.', ','), ...(p.ohne_lager ? { ohneLager: true, liste: p.listenpreis !== undefined ? String(p.listenpreis).replace('.', ',') : '', nachlass: p.nachlass !== undefined ? String(p.nachlass).replace('.', ',') : '', ek: p.ek_betrag } : {}) })));
     setSuche(''); setBestaetigen(false); setNeuerKunde(false); setOffen(v.id); setMeldung(null);
@@ -185,17 +192,19 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
   const bestand = (invId: string) => artikel.find((a) => a.id === invId)?.quantity;
   const gesperrt = status !== 'entwurf';
 
-  const koerper = () => ({ aktion: 'speichern', id: id ?? undefined, customer_id: kundeId || null, customer_name: kundeName, customer_address: kundeAdresse, ansprechpartner: ansprech, verkaufsdatum: vdatum, lagerort_id: ortId || null, uebergabe, zahlungsziel_tage: Number(ziel), bemerkung, tax_rate: Number(ust), positions: positionen });
+  const koerper = () => ({ aktion: 'speichern', id: id ?? undefined, customer_id: kundeId || null, customer_name: kundeName, customer_address: kundeAdresse, ansprechpartner: ansprech, verkaufsdatum: vdatum, lagerort_id: ortId || null, uebergabe, zahlungsziel_tage: Number(ziel), bemerkung, tax_rate: Number(ust), positions: positionen, ...(hersteller ? { art: 'hersteller' } : {}) });
   const post = async (body: object) => {
     const r = await fetch('/api/materialverkauf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return { status: r.status, j: await r.json().catch(() => ({})) };
   };
+  const [zurueckHinweis, setZurueckHinweis] = useState(false);
   const speichern = async (): Promise<string | null> => {
     const { j } = await post(koerper());
+    setZurueckHinweis(!!j.angebotZurueckgesetzt);
     if (!j.success) { setMeldung({ ok: false, text: j.error || 'Das Speichern hat nicht geklappt.' }); return null; }
-    setId(j.verkauf.id); setNummer(j.verkauf.nummer); await laden(); einbettung?.onGeaendert?.(j.verkauf.id as string); return j.verkauf.id as string;
+    setId(j.verkauf.id); setNummer(j.verkauf.nummer); if (hersteller) setAngebot((j.verkauf.angebot_status ?? null) as AngebotStand); await laden(); einbettung?.onGeaendert?.(j.verkauf.id as string); return j.verkauf.id as string;
   };
-  const nurSpeichern = async () => { setLaedt(true); try { if (await speichern()) setMeldung({ ok: true, text: 'Entwurf gespeichert. Es wurde nichts aus dem Lager gebucht.' }); } finally { setLaedt(false); } };
+  const nurSpeichern = async () => { setLaedt(true); try { const vid = await speichern(); if (vid) setMeldung(hersteller ? { ok: true, text: 'Entwurf gespeichert.' } : { ok: true, text: 'Entwurf gespeichert. Es wurde nichts aus dem Lager gebucht.' }); } finally { setLaedt(false); } };
   const abrechnen = async () => {
     setLaedt(true); setBestaetigen(false);
     try {
@@ -210,6 +219,17 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
       if (!j.warnung) einbettung?.onRechnung?.();
     } finally { setLaedt(false); }
   };
+  const angebotSetzen = async (ziel: 'versendet' | 'angenommen' | 'abgelehnt' | 'offen') => {
+    if (!id) return;
+    setLaedt(true);
+    try {
+      const { j } = await post({ aktion: 'angebot_status', id, status: ziel });
+      if (!j.success) { setMeldung({ ok: false, text: j.error || 'Der Stand konnte nicht gespeichert werden.' }); return; }
+      setAngebot((j.verkauf.angebot_status ?? null) as AngebotStand); setZurueckHinweis(false); await laden();
+      setMeldung({ ok: true, text: ziel === 'angenommen' ? 'Angenommen eingetragen. Jetzt kann die Rechnung erstellt werden.' : ziel === 'abgelehnt' ? 'Abgelehnt eingetragen.' : ziel === 'versendet' ? 'Als versendet eingetragen.' : 'Entscheidung zurückgenommen.' });
+    } finally { setLaedt(false); }
+  };
+  const abrechnenErlaubt = darfAbrechnen(hersteller ? 'hersteller' : 'lager', angebot);
   const verwerfen = async () => {
     if (!id) { setOffen(null); return; }
     setLaedt(true);
@@ -225,17 +245,17 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
   return (
     <div className="space-y-4" data-testid="materialverkauf">
       {!einbettung && <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold text-gray-900">Materialverkauf</h2>
-        <button type="button" onClick={neu} className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-sm" data-testid="mv-neu">Neuer Materialverkauf</button>
-        <p className="text-sm text-gray-500">Material verkaufen, Rechnung schreiben und den Lagerbestand automatisch ausbuchen. Angebot, Lieferschein und E-Mail folgen.</p>
+        <h2 className="text-lg font-semibold text-gray-900">{hersteller ? 'Herstellerverkauf' : 'Materialverkauf'}</h2>
+        <button type="button" onClick={neu} className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-sm" data-testid="mv-neu">{hersteller ? 'Neues Angebot' : 'Neuer Materialverkauf'}</button>
+        <p className="text-sm text-gray-500">{hersteller ? 'Material direkt vom Hersteller verkaufen: Herstellerangebot einlesen, Nachlass festlegen, Angebot an den Kunden senden. Nimmt der Kunde an, entsteht daraus die Rechnung. Mit dem Lager hat das nichts zu tun.' : 'Material verkaufen, Rechnung schreiben und den Lagerbestand automatisch ausbuchen. Angebot, Lieferschein und E-Mail folgen.'}</p>
       </div>}
       {meldung && <p role="status" className={`text-sm rounded-lg p-3 ${meldung.ok ? 'bg-green-50 text-green-900' : 'bg-amber-50 text-amber-900'}`} data-testid="mv-meldung">{meldung.text}</p>}
 
       {offen && (
         <section className="bg-white border rounded-2xl p-4 space-y-4" aria-label="Materialverkauf bearbeiten">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold">{nummer || 'Neuer Materialverkauf'}</h3>
-            <span className={`text-xs px-2 py-0.5 rounded-full ${status === 'abgerechnet' ? 'bg-green-100 text-green-900' : 'bg-gray-100 text-gray-700'}`}>{status === 'abgerechnet' ? `Abgerechnet · Rechnung ${rechnungNr ?? ''}` : status === 'abrechnung' ? 'Wird abgerechnet' : 'Entwurf'}</span>
+            <h3 className="font-semibold">{nummer || (hersteller ? 'Neues Angebot' : 'Neuer Materialverkauf')}</h3>
+            <span className={`text-xs px-2 py-0.5 rounded-full ${status === 'abgerechnet' ? 'bg-green-100 text-green-900' : 'bg-gray-100 text-gray-700'}`}>{status === 'abgerechnet' ? `Abgerechnet · Rechnung ${rechnungNr ?? ''}` : verkaufStatusText(hersteller ? 'hersteller' : 'lager', status, angebot)}</span>
             {einbettung && status === 'abgerechnet' && <button type="button" className="px-3 py-1 rounded-lg bg-[#e8590c] text-white text-sm" onClick={() => einbettung.onRechnung?.()} data-testid="mv-zur-rechnung">Zur Rechnung: PDF, Drucken, Bearbeiten</button>}
             {!einbettung && <button type="button" className="ml-auto text-sm underline" onClick={() => setOffen(null)}>Schließen</button>}
           </div>
@@ -263,7 +283,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
             </div>
             <div className="grid grid-cols-2 gap-2 content-start">
               <label className="text-xs text-gray-600">Verkaufsdatum<input type="date" className={`${feld} w-full mt-1`} disabled={gesperrt} value={vdatum} onChange={(e) => setVdatum(e.target.value)} /></label>
-              <label className="text-xs text-gray-600">Lagerort (Ausgabe){!hatLager && zeilen.length > 0 ? ' · nicht nötig' : ''}<select className={`${feld} w-full mt-1`} disabled={gesperrt} value={ortId} onChange={(e) => setOrtId(e.target.value)}><option value="">wählen …</option>{orte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+              {!hersteller && <label className="text-xs text-gray-600">Lagerort (Ausgabe){!hatLager && zeilen.length > 0 ? ' · nicht nötig' : ''}<select className={`${feld} w-full mt-1`} disabled={gesperrt} value={ortId} onChange={(e) => setOrtId(e.target.value)}><option value="">wählen …</option>{orte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
               <label className="text-xs text-gray-600">Abholung / Lieferung<select className={`${feld} w-full mt-1`} disabled={gesperrt} value={uebergabe} onChange={(e) => setUebergabe(e.target.value)}><option value="abholung">Abholung</option><option value="lieferung">Lieferung</option></select></label>
               <label className="text-xs text-gray-600">Zahlungsziel (Tage)<input inputMode="numeric" className={`${feld} w-full mt-1`} disabled={gesperrt} value={ziel} onChange={(e) => setZiel(e.target.value)} /></label>
               <label className="text-xs text-gray-600">Umsatzsteuer<select className={`${feld} w-full mt-1`} disabled={gesperrt} value={ust} onChange={(e) => setUst(e.target.value)}><option value="19">19 %</option><option value="7">7 %</option><option value="0">0 %</option></select></label>
@@ -273,7 +293,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
 
           <div className="space-y-2">
             <label className="block text-xs font-semibold uppercase tracking-wide text-gray-600">Material</label>
-            {!gesperrt && (
+            {!gesperrt && !hersteller && (
               <div className="relative">
                 <input className={`${feld} w-full`} placeholder="Artikel suchen (Name oder Artikelnummer), mindestens 2 Zeichen" aria-label="Artikel suchen" data-testid="mv-suche" value={suche} onChange={(e) => setSuche(e.target.value)} />
                 {treffer.length > 0 && (
@@ -285,7 +305,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
             )}
             {!gesperrt && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2 bg-gray-50" data-testid="mv-hersteller">
-                <span className="text-xs font-semibold text-gray-600">Material direkt vom Hersteller (nicht im Lager)</span>
+                <span className="text-xs font-semibold text-gray-600">{hersteller ? 'Material vom Hersteller' : 'Material direkt vom Hersteller (nicht im Lager)'}</span>
                 <label className="text-xs text-gray-600 flex items-center gap-1">Nachlass an den Kunden
                   <input inputMode="decimal" className={`${feld} w-16 text-right`} aria-label="Allgemeiner Nachlass in Prozent" data-testid="mv-nachlass-allg" value={allgNachlass} onChange={(e) => setAllgNachlass(e.target.value)} /> %
                 </label>
@@ -330,6 +350,32 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
             )}
           </div>
 
+          {hersteller && id && status === 'entwurf' && (
+            <div className="rounded-lg border p-3 space-y-3 bg-gray-50" data-testid="hv-angebot">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-sm font-semibold">Angebot an den Kunden</h4>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-white border" data-testid="hv-stand">{angebot ? ANGEBOT_TEXT[angebot] : 'Noch nicht versendet'}</span>
+              </div>
+              {zurueckHinweis && <p className="text-xs text-amber-900">Die Positionen haben sich geändert. Das Angebot muss neu versendet und neu angenommen werden.</p>}
+              <div className="flex flex-wrap gap-2">
+                {angebot === null && <button type="button" className="px-3 py-1.5 rounded-lg border text-sm bg-white disabled:opacity-50" disabled={laedt} onClick={() => void angebotSetzen('versendet')} data-testid="hv-versendet">Als versendet eintragen</button>}
+                {angebot === 'versendet' && <>
+                  <button type="button" className="px-3 py-1.5 rounded-lg bg-green-700 text-white text-sm disabled:opacity-50" disabled={laedt} onClick={() => void angebotSetzen('angenommen')} data-testid="hv-angenommen">Kunde hat angenommen</button>
+                  <button type="button" className="px-3 py-1.5 rounded-lg border text-sm bg-white disabled:opacity-50" disabled={laedt} onClick={() => void angebotSetzen('abgelehnt')} data-testid="hv-abgelehnt">Kunde hat abgelehnt</button>
+                </>}
+                {(angebot === 'angenommen' || angebot === 'abgelehnt') && <button type="button" className="px-3 py-1.5 rounded-lg border text-sm bg-white disabled:opacity-50" disabled={laedt} onClick={() => void angebotSetzen('offen')} data-testid="hv-zuruecknehmen">Entscheidung zurücknehmen</button>}
+              </div>
+              {kundeId ? (
+                <MaterialAngebotPanel
+                  verkauf={{ nummer, status, customer_name: kundeName, customer_address: kundeAdresse || null, ansprechpartner: ansprech || null, verkaufsdatum: vdatum, tax_rate: ust, bemerkung: bemerkung || null, positions: positionen }}
+                  kunde={{ id: kundeId, email: kunden.find((k) => k.id === kundeId)?.email ?? null }}
+                  onGesendet={() => void angebotSetzen('versendet')}
+                />
+              ) : <p className="text-xs text-gray-600">Für das Senden bitte einen Kunden aus der Liste wählen.</p>}
+              <p className="text-xs text-gray-500">Zuerst „Entwurf speichern“, dann senden. Änderungen an Positionen oder Preisen nach dem Versand setzen den Stand zurück.</p>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-end gap-6 border-t pt-3">
             <dl className="text-sm grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5" data-testid="mv-summen">
               <dt className="text-gray-600">Nettobetrag</dt><dd className="text-right">{eur(centZuEuro(summen.nettoCent))}</dd>
@@ -345,7 +391,7 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
               <div className="flex flex-wrap gap-2 ml-auto items-center">
                 <button type="button" className="px-3 py-1.5 rounded-lg border text-sm disabled:opacity-50" disabled={laedt || !kundeName.trim()} onClick={nurSpeichern} data-testid="mv-speichern">Entwurf speichern</button>
                 {!bestaetigen ? (
-                  <button type="button" className="px-3 py-1.5 rounded-lg bg-[#e8590c] text-white text-sm disabled:opacity-50" disabled={laedt || zeilen.length === 0 || (hatLager && !ortId) || !kundeName.trim()} onClick={() => setBestaetigen(true)} data-testid="mv-abrechnen">{hatLager ? 'Rechnung erstellen und ausbuchen' : 'Rechnung erstellen'}</button>
+                  <button type="button" className="px-3 py-1.5 rounded-lg bg-[#e8590c] text-white text-sm disabled:opacity-50" disabled={laedt || zeilen.length === 0 || (hatLager && !ortId) || !kundeName.trim() || !abrechnenErlaubt.ok} title={abrechnenErlaubt.ok ? undefined : abrechnenErlaubt.grund} onClick={() => setBestaetigen(true)} data-testid="mv-abrechnen">{hatLager ? 'Rechnung erstellen und ausbuchen' : 'Rechnung erstellen'}</button>
                 ) : (
                   <span className="flex items-center gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-1.5 text-sm" data-testid="mv-bestaetigung">
                     <strong>Noch nicht ausgeführt.</strong> Es wird eine Rechnung über {eur(centZuEuro(summen.bruttoCent))} erstellt{hatLager ? <> und das Material aus „{ortName ?? 'Lager'}" ausgebucht{zeilen.some((z) => z.ohneLager) ? ' (Positionen ohne Lager werden nicht gebucht)' : ''}</> : '. Es wird nichts aus dem Lager gebucht'}.
@@ -361,15 +407,15 @@ export default function MaterialverkaufTab({ einbettung }: { einbettung?: Einbet
       )}
 
       {!einbettung && <section className="bg-white border rounded-2xl p-4" aria-label="Verkäufe">
-        <h3 className="font-semibold mb-2">Verkaufshistorie</h3>
-        {liste.length === 0 ? <p className="text-sm text-gray-500">Noch keine Materialverkäufe.</p> : (
+        <h3 className="font-semibold mb-2">{hersteller ? 'Angebote und Verkäufe' : 'Verkaufshistorie'}</h3>
+        {liste.length === 0 ? <p className="text-sm text-gray-500">{hersteller ? 'Noch kein Angebot angelegt.' : 'Noch keine Materialverkäufe.'}</p> : (
           <table className="w-full text-sm">
             <thead><tr className="text-left text-gray-500"><th>Nummer</th><th>Datum</th><th>Kunde</th><th>Status</th><th className="text-right">Brutto</th><th>Rechnung</th></tr></thead>
             <tbody>
               {liste.map((v) => (
                 <tr key={v.id} className="border-t cursor-pointer hover:bg-gray-50" onClick={() => oeffnen(v)}>
                   <td className="py-1.5">{v.nummer}</td><td>{datum(v.verkaufsdatum)}</td><td>{v.customer_name}</td>
-                  <td>{v.status === 'abgerechnet' ? 'Abgerechnet' : v.status === 'abrechnung' ? 'Wird abgerechnet' : 'Entwurf'}</td>
+                  <td>{verkaufStatusText(hersteller ? 'hersteller' : 'lager', v.status, (v.angebot_status ?? null) as AngebotStand)}</td>
                   <td className="text-right">{eur(Number(v.brutto))}</td><td>{v.invoice_number ?? ''}</td>
                 </tr>
               ))}

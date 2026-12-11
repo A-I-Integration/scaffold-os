@@ -19,7 +19,7 @@ export interface AngebotVerkauf {
 }
 
 /** Reiter „Angebote“ im Materialverkauf: Angebot als PDF aus den Positionen und Preisen des Verkaufs. */
-export default function MaterialAngebotPanel({ verkauf, kunde }: { verkauf: AngebotVerkauf; kunde: { id: string; email: string | null } }) {
+export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { verkauf: AngebotVerkauf; kunde: { id: string; email: string | null }; /** nach erfolgreichem Mailversand (z. B. Herstellerverkauf: Stand „versendet“ setzen) */ onGesendet?: () => void }) {
   const heute = new Date().toISOString().slice(0, 10)
   const [gueltigBis, setGueltigBis] = useState(standardGueltigBis(heute))
   const [firma, setFirma] = useState<Record<string, string | null> | null>(null)
@@ -53,6 +53,7 @@ export default function MaterialAngebotPanel({ verkauf, kunde }: { verkauf: Ange
       })
       const j = await res.json().catch(() => ({}))
       if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
+      onGesendet?.()
       setMeldung({ ok: true, text: j.protokolliert === false ? `Angebot an ${empfaenger.trim()} gesendet, konnte aber nicht im Mail-Verlauf gespeichert werden.` : `Angebot an ${empfaenger.trim()} gesendet. Es steht im Mail-Verlauf des Kunden.` })
     } catch (e) {
       setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Senden fehlgeschlagen' })

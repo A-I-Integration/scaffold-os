@@ -53,6 +53,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/dokumente':        ['admin', 'disponent'],
   '/datenimport':      ['admin', 'disponent'],
   '/gaeb':             ['admin', 'disponent', 'mitarbeiter'],
+  '/herstellerverkauf': ['admin', 'disponent'],  // Herstellerverkauf (Angebot, Annahme, Rechnung); gleiche Rollen wie /api/materialverkauf
   '/freies-angebot':   ['admin', 'disponent'],  // Freies Angebot; gleiche Rollen wie /api/freie-angebote
   '/ausschreibungen':  ['admin', 'disponent'],  // Ausschreibungsmanagement; gleiche Rollen wie /api/ausschreibungen
   '/gestell-simulator': ['admin', 'disponent', 'lager'],

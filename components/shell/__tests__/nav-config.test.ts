@@ -17,7 +17,7 @@ const VORHER: Record<string, string[]> = {
   // „Leistungsverzeichnis“ (/gaeb) steht nicht mehr im Menü: an seiner Stelle steht das Ausschreibungsmanagement, das dorthin verlinkt; die Seite bleibt erreichbar
   '/disposition': BAU, '/kolonnen': BAU, '/nachunternehmer': BUERO, '/dokumentation': ALLE,
   '/regiebericht': ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],
-  '/monatsabrechnung': BUERO, '/auftragsliste': BUERO, '/rechnung-erfassen': BUERO, '/buchhaltung': BUERO,
+  '/monatsabrechnung': BUERO, '/auftragsliste': BUERO, '/rechnung-erfassen': BUERO, '/herstellerverkauf': BUERO, '/buchhaltung': BUERO,
   '/lager': ['admin', 'disponent', 'bauleiter', 'lager'], '/materialmanager': ['admin', 'disponent', 'bauleiter', 'lager'],
   '/gestell-simulator': ['admin', 'disponent', 'lager'], '/prognose': ['admin', 'disponent', 'lager'],
   '/mitarbeiter': BUERO, '/meine-touren': ALLE, '/zeiterfassung': BAU, '/stundenzettel': ALLE, '/arbeitsschutz': BUERO,
@@ -104,7 +104,7 @@ describe('Zuordnung der Bereiche', () => {
     expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
-    expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/rwe', '/buchhaltung'])
+    expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/herstellerverkauf', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/rwe', '/buchhaltung'])
     expect(gruppe('verwaltung')).toEqual(['/fahrzeuge', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/hilfe'])
   })
   it('Personal je Rolle wie bisher', () => {
