@@ -217,3 +217,21 @@ describe('Abschlagsrechnung aus dem Angebot', () => {
     expect(abschlagAusZeilen(z, [65, 100, 100, 120]).ok).toBe(false)
   })
 })
+
+import { abschlagAbzug, abzugsHinweis, baueAbzugsPositionen, istAbzugZuHoch } from '@/lib/schlussrechnung'
+describe('Schlussrechnung aus dem Angebot: Abschläge abziehen', () => {
+  const abschlag = { id: 'r1', invoice_number: 'RE-2026-0100', invoice_date: '2026-12-15', net_amount: 2732.98, tax_rate: 19, tax_amount: 519.27, gross_amount: 3252.25, status: 'bezahlt' }
+  it('zieht den bezahlten Abschlag netto ab und nennt Gesamtleistung und Abzug', () => {
+    const a = abschlagAbzug(abschlag)
+    expect(a).toMatchObject({ netto: 2732.98, brutto: 3252.25, gezahlt: true, abziehbar: true })
+    const p = baueAbzugsPositionen([a])
+    expect(p[0]).toMatchObject({ menge: 1, einzelpreis: -2732.98 })
+    expect(p[0].bezeichnung).toContain('abzüglich Abschlagsrechnung RE-2026-0100 vom 15.12.2026')
+    expect(abzugsHinweis(4025, [a])).toBe('Gesamtleistung netto 4.025,00 € (USt 764,75 €), abzüglich vereinnahmter Abschläge netto 2.732,98 € (USt 519,27 €).')
+    expect(istAbzugZuHoch(4025, [a])).toBe(false)
+    expect(istAbzugZuHoch(2000, [a])).toBe(true)
+  })
+  it('ein Abschlag mit anderem Steuersatz ist nicht abziehbar', () => {
+    expect(abschlagAbzug({ ...abschlag, tax_rate: 0, tax_amount: 0, gross_amount: 2732.98 }).abziehbar).toBe(false)
+  })
+})

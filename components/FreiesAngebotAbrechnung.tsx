@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ABSCHLAG_STANDARD_PROZENT, abrechnungsZeilen, abschlagAnteile, abschlagAusZeilen, istMietPosition, rechnungAusZeilen, type AbrechZeile, type FreiePosition } from '@/lib/freies-angebot'
+import { abschlagAbzug, abzugsHinweis, baueAbzugsPositionen, istAbzugZuHoch, type AbschlagLike } from '@/lib/schlussrechnung'
 
 // ============================================================
 // SCAFFOLD OS – Abrechnung eines angenommenen freien Angebots. Feste Positionen sind vorausgewählt; Eventualpositionen (zum Beispiel
@@ -38,16 +39,37 @@ export default function FreiesAngebotAbrechnung({ angebot, onClose }: { angebot:
   }
   const setze = (i: number, teil: Partial<AbrechZeile>) => setZeilen((l) => l.map((z, j) => (j === i ? { ...z, ...teil } : z)))
 
+  // Schlussrechnung: Abschlagsrechnungen dieser Baustelle werden abgezogen (netto; die Umsatzsteuer fällt nur auf den Rest an)
+  const [abschlaege, setAbschlaege] = useState<AbschlagLike[]>([])
+  const [gewaehlt, setGewaehlt] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (!angebot.project_id) return
+    let aktuell = true
+    fetch(`/api/invoices?project_id=${angebot.project_id}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+      if (!aktuell || !j?.success || !Array.isArray(j.invoices)) return
+      const liste = (j.invoices as (AbschlagLike & { invoice_type?: string })[]).filter((i) => i.invoice_type === 'abschlag' && i.status !== 'storniert')
+      setAbschlaege(liste)
+      // wie bei der Schlussrechnung aus dem Auftrag: bezahlte Abschläge sind vorausgewählt
+      setGewaehlt(new Set(liste.map((i) => abschlagAbzug(i)).filter((a) => a.abziehbar && a.gezahlt).map((a) => a.id)))
+    }).catch(() => { /* ohne Liste: Abzug von Hand im Rechnungsformular */ })
+    return () => { aktuell = false }
+  }, [angebot.project_id])
+  const abzuege = useMemo(() => (art === 'schluss' ? abschlaege.filter((i) => gewaehlt.has(i.id)).map((i) => abschlagAbzug(i)) : []), [art, abschlaege, gewaehlt])
+  const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
   function weiter() {
     if (art === 'abschlag' && !angebot.project_id) { setFehler('Eine Abschlagsrechnung braucht eine Baustelle. Bitte im Angebot die Baustelle wählen und speichern.'); return }
     const r = art === 'abschlag' ? abschlagAusZeilen(zeilen, anteile) : rechnungAusZeilen(zeilen)
     if (!r.ok) { setFehler(r.fehler); return }
+    const gesamtNetto = Math.round(r.positionen.reduce((s, p) => s + p.menge * p.einzelpreis, 0) * 100) / 100
+    if (istAbzugZuHoch(gesamtNetto, abzuege)) { setFehler('Die gewählten Abschläge sind so hoch wie die Leistung oder höher. Bitte die Auswahl prüfen.'); return }
+    const hinweis = abzugsHinweis(gesamtNetto, abzuege)
     const k = angebot.customers
     try {
       sessionStorage.setItem('scaffold_invoice_draft', JSON.stringify({
         customer_name: k?.name || '', customer_address: [k?.street || '', [k?.zip, k?.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
-        notes: `Zu Angebot ${angebot.nummer}${angebot.ab_nummer ? `, Auftragsbestätigung ${angebot.ab_nummer}` : ''}${angebot.bestellnummer ? `, Ihre Bestellnummer ${angebot.bestellnummer}` : ''}${angebot.objekt ? `\nObjekt: ${angebot.objekt}` : ''}`,
-        positions: r.positionen, project_id: angebot.project_id || null, freies_angebot_id: angebot.id, ...(art !== 'standard' ? { invoice_type: art } : {}),
+        notes: `Zu Angebot ${angebot.nummer}${angebot.ab_nummer ? `, Auftragsbestätigung ${angebot.ab_nummer}` : ''}${angebot.bestellnummer ? `, Ihre Bestellnummer ${angebot.bestellnummer}` : ''}${angebot.objekt ? `\nObjekt: ${angebot.objekt}` : ''}${hinweis ? `\n${hinweis}` : ''}`,
+        positions: [...r.positionen, ...baueAbzugsPositionen(abzuege)], project_id: angebot.project_id || null, freies_angebot_id: angebot.id, ...(art !== 'standard' ? { invoice_type: art } : {}),
       }))
     } catch { setFehler('Der Rechnungsentwurf konnte nicht zwischengespeichert werden.'); return }
     router.push('/rechnungen?neu=1')
@@ -70,7 +92,24 @@ export default function FreiesAngebotAbrechnung({ angebot, onClose }: { angebot:
               {art === 'abschlag' && <label className="flex items-center gap-1.5 text-xs">Abschlag auf die Leistung<input className="w-16 rounded border border-slate-300 bg-white px-2 py-1 text-right text-sm text-slate-900" inputMode="decimal" value={prozent} onChange={(e) => setzeProzent(e.target.value)} aria-label="Abschlag in Prozent" data-testid="fa-abr-prozent" />%</label>}
             </div>
             {art === 'abschlag' && <p className="mt-1 text-xs text-slate-600">Mietpositionen werden voll berechnet (100 %). Der Anteil lässt sich je Position ändern.</p>}
-            {art === 'schluss' && <p className="mt-1 text-xs text-slate-600">Bereits gestellte Abschlagsrechnungen zeigt das Rechnungsformular an; sie werden dort abgezogen.</p>}
+            {art === 'schluss' && abschlaege.length === 0 && <p className="mt-1 text-xs text-slate-600">Zu dieser Baustelle gibt es keine Abschlagsrechnung, die abzuziehen wäre.</p>}
+            {art === 'schluss' && abschlaege.length > 0 && (
+              <div className="mt-2" data-testid="fa-abr-abschlaege">
+                <p className="text-xs font-semibold text-slate-900">Abschlagsrechnungen abziehen</p>
+                <p className="mb-1 text-xs text-slate-600">Abgezogen wird netto, die Umsatzsteuer fällt nur auf den Restbetrag an. Vorausgewählt sind bezahlte Abschläge.</p>
+                <ul className="space-y-1">
+                  {abschlaege.map((i) => { const a = abschlagAbzug(i); return (
+                    <li key={i.id}>
+                      <label className={`flex items-center gap-2 text-xs ${a.abziehbar ? 'cursor-pointer' : 'opacity-60'}`}>
+                        <input type="checkbox" disabled={!a.abziehbar} checked={gewaehlt.has(i.id)} onChange={() => setGewaehlt((alt) => { const n = new Set(alt); if (n.has(i.id)) n.delete(i.id); else n.add(i.id); return n })} />
+                        <span>{i.invoice_number} · {a.teilweise ? 'teilweise bezahlt' : a.gezahlt ? 'bezahlt' : 'noch nicht bezahlt'}{!a.abziehbar ? ' · anderer Steuersatz, nicht abziehbar' : ''}</span>
+                        <span className="ml-auto font-medium">− {eur(a.netto)} € netto</span>
+                      </label>
+                    </li>
+                  ) })}
+                </ul>
+              </div>
+            )}
           </fieldset>
           {zeilen.map((z, i) => (
             <div key={i} className={`rounded-md border p-3 ${z.eventual ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`} data-testid="fa-abr-zeile">
