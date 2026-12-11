@@ -18,6 +18,10 @@ describe('RWE-Rechnungsentwurf', () => {
     expect(d.positions.reduce((s, p) => s + p.menge * p.einzelpreis, 0)).toBe(1449)
     expect(d.tax_rate).toBe(19); expect(d.positions[0]).toMatchObject({ einheit: 'Std.', art: 'regie' }); expect(d.positions[1]).toMatchObject({ einheit: 'Stk.', art: 'sonstiges' })
   })
+  it('nennt in der Position die Leistungsnummer der Rahmenpreisliste, nicht die iSES-Nummer', () => {
+    expect(d.positions[0].bezeichnung).toBe('LV-Mischstundensatz -BW (Leistung 8451000)')
+    expect(d.positions.some((p) => p.bezeichnung.includes('3108451000'))).toBe(false)
+  })
   it('trägt SES-Nr., Bestellposition, Werk, Kontierung und Zeitraum in die Notiz ein', () => {
     expect(d.notes).toBe('SES-Nr. 3000258909\nBestellposition L490017003\nWerk 1171/Betrieb Bernkastel\nKontierung 20114783\nLeistungszeitraum 02.12.2026 bis 08.12.2026')
     expect(d.customer_address).toBe('RWE Platz 3\n45141 Essen'); expect(d.leistungsdatum).toBe('2026-12-08')

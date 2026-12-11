@@ -23,7 +23,7 @@ export function rechnungsEntwurf(e: RechnungsEinsatz, zeilen: RweZeile[], kunde:
     project_id: projektId, invoice_type: 'standard', tax_rate: 19, steuerfall: 'regel',
     notes: notiz || null, leistungsdatum: e.zeitraum_bis || e.zeitraum_von || null,
     positions: zeilen.filter((z) => z.menge > 0).map((z) => ({
-      bezeichnung: `${z.leistungstext} (Leistung ${z.ises_nr})`, menge: z.menge, einheit: EINHEIT[z.einheit.toUpperCase()] || z.einheit, einzelpreis: z.einzelpreis,
+      bezeichnung: `${z.leistungstext} (Leistung ${z.leistungsnr})`, menge: z.menge, einheit: EINHEIT[z.einheit.toUpperCase()] || z.einheit, einzelpreis: z.einzelpreis,
       art: artVon(z.leistungsnr) === 'stunden' ? 'regie' : 'sonstiges',
     })),
   }
