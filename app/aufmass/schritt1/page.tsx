@@ -258,6 +258,12 @@ function Schritt1Content() {
     }));
   }
 
+  // Aus dem Foto-Bereich zur Planerkennung: Kachel „Grundrisse“ einschalten und dorthin springen
+  function zuGrundrissen() {
+    setForm((prev) => ({ ...prev, grundrisse: true }));
+    setTimeout(() => document.getElementById('erfassung-grundrisse')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  }
+
   function toggleErfassung(id: string) {
     setForm((prev) => ({ ...prev, [id]: !prev[id as keyof typeof prev] }));
   }
@@ -782,9 +788,9 @@ function Schritt1Content() {
               <p className="text-sm text-[#86868b] mb-4">
                 Fotos und PDF-Dateien (z. B. Pläne oder Schreiben des Kunden) werden mit dem Projekt verknüpft, sobald es gespeichert wird.
               </p>
-              <PhotoUpload sessionId={sessionId} projectId={projectId} />
+              <PhotoUpload sessionId={sessionId} projectId={projectId} onGrundrisse={zuGrundrissen} />
               <div className="mt-4">
-                <FotoAnalyse sessionId={sessionId} projectId={projectId} />
+                <FotoAnalyse sessionId={sessionId} projectId={projectId} onGrundrisse={zuGrundrissen} />
               </div>
             </div>
           )}
@@ -827,7 +833,7 @@ function Schritt1Content() {
           )}
           {/* ─── GRUNDRISS-UPLOAD + KI (nur wenn aktiviert) ─── */}
           {form.grundrisse && sessionId && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div id="erfassung-grundrisse" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
               <h3 className="text-lg font-bold text-[#1d1d1f] mb-2 flex items-center gap-2"><SymbolIcon e="📋" className="w-5 h-5 shrink-0 text-[#e8590c]" />Grundrisse / Baupläne</h3>
               <p className="text-sm text-[#86868b] mb-4">
                 Grundriss als Bild oder PDF hochladen – die KI liest Maße und Gebäudedaten aus
