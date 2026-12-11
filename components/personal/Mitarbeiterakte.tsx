@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import PersonalStamm from '@/components/PersonalStamm'
 import AkteSachbezuege from '@/components/personal/AkteSachbezuege'
+import AkteFahrtgeld from '@/components/personal/AkteFahrtgeld'
 import PersonalDokumente from '@/components/PersonalDokumente'
 import AkteUrlaub from '@/components/personal/AkteUrlaub'
 import AkteNotizen, { type Notiz } from '@/components/personal/AkteNotizen'
@@ -19,7 +20,7 @@ import type { AkteInfo } from '@/lib/akte'
 // ============================================================
 
 interface Ma { id: string; first_name: string; last_name: string }
-type Tab = 'fragebogen' | 'erstellen' | 'vertraege' | 'urlaub' | 'notizen' | 'g' | 'unterweisung' | 'papiere' | 'geschenk' | 'sachbezuege' | 'info'
+type Tab = 'fragebogen' | 'erstellen' | 'vertraege' | 'urlaub' | 'notizen' | 'g' | 'unterweisung' | 'papiere' | 'geschenk' | 'sachbezuege' | 'fahrtgeld' | 'info'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'erstellen', label: 'Dokument erstellen' },
   { key: 'fragebogen', label: 'Personalfragebogen' },
@@ -31,6 +32,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'papiere', label: 'Persönliche Papiere' },
   { key: 'geschenk', label: 'Geschenke' },
   { key: 'sachbezuege', label: 'Sachbezüge' },
+  { key: 'fahrtgeld', label: 'Fahrtgeld' },
   { key: 'info', label: 'Info' },
 ]
 
@@ -94,6 +96,7 @@ export default function Mitarbeiterakte({ employees }: { employees: Ma[] }) {
             {tab === 'papiere' && <PersonalDokumente key={`p${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['personalien', 'fuehrerschein', 'a1']} />}
             {tab === 'geschenk' && <PersonalDokumente key={`s${id}`} employees={employees} festerMitarbeiter={id} nurKategorien={['geschenk']} />}
             {tab === 'sachbezuege' && (istChef ? <AkteSachbezuege key={`sb${id}`} employeeId={id} employees={employees} /> : <p className="text-sm text-[#86868b]">Sachbezüge verwaltet der Chef.</p>)}
+            {tab === 'fahrtgeld' && (istChef ? <AkteFahrtgeld key={`fg${id}`} employeeId={id} /> : <p className="text-sm text-[#86868b]">Das Fahrtgeld verwaltet der Chef.</p>)}
             {tab === 'info' && <AkteInfoTab key={`i${id}`} employeeId={id} eintritt={daten?.eintritt ?? null} info={daten?.info ?? null} istChef={!!istChef} neuLaden={lade} />}
           </section>
         </>

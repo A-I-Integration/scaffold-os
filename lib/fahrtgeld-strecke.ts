@@ -1,0 +1,30 @@
+// ============================================================
+// SCAFFOLD OS – Strecke Wohnadresse → Firmenadresse (nur auf dem Server)
+// Adressen werden über OpenStreetMap (Nominatim) gefunden, die Strecke kommt vom Routing-Dienst OSRM
+// (Straßenroute, schnellste Verbindung). Beide Dienste sind kostenlos und für gelegentliche Abfragen gedacht.
+// Kann ein Dienst nicht antworten, gibt es keine erfundene Zahl, sondern eine klare Meldung.
+// ============================================================
+import { buildTable, geocodeAddress, type GeoPoint } from './routing'
+
+export type StreckeErgebnis = { ok: true; km: number } | { ok: false; fehler: string }
+
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+export async function berechneStreckeKm(wohnadresse: string, firmenadresse: string): Promise<StreckeErgebnis> {
+  const wohn = wohnadresse.trim(), firma = firmenadresse.trim()
+  if (!wohn) return { ok: false, fehler: 'Bei dem Mitarbeiter ist keine Wohnadresse hinterlegt (oben unter Stammdaten eintragen).' }
+  if (!firma) return { ok: false, fehler: 'Die Firmenadresse fehlt (Einstellungen → Firmenprofil: Straße, PLZ und Ort).' }
+  const a = await geocodeAddress(wohn)
+  if (!a) return { ok: false, fehler: `Die Wohnadresse „${wohn}“ wurde nicht gefunden. Bitte Straße, Hausnummer, PLZ und Ort prüfen.` }
+  await pause(1100) // Fair-Use des Adress-Dienstes: höchstens eine Anfrage pro Sekunde
+  const b = await geocodeAddress(firma)
+  if (!b) return { ok: false, fehler: `Die Firmenadresse „${firma}“ wurde nicht gefunden. Bitte im Firmenprofil prüfen.` }
+  const punkte: GeoPoint[] = [
+    { label: 'Wohnung', address: wohn, lat: a.lat, lng: a.lng },
+    { label: 'Betrieb', address: firma, lat: b.lat, lng: b.lng },
+  ]
+  const t = await buildTable(punkte)
+  const meter = t.distances?.[0]?.[1]
+  if (typeof meter !== 'number' || !Number.isFinite(meter) || meter <= 0) return { ok: false, fehler: 'Der Routing-Dienst hat gerade keine Strecke geliefert. Bitte später noch einmal versuchen oder die Entfernung von Hand eintragen.' }
+  return { ok: true, km: Math.round(meter / 100) / 10 }
+}
