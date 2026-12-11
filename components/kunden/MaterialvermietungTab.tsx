@@ -1,6 +1,11 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { holePdfZeilen } from '@/lib/fremdangebot-pdftext'
+import { leseTeileliste } from '@/lib/teileliste-lesen'
+import { lieferscheinAusVermietung, teilelisteAusVermietung } from '@/lib/vermietung-lieferschein'
+import { generateLieferscheinPDF } from '@/lib/lieferschein-pdf'
+import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { bereinigePositionen, centZuEuro, mietTage, PREISMODELL_LABEL, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
@@ -88,6 +93,40 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const summen = useMemo(() => vermietungSummen(positionen, tage, ustSatz), [positionen, tage, ustSatz])
 
   const bearbeitbar = status === 'entwurf'
+  const dateiRef = useRef<HTMLInputElement>(null)
+
+  // Teileliste (z. B. Ladeliste aus dem Layher-Materialmanager) einlesen: Positionen als Fremdmaterial mit Art.-Nr. und Gewicht, Preis 0 (der Mietpreis steht nicht in der Liste)
+  async function teilelisteEinlesen(datei: File) {
+    try {
+      const erg = leseTeileliste(await holePdfZeilen(datei))
+      if (erg.positionen.length === 0) { setMeldung({ ok: false, text: erg.warnungen[0] || 'Keine Positionen erkannt.' }); return }
+      setZeilen((z) => [...z, ...erg.positionen.map((p) => ({
+        kategorie: 'fremd' as const, inventory_id: '', sku: p.artikelnr, bezeichnung: p.bezeichnung, einheit: 'Stk.', menge: p.anzahl, preismodell: 'woche' as const, einzelpreis: 0,
+        ...(p.einzelgewichtKg ? { gewicht_kg: p.einzelgewichtKg } : {}), preisText: '', mengeText: String(p.anzahl),
+      }))])
+      if (!bemerkung.trim() && erg.kopf.length) setBemerkung(erg.kopf.filter((k) => /^(Projekt|Standhöhe)/i.test(k)).map((k) => k.replace(/^Projekt:\s*/i, '')).join(' · ').slice(0, 300))
+      const kg = erg.summeKgBerechnet.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      setMeldung({ ok: erg.warnungen.length === 0, text: `${erg.positionen.length} Positionen aus der Teileliste übernommen (${kg} kg). Die Mietpreise bitte selbst eintragen.${erg.warnungen.length ? ' Hinweise: ' + erg.warnungen.join(' ') : ''}` })
+    } catch (e) {
+      setMeldung({ ok: false, text: 'Die PDF konnte nicht gelesen werden: ' + (e instanceof Error ? e.message : String(e)) })
+    }
+  }
+
+  // Lieferschein mit Teileliste (ohne Preise) als PDF
+  async function lieferscheinErzeugen() {
+    try {
+      const t = teilelisteAusVermietung(positionen)
+      if (t.zeilen.length === 0) { setMeldung({ ok: false, text: 'Für den Lieferschein braucht es mindestens eine Position mit Menge und Bezeichnung.' }); return }
+      const firma = await fetch('/api/company').then((r) => r.json()).then((j) => (j?.success ? j.company : null)).catch(() => null)
+      const l = lieferscheinAusVermietung({ nummer: nummer || 'Entwurf', customer_name: einbettung.kunde.name, customer_address: einbettung.kunde.adresse || null, mietbeginn: beginn, bemerkung }, firma)
+      await stelleLayoutSicher()
+      const doc = generateLieferscheinPDF(l.ln, { leistung: l.leistung, einleitung: l.einleitung, teileliste: t.zeilen })
+      doc.save(`Lieferschein_${(nummer || 'Entwurf').replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`)
+      setMeldung({ ok: true, text: `Lieferschein erstellt (${t.zeilen.length} Positionen${t.gesamtKg > 0 ? `, ${t.gesamtKg.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg` : ''}).${t.ohneGewicht > 0 ? ` Bei ${t.ohneGewicht} Positionen ist kein Gewicht bekannt; sie fehlen im Gesamtgewicht.` : ''}` })
+    } catch (e) {
+      setMeldung({ ok: false, text: 'Lieferschein konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) })
+    }
+  }
 
   function zeileHinzu(kategorie: 'lager' | 'fremd') {
     setZeilen((z) => [...z, { kategorie, inventory_id: '', sku: '', bezeichnung: '', einheit: kategorie === 'lager' ? 'Stk.' : '', menge: 0, preismodell: 'woche', einzelpreis: 0, preisText: '', mengeText: '' }])
@@ -164,7 +203,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold text-slate-900">Positionen</p>
-              {bearbeitbar && <div className="flex gap-2"><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('lager')} data-testid="vermietung-pos-lager">+ Aus Lager</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('fremd')} data-testid="vermietung-pos-fremd">+ Fremdmaterial</button></div>}
+              {bearbeitbar && <div className="flex gap-2"><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('lager')} data-testid="vermietung-pos-lager">+ Aus Lager</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('fremd')} data-testid="vermietung-pos-fremd">+ Fremdmaterial</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => dateiRef.current?.click()} data-testid="vermietung-teileliste">Teileliste (PDF) einlesen</button><input ref={dateiRef} type="file" accept="application/pdf" className="hidden" data-testid="vermietung-teileliste-datei" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void teilelisteEinlesen(f) }} /></div>}
             </div>
             {zeilen.length === 0 ? <p className="mt-2 text-xs text-slate-600">Noch keine Positionen. In diesem Bundle reicht der Entwurf; das Mietangebot (PDF) kommt im nächsten Bundle.</p> : (
               <table className="mt-2 w-full text-sm">
@@ -181,6 +220,9 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
                           </select>
                         ) : (
                           <input className={feld + ' w-full'} value={z.bezeichnung} placeholder="z. B. Bauzaun" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { bezeichnung: e.target.value })} />
+                        )}
+                        {z.kategorie === 'fremd' && (z.sku || z.gewicht_kg) && (
+                          <p className="mt-0.5 text-[11px] text-slate-500">{z.sku ? `Art.-Nr. ${z.sku}` : ''}{z.sku && z.gewicht_kg ? ' · ' : ''}{z.gewicht_kg ? `${z.gewicht_kg.toLocaleString('de-DE')} kg je Stück` : ''}</p>
                         )}
                       </td>
                       <td className="py-1.5 pr-2"><input className={feld + ' w-20 text-right'} value={z.mengeText} inputMode="decimal" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { mengeText: e.target.value })} /></td>
@@ -203,6 +245,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
           <div className="flex flex-wrap items-center gap-2">
             {bearbeitbar && <button type="button" disabled={laedt} onClick={() => void speichern()} className="h-10 rounded-lg px-4 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-speichern">Entwurf speichern</button>}
             {bearbeitbar && id && <button type="button" disabled={laedt} onClick={() => void verwerfen()} className="h-10 rounded-lg border border-red-200 px-3 text-sm text-red-700" data-testid="vermietung-verwerfen">Entwurf verwerfen</button>}
+            {id && <button type="button" disabled={laedt} onClick={() => void lieferscheinErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-lieferschein">Lieferschein mit Teileliste (PDF)</button>}
             <p className="text-xs text-slate-500">Mietangebot (PDF), Lager-Reservierung und Rechnung folgen in den nächsten Bundles.</p>
           </div>
         </div>

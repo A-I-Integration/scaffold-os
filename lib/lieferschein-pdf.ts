@@ -23,6 +23,14 @@ export interface LieferscheinPdfOptionen {
   vorlage?: Belegvorlage
   /** Firmendaten statt des Snapshots */
   firma?: Record<string, unknown>
+  /** Statt „Gerüstaufbau/-abbau“ (z. B. „Materialvermietung“) */
+  leistung?: string
+  /** Statt des Standardtexts der Einleitung */
+  einleitung?: string
+  /** Teileliste mit Art.-Nr. und Gewicht statt der einfachen Materialliste (ohne Preise) */
+  teileliste?: { pos: number; menge: number; einheit: string; artikelnr: string; bezeichnung: string; gewichtKg: number | null }[]
+  /** Kopfzeilen über der Teileliste (z. B. Projekt, Höhen) */
+  teilelisteKopf?: string[]
 }
 
 export function generateLieferscheinPDF(ln: DeliveryNote, opt: LieferscheinPdfOptionen = {}): jsPDF {
@@ -35,7 +43,7 @@ export function generateLieferscheinPDF(ln: DeliveryNote, opt: LieferscheinPdfOp
     projekt: '', objekt: '', sachbearbeiter: String(cs.ansprechpartner || ''), firmenname: String(cs.company_name || ''), zahlungsziel: '',
   }
   const t = (x: string) => setzeEin(x, werte).trim()
-  const leistung = ln.type === 'aufbau' ? 'Gerüstaufbau' : 'Gerüstabbau'
+  const leistung = opt.leistung ?? (ln.type === 'aufbau' ? 'Gerüstaufbau' : 'Gerüstabbau')
 
   // Kopf: Logo bzw. Briefkopf des Dokumenten-Makers; ohne eigenes Layout der bisherige blaue Kopf
   if (!zeichneKopf(doc, 'LIEFERSCHEIN', cs, 'lieferschein', { brief: true })) {
@@ -62,9 +70,26 @@ export function generateLieferscheinPDF(ln: DeliveryNote, opt: LieferscheinPdfOp
     y += 2.5
   }
 
-  absatz(t(v.einleitung) || `Hiermit wird bestätigt: Das Gerüst wurde ${ln.type === 'aufbau' ? 'aufgebaut' : 'abgebaut'}.`)
+  absatz(opt.einleitung ?? (t(v.einleitung) || `Hiermit wird bestätigt: Das Gerüst wurde ${ln.type === 'aufbau' ? 'aufgebaut' : 'abgebaut'}.`))
 
-  if (ln.materials?.length) {
+  if (opt.teileliste?.length) {
+    for (const k of opt.teilelisteKopf ?? []) absatz(k, { fett: true })
+    const summeKg = opt.teileliste.reduce((s, p) => s + (p.gewichtKg ?? 0), 0)
+    autoTable(doc, {
+      startY: y, theme: 'plain', margin: { left: L, right: L, top: 28, bottom: 34 },
+      head: [['Pos.', 'Menge', 'EH', 'Art.-Nr.', 'Bezeichnung', 'Gewicht [kg]']],
+      body: opt.teileliste.map((p) => [`${p.pos}.`, menge(p.menge), p.einheit, p.artikelnr, p.bezeichnung, p.gewichtKg === null ? '' : p.gewichtKg.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })]),
+      foot: [['', '', '', '', 'Gesamtgewicht', `${summeKg.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg`]],
+      headStyles: { fontSize: 9, fontStyle: 'bold', textColor: [0, 0, 0], lineWidth: { bottom: 0.6 }, lineColor: [0, 0, 0] },
+      footStyles: { fontSize: 9, fontStyle: 'bold', textColor: [0, 0, 0], fillColor: [255, 255, 255], lineWidth: { top: 0.6 }, lineColor: [0, 0, 0] },
+      styles: { fontSize: 9, textColor: [15, 23, 42], cellPadding: 1.6 },
+      columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 16, halign: 'right' }, 2: { cellWidth: 12 }, 3: { cellWidth: 24 }, 5: { cellWidth: 28, halign: 'right' } },
+      didParseCell: (c) => { if ((c.section === 'head' || c.section === 'foot') && (c.column.index === 1 || c.column.index === 5)) c.cell.styles.halign = 'right' },
+    })
+    y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 8
+  }
+
+  if (ln.materials?.length && !opt.teileliste?.length) {
     autoTable(doc, {
       startY: y, theme: 'plain', margin: { left: L, right: L, top: 28, bottom: 34 },
       head: [['Pos.', 'Menge', 'EH', 'Material']],
