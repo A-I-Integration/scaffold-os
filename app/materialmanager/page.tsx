@@ -10,6 +10,7 @@ import {
 } from '@/lib/materialmanager'
 import { listenBlaetter, erzeugeVerladelisteExcel, erzeugeVerladelistePdf } from '@/lib/export/verladeliste'
 import { zahlAusEingabe } from '@/lib/zahl-eingabe'
+import { leseLadeliste } from '@/lib/ladeliste'
 
 // Materialmanager: Stückliste in Bauabschnitte teilen, Verladeliste als PDF/Excel.
 // Bauteilbilder: je Artikel ein Bild, das nur in diesem Browser gespeichert wird (klein skaliert) und ins PDF kommt.
@@ -65,7 +66,8 @@ export default function MaterialmanagerPage() {
     type Ki = { materialList?: MaterialPosition[] }
     const d = projekt?.data as { step4?: { kiResult?: Ki; ki_result?: Ki }; kiResult?: Ki } | undefined
     const liste = d?.step4?.kiResult?.materialList || d?.step4?.ki_result?.materialList || d?.kiResult?.materialList || []
-    return Array.isArray(liste) ? liste : []
+    // Ohne berechnete Stückliste gilt die von Hand geschriebene Ladeliste des Projekts
+    return Array.isArray(liste) && liste.length ? liste : leseLadeliste((projekt?.data as { ladeliste?: unknown } | undefined)?.ladeliste)
   }, [projekt])
   const gesamt = useMemo(() => fasseZusammen(positionen), [positionen])
   const teilung = useMemo(() => teileStueckliste(positionen, abschnitte), [positionen, abschnitte])

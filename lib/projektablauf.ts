@@ -7,6 +7,7 @@ import { cockpitAus } from '@/lib/aufmass-cockpit'
 import { normalisiereVereinbarung, istIso } from '@/lib/vorhaltung'
 import { PHASEN } from '@/lib/disposition/konstanten'
 import { leseZeilen, pruefeZeilen } from '@/lib/schnellaufmass'
+import { leseLadeliste } from '@/lib/ladeliste'
 
 export const ABLAUF_SCHRITTE = ['Anfrage', 'Aufmaß', 'Angebot', 'Auftrag', 'Aufbau', 'Abrechnung'] as const
 
@@ -83,7 +84,7 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const naechster = schritte.find((s) => !s.fertig) ?? null
   // Stückliste aus der Materialberechnung (dieselben Stellen wie im Materialmanager)
   const ki = (o: unknown) => { const l = obj(obj(o).kiResult).materialList ?? obj(obj(o).ki_result).materialList; return Array.isArray(l) && l.length > 0 }
-  const hatMaterial = ki(d.step4) || ki(d)
+  const hatMaterial = ki(d.step4) || ki(d) || leseLadeliste(d.ladeliste).length > 0
 
   const id = e.projektId
   const zumAngebot: AblaufAktion = fa && !status
@@ -101,7 +102,7 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
     case 4: aktionen = fa && !status ? [{ art: 'beauftragen', text: 'Kunde hat angenommen: Auftrag erteilen' }, zumAngebot] : [{ art: 'link', text: 'Kunde hat angenommen: im Angebot auf „angenommen“ setzen', href: `/aufmass/schritt6?id=${id}` }]; break
     case 5: aktionen = [
       ...(fa && fa.status === 'angenommen' && !fa.abErstellt ? [{ art: 'link', text: 'Auftragsbestätigung erstellen', href: `/freies-angebot/${fa.id}` } as AblaufAktion] : []),
-      hatMaterial ? { art: 'link', text: 'Materialliste für das Lager (Verladeliste)', href: `/materialmanager?projekt=${id}` } : { art: 'link', text: 'Material berechnen', href: `/aufmass/schritt6?id=${id}` },
+      hatMaterial ? { art: 'link', text: 'Materialliste für das Lager (Verladeliste)', href: `/materialmanager?projekt=${id}` } : { art: 'link', text: 'Ladeliste für das Lager schreiben', href: '#cockpit-ladeliste' },
       { art: 'link', text: 'Aufbau einplanen (Disposition)', href: '/disposition?bereich=baustellen' },
     ]; break
     case 6: aktionen = [faktura]; break
