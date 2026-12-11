@@ -29,7 +29,7 @@ const headers = {
 const ROLES = ['admin', 'disponent'];
 
 // Felder, die angelegt / geändert werden dürfen (Whitelist)
-const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer', 'zahlungsbedingung_id'];
+const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer', 'zahlungsbedingung_id', 'mobil', 'webseite', 'branche', 'anrede'];
 
 async function callerRole(): Promise<string | null> {
   try {
@@ -96,6 +96,26 @@ function emailOk(email: any): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email));
 }
 
+// Zusatzfelder (SQL phase-203): Mobil, Webseite, Branche, Anrede
+const ZUSATZ_FELDER = ['mobil', 'webseite', 'branche', 'anrede'] as const;
+const ZUSATZ_MAX: Record<string, number> = { mobil: 50, webseite: 200, branche: 100, anrede: 60 };
+const ZUSATZ_SPALTEN = ZUSATZ_FELDER.join(',');
+const ZUSATZ_FEHLT = 'Mobil, Webseite, Branche und Anrede konnten nicht gespeichert werden: bitte phase-203-kunden-zusatzfelder.sql in Supabase ausführen.';
+/** Bereinigt die Zusatzfelder (leer = null, Länge, keine spitzen Klammern); Rückgabe = Fehlertext oder null */
+function zusatzPruefen(clean: Record<string, any>): string | null {
+  for (const f of ZUSATZ_FELDER) {
+    if (clean[f] === undefined) continue;
+    const t = String(clean[f] ?? '').replace(/\s+/g, ' ').trim();
+    if (t.length > ZUSATZ_MAX[f]) return `${f === 'mobil' ? 'Mobil' : f === 'webseite' ? 'Webseite' : f === 'branche' ? 'Branche' : 'Anrede'} ist zu lang (höchstens ${ZUSATZ_MAX[f]} Zeichen).`;
+    if (/[<>]/.test(t)) return 'Mobil, Webseite, Branche und Anrede dürfen keine spitzen Klammern enthalten.';
+    clean[f] = t || null;
+  }
+  return null;
+}
+const hatZusatz = (clean: Record<string, any>) => ZUSATZ_FELDER.some((f) => f in clean);
+const ohneZusatz = (clean: Record<string, any>) => { const k = { ...clean }; for (const f of ZUSATZ_FELDER) delete k[f]; return k; };
+const zusatzSpalteFehlt = (t: string) => /mobil|webseite|branche|anrede/i.test(t);
+
 // ─── GET: alle Kunden laden ───
 export async function GET(req: NextRequest) {
   const role = await callerRole();
@@ -112,7 +132,9 @@ export async function GET(req: NextRequest) {
     // Mit Land (SQL phase-142); fehlt die Spalte noch, läuft die Abfrage ohne Land.
     // Mit Kundenart (SQL phase-148) und Land; fehlen Spalten noch, läuft die Abfrage ohne sie (Kundenart dann überall 'bau').
     // Mit Zahlungsbedingung (SQL phase-170); fehlt die Spalte noch, läuft die Abfrage ohne sie.
-    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,zahlungsbedingung_id,created_at')}`, { headers });
+    // Mit den Zusatzfeldern (SQL phase-203); fehlen sie noch, läuft die Abfrage wie bisher ohne sie.
+    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
+    if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,zahlungsbedingung_id,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,created_at')}`, { headers });
@@ -160,6 +182,10 @@ export async function POST(req: NextRequest) {
     }
     const nrFehler = nummerPruefen(clean);
     if (nrFehler) return NextResponse.json({ success: false, error: nrFehler }, { status: 400 });
+    const zusatzFehler = zusatzPruefen(clean);
+    if (zusatzFehler) return NextResponse.json({ success: false, error: zusatzFehler }, { status: 400 });
+    // Nur gefüllte Zusatzfelder mitschicken: so bleibt das Anlegen ohne die SQL unverändert möglich
+    for (const f of ZUSATZ_FELDER) if (clean[f] === null) delete clean[f];
 
     // FIX: Dopplungs-Sperre. Mehrere Stellen im Frontend (CAD, Aufmaß-
     // Wizard) rufen dieses Endpoint auf, um bei Bedarf automatisch einen
@@ -199,6 +225,15 @@ export async function POST(req: NextRequest) {
       res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
     }
     let landWarnung: string | undefined;
+    if (!res.ok && hatZusatz(clean)) {
+      const t = await res.text();
+      if (zusatzSpalteFehlt(t)) {
+        const ohne = ohneZusatz(clean);
+        for (const f of ZUSATZ_FELDER) delete clean[f];
+        res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
+        landWarnung = ZUSATZ_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
     if (!res.ok && clean.kundenart) {
       const t = await res.text();
       if (!t.includes('kundenart')) throw new Error(t);
@@ -249,6 +284,8 @@ export async function PATCH(req: NextRequest) {
     }
     const nrFehler2 = nummerPruefen(clean);
     if (nrFehler2) return NextResponse.json({ success: false, error: nrFehler2 }, { status: 400 });
+    const zusatzFehler2 = zusatzPruefen(clean);
+    if (zusatzFehler2) return NextResponse.json({ success: false, error: zusatzFehler2 }, { status: 400 });
     if (Object.keys(clean).length === 0) {
       return NextResponse.json({ success: false, error: 'Keine erlaubten Felder dabei.' }, { status: 400 });
     }
@@ -261,6 +298,17 @@ export async function PATCH(req: NextRequest) {
       body: JSON.stringify(clean),
     });
     let landWarnung: string | undefined;
+    if (!res.ok && hatZusatz(clean)) {
+      const t = await res.text();
+      if (zusatzSpalteFehlt(t)) {
+        // ohne Zusatzfelder speichern (SQL phase-203 fehlt noch); sind nur sie geändert worden, gibt es nichts zu speichern
+        const ohne = ohneZusatz(clean);
+        for (const f of ZUSATZ_FELDER) delete clean[f];
+        if (Object.keys(ohne).filter((k) => k !== 'updated_at').length === 0) return NextResponse.json({ success: false, error: ZUSATZ_FEHLT }, { status: 409 });
+        res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
+        landWarnung = ZUSATZ_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
     if (!res.ok && 'zahlungsbedingung_id' in clean) {
       const t = await res.text();
       if (/zahlungsbedingung_id/i.test(t)) {

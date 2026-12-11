@@ -57,4 +57,9 @@ describe('Kundenimport aus der Altsoftware', () => {
     expect((db.customers[0] as any).land).toBeUndefined()
     expect(j.hinweise.some((h: any) => /Land nicht übernommen/.test(h.text))).toBe(true)
   })
+  it('übernimmt Mobil, Webseite, Branche und Anrede', async () => {
+    const j = await (await post([{ alt_nummer: '7', name: 'C GmbH', mobil: ' 0170 99 ', webseite: 'www.c.de', branche: 'Bau', anrede: 'Firma' }])).json()
+    expect(j.importiert).toBe(1)
+    expect(db.customers[0]).toMatchObject({ mobil: '0170 99', webseite: 'www.c.de', branche: 'Bau', anrede: 'Firma' })
+  })
 })
