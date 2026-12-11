@@ -2,6 +2,7 @@
 
 import NummernkreiseEinstellungen from '@/components/NummernkreiseEinstellungen';
 import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
+import BetriebsferienEinstellungen from '@/components/BetriebsferienEinstellungen';
 
 import { useState, useEffect } from 'react';
 import { Settings, Save } from 'lucide-react';
@@ -280,6 +281,7 @@ export default function EinstellungenPage() {
         {/* ─── Nummernkreise ─── */}
         {!loading && !error && <ZahlungsbedingungenEinstellungen />}
         {!loading && !error && <NummernkreiseEinstellungen />}
+        {!loading && !error && <BetriebsferienEinstellungen />}
 
         {/* ─── Kalkulations-Grundlagen (Angebots-Kalkulation) ─── */}
         {!loading && !error && (
