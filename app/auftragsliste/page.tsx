@@ -129,7 +129,7 @@ export default function AuftragslisteSeite() {
 
   return (
     <div className="p-3 flex flex-col gap-2">
-      <Seitenkopf titel="Aufträge" hinweis="Klick auf Spaltenkopf sortiert · Pfeile wählen · Enter oder Doppelklick öffnet · „/“ sucht" />
+      <Seitenkopf titel="Projekte" hinweis="Klick auf Spaltenkopf sortiert · Pfeile wählen · Enter oder Doppelklick öffnet · „/“ sucht" />
       <div className="flex gap-1 border-b" style={{ borderColor: '#b8b8b8' }} role="tablist" data-testid="auftraege-reiter">
         <button type="button" role="tab" aria-selected={!loeschModus} onClick={() => wechsleReiter(false)} className={`px-3 py-1 text-[12.5px] border border-b-0 ${!loeschModus ? 'bg-white font-semibold' : 'bg-[#e9ecef]'}`} style={{ borderColor: '#b8b8b8' }} data-testid="reiter-liste">Liste</button>
         <button type="button" role="tab" aria-selected={loeschModus} onClick={() => wechsleReiter(true)} className={`px-3 py-1 text-[12.5px] border border-b-0 ${loeschModus ? 'bg-white font-semibold text-red-700' : 'bg-[#e9ecef]'}`} style={{ borderColor: '#b8b8b8' }} data-testid="reiter-loeschen">Löschen</button>

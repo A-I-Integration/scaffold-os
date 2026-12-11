@@ -1,0 +1,34 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://db.test'
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key'
+vi.mock('@/lib/auth', () => ({
+  requireAuth: async () => ({ ok: true }), unauthorizedResponse: () => new Response('x', { status: 401 }),
+  pruefeRolle: async () => ({ ok: true, role: 'admin', userId: 'u1' }),
+}))
+vi.mock('@/lib/cockpit-zugriff-server', () => ({ ladeCockpitFreigaben: async () => null }))
+
+const heute = new Date().toISOString()
+const projekt = (id: string, wert: number, phase: string | null) => ({ id, name: id, status: 'active', created_at: heute, updated_at: heute, total_value: wert, margin_percent: 20, data: {}, dispo_phase: phase })
+const zeilen = [projekt('auftrag', 1000, 'beauftragt'), projekt('ohnePhase', 500, null), projekt('anfrage', 7000, 'anfrage'), projekt('angebot', 3000, 'angebot')]
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', async (u: string) => ({ ok: true, json: async () => (String(u).includes('/projects?') ? zeilen : []) }))
+})
+
+describe('Dashboard: Umsatz nur aus Aufträgen', () => {
+  it('Anfragen und Angebote zählen nicht in Umsatz-Diagramm und Gesamtumsatz', async () => {
+    const { GET } = await import('@/app/api/dashboard/stats/route')
+    const j = await (await GET()).json()
+    expect(j.stats.totalRevenue).toBe(1500)
+    expect(j.charts.revenueByMonth.reduce((s: number, m: { revenue: number }) => s + m.revenue, 0)).toBe(1500)
+    expect(j.charts.revenueByMonth[0].count).toBe(2)
+  })
+  it('die Projektliste zeigt trotzdem alle Projekte und kennzeichnet Anfragen', async () => {
+    const { GET } = await import('@/app/api/dashboard/stats/route')
+    const j = await (await GET()).json()
+    expect(j.recentProjects).toHaveLength(4)
+    expect(j.recentProjects.filter((p: { art: string }) => p.art === 'Anfrage').map((p: { id: string }) => p.id).sort()).toEqual(['anfrage', 'angebot'])
+    expect(j.recentProjects.find((p: { id: string }) => p.id === 'ohnePhase').art).toBe('Auftrag')
+  })
+})

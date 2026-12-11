@@ -36,6 +36,7 @@ interface Project {
   margin: number;
   value: number;
   status: string;
+  art?: string;
   daysSinceUpdate: number;
 }
 
@@ -84,6 +85,7 @@ interface ChartsData {
 interface MonthProject {
   id: string; name: string; customer: string; status: string;
   value: number; margin: number; profit: number; created_at: string;
+  art?: string;
   daysSinceUpdate: number;
 }
 
@@ -398,7 +400,7 @@ export default function DashboardPage() {
             <div className="bg-white border border-[var(--os-linie)] rounded-md p-6">
               <h3 className="text-lg font-semibold text-[#1d1d1f] mb-4">📊 Umsatz pro Monat</h3>
               {charts.revenueByMonth.length === 0 ? (
-                <p className="text-[#86868b] text-sm">Noch keine Umsatzdaten – erscheint, sobald ein Aufmaß mit KI-Preis (Schritt 6) fertig ist.</p>
+                <p className="text-[#86868b] text-sm">Noch kein Umsatz – gezählt werden bestätigte Aufträge, Anfragen und Angebote noch nicht.</p>
               ) : (
                 <div className="space-y-3">
                   {charts.revenueByMonth.map((d) => (
@@ -549,6 +551,7 @@ export default function DashboardPage() {
                         }`}>
                           {p.status === "entwurf" ? "Entwurf" : p.status === "active" ? "Aktiv" : p.status === "completed" ? "Abgeschlossen" : p.status}
                         </span>
+                        {p.art === "Anfrage" && <span className="ml-1 px-2 py-0.5 rounded text-xs bg-blue-50 text-blue-700" data-testid="projekt-art-anfrage">Anfrage</span>}
                       </td>
                       <td className="px-4 py-3 text-[#86868b] text-sm">
                         {p.daysSinceUpdate === 0 ? "Heute" : `vor ${p.daysSinceUpdate} Tagen`}

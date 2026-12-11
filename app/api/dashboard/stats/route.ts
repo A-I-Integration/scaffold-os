@@ -4,6 +4,7 @@ import { darfZahlenSehen, ohneZahlen } from '@/lib/dashboard-zahlen';
 import { ladeCockpitFreigaben } from '@/lib/cockpit-zugriff-server';
 import { ROLLEN } from '@/lib/rollen';
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand';
+import { istAnfragePhase } from '@/lib/auftragsliste';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -77,8 +78,12 @@ export async function GET() {
         estimated_costs,
         estimated_profit,
         monthKey: getMonthKey(p.created_at),
+        // Anfrage/Angebot = noch kein bestätigter Auftrag (wie in der Projektliste); ohne Phase gilt ein Projekt als Auftrag
+        istAuftrag: !istAnfragePhase(String(p.dispo_phase ?? '')),
       };
     });
+    // Umsatz, Kosten, Gewinn und Marge zählen nur bestätigte Aufträge, nicht Anfragen und Angebote
+    const auftraege = enrichedProjects.filter((p: any) => p.istAuftrag);
 
     const activeProjects = enrichedProjects.filter((p: any) => p.status !== 'completed');
     const completedProjects = enrichedProjects.filter((p: any) => p.status === 'completed');
@@ -86,7 +91,7 @@ export async function GET() {
     // ─── CHART: Umsatz pro Monat ───
     const monthlyRevenue: Record<string, number> = {};
     const monthlyCount: Record<string, number> = {};
-    enrichedProjects.forEach((p: any) => {
+    auftraege.forEach((p: any) => {
       if (p.total_value > 0) {
         monthlyRevenue[p.monthKey] = (monthlyRevenue[p.monthKey] || 0) + p.total_value;
         monthlyCount[p.monthKey] = (monthlyCount[p.monthKey] || 0) + 1;
@@ -113,6 +118,7 @@ export async function GET() {
         margin: p.margin_percent,
         profit: Math.round(p.estimated_profit),
         created_at: p.created_at,
+        art: p.istAuftrag ? 'Auftrag' : 'Anfrage',
         // NEU (Dashboard "Letzte Projekte" jetzt monatsgefiltert statt
         // fest auf 10 Einträge begrenzt): daysSinceUpdate wird hier
         // genauso berechnet wie unten bei recentProjects, damit die
@@ -124,7 +130,7 @@ export async function GET() {
 
     // ─── CHART: Margen-Verteilung ───
     const marginBuckets = { '0-10%': 0, '10-20%': 0, '20-30%': 0, '30%+': 0, 'Keine': 0 };
-    enrichedProjects.forEach((p: any) => {
+    auftraege.forEach((p: any) => {
       const m = p.margin_percent;
       if (m <= 0) marginBuckets['Keine']++;
       else if (m < 10) marginBuckets['0-10%']++;
@@ -134,18 +140,17 @@ export async function GET() {
     });
 
     // ─── CHART: Top-Profit-Projekte ───
-    const topProfitProjects = [...enrichedProjects]
+    const topProfitProjects = [...auftraege]
       .filter((p: any) => p.estimated_profit > 0)
       .sort((a: any, b: any) => b.estimated_profit - a.estimated_profit)
       .slice(0, 5);
 
     // ─── KPIs ───
-    const totalRevenue = enrichedProjects.reduce((s: number, p: any) => s + p.total_value, 0);
-    const totalEstimatedCosts = enrichedProjects.reduce((s: number, p: any) => s + p.estimated_costs, 0);
-    const totalEstimatedProfit = enrichedProjects.reduce((s: number, p: any) => s + p.estimated_profit, 0);
-    const avgMargin = enrichedProjects.filter((p: any) => p.margin_percent > 0).length > 0
-      ? enrichedProjects.filter((p: any) => p.margin_percent > 0).reduce((s: number, p: any) => s + p.margin_percent, 0) / enrichedProjects.filter((p: any) => p.margin_percent > 0).length
-      : 0;
+    const totalRevenue = auftraege.reduce((s: number, p: any) => s + p.total_value, 0);
+    const totalEstimatedCosts = auftraege.reduce((s: number, p: any) => s + p.estimated_costs, 0);
+    const totalEstimatedProfit = auftraege.reduce((s: number, p: any) => s + p.estimated_profit, 0);
+    const mitMarge = auftraege.filter((p: any) => p.margin_percent > 0);
+    const avgMargin = mitMarge.length > 0 ? mitMarge.reduce((s: number, p: any) => s + p.margin_percent, 0) / mitMarge.length : 0;
 
     // ─── LAGER ───
     // PERFORMANCE-FIX: war select=* (zieht jede Spalte inkl. z.B. sku,
@@ -210,7 +215,8 @@ export async function GET() {
         totalProjects: enrichedProjects.length,
         activeCount: activeProjects.length,
         completedCount: completedProjects.length,
-        withValue: enrichedProjects.filter((p: any) => p.total_value > 0).length,
+        withValue: auftraege.filter((p: any) => p.total_value > 0).length,
+        anfragenOhneUmsatz: enrichedProjects.length - auftraege.length,
       },
       stats: {
         activeProjectsCount: activeProjects.length,
@@ -230,7 +236,7 @@ export async function GET() {
         // Richtig ist 'on_leave' (Urlaub/Krank über längeren Zeitraum).
         absentEmployees: allEmployees.filter((e: any) => e.status === 'on_leave').length,
         // NEU: Anzahl Projekte mit Preisdaten (für Hinweis im Dashboard)
-        withValueCount: enrichedProjects.filter((p: any) => p.total_value > 0).length,
+        withValueCount: auftraege.filter((p: any) => p.total_value > 0).length,
         pendingTransports: activeTransports.filter((t: any) => t.status === 'pending').length,
         inTransitTransports: activeTransports.filter((t: any) => t.status === 'in_transit').length,
         toursToday: upcomingTours.filter((t: any) => t.planned_date === todayStr).length,
@@ -260,6 +266,7 @@ export async function GET() {
         margin: p.margin_percent,
         value: p.total_value,
         status: p.status,
+        art: p.istAuftrag ? 'Auftrag' : 'Anfrage',
         daysSinceUpdate: Math.floor((now.getTime() - new Date(p.updated_at).getTime()) / (1000 * 60 * 60 * 24)),
       })),
     };
