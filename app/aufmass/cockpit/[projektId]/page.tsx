@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowRight, Camera, Check, CircleDashed, Home, MapPin, Plus } from 'lucide-react'
 import { cockpitAus, mitAbgeleitetenSchritten } from '@/lib/aufmass-cockpit'
 import { setzeFassade, neueFassade, entferneFassade, setzeDach, DACHFORMEN, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
-import { aktualisiereSchrittCache } from '@/lib/aufmass-projekt-session'
+import { aktualisiereSchrittCache, loescheWizardDaten } from '@/lib/aufmass-projekt-session'
 import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oeffnung, type OeffnungArt } from '@/lib/aufmass-oeffnungen'
 import GeruestFormular, { LEERES_FORM_S3, type AbschnittS3, type FormS3 } from '@/components/aufmaß/GeruestFormular'
 import SicherheitFormular, { LEERES_FORM_S4, type FormS4 } from '@/components/aufmaß/SicherheitFormular'
@@ -112,6 +112,22 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       if (cockpitAus(j.project).art !== 'bruecke') { ladeFassade(mitAbgeleitetenSchritten(j.project?.data).step2, 0); setOffen(0) }
     }).catch((e: unknown) => setFehler(e instanceof Error ? e.message : 'Das Aufmaß konnte nicht geladen werden.'))
   }, [projektId])
+
+  // Aufmaß komplett leeren: Kunde, Baustelle und Termine bleiben, Schritt 2–6 beginnen neu (Regeln: lib/aufmass-zuruecksetzen.ts)
+  async function aufmassZuruecksetzen() {
+    if (!window.confirm('Aufmaß wirklich zurücksetzen?\n\nGelöscht werden Gebäude und Fassaden, Gerüst, Sicherheit, Material, Planung und die Berechnung (Schritt 2 bis 6).\nBleiben: Kunde, Baustelle und Termine.\n\nDer bisherige Stand wird als Version gesichert.')) return
+    setLaeuft(true); setMeldung('')
+    try {
+      const r = await fetch('/api/projects/aufmass-zuruecksetzen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId }) })
+      const j = await r.json().catch(() => null)
+      if (!r.ok || j?.success === false) throw new Error(j?.error || 'Zurücksetzen fehlgeschlagen.')
+      loescheWizardDaten()
+      window.location.reload()
+    } catch (e: unknown) {
+      setMeldung(e instanceof Error ? e.message : 'Zurücksetzen fehlgeschlagen.')
+      setLaeuft(false)
+    }
+  }
 
   // wie im Assistenten: fehlt Schritt 2, gilt das aus dem CAD-Gebäude abgeleitete (siehe mitAbgeleitetenSchritten)
   const step2 = mitAbgeleitetenSchritten(projekt?.data).step2
@@ -524,6 +540,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
         </div>
         <div className='flex flex-wrap items-center gap-2'>
           {gesichert && <span className='inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-sm font-medium text-emerald-300' data-testid='cockpit-gesichert'><Check className='h-4 w-4' aria-hidden='true' />Gespeichert</span>}
+          {darfCad && <button type='button' onClick={aufmassZuruecksetzen} disabled={laeuft} className='h-10 rounded-lg border border-red-300/60 px-3 text-sm font-medium text-red-200 hover:bg-red-500/15 disabled:opacity-50' title='Leert das ganze Aufmaß (Schritt 2 bis 6). Kunde, Baustelle und Termine bleiben.' data-testid='cockpit-zuruecksetzen'>Aufmaß zurücksetzen</button>}
           {darfCad && c.art !== 'bruecke' && <button type='button' onClick={imCadOeffnen} className='h-10 rounded-lg border border-white/25 px-3 text-sm font-medium hover:bg-white/10' data-testid='cockpit-cad'>In 3D ansehen (CAD)</button>}
           <Link href={schrittLink(6)} className='inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-zum-angebot'>Zum Angebot <ArrowRight className='h-4 w-4' aria-hidden='true' /></Link>
         </div>
