@@ -407,6 +407,18 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [grundrissDaten, setGrundrissDaten] = useState<Record<string, unknown> | null>(null)
   const [grundrissMeldung, setGrundrissMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const grundrissMelden = useCallback((d: Record<string, unknown>) => { setGrundrissDaten(d); setGrundrissMeldung(null) }, [])
+  // Eine eben in Schritt 1 gelaufene Plan-Auswertung (Kachel „Grundrisse“) wartet im Browser: hier zur Übernahme anbieten.
+  // Das Kennzeichen „frisch“ wird dabei verbraucht, damit dieselbe Auswertung nicht bei einem anderen Projekt erscheint.
+  const [ausSchritt1, setAusSchritt1] = useState(false)
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('scaffold_grundriss_fresh') !== '1') return
+      const d = JSON.parse(localStorage.getItem('scaffold_grundriss_daten') || 'null')
+      localStorage.removeItem('scaffold_grundriss_fresh')
+      if (!d || typeof d !== 'object' || Object.keys(d).length === 0) return
+      Promise.resolve().then(() => { setGrundrissDaten(d as Record<string, unknown>); setAusSchritt1(true); setPlanAuswertung(true); setBereichEdit(null) })
+    } catch { /* ohne Browser-Speicher: Auswertung im Projekt neu starten */ }
+  }, [projektId])
   const uploadSitzung = useMemo(() => { try { return (typeof window !== 'undefined' && localStorage.getItem('scaffold_session_id')) || 'cockpit' } catch { return 'cockpit' } }, [])
   async function grundrissUebernehmen(ersetzen: boolean) {
     if (!grundrissDaten) return
@@ -651,6 +663,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
               <button type='button' onClick={() => setPlanAuswertung(false)} className={`${knopf} h-9`}>Schließen</button>
             </div>
             <div className='space-y-4 p-4'>
+              {ausSchritt1 && <p className='rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900' data-testid='cockpit-grundriss-aus-schritt1'>Die Auswertung deines Plans aus Schritt 1 liegt vor. Prüfe unten, was erkannt wurde, und übernimm es mit einem Klick ins Aufmaß.</p>}
               <p className='text-xs text-slate-600'>Grundriss oder Ansicht als PDF oder Bild hochladen. Aus Vektor-Plänen werden die Maße aus den Zeichenlinien gelesen, sonst schätzt die KI. Übernommen wird erst auf deinen Klick.</p>
               <GrundrissUpload sessionId={uploadSitzung} projectId={projektId} onDaten={grundrissMelden} />
               {grundrissDaten && (() => {
