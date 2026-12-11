@@ -8,7 +8,7 @@ import {
 // ============================================================
 // SCAFFOLD OS – eine einzige Menüstruktur für alle Rollen und alle Bildschirmgrößen.
 // Aufbau nach dem Arbeitsablauf im Betrieb: Arbeitsplatz (Tagesgeschäft, immer sichtbar), dann
-// 1 Kunden & Aufträge → 2 Aufmaß & Planung → 3 Baustellen & Disposition → 4 Lager & Material →
+// 1 Kunden & Projekte → 2 Aufmaß & Planung → 3 Baustellen & Disposition → 4 Lager & Material →
 // 5 Personal & Fuhrpark → 6 Abrechnung & Finanzen → 7 Verwaltung.
 // Jede Seite steht in genau einer Gruppe. Einträge mit "?" öffnen einen Reiter einer Seite, die selbst
 // schon im Menü steht (z. B. Fahrzeugplanung = Disposition, Reiter Ressourcen): Sie sind Abkürzungen, keine eigenen Seiten.
@@ -45,7 +45,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     ],
   },
   {
-    key: 'kunden', nummer: 1, label: 'Kunden & Aufträge',
+    key: 'kunden', nummer: 1, label: 'Kunden & Projekte',
     eintraege: [
       { href: '/externe-anfragen', label: 'Anfragen', icon: Inbox, roles: BUERO, stichwoerter: 'externe anfragen kundenportal anfrage link upload plan eingang' },
       { href: '/kunden', label: 'Kunden & Adressen', icon: Users, roles: BUERO },
