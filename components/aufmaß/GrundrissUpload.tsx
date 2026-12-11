@@ -31,9 +31,11 @@ interface Props {
    * gelesen noch geleert – das Übernehmen in das Aufmaß entscheidet der Aufrufer.
    */
   onDaten?: (daten: Record<string, any>) => void;
+  /** Gelesener Vektor-Plan (Umriss je Geschoss), sobald ein PDF-Plan aus den Zeichenlinien gelesen wurde */
+  onPlan?: (plan: PlanImport) => void;
 }
 
-export default function GrundrissUpload({ sessionId, projectId, onDaten }: Props) {
+export default function GrundrissUpload({ sessionId, projectId, onDaten, onPlan }: Props) {
   // Cockpit-Betrieb: Plan und Werte nur im Speicher dieser Ansicht halten
   const planRef = useRef<PlanImport | null>(null);
   const datenRef = useRef<Record<string, any>>({});
@@ -82,6 +84,7 @@ export default function GrundrissUpload({ sessionId, projectId, onDaten }: Props
     if (onDaten) alt = datenRef.current;
     else try { alt = JSON.parse(localStorage.getItem('scaffold_grundriss_daten') || '{}') || {}; } catch { /* ignore */ }
     const neu = { ...alt, laenge: haupt.laengeM, breite: haupt.breiteM, ...(p.dachform ? { dachform: p.dachform } : {}), ...(p.firstKoteM ? { hoehe: p.firstKoteM } : {}), ...(p.traufKoteM ? { traufhoehe: p.traufKoteM } : {}) };
+    onPlan?.(p);
     if (onDaten) { planRef.current = p; datenRef.current = neu; setPlan(p); setStructured(neu); onDaten(neu); return; }
     localStorage.setItem('scaffold_plan_import', JSON.stringify(p));
     localStorage.setItem('scaffold_grundriss_daten', JSON.stringify(neu));
@@ -91,7 +94,7 @@ export default function GrundrissUpload({ sessionId, projectId, onDaten }: Props
     localStorage.setItem('scaffold_grundriss_fresh', '1');
     setPlan(p);
     setStructured(neu);
-  }, [onDaten]);
+  }, [onDaten, onPlan]);
 
   const handleFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files;

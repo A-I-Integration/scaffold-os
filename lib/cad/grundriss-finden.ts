@@ -25,6 +25,8 @@ export interface GefundenerGrundriss {
   tiefeM: number
   /** Fläche der Kontur in m² */
   flaecheM2: number
+  /** Die Kontur war an einer Seite offen (z. B. Anbau an ein Nachbarhaus): die Kante vom letzten zum ersten Punkt ist nur eine gerade Hilfslinie, keine Wand */
+  offeneSeite?: boolean
 }
 
 /** Geschoss aus einer Überschrift lesen; null, wenn es keine Geschoss-Überschrift ist. */
@@ -197,7 +199,7 @@ export function grundrisseFinden(fl: VektorFlaeche[], texte: PlanText[], meterJe
     // je Farbe die längsten Stücke als Startpunkte
     const nachFarbe = new Map<string, Stueck[]>()
     for (const s of innen) (nachFarbe.get(s.farbe) ?? nachFarbe.set(s.farbe, []).get(s.farbe)!).push(s)
-    let beste: { kontur: Pt[]; farbe: string; a: number; b: number; h: number } | null = null
+    let beste: { kontur: Pt[]; farbe: string; a: number; b: number; h: number; offen: boolean } | null = null
     for (const [farbe, liste] of nachFarbe) {
       if (liste.length < 4) continue // ein paar Striche sind keine Wand
       liste.sort((a, b) => b.laenge - a.laenge)
@@ -215,10 +217,10 @@ export function grundrisseFinden(fl: VektorFlaeche[], texte: PlanText[], meterJe
         const bm = (Math.max(...xs) - Math.min(...xs)) * meterJePunkt, hm = (Math.max(...ys) - Math.min(...ys)) * meterJePunkt
         if (bm < MIN_SEITE_M || hm < MIN_SEITE_M) continue
         const a = flaecheM2(k.kontur, meterJePunkt)
-        if (!beste || a > beste.a) beste = { kontur: k.kontur, farbe, a, b: bm, h: hm }
+        if (!beste || a > beste.a) beste = { kontur: k.kontur, farbe, a, b: bm, h: hm, offen: k.kontur !== k0.kontur }
       }
     }
-    if (beste) ergebnis.push({ titel: g.titel, ebene: g.ebene, kontur: beste.kontur, farbe: beste.farbe, breiteM: beste.b, tiefeM: beste.h, flaecheM2: beste.a })
+    if (beste) ergebnis.push({ titel: g.titel, ebene: g.ebene, kontur: beste.kontur, farbe: beste.farbe, breiteM: beste.b, tiefeM: beste.h, flaecheM2: beste.a, ...(beste.offen ? { offeneSeite: true } : {}) })
   }
 
   // Dachgeschoss (ebene 99) hinter das oberste Vollgeschoss setzen
