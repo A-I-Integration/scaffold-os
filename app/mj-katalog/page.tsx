@@ -24,7 +24,7 @@ export default function MjKatalogPage() {
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-4">
       <div>
         <h1 className="text-2xl font-bold text-[#1d1d1f]">Herstellerkatalog (MJ-Gerüst, SCAFOM-RUX, Layher)</h1>
-        <p className="text-sm text-[#86868b]">{gesamt} Artikelzeilen aus den Preislisten von MJ-Gerüst (Stand 04.2025, Paletten 09.2026) SCAFOM-RUX (Verkauf 05.2024, PLEX 06.2026, Miete 08.2026) und Layher (Katalog & Preisliste 2026/2027). Zum Nachschlagen – verändert weder Lager noch Kalkulation.</p>
+        <p className="text-sm text-[#86868b]">{gesamt} Artikelzeilen aus den Preislisten von MJ-Gerüst (Stand 04.2025, Paletten 09.2026) SCAFOM-RUX (Verkauf 05.2024, PLEX 06.2026, Miete 08.2026) und Layher (Katalog & Preisliste 2026/2027, Blitz Gerüst 2025/2026). Zum Nachschlagen – verändert weder Lager noch Kalkulation.</p>
       </div>
 
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">

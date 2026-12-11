@@ -5,7 +5,7 @@
 // (V2.3), MJ UNI-CONNECT (V3.3-1), MJ COMBI (V3.4), MJ COMBI metric / TOP (V2.2), MJ UNI (V3.2), MJ UNI TOP (V3.3) und MJ Wand und Dach (V1.2), Paletten und Lagertechnik (V1.2), Zubehör (V3.3),
 // Zubehör ZIPKO (V1.1) und den OPTI-RACK-Regalpaketen (Flyer 10.2025),
 // sowie – als eigener Hersteller „Layher“ – Katalog & Preisliste 2026/2027
-// (AllroundGerüst, Schutz-Systeme, Systemfreies Zubehör; lib/data/layher-katalog.json,
+// (AllroundGerüst, Schutz-Systeme, Systemfreies Zubehör) und Layher Blitz Gerüst, Katalog & Preisliste 2025/2026; lib/data/layher-katalog.json,
 // erzeugt mit scripts/layher-katalog-lesen.py; Bereich = Abschnitt laut Inhaltsverzeichnis,
 // Bezeichnung automatisch ausgelesen und teils gekürzt – maßgeblich sind Art.-Nr., Maße, Gewicht, Preis),
 // jeweils Stand 04.2025, der MJ-Gerüst GmbH. Die Tabellen wurden
@@ -24,7 +24,7 @@ import layherRoh from '@/lib/data/layher-katalog.json';
 
 export type MjListe = 'optima' | 'optima-top' | 'optima-metric' | 'uni-connect' | 'combi' | 'combi-metric-top' | 'uni' | 'uni-top' | 'wand-dach' | 'paletten' | 'zubehoer' | 'zipko' | 'opti-rack'
   | 'sx-framescaff' | 'sx-super' | 'sx-ringscaff' | 'sx-ringscaff-trt' | 'sx-super-rs' | 'sx-wbs' | 'sx-zubehoer' | 'sx-plex' | 'sx-miete'
-  | 'layher-allround' | 'layher-schutz' | 'layher-zubehoer';
+  | 'layher-allround' | 'layher-schutz' | 'layher-zubehoer' | 'layher-blitz';
 
 export interface MjArtikel {
   /** Artikelnummer laut MJ (6 Stellen) */
@@ -120,6 +120,7 @@ export const MJ_LISTEN: Record<MjListe, MjListeInfo> = {
   'sx-plex': { key: 'sx-plex', hersteller: 'SCAFOM-RUX', name: 'SCAFOM-RUX PLEX Fassadengerüst', preislisteVersion: '2026-06-DE', preislisteStand: '06.2026', zulassungen: [] },
   'layher-allround': { key: 'layher-allround', hersteller: 'Layher', name: 'Layher AllroundGerüst', preislisteVersion: 'Katalog & Preisliste 2026/2027', preislisteStand: '2026/2027', zulassungen: [] },
   'layher-schutz': { key: 'layher-schutz', hersteller: 'Layher', name: 'Layher Schutz-Systeme (Kederdach, Kassettendach, Protect)', preislisteVersion: 'Katalog & Preisliste 2026/2027', preislisteStand: '2026/2027', zulassungen: [] },
+  'layher-blitz': { key: 'layher-blitz', hersteller: 'Layher', name: 'Layher Blitz Gerüst', preislisteVersion: 'Katalog & Preisliste 2025/2026', preislisteStand: '2025/2026', zulassungen: [] },
   'layher-zubehoer': { key: 'layher-zubehoer', hersteller: 'Layher', name: 'Layher Systemfreies Zubehör', preislisteVersion: 'Katalog & Preisliste 2026/2027', preislisteStand: '2026/2027', zulassungen: [] },
   'sx-miete': { key: 'sx-miete', hersteller: 'SCAFOM-RUX', name: 'SCAFOM-RUX Mietpreisliste', preislisteVersion: '2026-08-DE', preislisteStand: '08.2026', zulassungen: [] },
 };
