@@ -21,6 +21,7 @@ import Schrittleiste from '@/components/aufmaß/Schrittleiste'
 import FreieAngeboteBlock from '@/components/FreieAngeboteBlock'
 import Projektablauf from '@/components/aufmaß/Projektablauf'
 import Schnellaufmass from '@/components/aufmaß/Schnellaufmass'
+import Ladeliste from '@/components/aufmaß/Ladeliste'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
 import { leseDxfUmriss, type DxfLeseErgebnis } from '@/lib/cad/dxf-umriss'
 import { planPunkte, uebernimmPlan, hatVorhandeneFassaden, type PlanStatus } from '@/lib/aufmass-planerkennung'
@@ -555,6 +556,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       <FreieAngeboteBlock projectId={projektId} />
       {/* Aufmaß als Positionsliste (schneller Weg ins Angebot); die Erfassung nach Fassaden steht darunter */}
       <div id='cockpit-aufmass' className='scroll-mt-4'>{projekt && <Schnellaufmass projektId={projektId} projektName={c.projekt} customerId={(projekt as { customer_id?: string | null }).customer_id} gespeichert={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} darfAngebot={rolle === 'admin' || rolle === 'disponent'} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), schnellaufmass: wert } } : p))} />}</div>
+      {/* Ladeliste von Hand (ohne berechnete Stückliste): Grundlage der Verladeliste für das Lager */}
+      {projekt && darfCad && <Ladeliste projektId={projektId} gespeichert={(projekt.data as { ladeliste?: unknown } | null)?.ladeliste} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), ladeliste: wert } } : p))} />}
       {/* Die sechs Schritte des Aufmaßes */}
       <h2 className='px-2 text-xs font-semibold uppercase tracking-wide text-slate-500'>Aufmaß nach Fassaden</h2>
       <Schrittleiste schritte={c.schritte} hervor={bereichEdit ? bereichEdit.nr : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr >= 2 && nr <= 5 && c.art !== 'bruecke'} onWahl={(nr) => { if (nr === 2) { setBereichEdit(null); if (offen === null) oeffne(0) } else bereichOeffnen(nr as 3 | 4 | 5) }} />

@@ -1,0 +1,103 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import Link from 'next/link'
+import type { MaterialPosition } from '@/lib/materialmanager'
+import { MAX_LADEZEILEN, fuegeHinzu, ladeGewicht, leseLadeliste, zeileAusKatalog } from '@/lib/ladeliste'
+
+// Ladeliste im Projekt: Material von Hand zusammenstellen (aus dem Katalog oder frei) und ans Lager geben.
+// Gespeichert im Projekt; die Verladeliste (PDF/Excel, Bauabschnitte) entsteht daraus im Materialmanager.
+const AKZENT = '#e8590c'
+interface Eingabe { name: string; quantity: string; unit: string; articleNumber: string; weightKg: string }
+const alsEingabe = (p: MaterialPosition): Eingabe => ({ name: p.name, quantity: String(p.quantity).replace('.', ','), unit: p.unit || 'Stk.', articleNumber: p.articleNumber || '', weightKg: p.weightKg ? String(p.weightKg).replace('.', ',') : '' })
+const leer = (): Eingabe => ({ name: '', quantity: '', unit: 'Stk.', articleNumber: '', weightKg: '' })
+const FELD = 'h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-900'
+type Treffer = { nr: string; gruppe: string; untertitel: string; attribute: Record<string, string | number> }
+
+export default function Ladeliste({ projektId, gespeichert, onGespeichert }: { projektId: string; /** `projects.data.ladeliste` */ gespeichert: unknown; onGespeichert: (wert: { positionen: MaterialPosition[] }) => void }) {
+  const [zeilen, setZeilen] = useState<Eingabe[]>(() => leseLadeliste(gespeichert).map(alsEingabe))
+  const [offen, setOffen] = useState(() => leseLadeliste(gespeichert).length > 0)
+  const [gesichert, setGesichert] = useState(() => leseLadeliste(gespeichert).length > 0)
+  const [suche, setSuche] = useState('')
+  const [treffer, setTreffer] = useState<Treffer[] | null>(null)
+  const [laeuft, setLaeuft] = useState(false)
+  const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  const sauber = useMemo(() => leseLadeliste(zeilen), [zeilen])
+  const gewicht = ladeGewicht(sauber)
+  const aendern = (i: number, teil: Partial<Eingabe>) => { setMeldung(null); setGesichert(false); setZeilen((l) => l.map((z, j) => (j === i ? { ...z, ...teil } : z))) }
+
+  // Der Katalog ist groß und wird erst bei der ersten Suche geladen
+  const suchen = async (wert: string) => {
+    setSuche(wert)
+    if (wert.trim().length < 2) { setTreffer(null); return }
+    const { sucheMjArtikel } = await import('@/lib/mj-katalog')
+    setTreffer(sucheMjArtikel(wert).slice(0, 12))
+  }
+  const ausKatalog = (a: Treffer) => { setMeldung(null); setGesichert(false); setZeilen((l) => fuegeHinzu(leseLadeliste(l), zeileAusKatalog(a)).map(alsEingabe)); setSuche(''); setTreffer(null) }
+
+  const speichern = async () => {
+    setLaeuft(true); setMeldung(null)
+    try {
+      const wert = { positionen: sauber }
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, autosave: true, data: { ladeliste: wert } }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Die Ladeliste konnte nicht gespeichert werden.')
+      onGespeichert(wert); setGesichert(true)
+      setMeldung({ ok: true, text: sauber.length === zeilen.length ? 'Ladeliste gespeichert.' : `Ladeliste gespeichert (${zeilen.length - sauber.length} Zeile(n) ohne Bezeichnung oder Menge nicht übernommen).` })
+    } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' }) }
+    finally { setLaeuft(false) }
+  }
+
+  return (
+    <section id="cockpit-ladeliste" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" data-testid="ladeliste">
+      <div className="flex flex-wrap items-center gap-3 px-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold text-slate-900">Ladeliste für das Lager</h2>
+          <p className="text-xs text-slate-600">Material von Hand zusammenstellen: Artikel im Katalog suchen oder frei eintragen. Daraus entsteht die Verladeliste für das Lager.</p>
+        </div>
+        <button type="button" onClick={() => setOffen(!offen)} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50" aria-expanded={offen} data-testid="ll-umschalten">{offen ? 'Zuklappen' : sauber.length ? `Öffnen (${sauber.length} ${sauber.length === 1 ? 'Artikel' : 'Artikel'})` : 'Ladeliste öffnen'}</button>
+      </div>
+      {offen && (
+        <div className="mt-3 space-y-2">
+          <div className="relative px-2">
+            <input className={FELD} value={suche} onChange={(e) => void suchen(e.target.value)} placeholder="Artikel im Katalog suchen (Nummer oder Bezeichnung, z. B. „Stellrahmen 2,00“)" aria-label="Artikel im Katalog suchen" data-testid="ll-suche" />
+            {treffer && (
+              <ul className="absolute left-2 right-2 z-10 mt-1 max-h-72 overflow-y-auto rounded-md border border-slate-300 bg-white shadow-lg" data-testid="ll-treffer">
+                {treffer.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">Kein Artikel gefunden. Die Zeile lässt sich unten frei eintragen.</li>}
+                {treffer.map((a, i) => { const z = zeileAusKatalog(a); return (
+                  <li key={`${a.nr}-${i}`}><button type="button" onClick={() => ausKatalog(a)} className="flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm hover:bg-slate-50"><span className="w-20 shrink-0 tabular-nums text-slate-500">{a.nr}</span><span className="min-w-0 flex-1 text-slate-900">{z.name}</span>{z.weightKg ? <span className="shrink-0 text-xs text-slate-500">{String(z.weightKg).replace('.', ',')} kg</span> : null}</button></li>
+                ) })}
+              </ul>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-sm text-slate-900">
+              <thead><tr className="text-left text-xs text-slate-500"><th className="w-28 px-1 py-1">Artikelnr.</th><th className="px-1 py-1">Bezeichnung</th><th className="w-24 px-1 py-1 text-right">Menge</th><th className="w-20 px-1 py-1">Einheit</th><th className="w-28 px-1 py-1 text-right">kg je Stück</th><th className="w-8" /></tr></thead>
+              <tbody>
+                {zeilen.length === 0 && <tr><td colSpan={6} className="px-2 py-2 text-slate-500">Noch kein Artikel. Oben suchen oder eine freie Zeile hinzufügen.</td></tr>}
+                {zeilen.map((z, i) => (
+                  <tr key={i} className="border-t border-slate-100" data-testid="ll-zeile">
+                    <td className="px-1 py-1"><input className={FELD} value={z.articleNumber} onChange={(e) => aendern(i, { articleNumber: e.target.value })} aria-label={`Artikelnummer Zeile ${i + 1}`} maxLength={40} /></td>
+                    <td className="px-1 py-1"><input className={FELD} value={z.name} onChange={(e) => aendern(i, { name: e.target.value })} aria-label={`Bezeichnung Zeile ${i + 1}`} maxLength={200} /></td>
+                    <td className="px-1 py-1"><input className={`${FELD} text-right`} inputMode="decimal" value={z.quantity} onChange={(e) => aendern(i, { quantity: e.target.value })} aria-label={`Menge Zeile ${i + 1}`} /></td>
+                    <td className="px-1 py-1"><input className={FELD} value={z.unit} onChange={(e) => aendern(i, { unit: e.target.value })} aria-label={`Einheit Zeile ${i + 1}`} maxLength={20} /></td>
+                    <td className="px-1 py-1"><input className={`${FELD} text-right`} inputMode="decimal" value={z.weightKg} onChange={(e) => aendern(i, { weightKg: e.target.value })} aria-label={`Gewicht Zeile ${i + 1}`} /></td>
+                    <td className="px-1 py-1 text-right"><button type="button" onClick={() => { setMeldung(null); setGesichert(false); setZeilen((l) => l.filter((_, j) => j !== i)) }} className="text-xs text-slate-500 underline" aria-label={`Zeile ${i + 1} entfernen`}>×</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 px-2">
+            <button type="button" disabled={zeilen.length >= MAX_LADEZEILEN} onClick={() => { setGesichert(false); setZeilen((l) => [...l, leer()]) }} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50" data-testid="ll-neu">Freie Zeile hinzufügen</button>
+            {sauber.length > 0 && <span className="text-sm text-slate-700" data-testid="ll-gewicht">Gesamtgewicht: <b>{gewicht.kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg</b>{gewicht.ohneGewicht > 0 ? ` (${gewicht.ohneGewicht} Artikel ohne Gewicht nicht mitgerechnet)` : ''}</span>}
+            <span className="flex-1" />
+            <button type="button" onClick={speichern} disabled={laeuft} className="h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50" style={{ background: AKZENT }} data-testid="ll-speichern">Ladeliste speichern</button>
+            {gesichert && sauber.length > 0 && <Link href={`/materialmanager?projekt=${projektId}`} className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50" data-testid="ll-verladeliste">Verladeliste (PDF/Excel) öffnen</Link>}
+          </div>
+          {meldung && <p role={meldung.ok ? 'status' : 'alert'} className={`px-2 text-sm ${meldung.ok ? 'text-emerald-700' : 'text-red-700'}`}>{meldung.text}</p>}
+        </div>
+      )}
+    </section>
+  )
+}

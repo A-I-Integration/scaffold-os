@@ -86,7 +86,7 @@ describe('Projektablauf: Auftrag, Auftragsbestätigung und Materialliste', () =>
   it('nach der Annahme: erst die Auftragsbestätigung, dann Material und Disposition', () => {
     const a = projektAblauf({ ...b, data: kunde, freiesAngebot: { id: 'a1', status: 'angenommen' } })
     expect(a.naechster?.nr).toBe(5)
-    expect(a.aktionen.map((x) => x.art === 'link' && x.href)).toEqual(['/freies-angebot/a1', '/aufmass/schritt6?id=p1', '/disposition?bereich=baustellen'])
+    expect(a.aktionen.map((x) => x.art === 'link' && x.href)).toEqual(['/freies-angebot/a1', '#cockpit-ladeliste', '/disposition?bereich=baustellen'])
   })
   it('Auftragsbestätigung erstellt und Material berechnet: die Verladeliste öffnet mit dieser Baustelle', () => {
     const a = projektAblauf({ ...b, data: { ...kunde, kiResult: { materialList: [{ name: 'Rahmen', menge: 10 }] } }, freiesAngebot: { id: 'a1', status: 'angenommen', abErstellt: true } })
