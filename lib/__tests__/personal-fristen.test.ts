@@ -30,6 +30,19 @@ describe('Fahrerkarte', () => {
   })
 })
 
+describe('LKW-Module', () => {
+  it('haben ein eigenes Datum neben dem Führerschein und lösen getrennt eine Frist aus', () => {
+    const f = sammleStammFristen([
+      { id: 'a', first_name: 'Max', last_name: 'Muster', status: 'active', license_expires: '2038-02-06', fuehrerschein_module_gueltig_bis: '2028-03-08' },
+      { id: 'b', first_name: 'Ina', last_name: 'Alt', status: 'inactive', fuehrerschein_module_gueltig_bis: '2026-12-01' },
+    ], [])
+    expect(f.map(x => [x.schluessel, x.was, x.gueltig_bis])).toEqual([['fuehrerschein:a', 'Führerschein', '2038-02-06'], ['fuehrerschein-module:a', 'LKW-Module (Code 95)', '2028-03-08']])
+  })
+  it('ohne Datum entsteht keine Frist', () => {
+    expect(sammleStammFristen([{ id: 'a', first_name: 'Max', last_name: 'Muster', status: 'active' }], [])).toEqual([])
+  })
+})
+
 describe('Erinnerung einen Monat vorher', () => {
   const fr = (schluessel: string, gueltig_bis: string) => ({ schluessel, employee_id: 'a', mitarbeiter: 'Max Muster', was: 'X', gueltig_bis })
   it('meldet 0 bis 30 Tage vor Ablauf, nicht früher und nicht überfällige', () => {

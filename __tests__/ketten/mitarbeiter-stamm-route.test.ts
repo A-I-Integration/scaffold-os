@@ -87,4 +87,13 @@ describe('Route Personalstamm', () => {
     expect((await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', fahrerkarte_gueltig_bis: '2027-13-01' })).status).toBe(400)
     expect((await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', fahrerkarte_nummer: 'x'.repeat(31) })).status).toBe(400)
   })
+  it('speichert das Ablaufdatum der LKW-Module getrennt vom Führerschein und prüft es', async () => {
+    const ok = await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', license_expires: '2038-02-06', fuehrerschein_module_gueltig_bis: '2028-03-08' })
+    expect(ok.status).toBe(200)
+    expect(db.employees[0]).toMatchObject({ license_expires: '2038-02-06', fuehrerschein_module_gueltig_bis: '2028-03-08' })
+    expect((await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', fuehrerschein_module_gueltig_bis: '2028-02-31x' })).status).toBe(400)
+    const leer = await post({ employee_id: E1, first_name: 'Max', last_name: 'Muster', fuehrerschein_module_gueltig_bis: '' })
+    expect(leer.status).toBe(200)
+    expect(db.employees[0].fuehrerschein_module_gueltig_bis).toBeNull()
+  })
 })

@@ -31,7 +31,9 @@ export async function GET(req: NextRequest) {
     const heute = heuteIso()
     const lies = async (pfad: string) => { const r = await fetch(`${url}/rest/v1/${pfad}`, { headers }); if (!r.ok) throw new Error(await r.text()); return r.json() }
     const [ma, personal, dokumente, gesendet] = await Promise.all([
-      lies('employees?select=id,first_name,last_name,status,license_expires,fahrerkarte_gueltig_bis').catch(() => lies('employees?select=id,first_name,last_name,status,license_expires')),
+      lies('employees?select=id,first_name,last_name,status,license_expires,fahrerkarte_gueltig_bis,fuehrerschein_module_gueltig_bis')
+        .catch(() => lies('employees?select=id,first_name,last_name,status,license_expires,fahrerkarte_gueltig_bis'))
+        .catch(() => lies('employees?select=id,first_name,last_name,status,license_expires')),
       lies('employee_personal?select=employee_id,ausweisart,ausweis_gueltig_bis,reisepass_gueltig_bis'),
       lies('employee_documents?select=id,employee_id,bezeichnung,gueltig_bis&gueltig_bis=not.is.null'),
       lies('personal_erinnerungen?select=schluessel,gueltig_bis'),
