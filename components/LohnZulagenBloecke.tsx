@@ -104,7 +104,7 @@ export function KmSatzBlock({ kmSatz, laeuft, senden }: { kmSatz: { satz: number
   );
 }
 
-interface UebZeile { employee_id: string; name: string; zahlungen: { art: string; art_label: string; bezeichnung: string | null; betrag: number | null; notiz: string | null; menge?: number | null; satz?: number | null }[]; hinweise: string[]; pfaendung: ReturnType<typeof berechnePfaendung>; pfaendungOhneNetto: boolean }
+interface UebZeile { employee_id: string; name: string; kostenstelle?: string | null; zahlungen: { art: string; art_label: string; bezeichnung: string | null; betrag: number | null; notiz: string | null; menge?: number | null; satz?: number | null }[]; hinweise: string[]; pfaendung: ReturnType<typeof berechnePfaendung>; pfaendungOhneNetto: boolean }
 
 export function LohnMonatsUebersicht() {
   const [monat, setMonat] = useState(heute().slice(0, 7));
@@ -154,7 +154,7 @@ export function LohnMonatsUebersicht() {
           <thead><tr className="text-left text-[11px] uppercase text-[#86868b]"><th className="font-normal">Mitarbeiter</th><th className="font-normal">Eintrag</th><th className="font-normal text-right">Betrag</th></tr></thead>
           <tbody>{zeilen.map(z => (
             <tr key={z.employee_id} className="border-t border-black/5 align-top">
-              <td className="py-1.5 pr-3">{z.name}</td>
+              <td className="py-1.5 pr-3">{z.name}{z.kostenstelle ? <span className="ml-2 text-xs text-[#86868b]" data-testid="lohn-kostenstelle">{z.kostenstelle}</span> : null}</td>
               <td>
                 {z.zahlungen.map((p, i) => <div key={i}>{p.art_label}{p.bezeichnung ? `: ${p.bezeichnung}` : ''}{p.menge ? ` (${p.menge} km)` : ''} {p.betrag != null ? `– ${eur(p.betrag)}` : ''}</div>)}
                 {z.pfaendung && <div>Pfändung: Einbehalt {eur(z.pfaendung.einbehalt)}</div>}

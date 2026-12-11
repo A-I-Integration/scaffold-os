@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { SONDERZAHLUNG_LABEL, lohnHinweise } from '@/lib/konditionen';
+import { KOSTENSTELLE_LABEL } from '@/lib/personalstamm';
 import { sachbezuegeImMonat } from '@/lib/sachbezuege';
 import { fahrtgeldFuerMonat } from '@/lib/fahrtgeld-server';
 import { berechnePfaendung, STANDARD_GRENZEN, type Grenze, type PfaendungEintrag } from '@/lib/pfaendung';
@@ -33,17 +34,20 @@ export async function GET(req: NextRequest) {
       lies(`pfaendung_monate?monat=eq.${monat}&select=*`, false),
       lies('pfaendung_grenzen?select=*&order=gueltig_ab.asc', false),
     ]);
+    // Kostenstelle kommt per SQL (phase-201); fehlt sie noch, bleibt die Spalte leer
+    const ks = ((await lies('employee_personal?select=employee_id,kostenstelle', false)) || []) as { employee_id: string; kostenstelle: string | null }[];
+    const kostenstelleVon = new Map(ks.map(k => [k.employee_id, k.kostenstelle ? (KOSTENSTELLE_LABEL[k.kostenstelle] || null) : null]));
     const namen: Record<string, string> = Object.fromEntries((emp as any[]).map(m => [m.id, `${m.first_name} ${m.last_name}`]));
     const fahrt = await fahrtgeldFuerMonat({ url, headers, monat, namen });
     const sonder = [...(sonderRoh as any[]), ...sachbezuegeImMonat(sachRoh, monat), ...fahrt.zeilen];
     const grenzen: Grenze[] = (gr && gr.length ? gr : STANDARD_GRENZEN).map((g: any) => ({ gueltig_ab: g.gueltig_ab, grundbetrag: Number(g.grundbetrag), erhoehung_erste: Number(g.erhoehung_erste), erhoehung_weitere: Number(g.erhoehung_weitere), obergrenze: Number(g.obergrenze) }));
     const zeilen = emp.map((m: any) => {
-      const eigene = (sonder as any[]).filter(s => s.employee_id === m.id).map(s => ({ ...s, betrag: s.betrag == null ? null : Number(s.betrag), art_label: SONDERZAHLUNG_LABEL[s.art] || s.art }));
+      const eigene = (sonder as any[]).filter(s => s.employee_id === m.id).map(s => ({ ...s, betrag: s.betrag == null ? null : (s.art === 'abzug' ? -Math.abs(Number(s.betrag)) : Number(s.betrag)), art_label: SONDERZAHLUNG_LABEL[s.art] || s.art }));
       const liste: PfaendungEintrag[] = ((pf || []) as any[]).filter(p => p.employee_id === m.id).map(p => ({ ...p, forderung_offen: p.forderung_offen == null ? null : Number(p.forderung_offen) }));
       const mm = ((pfm || []) as any[]).find(x => x.employee_id === m.id);
       const pfaendung = mm ? berechnePfaendung(Number(mm.netto), monat, liste, grenzen, mm.betrag_manuell == null ? null : Number(mm.betrag_manuell)) : null;
       const ohneNetto = !mm && liste.some(p => p.gueltig_ab <= `${monat}-31` && (!p.gueltig_bis || p.gueltig_bis >= `${monat}-01`));
-      return { employee_id: m.id, name: `${m.last_name}, ${m.first_name}`, zahlungen: eigene, hinweise: lohnHinweise(eigene, monat), pfaendung, pfaendungOhneNetto: ohneNetto };
+      return { employee_id: m.id, name: `${m.last_name}, ${m.first_name}`, kostenstelle: kostenstelleVon.get(m.id) ?? null, zahlungen: eigene, hinweise: lohnHinweise(eigene, monat), pfaendung, pfaendungOhneNetto: ohneNetto };
     }).filter((z: any) => z.zahlungen.length || z.pfaendung || z.pfaendungOhneNetto);
     return NextResponse.json({ success: true, monat, zeilen, fahrtgeldHinweise: fahrt.hinweise });
   } catch (err) {

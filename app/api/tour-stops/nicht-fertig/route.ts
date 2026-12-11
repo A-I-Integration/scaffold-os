@@ -1,3 +1,4 @@
+import { istKrankArt } from '@/lib/abwesenheit'
 import { NextResponse } from 'next/server';
 import { requireAuth, unauthorizedResponse, serverErrorResponse, forbiddenResponse } from '@/lib/auth';
 import { darfStoppAendern, eigeneEmployeeId } from '@/lib/touren/berechtigung';
@@ -80,7 +81,7 @@ export async function POST(req: Request) {
       // einen Tag später erneut versuchen, als versehentlich doppelt planen.
       const belegt = einsatzRes.ok ? (await einsatzRes.json()).length > 0 : true;
       // wie in der Wochenplanung: genehmigte Abwesenheit ODER Krankmeldung
-      const abwesend = abwesenheitRes.ok ? (await abwesenheitRes.json()).some((a: { type: string; status: string }) => a.status === 'approved' || a.type === 'sick') : false;
+      const abwesend = abwesenheitRes.ok ? (await abwesenheitRes.json()).some((a: { type: string; status: string }) => a.status === 'approved' || istKrankArt(a.type)) : false;
       if (belegt || abwesend) continue;
 
       const upsertRes = await fetch(`${url}/rest/v1/taeglicher_einsatz?on_conflict=employee_id,einsatz_datum`, {

@@ -1,3 +1,4 @@
+import { istKrankArt } from '@/lib/abwesenheit'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { serverErrorResponse } from '@/lib/auth'
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
       rest<{ employee_id: string; einsatz_datum: string; project_id: string | null }[]>(`taeglicher_einsatz?einsatz_datum=gte.${tage[0]}&einsatz_datum=lte.${ende}&select=employee_id,einsatz_datum,project_id`),
       rest<{ employee_id: string; start_date: string; end_date: string; status: string; type: string }[]>(`absences?end_date=gte.${tage[0]}&start_date=lte.${ende}&select=employee_id,start_date,end_date,status,type`),
     ])
-    const sperr = abw.filter((a) => a.status === 'approved' || a.type === 'sick')
+    const sperr = abw.filter((a) => a.status === 'approved' || istKrankArt(a.type))
     const mitarbeiter = ma.map((m) => ({ id: m.id, name: `${m.first_name} ${m.last_name}` }))
     // KI-Empfehlung (Vorliebe) – falls konfiguriert und Projekt bekannt; nie blockierend
     let bevorzugt: string[] = []

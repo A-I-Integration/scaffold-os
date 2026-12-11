@@ -4,7 +4,7 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefePersonalEingabe } from '@/lib/personalstamm';
 import { sammleStammFristen } from '@/lib/personal-fristen';
 import { FUEHRERSCHEIN_KLASSEN } from '@/lib/touren/fuehrerschein';
-import { istIsoDatum } from '@/lib/personalstamm';
+import { istIsoDatum, KOSTENSTELLEN } from '@/lib/personalstamm';
 
 // ============================================================
 // SCAFFOLD OS – Personalstamm (Reiter „Mitarbeiter“)
@@ -174,13 +174,22 @@ export async function POST(req: NextRequest) {
       const br = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}`, { method: 'PATCH', headers, body: JSON.stringify({ befaehigte_person: bp }) })
       if (!br.ok && bp) kontoHinweis = [kontoHinweis, 'Befähigte Person konnte nicht gespeichert werden (SQL phase-befaehigte-person fehlt noch).'].filter(Boolean).join(' ')
     }
+    if (b.kostenstelle !== undefined && String(b.kostenstelle || '').trim() && !KOSTENSTELLEN.some(k => k.value === String(b.kostenstelle).trim())) return fehler('Unbekannte Kostenstelle.');
     const sp = await fetch(`${url}/rest/v1/employee_personal?on_conflict=employee_id`, {
       method: 'POST',
       headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=representation' },
       body: JSON.stringify({ employee_id: employeeId, ...p.daten, updated_by: rolle.userId, updated_at: new Date().toISOString() }),
     });
     if (!sp.ok) throw new Error(await sp.text());
-    return NextResponse.json({ success: true, employee_id: employeeId, personal: (await sp.json())[0], hinweis: kontoHinweis });
+    const personal = (await sp.json())[0];
+    // Kostenstelle kommt per SQL (phase-201); fehlt die Spalte noch, wird der Rest trotzdem gespeichert und darauf hingewiesen
+    if (b.kostenstelle !== undefined) {
+      const ks = String(b.kostenstelle || '').trim();
+      const kr = await fetch(`${url}/rest/v1/employee_personal?employee_id=eq.${employeeId}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ kostenstelle: ks || null }) });
+      if (kr.ok) { const z = (await kr.json().catch(() => []))[0]; if (z && personal) personal.kostenstelle = z.kostenstelle ?? null }
+      else if (ks) kontoHinweis = [kontoHinweis, 'Kostenstelle konnte nicht gespeichert werden (SQL phase-201-kostenstelle.sql fehlt noch).'].filter(Boolean).join(' ');
+    }
+    return NextResponse.json({ success: true, employee_id: employeeId, personal, hinweis: kontoHinweis });
   } catch (err) {
     return serverErrorResponse(err, 'mitarbeiter-stamm/POST');
   }

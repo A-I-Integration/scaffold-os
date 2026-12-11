@@ -4,7 +4,7 @@
 // SCAFFOLD OS – Mitarbeiter-Planung Server Actions
 // ============================================================
 
-import { istAbsenceType, planeNachGenehmigungUm } from '@/lib/abwesenheit';
+import { istAbsenceType, istKrankArt, planeNachGenehmigungUm } from '@/lib/abwesenheit';
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 // NEU (E-Mail-Benachrichtigungen): Versand Fehler brechen die Aktionen nie
@@ -320,7 +320,7 @@ export async function createAbsence(formData: FormData): Promise<{ success: bool
   if (error) return { success: false, error: error.message };
 
   // Krankmeldung wirkt sofort: Einsätze im Zeitraum automatisch auf freie Kollegen umplanen (Urlaub erst nach Genehmigung)
-  if (absence.type === 'sick') {
+  if (istKrankArt(absence.type)) {
     try { await planeEinsaetzeUm(employeeId, absence.start_date, absence.end_date); } catch (e) { console.error('Umplanung Krankmeldung:', e); }
   }
 

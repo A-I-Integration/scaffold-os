@@ -27,6 +27,13 @@ export const AUSWEISARTEN = [
 
 export const AUSWEIS_LABEL: Record<string, string> = Object.fromEntries(AUSWEISARTEN.map(a => [a.value, a.label]));
 
+/** Kostenstelle des Mitarbeiters für die Lohnbuchhaltung. */
+export const KOSTENSTELLEN = [
+  { value: 'buero', label: 'Büro' },
+  { value: 'lager', label: 'Lager' },
+] as const;
+export const KOSTENSTELLE_LABEL: Record<string, string> = Object.fromEntries(KOSTENSTELLEN.map(k => [k.value, k.label]));
+
 export interface PersonalEingabe {
   land?: unknown; ausweisart?: unknown; ausweis_gueltig_bis?: unknown; reisepass_gueltig_bis?: unknown;
   geburtsname?: unknown; geburtsdatum?: unknown; geburtsort?: unknown; staatsangehoerigkeit?: unknown;
