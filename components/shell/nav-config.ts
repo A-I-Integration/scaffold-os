@@ -49,7 +49,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     eintraege: [
       { href: '/externe-anfragen', label: 'Anfragen', icon: Inbox, roles: BUERO, stichwoerter: 'externe anfragen kundenportal anfrage link upload plan eingang' },
       { href: '/kunden', label: 'Kunden & Adressen', icon: Users, roles: BUERO },
-      { href: '/auftragsliste', label: 'Aufträge', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge projekte liste faktura vorhaltung status offen' },
+      { href: '/auftragsliste', label: 'Projekte', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge anfragen angebote projekte liste faktura vorhaltung status offen' },
       { href: '/meine-email', label: 'E-Mail', icon: Mail, stichwoerter: 'meine e-mail mail postfach nachrichten' },
     ],
   },
