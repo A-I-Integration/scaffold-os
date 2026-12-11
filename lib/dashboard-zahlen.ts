@@ -31,6 +31,7 @@ export function ohneZahlen<T extends Obj>(antwort: T): T & { zahlenGesperrt: tru
     stats,
     charts: { revenueByMonth: [], marginDistribution: {}, topProfitProjects: [] },
     projectsByMonth: monate,
+    rechnungenByMonth: {},
     recentProjects: (Array.isArray(antwort.recentProjects) ? antwort.recentProjects : []).map(ohnePreis),
     alerts: (Array.isArray(antwort.alerts) ? antwort.alerts : []).filter((a) => !/marge/i.test(String(obj(a).title ?? ''))),
     zahlenGesperrt: true,
