@@ -114,10 +114,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
 
     const from = process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>';
+    // Datenblätter aus der Ablage als Download-Links (nur eigene Datenblatt-Adressen, nur beim Materialangebot)
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const blattBasis = `${url}/storage/v1/object/public/datenblaetter/`;
+    const blattLinks = materialAngebot && Array.isArray(body.datenblattLinks)
+      ? body.datenblattLinks.slice(0, 20).map((l: { name?: unknown; url?: unknown }) => ({ name: String(l?.name ?? '').slice(0, 200), url: String(l?.url ?? '') }))
+          .filter((l: { name: string; url: string }) => l.name && l.url.startsWith(blattBasis) && /^[A-Za-z0-9_\-./]+$/.test(l.url.slice(blattBasis.length)) && !l.url.includes('..'))
+      : [];
+    const blattHtml = blattLinks.length
+      ? `<p style="margin-top:16px"><strong>Datenblätter zum Download:</strong></p><ul>${blattLinks.map((l: { name: string; url: string }) => `<li><a href="${esc(l.url)}">${esc(l.name)}</a></li>`).join('')}</ul>`
+      : '';
     const htmlBody = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <h2 style="color: #f59e0b;">SCAFFOLD OS</h2>
         ${textZuHtml(text)}
+        ${blattHtml}
       </div>`;
     const attachments = pdfBase64
       ? [{ filename: pdfName, content: pdfBase64 }, ...zusatz]

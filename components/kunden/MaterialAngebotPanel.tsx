@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { createClient } from '@/lib/supabase/client'
 import AbsenderWahl from '@/components/AbsenderWahl';
 import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { erzeugeMaterialAngebotPdf, standardGueltigBis } from '@/lib/materialangebot-pdf'
@@ -44,6 +45,42 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
     }
     setBlaetter((l) => [...l, ...neu].slice(0, 8))
   }
+  // Datenblätter-Ablage: einmal hochladen, hier auswählen; sie gehen als Download-Links in der Mail mit
+  type Ablage = { id: string; bezeichnung: string; file_name: string; groesse_bytes: number | null; url: string }
+  const [ablage, setAblage] = useState<Ablage[]>([])
+  const [gewaehlt, setGewaehlt] = useState<string[]>([])
+  const [ablageFehler, setAblageFehler] = useState<string | null>(null)
+  const [ablageLaeuft, setAblageLaeuft] = useState(false)
+  const ablageLaden = async () => {
+    try {
+      const r = await fetch('/api/datenblaetter'); const j = await r.json()
+      if (!r.ok || !j.success) throw new Error(j.error || 'Datenblätter konnten nicht geladen werden.')
+      setAblage(j.datenblaetter ?? []); setAblageFehler(null)
+    } catch (e) { setAblageFehler(e instanceof Error ? e.message : 'Datenblätter konnten nicht geladen werden.') }
+  }
+  useEffect(() => { void ablageLaden() }, [])
+  const ablageHochladen = async (dateien: FileList | null) => {
+    if (!dateien || !dateien.length) return
+    setAblageLaeuft(true); setAblageFehler(null)
+    try {
+      for (const d of Array.from(dateien)) {
+        if (!/\.pdf$/i.test(d.name)) throw new Error(`„${d.name}“ ist keine PDF-Datei.`)
+        if (d.size > 50 * 1024 * 1024) throw new Error(`„${d.name}“ ist größer als 50 MB.`)
+        const post = async (b: Record<string, unknown>) => { const r = await fetch('/api/datenblaetter', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); const j = await r.json(); if (!r.ok || !j.success) throw new Error(j.error || 'Fehler beim Hochladen.'); return j }
+        const { path, token } = await post({ aktion: 'upload-url', file_name: d.name, size: d.size })
+        const { error } = await createClient().storage.from('datenblaetter').uploadToSignedUrl(path, token, d, { contentType: 'application/pdf' })
+        if (error) throw new Error(`„${d.name}“ konnte nicht hochgeladen werden: ${error.message}`)
+        await post({ aktion: 'eintragen', path, file_name: d.name, size: d.size, bezeichnung: d.name.replace(/\.pdf$/i, '') })
+      }
+    } catch (e) { setAblageFehler(e instanceof Error ? e.message : 'Hochladen fehlgeschlagen.') }
+    finally { setAblageLaeuft(false); void ablageLaden() }
+  }
+  const ablageLoeschen = async (b: Ablage) => {
+    if (!window.confirm(`„${b.bezeichnung}“ aus der Ablage löschen? Bereits versendete Links funktionieren danach nicht mehr.`)) return
+    const r = await fetch(`/api/datenblaetter?id=${b.id}`, { method: 'DELETE' }); const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) { setAblageFehler(j.error || 'Löschen fehlgeschlagen.'); return }
+    setGewaehlt((g) => g.filter((x) => x !== b.id)); void ablageLaden()
+  }
   const [sendet, setSendet] = useState(false)
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -65,7 +102,7 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
       const pdfBase64 = baue().output('datauristring').split(',')[1]
       const res = await fetch(`/api/kunden/${kunde.id}/mail`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: empfaenger.trim(), subject: betreff.trim(), text, pdfBase64, pdfName: `Angebot_${verkauf.nummer}.pdf`, materialAngebot: true, zweck: 'angebot', zusatzAnhaenge: blaetter.map((b) => ({ name: b.name, content: b.content })), ...absenderFeld('angebot') }),
+        body: JSON.stringify({ to: empfaenger.trim(), subject: betreff.trim(), text, pdfBase64, pdfName: `Angebot_${verkauf.nummer}.pdf`, materialAngebot: true, zweck: 'angebot', zusatzAnhaenge: blaetter.map((b) => ({ name: b.name, content: b.content })), datenblattLinks: ablage.filter((b) => gewaehlt.includes(b.id)).map((b) => ({ name: b.bezeichnung, url: b.url })), ...absenderFeld('angebot') }),
       })
       const j = await res.json().catch(() => ({}))
       if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
@@ -104,9 +141,25 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
         <input value={empfaenger} onChange={(e) => setEmpfaenger(e.target.value)} placeholder="E-Mail des Kunden" aria-label="Empfänger" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
         <input value={betreff} onChange={(e) => setBetreff(e.target.value)} aria-label="Betreff" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} aria-label="Nachricht" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
+        <div className="space-y-1 border border-[#d2d2d7] p-2" data-testid="mv-datenblatt-ablage">
+          <p className="text-sm font-medium">Datenblätter aus der Ablage (als Download-Link in der Mail)</p>
+          {ablage.length === 0 && !ablageFehler && <p className="text-xs text-[#86868b]">Noch keine Datenblätter abgelegt. Mit „PDFs in die Ablage hochladen“ einmal einspielen.</p>}
+          {ablage.map((b) => (
+            <div key={b.id} className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-1.5 flex-1 min-w-0"><input type="checkbox" checked={gewaehlt.includes(b.id)} onChange={(e) => setGewaehlt((g) => e.target.checked ? [...g, b.id] : g.filter((x) => x !== b.id))} /><span className="truncate">{b.bezeichnung}</span>{b.groesse_bytes ? <span className="text-xs text-[#86868b] whitespace-nowrap">{(b.groesse_bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB</span> : null}</label>
+              <a href={b.url} target="_blank" rel="noreferrer" className="text-xs underline">ansehen</a>
+              <button type="button" className="text-xs underline" onClick={() => void ablageLoeschen(b)}>löschen</button>
+            </div>
+          ))}
+          <label className="inline-block px-3 py-1.5 text-sm border border-[#b8b8b8] bg-white cursor-pointer">
+            {ablageLaeuft ? 'Lädt hoch …' : 'PDFs in die Ablage hochladen'}
+            <input type="file" accept="application/pdf,.pdf" multiple disabled={ablageLaeuft} className="sr-only" aria-label="Datenblätter in die Ablage hochladen" onChange={(e) => { void ablageHochladen(e.target.files); e.target.value = '' }} />
+          </label>
+          {ablageFehler && <p className="text-xs text-red-700" role="alert">{ablageFehler}</p>}
+        </div>
         <div className="space-y-1" data-testid="mv-datenblaetter">
           <label className="inline-block px-3 py-1.5 text-sm border border-[#b8b8b8] bg-white cursor-pointer">
-            Datenblätter anhängen (PDF)
+            Einzelne PDF direkt anhängen (nur kleine Dateien)
             <input type="file" accept="application/pdf,.pdf" multiple className="sr-only" aria-label="Datenblätter als PDF auswählen" onChange={(e) => { void blattWaehlen(e.target.files); e.target.value = '' }} />
           </label>
           {blaetter.map((b, i) => <p key={`${b.name}-${i}`} className="text-xs text-[#1d1d1f]">{b.name} ({(b.groesse / 1024 / 1024).toFixed(1).replace('.', ',')} MB) <button type="button" className="underline ml-2" onClick={() => setBlaetter((l) => l.filter((_, j) => j !== i))}>entfernen</button></p>)}
