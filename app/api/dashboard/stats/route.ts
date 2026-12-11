@@ -88,7 +88,8 @@ export async function GET() {
     // Umsatz, Kosten, Gewinn und Marge zählen nur bestätigte Aufträge, nicht Anfragen und Angebote
     const auftraege = enrichedProjects.filter((p: any) => p.istAuftrag);
     // Kosten und Gewinn nur dort, wo Kosten bekannt sind (Marge oder Kalkulation). Ohne Kosten wäre der „Gewinn“ sonst der ganze Umsatz.
-    const mitKosten = auftraege.filter((p: any) => p.total_value > 0 && p.estimated_costs > 0);
+    const kalkPruefen = auftraege.filter((p: any) => p.total_value > 0 && p.estimated_costs > 0 && p.margin_percent < -100);
+    const mitKosten = auftraege.filter((p: any) => p.total_value > 0 && p.estimated_costs > 0 && !(p.margin_percent < -100));
     const ohneKosten = auftraege.filter((p: any) => p.total_value > 0 && !(p.estimated_costs > 0));
 
     const activeProjects = enrichedProjects.filter((p: any) => p.status !== 'completed');
@@ -160,7 +161,7 @@ export async function GET() {
       .slice(0, 5);
 
     // ─── KPIs ───
-    const totalRevenue = auftraege.reduce((s: number, p: any) => s + p.total_value, 0);
+    const totalRevenue = Math.round(Object.values(monthlyRevenue).reduce((s: number, v: number) => s + v, 0));
     const totalEstimatedCosts = mitKosten.reduce((s: number, p: any) => s + p.estimated_costs, 0);
     const totalEstimatedProfit = mitKosten.reduce((s: number, p: any) => s + p.estimated_profit, 0);
     const mitMarge = auftraege.filter((p: any) => p.margin_percent > 0);
@@ -252,6 +253,8 @@ export async function GET() {
         // NEU: Anzahl Projekte mit Preisdaten (für Hinweis im Dashboard)
         gewinnProjekte: mitKosten.length,
         ohneKostenCount: ohneKosten.length,
+        kalkPruefenCount: kalkPruefen.length,
+        kalkPruefenNamen: kalkPruefen.slice(0, 5).map((p: any) => p.name),
         anfragenCount: enrichedProjects.length - auftraege.length,
         withValueCount: auftraege.filter((p: any) => p.total_value > 0).length,
         pendingTransports: activeTransports.filter((t: any) => t.status === 'pending').length,
