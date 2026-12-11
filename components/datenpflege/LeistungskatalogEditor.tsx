@@ -75,7 +75,7 @@ export default function LeistungskatalogEditor() {
     <div className="space-y-4">
       <div>
         <h2 className="text-lg font-semibold text-[#1d1d1f]">Leistungskatalog</h2>
-        <p className="text-sm text-[#6e6e73]">Deine Leistungen mit Einheit und Nettopreis. Im Rechnungsdialog wählst du sie unter „Weitere Einzelpositionen“ per „Aus Leistungskatalog“. Leerer Preis = nach Aufwand / auf Anfrage.</p>
+        <p className="text-sm text-[#6e6e73]">Deine Leistungen mit Einheit und Nettopreis. Im Rechnungsdialog wählst du sie unter „Weitere Einzelpositionen“ per „Aus Leistungskatalog“. Leerer Preis = nach Aufwand / auf Anfrage. Mit dem Häkchen „Freitext“ erscheint beim Einfügen ein Feld für einen eigenen Text, z. B. Straße und Zeitraum.</p>
       </div>
       <div className="flex flex-wrap gap-2 items-center">
         <label className="rounded-xl bg-[#f5f5f7] hover:bg-black/10 px-3 py-2 text-sm font-medium cursor-pointer">
@@ -97,7 +97,7 @@ export default function LeistungskatalogEditor() {
 
       {laedt ? <p className="text-sm text-[#86868b]">Lade …</p> : liste.length === 0 ? <p className="text-sm text-[#86868b]">Noch keine Leistungen. Importiere deinen Katalog oder füge die Vorlage ein.</p> : (
         <table className="w-full text-sm">
-          <thead><tr className="text-left text-xs text-[#86868b]"><th className="py-1">Kategorie</th><th>Leistung</th><th>Einheit</th><th className="text-right">Preis netto (€)</th><th>Aktiv</th><th /></tr></thead>
+          <thead><tr className="text-left text-xs text-[#86868b]"><th className="py-1">Kategorie</th><th>Leistung</th><th>Einheit</th><th className="text-right">Preis netto (€)</th><th title="Beim Einfügen in ein Dokument erscheint ein Feld für einen individuellen Text">Freitext</th><th>Aktiv</th><th /></tr></thead>
           <tbody>
             {liste.map((e) => (
               <tr key={e.id} className="border-t border-black/5">
@@ -105,6 +105,7 @@ export default function LeistungskatalogEditor() {
                 <td className="pr-2"><input defaultValue={e.bezeichnung} onBlur={(ev) => ev.target.value.trim() && ev.target.value !== e.bezeichnung && aendern(e, { bezeichnung: ev.target.value })} className={`${eingabe} w-full min-w-[14rem]`} /></td>
                 <td className="pr-2"><input defaultValue={e.einheit} onBlur={(ev) => ev.target.value.trim() && ev.target.value !== e.einheit && aendern(e, { einheit: ev.target.value })} className={`${eingabe} w-24`} /></td>
                 <td className="pr-2 text-right"><input defaultValue={alsText(e.preis)} placeholder="nach Aufwand" onBlur={(ev) => zuPreis(ev.target.value) !== e.preis && aendern(e, { preis: zuPreis(ev.target.value) })} className={`${eingabe} w-28 text-right`} /></td>
+                <td><input type="checkbox" aria-label="Freitext beim Einfügen" checked={e.freitext === true} onChange={(ev) => aendern(e, { freitext: ev.target.checked })} /></td>
                 <td><input type="checkbox" checked={e.is_active !== false} onChange={(ev) => aendern(e, { is_active: ev.target.checked })} /></td>
                 <td><button onClick={() => loeschen(e)} className="text-xs text-red-600 hover:underline">Löschen</button></td>
               </tr>

@@ -40,6 +40,7 @@ const feld = z.object({
   preis: z.number().min(0).max(1_000_000).nullable().default(null),
   sortierung: z.number().int().min(0).max(100000).default(0),
   is_active: z.boolean().default(true),
+  freitext: z.boolean().optional(),
 })
 const postSchema = z.union([z.object({ eintrag: feld }), z.object({ eintraege: z.array(feld).min(1).max(500) })])
 const patchSchema = z.object({ id: z.string().uuid() }).and(feld.partial())
