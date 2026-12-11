@@ -6,6 +6,7 @@
 
 import type { VermietungPosition } from '@/lib/materialvermietung'
 import type { DeliveryNote } from '@/lib/invoice-pdf'
+import type { MjArtikel } from '@/lib/mj-katalog'
 
 export interface TeilelisteZeile { pos: number; menge: number; einheit: string; artikelnr: string; bezeichnung: string; gewichtKg: number | null }
 
@@ -43,5 +44,23 @@ export function lieferscheinAusVermietung(v: LieferscheinVermietungEingabe, firm
     },
     leistung: 'Materialvermietung',
     einleitung: 'Folgendes Material wurde zur Miete übergeben. Bitte Menge und Zustand bei Übergabe prüfen und den Empfang unten bestätigen.',
+  }
+}
+
+/** Gewicht je Stück (kg) aus den Katalog-Attributen („Gewicht (kg)“ o. ä.); nicht lesbar = undefined. */
+export function katalogGewichtKg(a: Pick<MjArtikel, 'attribute'>): number | undefined {
+  const schluessel = Object.keys(a.attribute).find((k) => /^gewicht/i.test(k))
+  if (!schluessel) return undefined
+  const roh = a.attribute[schluessel]
+  const n = typeof roh === 'number' ? roh : Number(String(roh).replace(/\./g, '').replace(',', '.'))
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+/** Katalogartikel als Fremdmaterial-Position der Vermietung (Menge 1, Mietpreis 0 – der Listenpreis ist ein Kaufpreis und wird nicht übernommen). */
+export function positionAusKatalog(a: Pick<MjArtikel, 'nr' | 'untertitel' | 'gruppe' | 'attribute'>): VermietungPosition {
+  const gewicht = katalogGewichtKg(a)
+  return {
+    kategorie: 'fremd', inventory_id: '', sku: a.nr, bezeichnung: (a.untertitel || a.gruppe).trim(), einheit: 'Stk.', menge: 1, preismodell: 'woche', einzelpreis: 0,
+    ...(gewicht ? { gewicht_kg: gewicht } : {}),
   }
 }
