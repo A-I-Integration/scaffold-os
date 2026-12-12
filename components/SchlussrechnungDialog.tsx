@@ -6,6 +6,7 @@ import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
 import { X, Receipt } from 'lucide-react';
 import { normalisiereNachtraege, nachtragNummer, type Nachtrag } from '@/lib/nachtrag';
 import { abschnitteAusSchritt2, berechneAufmass } from '@/lib/aufmassblatt-pdf';
+import { berechneProzentAbschlag } from '@/lib/abschlag-miete';
 import {
   baueRechnungsPositionen, eingabeAusProjektData, summeNetto, abschlagAbzug, baueAbzugsPositionen, abzugsHinweis, istAbzugZuHoch, istAbschlagZuHoch,
   type RechnungsBasis, type RechnungsEingabe,
@@ -60,6 +61,8 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   const [art, setArt] = useState<'schluss' | 'standard' | 'abschlag'>(startArt ?? 'schluss');
   const [abschlagProzent, setAbschlagProzent] = useState(startProzent ? String(startProzent).replace('.', ',') : '');
   const [abschlagBetrag, setAbschlagBetrag] = useState('');
+  // Prozent-Abschlag: Miete zu 100 % getrennt abrechnen (lib/abschlag-miete.ts)
+  const [mieteVoll, setMieteVoll] = useState(true);
   const [zwischenaufmasse, setZwischenaufmasse] = useState<Zwischenaufmass[]>([]);
   const [abschlagModus, setAbschlagModus] = useState<'betrag' | 'zwischenaufmass' | 'bauphase'>(startPhaseId ? 'bauphase' : 'betrag');
   const [bauphasen, setBauphasen] = useState<Bauphase[]>([]);
@@ -217,12 +220,13 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
     const e = bpAuswahl ? bpErgebnis.phasen.find((x) => x.id === bpAuswahl.id) : undefined;
     return bpModus && bpAuswahl && e ? baueBauphasenPosition(bpAuswahl, e) : { position: null, fehler: null };
   }, [bpModus, bpAuswahl, bpErgebnis]);
+  const prozentAbschlag = useMemo(() => berechneProzentAbschlag([...leistungsPositionen, ...extraGueltig], zahl(abschlagProzent), mieteVoll), [leistungsPositionen, extraGueltig, abschlagProzent, mieteVoll]);
   const abschlagNetto = art !== 'abschlag' ? 0
     : bpModus ? Math.round((bpPosition.position ? bpPosition.position.menge * bpPosition.position.einzelpreis : 0) * 100) / 100
     : zaModus && zaJePosition ? summeNetto(teilleistungen.positionen)
     : zaModus ? Math.round((teilleistung.position ? teilleistung.position.menge * teilleistung.position.einzelpreis : 0) * 100) / 100
     : zahl(abschlagBetrag) > 0 ? Math.round(zahl(abschlagBetrag) * 100) / 100
-    : Math.round(gesamtNetto * zahl(abschlagProzent)) / 100;
+    : prozentAbschlag.abschlagNetto;
   const abschlagZuHoch = art === 'abschlag' && !zaModus && !bpModus && istAbschlagZuHoch(abschlagNetto, gesamtNetto);
   const positionen = useMemo(() => {
     if (bpModus) return bpPosition.position ? [bpPosition.position] : [];
@@ -230,12 +234,12 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
     if (zaModus) return teilleistung.position ? [teilleistung.position] : [];
     if (art === 'abschlag') {
       if (abschlagNetto <= 0) return [];
-      const pct = zahl(abschlagBetrag) > 0 ? '' : ` (${zahl(abschlagProzent).toLocaleString('de-DE')} % der Gesamtleistung)`;
-      return [{ bezeichnung: `Abschlagszahlung Gerüstbau${pct}`, menge: 1, einheit: 'Pauschale', einzelpreis: abschlagNetto }];
+      if (zahl(abschlagBetrag) <= 0) return prozentAbschlag.positionen;
+      return [{ bezeichnung: 'Abschlagszahlung Gerüstbau', menge: 1, einheit: 'Pauschale', einzelpreis: abschlagNetto }];
     }
     return [...leistungsPositionen, ...extraGueltig, ...baueAbzugsPositionen(abzuege)];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [art, zaModus, teilleistung, abschlagNetto, abschlagBetrag, abschlagProzent, leistungsPositionen, extraGueltig, abzuege]);
+  }, [art, zaModus, teilleistung, abschlagNetto, abschlagBetrag, abschlagProzent, prozentAbschlag, leistungsPositionen, extraGueltig, abzuege]);
   const netto = summeNetto(positionen);
   const abzugNetto = Math.round(abzuege.reduce((s, a) => s + a.netto, 0) * 100) / 100;
   const ustRest = Math.round(netto * 19) / 100;
@@ -485,7 +489,15 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
                   </div>
                 </div>
                 {zahl(abschlagBetrag) <= 0 && zahl(abschlagProzent) > 0 && (
-                  <p className="text-xs text-[#1d1d1f]">Gesamtleistung netto {eur(gesamtNetto)} × {zahl(abschlagProzent).toLocaleString('de-DE')} % = <b>{eur(abschlagNetto)}</b> netto</p>
+                  prozentAbschlag.mieteGetrennt
+                    ? <p className="text-xs text-[#1d1d1f]">Leistung ohne Miete {eur(prozentAbschlag.leistungNetto)} × {zahl(abschlagProzent).toLocaleString('de-DE')} % + Miete {eur(prozentAbschlag.mieteNetto)} (100 %) = <b>{eur(abschlagNetto)}</b> netto</p>
+                    : <p className="text-xs text-[#1d1d1f]">Gesamtleistung netto {eur(gesamtNetto)} × {zahl(abschlagProzent).toLocaleString('de-DE')} % = <b>{eur(abschlagNetto)}</b> netto</p>
+                )}
+                {zahl(abschlagBetrag) <= 0 && prozentAbschlag.mieteNetto > 0 && (
+                  <label className="flex items-center gap-2 text-xs text-[#1d1d1f]" data-testid="abschlag-miete-voll">
+                    <input type="checkbox" checked={mieteVoll} onChange={(e) => setMieteVoll(e.target.checked)} />
+                    Miete zu 100 % abrechnen (der Prozentsatz gilt nur für die Leistung ohne Miete)
+                  </label>
                 )}
                 {abschlagZuHoch && (
                   <p className="text-xs text-red-600">Der Abschlag ist höher als die Gesamtleistung (netto {eur(gesamtNetto)}). Bitte Betrag oder Prozent prüfen.</p>
