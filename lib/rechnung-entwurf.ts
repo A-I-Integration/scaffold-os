@@ -25,6 +25,7 @@ export interface EntwurfDaten {
   notes: string | null
   geruest_nr: string | null
   leistungsdatum: string | null
+  leistung_von?: string | null
   /** Regieberichte, die in diese Rechnung übernommen wurden (werden erst beim Festschreiben als abgerechnet markiert) */
   regiebericht_ids: string[]
 }
@@ -57,6 +58,7 @@ export function bereinigeEntwurf(eingabe: unknown): EntwurfErgebnis {
   const satz = Number(raw.tax_rate)
   const taxRate = Number.isFinite(satz) && satz >= 0 && satz <= 100 ? satz : 19
   const leistung = typeof raw.leistungsdatum === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.leistungsdatum) ? raw.leistungsdatum : null
+  const von = typeof raw.leistung_von === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.leistung_von) && leistung && raw.leistung_von < leistung ? raw.leistung_von : null
   const daten: EntwurfDaten = {
     customer_name: name,
     customer_address: text(raw.customer_address, 500),
@@ -71,6 +73,7 @@ export function bereinigeEntwurf(eingabe: unknown): EntwurfErgebnis {
     notes: text(raw.notes, 5000),
     geruest_nr: text(raw.geruest_nr, 60),
     leistungsdatum: leistung,
+    leistung_von: von,
     regiebericht_ids: Array.isArray(raw.regiebericht_ids) ? [...new Set(raw.regiebericht_ids.filter((x): x is string => typeof x === 'string' && UUID.test(x)))].slice(0, 50) : [],
   }
   return { ok: true, daten, netto: nettoVorschau(positions) }
