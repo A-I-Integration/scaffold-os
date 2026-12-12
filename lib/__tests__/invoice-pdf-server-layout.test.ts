@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { generateInvoicePdfCompliant } from '@/lib/invoice-pdf-server'
+
+// Die E-Rechnung (ZUGFeRD) hat dieselbe Gliederung wie das Browser-PDF: Ordnungszahl, Gruppensummen, Übertrag/Zwischensumme je Seite,
+// vorangegangene Rechnungen. Geprüft wird der gedruckte Text.
+const P = (oz: string, t: string, m: number, e: string, ep: number) => ({ bezeichnung: `${oz} ${t}`, menge: m, einheit: e, einzelpreis: ep })
+const abzug = (n: string, d: string, nt: number) => { const u = Math.round(nt * 19) / 100; const f = (x: number) => x.toLocaleString('de-DE', { minimumFractionDigits: 2 }); return { bezeichnung: `abzüglich Abschlagsrechnung ${n} vom ${d} (netto ${f(nt)} €, USt ${f(u)} €, brutto ${f(nt + u)} €)`, menge: 1, einheit: 'Pauschale', einzelpreis: -nt } }
+const basis = (positions: object[]) => {
+  const net = positions.reduce((s: number, p) => s + (p as { menge: number }).menge * (p as { einzelpreis: number }).einzelpreis, 0)
+  return { id: '1', invoice_number: 'RE-T1', project_id: null, customer_name: 'Muster Auftraggeber', customer_address: 'Weg 1', positions, net_amount: Math.round(net * 100) / 100, tax_rate: 19, tax_amount: Math.round(net * 19) / 100, gross_amount: Math.round(net * 119) / 100, status: 'offen', invoice_date: '2026-11-26', due_date: '2026-12-11', notes: null, created_at: '2026-11-26', invoice_type: 'abschlag' }
+}
+const text = async (inv: object) => {
+  const f = join(mkdtempSync(join(tmpdir(), 'pdf-')), 'r.pdf')
+  writeFileSync(f, await generateInvoicePdfCompliant(inv as never))
+  return execFileSync('pdftotext', ['-layout', f, '-']).toString()
+}
+const hatPdftotext = !spawnSync('pdftotext', ['-v']).error
+
+describe('E-Rechnung: Layout wie das Browser-PDF', () => {
+  const viele = [
+    P('01.01.0050', 'Werk- und Montageplanung', 1, 'psch', 899.99),
+    P('02.01.0020', 'Fassadengerüst, Aufbau', 9679.47, 'm²', 4.36),
+    P('02.01.0030', 'Miete für Fassadengerüst, Aufbau', 871152.3, 'm²Wo', 0.19),
+    ...Array.from({ length: 60 }, (_, i) => P(`02.02.${String(10 + i * 10).padStart(4, '0')}`, `Dachfanggerüst ${i + 1}`, 10 + i, 'm', 5.33)),
+    abzug('2505036', '20.05.2025', 49629.12), abzug('2507028', '21.07.2025', 23457.53),
+  ]
+  it('druckt Ordnungszahl, Gruppensumme, Übertrag, Zwischensumme und die vorangegangenen Rechnungen', async () => {
+    if (!hatPdftotext) return
+    const t = await text(basis(viele))
+    expect(t).toContain('01.01.0050')
+    expect(t).toContain('Summe 01.01')
+    expect(t).toContain('Zwischensumme:')
+    expect(t).toContain('Seite 2 folgt')
+    expect(t).toContain('2. Seite zur Rechnung RE-T1 vom 26.11.2026')
+    expect(t).toContain('Übertrag:')
+    expect(t).toContain('Vorangegangene Rechnungen')
+    expect(t).toContain('abzgl. Abschlagsrechnung 2505036 vom 20.05.2025')
+    expect(t).toContain('m²Wo')
+  })
+  it('Abzugszeilen stehen nicht mehr als Positionen in der Tabelle', async () => {
+    if (!hatPdftotext) return
+    const t = await text(basis(viele))
+    expect(t).not.toContain('abzüglich Abschlagsrechnung')
+  })
+  it('kurze Rechnung ohne Abzüge bleibt auf einer Seite, ohne Übertrag', async () => {
+    if (!hatPdftotext) return
+    const t = await text(basis([P('01.01.0010', 'Aufbau', 1, 'psch', 100), P('01.01.0020', 'Abbau', 1, 'psch', 50)]))
+    expect(t).not.toContain('Übertrag')
+    expect(t).not.toContain('Vorangegangene Rechnungen')
+    expect(t).toContain('Abbau')
+  })
+  it('Sonderzeichen in Texten bringen die Erzeugung nicht zum Absturz', async () => {
+    const pdf = await generateInvoicePdfCompliant(basis([{ bezeichnung: 'Gerüst 😀 ▲ ☃ Test', menge: 1, einheit: 'St', einzelpreis: 10 }]) as never)
+    expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe('%PDF-')
+  })
+})
