@@ -23,6 +23,7 @@ import FreieAngeboteBlock from '@/components/FreieAngeboteBlock'
 import Projektablauf from '@/components/aufmaß/Projektablauf'
 import Schnellaufmass from '@/components/aufmaß/Schnellaufmass'
 import Ladeliste from '@/components/aufmaß/Ladeliste'
+import Nachaufmass from '@/components/aufmaß/Nachaufmass'
 import NachunternehmerAngebote from '@/components/aufmaß/NachunternehmerAngebote'
 import { fassadenAusUmriss, uebernimmFassaden } from '@/lib/aufmass-plan-fassaden'
 import type { PlanImport } from '@/lib/cad/plan-import'
@@ -595,6 +596,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       {(rolle === 'admin' || rolle === 'disponent') && <NachunternehmerAngebote projectId={projektId} customerId={(projekt as { customer_id?: string | null } | null)?.customer_id} />}
       {/* Aufmaß als Positionsliste (schneller Weg ins Angebot); die Erfassung nach Fassaden steht darunter */}
       <div id='cockpit-aufmass' className='scroll-mt-4'>{projekt && <Schnellaufmass projektId={projektId} projektName={c.projekt} customerId={(projekt as { customer_id?: string | null }).customer_id} gespeichert={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} darfAngebot={rolle === 'admin' || rolle === 'disponent'} fassaden={c.art === 'bruecke' ? [] : c.fassaden.map((f) => ({ name: f.name, laengeM: f.laengeM, hoeheM: f.hoeheM }))} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), schnellaufmass: wert } } : p))} />}</div>
+      {/* Nachaufmaß nach dem Aufbau: zweiter Stand neben dem Angebots-Aufmaß, ersetzt es oder bleibt daneben */}
+      {projekt && c.art !== 'bruecke' && <Nachaufmass projektId={projektId} gespeichert={(projekt.data as { nachaufmass?: unknown } | null)?.nachaufmass} step2={(step2 ?? {}) as Record<string, unknown>} darfEntscheiden={rolle === 'admin' || rolle === 'disponent'} onGespeichert={(teil) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...teil } } : p))} />}
       {/* Ladeliste von Hand (ohne berechnete Stückliste): Grundlage der Verladeliste für das Lager */}
       {projekt && darfCad && <Ladeliste projektId={projektId} gespeichert={(projekt.data as { ladeliste?: unknown } | null)?.ladeliste} aufmass={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} systemVorgabe={(projekt.data as { step3?: { system?: string } } | null)?.step3?.system} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), ladeliste: wert } } : p))} />}
       {/* Die sechs Schritte des Aufmaßes */}
