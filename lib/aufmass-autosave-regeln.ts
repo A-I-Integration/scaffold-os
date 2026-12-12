@@ -10,6 +10,7 @@
 
 import { leseZeilen } from '@/lib/schnellaufmass';
 import { leseLadeliste } from '@/lib/ladeliste';
+import { leseNachaufmass } from '@/lib/nachaufmass';
 
 export const AUTOSAVE_SCHRITTE = ['step1', 'step2', 'step3', 'step4', 'step5'] as const;
 export type AutosaveSchritt = (typeof AUTOSAVE_SCHRITTE)[number];
@@ -45,6 +46,8 @@ export function filtereAutosaveData(data: unknown): Record<string, unknown> {
   }
   // Aufmaß als Positionsliste: nur geprüfte Zeilen (Text, Art, Maße) werden gespeichert
   if ('schnellaufmass' in d) out.schnellaufmass = { zeilen: leseZeilen(d.schnellaufmass) };
+  // Nachaufmaß nach dem Aufbau (lib/nachaufmass.ts): nur ein gültiger, bereinigter Stand wird gespeichert
+  if ('nachaufmass' in d) { const na = leseNachaufmass(d.nachaufmass); if (na) out.nachaufmass = na; }
   // Ladeliste von Hand: nur geprüfte Zeilen (Bezeichnung, Menge, Artikelnummer, Gewicht)
   if ('ladeliste' in d) out.ladeliste = { positionen: leseLadeliste(d.ladeliste) };
   return out;
