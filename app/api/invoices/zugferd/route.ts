@@ -10,6 +10,7 @@ import { ROLLEN } from '@/lib/rollen';
 import { pruefePflichtangaben } from '@/lib/rechnung-steuer';
 import { baueERechnungEingabe } from '@/lib/rechnung-erechnung';
 import { archiviereXml } from '@/lib/rechnung-archiv';
+import { ergaenzeRechnungskopf } from '@/lib/rechnung-kopf-server';
 import { erwarteteProjektnummer, SperreFehler } from '@/lib/cad/projektnummer-sperre';
 
 // ============================================================
@@ -53,6 +54,7 @@ export async function POST(req: NextRequest) {
     try { inv.projektnummer = await erwarteteProjektnummer(inv.project_id); }
     catch (e) { if (e instanceof SperreFehler) return NextResponse.json({ success: false, error: e.message }, { status: e.status }); throw e; }
 
+    Object.assign(inv, (await ergaenzeRechnungskopf([inv]))[0]);
     const cs = inv.company_snapshot || {};
 
     // Vorab auf offensichtliche Lücken prüfen, mit klarer, deutscher Meldung

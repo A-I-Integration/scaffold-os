@@ -57,4 +57,27 @@ describe('E-Rechnung: Layout wie das Browser-PDF', () => {
     const pdf = await generateInvoicePdfCompliant(basis([{ bezeichnung: 'Gerüst 😀 ▲ ☃ Test', menge: 1, einheit: 'St', einzelpreis: 10 }]) as never)
     expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe('%PDF-')
   })
+  it('druckt Projekt, Bestellnummer und Aufmaß im Kopf, wenn sie vorliegen', async () => {
+    if (!hatPdftotext) return
+    const t = await text({ ...basis([P('01.01.0010', 'Aufbau', 1, 'psch', 100)]), projekt_name: 'Neubau Nord', bestellnummer: 'B-4711', aufmass_bezug: 'ZA-02, Stichtag 30.11.2026' })
+    expect(t).toContain('Projekt: Neubau Nord')
+    expect(t).toContain('Bestellnummer: B-4711')
+    expect(t).toContain('Aufmaß: ZA-02, Stichtag 30.11.2026')
+  })
+  it('ohne Bezugsangaben und ohne Zahlung erscheinen weder Kopf-Bezug noch Zahlungsaufstellung', async () => {
+    if (!hatPdftotext) return
+    const t = await text(basis([P('01.01.0010', 'Aufbau', 1, 'psch', 100)]))
+    expect(t).not.toContain('Projekt:')
+    expect(t).not.toContain('Bestellnummer')
+    expect(t).not.toContain('Offene Gesamtforderung')
+  })
+  it('Zahlungsaufstellung bei Teilzahlung: bereits gezahlt und offene Gesamtforderung', async () => {
+    if (!hatPdftotext) return
+    const inv = { ...basis([P('01.01.0010', 'Aufbau', 1, 'psch', 1000)]), paid_amount: 500 }
+    const t = await text(inv)
+    expect(t).toContain('Bereits gezahlt')
+    expect(t).toContain('-500,00 €')
+    expect(t).toContain('Offene Gesamtforderung')
+    expect(t).toContain('690,00 €')
+  })
 })

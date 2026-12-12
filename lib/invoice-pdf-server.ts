@@ -1,4 +1,5 @@
 import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz';
+import { kopfBezugTeile, zahlungsAufstellung } from './rechnung-kopf';
 import { regieSummeText } from './rechnung-position';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
@@ -81,6 +82,18 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
     page.drawText(extra, { x: 292, y: y - 53, size: 8, font, color: grauDunkel });
   }
   y -= hatKopf ? 70 : 60;
+  // Bezug: Projekt, Bestellnummer des Kunden, Aufmaß (nur, was vorliegt); bei langem Text höchstens zwei Zeilen
+  {
+    const bezugText = kopfBezugTeile(inv).join('   ').replace(/[^\n\u0020-\u007E\u00A0-\u00FF€–—‘’“”•…²³]/g, '?');
+    if (bezugText) {
+      const worte = bezugText.split(' ');
+      const zeilen: string[] = []; let akt = '';
+      for (const w of worte) { const t = akt ? akt + ' ' + w : w; if (font.widthOfTextAtSize(t, 8) > 509 && akt) { zeilen.push(akt); akt = w; } else akt = t; }
+      zeilen.push(akt);
+      zeilen.slice(0, 2).forEach((z, i) => page.drawText(z, { x: 14, y: y + 6 - i * 10, size: 8, font, color: grauMittel }));
+      y -= Math.min(zeilen.length, 2) * 10 + 2;
+    }
+  }
 
   // Leistungen: dieselbe Gliederung wie das Browser-PDF (lib/invoice-pdf.ts): Ordnungszahl, Gruppensummen, Übertrag und Zwischensumme je Seite,
   // darunter Leistungswert und vorangegangene Rechnungen. Die Zeilen kommen aus lib/rechnung-layout.ts (eine Quelle für beide PDFs).
@@ -199,7 +212,8 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
   }
 
   // Summenblock (braucht ca. 60 pt über der Fußzeile; sonst auf eine neue Seite)
-  if (y - 55 < UNTEN) { page = doc.addPage([595.28, 841.89]); y = 790; }
+  const zs = zahlungsAufstellung(inv);
+  if (y - 55 - (zs ? 26 : 0) < UNTEN) { page = doc.addPage([595.28, 841.89]); y = 790; }
   page.drawRectangle({ x: 310, y: y - 42, width: 195, height: 42, color: grauHell });
   page.drawText('Nettobetrag', { x: 316, y: y - 8, size: 9, font, color: grauMittel });
   page.drawText(fmtEur(Number(inv.net_amount)) + ' €', { x: 495 - font.widthOfTextAtSize(fmtEur(Number(inv.net_amount)) + ' €', 9), y: y - 8, size: 9, font, color: grauMittel });
@@ -214,6 +228,16 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
   page.drawText('RECHNUNGSBETRAG', { x: 316, y: y - 33, size: bGroesse, font: fontBold, color: grauDunkel });
   page.drawText(brutto, { x: 495 - fontBold.widthOfTextAtSize(brutto, bGroesse), y: y - 33, size: bGroesse, font: fontBold, color: grauDunkel });
   y -= 55;
+  // Zahlungsaufstellung: nur wenn schon gezahlt wurde
+  if (zs) {
+    const gz = '-' + fmtEur(zs.gezahlt) + ' €';
+    const of = fmtEur(zs.offen) + ' €';
+    page.drawText('Bereits gezahlt', { x: 316, y: y + 2, size: 9, font, color: grauMittel });
+    page.drawText(gz, { x: 495 - font.widthOfTextAtSize(gz, 9), y: y + 2, size: 9, font, color: grauMittel });
+    page.drawText('Offene Gesamtforderung', { x: 316, y: y - 9, size: 9, font: fontBold, color: grauDunkel });
+    page.drawText(of, { x: 495 - fontBold.widthOfTextAtSize(of, 9), y: y - 9, size: 9, font: fontBold, color: grauDunkel });
+    y -= 26;
+  }
 
   // Zahlungshinweis (echter Zeilenumbruch statt Abschneiden)
   const bankLine = cs.iban ? ` an ${cs.bank_name || 'unsere Bank'}, IBAN ${cs.iban}${cs.bic ? ', BIC ' + cs.bic : ''}` : '';

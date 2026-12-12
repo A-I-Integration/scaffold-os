@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { TOKEN_MUSTER, UUID_MUSTER, mappeLinkStatus } from '@/lib/baustellenmappe';
+import { ergaenzeRechnungskopf } from '@/lib/rechnung-kopf-server';
 import { generateInvoicePdfCompliant } from '@/lib/invoice-pdf-server';
 
 // PDF einer Rechnung dieser Baustelle (Auftraggeber, ohne Login): GET ?token=…&id=…
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest) {
     if (!iRes.ok) throw new Error(await iRes.text());
     const inv = (await iRes.json())?.[0];
     if (!inv) return nein();
-    const pdf = await generateInvoicePdfCompliant(inv);
+    const pdf = await generateInvoicePdfCompliant((await ergaenzeRechnungskopf([inv]))[0]);
     return new NextResponse(Buffer.from(pdf), {
       headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${String(inv.invoice_number).replace(/[^\w.-]+/g, '_')}.pdf"`, 'Cache-Control': 'no-store' },
     });
