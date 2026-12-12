@@ -1,10 +1,11 @@
 import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz';
-import { positionDetailZeilen, regieSummeText, type StrukturPosition } from './rechnung-position';
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import { regieSummeText } from './rechnung-position';
+import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { readFile } from 'fs/promises';
 import path from 'path';
 import type { Invoice } from './invoice-pdf';
+import { baueLayoutZeilen, trenneAbzuege, leistungswert, teileInSeiten, type LayoutPosition } from './rechnung-layout';
 import { leistungsdatumFuer, steuerFall, aufbewahrungsHinweis, kundenUstIdZeile } from './rechnung-steuer';
 
 // ============================================================
@@ -39,7 +40,7 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
   const font = await doc.embedFont(await readFile(path.join(assetsDir, 'LiberationSans-Regular.ttf')));
   const fontBold = await doc.embedFont(await readFile(path.join(assetsDir, 'LiberationSans-Bold.ttf')));
 
-  const page = doc.addPage([595.28, 841.89]); // A4
+  let page = doc.addPage([595.28, 841.89]); // A4
   const W = page.getWidth();
   let y = 841.89;
 
@@ -81,81 +82,124 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
   }
   y -= hatKopf ? 70 : 60;
 
-  // Leistungen
+  // Leistungen: dieselbe Gliederung wie das Browser-PDF (lib/invoice-pdf.ts): Ordnungszahl, Gruppensummen, Übertrag und Zwischensumme je Seite,
+  // darunter Leistungswert und vorangegangene Rechnungen. Die Zeilen kommen aus lib/rechnung-layout.ts (eine Quelle für beide PDFs).
   page.drawText('Leistungen', { x: 14, y, size: 12, font: fontBold, color: blau });
   y -= 15;
 
-  const spalten = [
-    { label: 'Pos.', w: 22, x: 14, align: 'left' as const },
-    { label: 'Bezeichnung', w: 250, x: 36, align: 'left' as const },
-    { label: 'Menge', w: 45, x: 286, align: 'right' as const },
-    { label: 'Einh.', w: 40, x: 331, align: 'center' as const },
-    { label: 'Einzel', w: 55, x: 371, align: 'right' as const },
-    { label: 'Gesamt', w: 65, x: 426, align: 'right' as const },
-  ];
-  const tabelleBreite = 491;
-  page.drawRectangle({ x: 14, y: y - 14, width: tabelleBreite, height: 14, color: blau });
-  spalten.forEach((s) => {
-    const tx = s.align === 'right' ? s.x + s.w - 4 - fontBold.widthOfTextAtSize(s.label, 8) : s.align === 'center' ? s.x + s.w / 2 - fontBold.widthOfTextAtSize(s.label, 8) / 2 : s.x + 2;
-    page.drawText(s.label, { x: tx, y: y - 10, size: 8, font: fontBold, color: weiss });
-  });
-  y -= 14;
-
-  // Mit Titeln (aus dem Angebot): Titelzeile 1.0, Positionen 1.1 …, Summe je Titel (ab zwei Titeln). Ohne Titel wie bisher.
-  type Zeile = { art: 'titel' | 'summe' | 'pos'; nr: string; text: string; p?: StrukturPosition; summe?: number; idx: number };
-  const rohPos = (inv.positions || []) as unknown as StrukturPosition[];
-  const zeilenListe: Zeile[] = [];
-  if (rohPos.some((p) => String(p?.titel || '').trim())) {
-    const namen: string[] = [];
-    rohPos.forEach((p) => { const n = String(p?.titel || '').trim(); if (!namen.includes(n)) namen.push(n); });
-    const mitSumme = namen.filter((n) => n).length >= 2;
-    namen.forEach((n, t) => {
-      if (n) zeilenListe.push({ art: 'titel', nr: `${t + 1}.0`, text: n, idx: -1 });
-      let summe = 0, m = 0;
-      rohPos.forEach((p, i) => {
-        if (String(p?.titel || '').trim() !== n) return;
-        m += 1; summe += Math.round(Number(p.menge) * Number(p.einzelpreis) * 100) / 100;
-        zeilenListe.push({ art: 'pos', nr: n ? `${t + 1}.${m}` : '', text: String(p.bezeichnung), p, idx: i });
-      });
-      if (n && mitSumme) zeilenListe.push({ art: 'summe', nr: '', text: `Summe ${n}`, summe: Math.round(summe * 100) / 100, idx: -1 });
-    });
-  } else {
-    rohPos.forEach((p, i) => zeilenListe.push({ art: 'pos', nr: String(i + 1), text: String(p.bezeichnung), p, idx: i }));
-  }
-  zeilenListe.forEach((z, i) => {
-    const rowH = 13;
-    if (z.art !== 'pos') {
-      const fett = fontBold;
-      if (z.art === 'titel') page.drawText(z.nr, { x: spalten[0].x + 2, y: y - rowH + 4, size: 8, font: fett, color: grauDunkel });
-      const label = z.text.slice(0, 70); page.drawText(label, { x: z.art === 'summe' ? spalten[5].x - 10 - fett.widthOfTextAtSize(label, 8) : spalten[1].x + 2, y: y - rowH + 4, size: 8, font: fett, color: grauDunkel });
-      if (z.art === 'summe') { const t = fmtEur(z.summe || 0) + ' €'; page.drawText(t, { x: spalten[5].x + spalten[5].w - 4 - fett.widthOfTextAtSize(t, 8), y: y - rowH + 4, size: 8, font: fett, color: grauDunkel }); }
-      y -= rowH;
-      return;
+  const sauber = (t: string) => String(t ?? '').replace(/[^\n -~ -ÿ€–—‘’“”•…²³]/g, '?');
+  const umbruch = (text: string, maxWidth: number, size: number, f: typeof font): string[] => {
+    const aus: string[] = [];
+    for (const absatz of sauber(text).split('\n')) {
+      let aktuell = '';
+      for (const wort of absatz.split(' ')) {
+        const test = aktuell ? aktuell + ' ' + wort : wort;
+        if (f.widthOfTextAtSize(test, size) > maxWidth && aktuell) { aus.push(aktuell); aktuell = wort; } else aktuell = test;
+      }
+      aus.push(aktuell);
     }
-    const p = z.p as StrukturPosition;
-    if (i % 2 === 1) page.drawRectangle({ x: 14, y: y - rowH, width: tabelleBreite, height: rowH, color: grauHell });
-    const werte = [z.nr, String(p.bezeichnung).slice(0, 55), fmtEur(Number(p.menge)), p.einheit || 'Stk.', fmtEur(Number(p.einzelpreis)) + ' €', fmtEur(Number(p.menge) * Number(p.einzelpreis)) + ' €'];
-    spalten.forEach((s, ci) => {
-      const text = werte[ci];
-      const tx = s.align === 'right' ? s.x + s.w - 4 - font.widthOfTextAtSize(text, 8) : s.align === 'center' ? s.x + s.w / 2 - font.widthOfTextAtSize(text, 8) / 2 : s.x + 2;
-      page.drawText(text, { x: tx, y: y - rowH + 4, size: 8, font, color: grauDunkel });
+    return aus;
+  };
+  const RAND_L = 14, RAND_R = 523; // wie Kopf (Empfänger- und Rechnungsdaten-Box)
+  const XPOS = RAND_L, XMENGE_R = 132, XTEXT = 140, XTEXT_R = 398, XEP_R = 462, XGP_R = RAND_R;
+  const ZEILE = 10, POLSTER = 5, KOPFH = 16, SUMMEH = 16, UNTEN = 98;
+  const mengeText = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+  const { leistung, abzuege } = trenneAbzuege((inv.positions || []) as unknown as LayoutPosition[]);
+  const zeilen = baueLayoutZeilen(leistung);
+  const zeilenText = zeilen.map((z) => (z.typ === 'position' ? umbruch([z.text, ...z.detail].join('\n'), XTEXT_R - XTEXT, 8, font) : [sauber(z.text)]));
+  const hoehen = zeilen.map((z, i) => (z.typ === 'position' ? zeilenText[i].length * ZEILE + POLSTER : ZEILE + POLSTER + 1));
+  const bildHoehe = (top: number) => top - UNTEN;
+  const ersteSeiteTop = y;
+  const FOLGE_TOP = 770;
+  const seiten = teileInSeiten(hoehen, bildHoehe(ersteSeiteTop) - KOPFH - SUMMEH, bildHoehe(FOLGE_TOP) - KOPFH - 2 * SUMMEH, zeilen.map((z) => z.typ === 'titel'));
+  const rechts = (seite: typeof page, text: string, xr: number, yy: number, f: typeof font, size = 8) => seite.drawText(text, { x: xr - f.widthOfTextAtSize(text, size), y: yy, size, font: f, color: grauDunkel });
+  const tabellenKopf = (seite: typeof page, yy: number) => {
+    seite.drawText('Position', { x: XPOS, y: yy - 11, size: 8, font: fontBold, color: grauDunkel });
+    rechts(seite, 'Menge EH', XMENGE_R, yy - 11, fontBold);
+    seite.drawText('Beschreibung', { x: XTEXT, y: yy - 11, size: 8, font: fontBold, color: grauDunkel });
+    rechts(seite, 'Einzelpreis €', XEP_R, yy - 11, fontBold);
+    rechts(seite, 'Gesamtpreis €', XGP_R, yy - 11, fontBold);
+    seite.drawLine({ start: { x: RAND_L, y: yy - KOPFH }, end: { x: RAND_R, y: yy - KOPFH }, thickness: 0.6, color: grauDunkel });
+    return yy - KOPFH;
+  };
+  let lfd = 0;
+  let aktSeite = page;
+  seiten.forEach((idx, si) => {
+    if (si > 0) {
+      aktSeite = doc.addPage([595.28, 841.89]);
+      aktSeite.drawText(`${si + 1}. Seite zur Rechnung ${inv.invoice_number} vom ${fmtDate(inv.invoice_date)}`, { x: RAND_L, y: 800, size: 9, font: fontBold, color: grauDunkel });
+      y = FOLGE_TOP;
+    }
+    y = tabellenKopf(aktSeite, y);
+    if (si > 0) {
+      rechts(aktSeite, 'Übertrag:', XTEXT_R, y - 11, fontBold); rechts(aktSeite, fmtEur(lfd), XGP_R, y - 11, fontBold);
+      y -= SUMMEH;
+    }
+    idx.forEach((i) => {
+      const z = zeilen[i];
+      const yy = y - ZEILE - 1;
+      if (z.typ === 'titel') {
+        aktSeite.drawText(sauber(z.oz), { x: XPOS, y: yy, size: 8, font: fontBold, color: grauDunkel });
+        aktSeite.drawText(zeilenText[i][0], { x: XTEXT, y: yy, size: 8, font: fontBold, color: grauDunkel });
+      } else if (z.typ === 'summe') {
+        aktSeite.drawText(zeilenText[i][0], { x: XTEXT, y: yy, size: 8, font: fontBold, color: grauDunkel });
+        aktSeite.drawLine({ start: { x: XEP_R + 6, y: y - 1 }, end: { x: XGP_R, y: y - 1 }, thickness: 0.6, color: grauDunkel });
+        rechts(aktSeite, fmtEur(z.gp ?? 0), XGP_R, yy, fontBold);
+      } else {
+        aktSeite.drawText(sauber(z.oz), { x: XPOS, y: yy, size: 8, font, color: grauDunkel });
+        if (z.menge != null) rechts(aktSeite, `${mengeText(z.menge)} ${sauber(z.einheit)}`.trim(), XMENGE_R, yy, font);
+        zeilenText[i].forEach((t, k) => aktSeite.drawText(t, { x: XTEXT, y: yy - k * ZEILE, size: 8, font: k === 0 ? font : font, color: k === 0 ? grauDunkel : grauMittel }));
+        if (z.ep != null) rechts(aktSeite, fmtEur(z.ep), XEP_R, yy, font);
+        if (z.gp != null) rechts(aktSeite, fmtEur(z.gp), XGP_R, yy, font);
+      }
+      y -= hoehen[i];
+      lfd = Math.round((lfd + z.additiv) * 100) / 100;
     });
-    y -= rowH;
-    // Detailzeilen (Art, Maße, Faktor, Mitarbeiter, Tätigkeit) klein unter der Bezeichnung
-    positionDetailZeilen(p).forEach((zeile) => {
-      if (i % 2 === 1) page.drawRectangle({ x: 14, y: y - 10, width: tabelleBreite, height: 10, color: grauHell });
-      page.drawText(zeile.slice(0, 90), { x: 38, y: y - 8, size: 7, font, color: grauMittel });
-      y -= 10;
-    });
+    if (si < seiten.length - 1) {
+      rechts(aktSeite, 'Zwischensumme:', XTEXT_R, y - 11, fontBold); rechts(aktSeite, fmtEur(lfd), XGP_R, y - 11, fontBold);
+      const folgt = `Seite ${si + 2} folgt`;
+      aktSeite.drawLine({ start: { x: W / 2 - 28, y: 92 }, end: { x: W / 2 + 28, y: 92 }, thickness: 0.4, color: grauMittel });
+      aktSeite.drawText(folgt, { x: W / 2 - font.widthOfTextAtSize(folgt, 8) / 2, y: 82, size: 8, font, color: grauMittel });
+    }
   });
-  y -= 15;
+  page = aktSeite;
+  y -= 14;
   const regieText = regieSummeText(inv.positions || []);
   if (regieText) {
     page.drawText(regieText, { x: 14, y: y + 4, size: 8, font, color: grauMittel });
     y -= 10;
   }
+  // Leistungswert und vorangegangene Rechnungen (Abschläge), wenn welche abgezogen wurden
+  if (abzuege.length > 0) {
+    const satz = Number(inv.tax_rate) || 0;
+    const lw = leistungswert(leistung, satz);
+    const bloecke: { fett: boolean; text: string; spalten: string[] }[] = [
+      { fett: true, text: 'Leistungswert netto', spalten: ['', '', fmtEur(lw.netto) + ' €'] },
+      { fett: true, text: `MwSt ${satz} %`, spalten: ['', '', fmtEur(lw.ust) + ' €'] },
+      { fett: true, text: 'Gesamtleistung brutto', spalten: ['', '', fmtEur(lw.brutto) + ' €'] },
+      ...abzuege.map((a) => {
+        const m = String(a.datum).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        const datum = m ? `${m[3]}.${m[2]}.${m[1]}` : a.datum;
+        const zusatz = a.teilweise ? ' (anteilig bezahlt)' : a.gezahlt === false ? ' (noch nicht bezahlt)' : '';
+        return { fett: false, text: `abzgl. Abschlagsrechnung ${a.nummer} vom ${datum}${zusatz}`, spalten: [`Netto ${fmtEur(a.netto)}`, `MwSt ${fmtEur(a.ust)}`, `Brutto -${fmtEur(a.brutto)} €`] };
+      }),
+    ];
+    if (y - 20 - bloecke.length * 12 < UNTEN + 70) { page = doc.addPage([595.28, 841.89]); y = 790; }
+    page.drawText('Vorangegangene Rechnungen', { x: RAND_L, y, size: 9, font: fontBold, color: grauDunkel });
+    y -= 6;
+    bloecke.forEach((b) => {
+      y -= 12;
+      const f = b.fett ? fontBold : font;
+      page.drawText(sauber(b.text).slice(0, 62), { x: RAND_L, y, size: 8, font: f, color: grauDunkel });
+      rechts(page, b.spalten[0], 380, y, f); rechts(page, b.spalten[1], 450, y, f); rechts(page, b.spalten[2], XGP_R, y, f);
+    });
+    y -= 22;
+    page.drawText('Restbetrag dieser Rechnung', { x: RAND_L, y: y + 8, size: 9, font: fontBold, color: grauDunkel });
+    y -= 6;
+  }
 
-  // Summenblock
+  // Summenblock (braucht ca. 60 pt über der Fußzeile; sonst auf eine neue Seite)
+  if (y - 55 < UNTEN) { page = doc.addPage([595.28, 841.89]); y = 790; }
   page.drawRectangle({ x: 310, y: y - 42, width: 195, height: 42, color: grauHell });
   page.drawText('Nettobetrag', { x: 316, y: y - 8, size: 9, font, color: grauMittel });
   page.drawText(fmtEur(Number(inv.net_amount)) + ' €', { x: 495 - font.widthOfTextAtSize(fmtEur(Number(inv.net_amount)) + ' €', 9), y: y - 8, size: 9, font, color: grauMittel });
@@ -163,9 +207,12 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
   page.drawText(zzgl, { x: 316, y: y - 17, size: 9, font, color: grauMittel });
   page.drawText(fmtEur(Number(inv.tax_amount)) + ' €', { x: 495 - font.widthOfTextAtSize(fmtEur(Number(inv.tax_amount)) + ' €', 9), y: y - 17, size: 9, font, color: grauMittel });
   page.drawLine({ start: { x: 316, y: y - 22 }, end: { x: 495, y: y - 22 }, thickness: 0.5, color: rgb(203 / 255, 213 / 255, 225 / 255) });
-  page.drawText('RECHNUNGSBETRAG', { x: 316, y: y - 33, size: 11, font: fontBold, color: grauDunkel });
   const brutto = fmtEur(Number(inv.gross_amount)) + ' €';
-  page.drawText(brutto, { x: 495 - fontBold.widthOfTextAtSize(brutto, 11), y: y - 33, size: 11, font: fontBold, color: grauDunkel });
+  // Schrift verkleinern, wenn Bezeichnung und Betrag sonst ineinanderlaufen (sehr hohe Beträge)
+  let bGroesse = 11;
+  while (bGroesse > 7 && fontBold.widthOfTextAtSize('RECHNUNGSBETRAG', bGroesse) + fontBold.widthOfTextAtSize(brutto, bGroesse) + 10 > 179) bGroesse -= 0.5;
+  page.drawText('RECHNUNGSBETRAG', { x: 316, y: y - 33, size: bGroesse, font: fontBold, color: grauDunkel });
+  page.drawText(brutto, { x: 495 - fontBold.widthOfTextAtSize(brutto, bGroesse), y: y - 33, size: bGroesse, font: fontBold, color: grauDunkel });
   y -= 55;
 
   // Zahlungshinweis (echter Zeilenumbruch statt Abschneiden)
@@ -214,10 +261,14 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
     [cs.bank_name || '', cs.iban ? 'IBAN ' + cs.iban : ''].filter(Boolean).join(' • '),
     bank2Zeile(cs, ' • ', false),
   ].filter(Boolean);
-  footerParts.forEach((line) => {
-    const tw = font.widthOfTextAtSize(line, 7);
-    page.drawText(line, { x: W / 2 - tw / 2, y: fy, size: 7, font, color: rgb(148 / 255, 163 / 255, 184 / 255) });
-    fy -= 9;
+  // Fußzeile auf jeder Seite (die Tabelle kann sich über mehrere Seiten erstrecken)
+  doc.getPages().forEach((seite) => {
+    fy = 40;
+    footerParts.forEach((line) => {
+      const tw = font.widthOfTextAtSize(line, 7);
+      seite.drawText(line, { x: W / 2 - tw / 2, y: fy, size: 7, font, color: rgb(148 / 255, 163 / 255, 184 / 255) });
+      fy -= 9;
+    });
   });
 
   return doc.save();
