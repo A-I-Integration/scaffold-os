@@ -11,6 +11,7 @@
 import { leseZeilen } from '@/lib/schnellaufmass';
 import { leseLadeliste } from '@/lib/ladeliste';
 import { leseNachaufmass } from '@/lib/nachaufmass';
+import { leseLagerFreigabe } from '@/lib/ladeliste-lager';
 
 export const AUTOSAVE_SCHRITTE = ['step1', 'step2', 'step3', 'step4', 'step5'] as const;
 export type AutosaveSchritt = (typeof AUTOSAVE_SCHRITTE)[number];
@@ -50,6 +51,8 @@ export function filtereAutosaveData(data: unknown): Record<string, unknown> {
   if ('nachaufmass' in d) { const na = leseNachaufmass(d.nachaufmass); if (na) out.nachaufmass = na; }
   // Ladeliste von Hand: nur geprüfte Zeilen (Bezeichnung, Menge, Artikelnummer, Gewicht)
   if ('ladeliste' in d) out.ladeliste = { positionen: leseLadeliste(d.ladeliste) };
+  // Ladeliste ans Lager gegeben (Aufbautag): nur ein gültiger Eintrag; null nimmt die Übergabe zurück
+  if ('ladelisteLager' in d) { if (d.ladelisteLager === null) out.ladelisteLager = null; else { const f = leseLagerFreigabe(d.ladelisteLager); if (f) out.ladelisteLager = f; } }
   return out;
 }
 

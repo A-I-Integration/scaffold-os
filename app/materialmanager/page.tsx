@@ -11,6 +11,8 @@ import {
 import { listenBlaetter, erzeugeVerladelisteExcel, erzeugeVerladelistePdf } from '@/lib/export/verladeliste'
 import { zahlAusEingabe } from '@/lib/zahl-eingabe'
 import { leseLadeliste } from '@/lib/ladeliste'
+import { leseLagerFreigabe, lagerDringlichkeit, lagerHinweis, sortiereLagerEintraege } from '@/lib/ladeliste-lager'
+import { lokalesDatumIso } from '@/lib/datum'
 
 // Materialmanager: Stückliste in Bauabschnitte teilen, Verladeliste als PDF/Excel.
 // Bauteilbilder: je Artikel ein Bild, das nur in diesem Browser gespeichert wird (klein skaliert) und ins PDF kommt.
@@ -62,6 +64,8 @@ export default function MaterialmanagerPage() {
   }, [])
 
   const projekt = projekte.find((p) => p.id === projektId)
+  const heute = lokalesDatumIso()
+  const lagerListe = useMemo(() => sortiereLagerEintraege(projekte.flatMap((p) => { const f = leseLagerFreigabe(p.data?.ladelisteLager); return f ? [{ id: p.id, name: p.name, freigabe: f }] : [] }), heute), [projekte, heute])
   const positionen: MaterialPosition[] = useMemo(() => {
     type Ki = { materialList?: MaterialPosition[] }
     const d = projekt?.data as { step4?: { kiResult?: Ki; ki_result?: Ki }; kiResult?: Ki } | undefined
@@ -135,8 +139,19 @@ export default function MaterialmanagerPage() {
 
         <select value={projektId} onChange={(e) => waehle(e.target.value)} className="w-full md:w-96 border border-black/15 rounded-lg px-3 py-2 mb-4" aria-label="Projekt wählen">
           <option value="">Projekt wählen …</option>
-          {projekte.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {projekte.map((p) => <option key={p.id} value={p.id}>{p.name}{leseLagerFreigabe(p.data?.ladelisteLager) ? ' · Ladeliste am Lager' : ''}</option>)}
         </select>
+
+        {lagerListe.length > 0 && (
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3" data-testid="lager-anstehend">
+            <div className="mb-1 text-sm font-semibold text-amber-900">Ladelisten am Lager</div>
+            <ul className="space-y-1">
+              {lagerListe.map((e) => (
+                <li key={e.id}><button type="button" onClick={() => waehle(e.id)} className={`text-left text-sm hover:underline ${lagerDringlichkeit(e.freigabe, heute) === 'faellig' || lagerDringlichkeit(e.freigabe, heute) === 'ueberfaellig' ? 'font-semibold text-amber-900' : 'text-slate-700'}`} data-testid="lager-anstehend-eintrag">{e.name} – {lagerHinweis(e.freigabe, heute)}</button></li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {fehler && <div className="mb-3 rounded-lg bg-red-50 text-red-700 px-3 py-2 text-sm">{fehler}</div>}
         {meldung && <div className="mb-3 rounded-lg bg-emerald-50 text-emerald-700 px-3 py-2 text-sm">{meldung}</div>}
