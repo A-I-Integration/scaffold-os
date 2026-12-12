@@ -3,6 +3,7 @@
 import { RegieUebernahme } from '@/components/RegieberichtBlock';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
+import { MIN_GRUND_LAENGE } from '@/lib/abrechnung-pruefung'
 import { X, Receipt } from 'lucide-react';
 import { normalisiereNachtraege, nachtragNummer, type Nachtrag } from '@/lib/nachtrag';
 import { abschnitteAusSchritt2, berechneAufmass } from '@/lib/aufmassblatt-pdf';
@@ -97,6 +98,10 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   const [fehler, setFehler] = useState('');
   const [brauchtBegruendung, setBrauchtBegruendung] = useState<string | null>(null);
   const [begruendung, setBegruendung] = useState('');
+  // Abweichung in der Abrechnung: Begründung als Eingabefeld im Dialog statt Browser-Prompt
+  const [abwFrage, setAbwFrage] = useState<{ text: string; antwort: (g: string | null) => void } | null>(null);
+  const [abwGrund, setAbwGrund] = useState('');
+  const fragAbweichung = (text: string) => new Promise<string | null>((resolve) => { setAbwGrund(''); setAbwFrage({ text, antwort: (g) => { setAbwFrage(null); resolve(g); } }); });
 
   useEffect(() => {
     (async () => {
@@ -293,7 +298,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
           // Die Menge wird auf dem Server noch einmal geprüft und atomar reserviert (Doppelabrechnung, geändertes Aufmaß)
           aufmass: zaModus && zaAuswahl ? { za_id: zaAuswahl.id, stand: aufmassStand(zaAuswahl), ...(kumuliert ? { kumuliert: true } : {}) } : schlussModus && schlussZA ? { za_id: schlussZA.id, stand: aufmassStand(schlussZA) } : undefined,
         }),
-      });
+      }, fragAbweichung);
       const json = await res.json().catch(() => ({}));
       if (!json.success) {
         if (json.code === 'REGIE_NICHT_IN_RECHNUNG') setRegieIds((prev) => prev.filter((x) => !(json.regie_ids || []).includes(x)));
@@ -705,6 +710,17 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
                 <p className="text-[10px] text-[#86868b] mt-1">Grundlage: gespeicherter Stand des Auftrags.</p>
               )}
             </div>
+
+            {abwFrage && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2" data-testid="abw-frage">
+                <p className="text-[11px] text-amber-900 whitespace-pre-line">{abwFrage.text}</p>
+                <input value={abwGrund} onChange={(e) => setAbwGrund(e.target.value)} placeholder={`Begründung für die Freigabe (mind. ${MIN_GRUND_LAENGE} Zeichen)`} className={inputCls} data-testid="abw-grund" />
+                <div className="flex gap-2">
+                  <button onClick={() => abwFrage.antwort(abwGrund.trim())} disabled={abwGrund.trim().length < MIN_GRUND_LAENGE} className="rounded-lg bg-[#e8590c] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">Mit Begründung freigeben</button>
+                  <button onClick={() => abwFrage.antwort(null)} className="rounded-lg bg-black/10 px-3 py-1.5 text-xs text-[#1d1d1f]">Nicht anlegen</button>
+                </div>
+              </div>
+            )}
 
             {brauchtBegruendung && (
               <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2">
