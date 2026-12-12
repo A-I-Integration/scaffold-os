@@ -590,7 +590,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       </header>
 
       {/* Projektablauf des Büros: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau → Abrechnung, mit dem nächsten Schritt */}
-      {projekt && <Projektablauf projekt={{ ...projekt, id: projektId }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onPhase={(phase) => setProjekt((p) => (p ? { ...p, dispo_phase: phase } : p))} />}
+      {projekt && <Projektablauf projekt={{ ...projekt, id: projektId }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onPhase={(phase) => setProjekt((p) => (p ? { ...p, dispo_phase: phase } : p))} onData={(teil) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...teil } } : p))} />}
       {/* Angebote ohne Aufmaß (Pauschalen, Miete, Fremdleistungen) gehören zum Projekt und stehen deshalb hier oben */}
       <FreieAngeboteBlock projectId={projektId} />
       {(rolle === 'admin' || rolle === 'disponent') && <NachunternehmerAngebote projectId={projektId} customerId={(projekt as { customer_id?: string | null } | null)?.customer_id} />}

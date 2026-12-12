@@ -11,12 +11,14 @@ import { projektAblauf, type AblaufAktion } from '@/lib/projektablauf'
 // Zeigt, wo das Projekt steht, und führt mit einem Knopf zum nächsten Schritt – ohne Suche im Menü.
 const AKZENT = '#e8590c'
 
-export default function Projektablauf({ projekt, darfBuero, onPhase }: {
+export default function Projektablauf({ projekt, darfBuero, onPhase, onData }: {
   projekt: { id: string; name?: unknown; adresse?: unknown; data?: unknown; dispo_phase?: string | null; customer_id?: string | null }
   /** Büro (Chef, Disposition): darf den Auftrag erteilen und Rechnungen sehen */
   darfBuero: boolean
   /** nach „Auftrag erteilen“: neue Phase an die Seite melden */
   onPhase: (phase: string) => void
+  /** nach AB erstellt / Rücklauf eingetragen: geänderte Felder von projekt.data an die Seite melden */
+  onData?: (teil: Record<string, unknown>) => void
 }) {
   const freie = useFreieAngebote(undefined, projekt.id)
   const [rechnungen, setRechnungen] = useState(0)
@@ -95,7 +97,20 @@ export default function Projektablauf({ projekt, darfBuero, onPhase }: {
       generateAbPdf(j.daten).save(`Auftragsbestaetigung_${String(j.daten.abNummer).replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`)
       await fetch(`/api/auftragsbestaetigung/${projekt.id}`, { method: 'POST' }).catch(() => undefined)
       setAbErstellt(true)
+      onData?.({ abErstelltAm: new Date().toISOString() })
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Auftragsbestätigung konnte nicht erstellt werden.') }
+    finally { setLaeuft(false) }
+  }
+
+  // Rücklauf der Auftragsbestätigung (beim Kunden / unterschrieben zurück): wird im Projekt gespeichert, der Ablauf liest ihn aus projekt.data
+  const abRuecklauf = async (stand: 'versendet' | 'unterschrieben') => {
+    setLaeuft(true); setFehler('')
+    try {
+      const r = await fetch(`/api/auftragsbestaetigung/${projekt.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ruecklauf: stand }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Der Stand konnte nicht gespeichert werden.')
+      onData?.({ abRuecklauf: j.abRuecklauf ?? {} })
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Der Stand konnte nicht gespeichert werden.') }
     finally { setLaeuft(false) }
   }
 
@@ -104,6 +119,7 @@ export default function Projektablauf({ projekt, darfBuero, onPhase }: {
     const stil = haupt ? { background: AKZENT } : undefined
     if (a.art === 'phase') return darfBuero ? <button key={a.text} type="button" onClick={() => void phaseSetzen(a.phase)} disabled={laeuft} className={klasse} style={stil} data-testid="ablauf-phase">{a.text}</button> : null
     if (a.art === 'ab') return darfBuero && !abErstellt ? <button key={a.text} type="button" onClick={() => void auftragsbestaetigung()} disabled={laeuft} className={klasse} style={stil} data-testid="ablauf-ab">{laeuft ? 'Erstelle …' : a.text}</button> : null
+    if (a.art === 'abRuecklauf') return darfBuero ? <button key={a.text} type="button" onClick={() => void abRuecklauf(a.stand)} disabled={laeuft} className={klasse} style={stil} data-testid={`ablauf-ab-${a.stand}`}>{a.text}</button> : null
     if (a.art === 'beauftragen') return darfBuero ? <button key={a.text} type="button" onClick={beauftragen} disabled={laeuft} className={klasse} style={stil} data-testid="ablauf-beauftragen">{a.text}</button> : null
     return a.href.startsWith('#')
       ? <a key={a.text} href={a.href} className={klasse} style={stil} data-testid="ablauf-aktion">{a.text}{haupt && <ArrowRight className="h-4 w-4" aria-hidden="true" />}</a>

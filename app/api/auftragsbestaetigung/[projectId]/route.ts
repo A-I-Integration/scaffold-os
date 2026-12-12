@@ -4,6 +4,7 @@ import { baueRechnungsPositionen, eingabeAusProjektData, summeNetto } from '@/li
 import { bezahltAnteil } from '@/lib/forderung'
 import { abArt, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
 import type { AbDaten } from '@/lib/ab-pdf'
+import { setzeAbRuecklauf, type AbStand } from '@/lib/ab-ruecklauf'
 import { bedingungenDerFirma, bedingungKurz, waehleBedingung } from '@/lib/zahlungsbedingungen'
 
 // ============================================================
@@ -11,7 +12,8 @@ import { bedingungenDerFirma, bedingungKurz, waehleBedingung } from '@/lib/zahlu
 //
 // GET  → Daten der Auftragsbestätigung (Kunde, Nummern, Positionen aus dem Angebot, Rechnungen des Auftrags, Vorlage).
 //        Das PDF entsteht im Browser (lib/ab-pdf.ts), damit Logo, Farbe, Kopf und Fußzeile aus dem Dokumenten-Maker gelten.
-// POST → merkt sich, dass die Auftragsbestätigung erstellt wurde (projects.data.abErstelltAm)
+// POST → merkt sich, dass die Auftragsbestätigung erstellt wurde (projects.data.abErstelltAm);
+//        mit { ruecklauf: 'erstellt' | 'versendet' | 'unterschrieben' } trägt es den Rücklauf ein (projects.data.abRuecklauf, lib/ab-ruecklauf.ts)
 // ============================================================
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -76,7 +78,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pro
   } catch (err) { return serverErrorResponse(err, 'auftragsbestaetigung GET') }
 }
 
-export async function POST(_req: NextRequest, { params }: { params: Promise<{ projectId: string }> }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ projectId: string }> }) {
   const rolle = await pruefeRolle(['admin', 'disponent'])
   if (!rolle.ok) return rolle.response
   try {
@@ -84,8 +86,17 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ pr
     if (!UUID.test(projectId)) return fehler('Projekt ungültig.')
     const projekt = (await hole(`projects?id=eq.${projectId}&select=data`))[0]
     if (!projekt) return fehler('Projekt nicht gefunden.', 404)
-    const r = await fetch(`${url}/rest/v1/projects?id=eq.${projectId}`, { method: 'PATCH', headers, body: JSON.stringify({ data: { ...(projekt.data ?? {}), abErstelltAm: new Date().toISOString() } }) })
+    const body = await req.json().catch(() => ({})) as { ruecklauf?: unknown }
+    const jetzt = new Date().toISOString()
+    let neu: Record<string, unknown>
+    if (body.ruecklauf === undefined) neu = { ...(projekt.data ?? {}), abErstelltAm: jetzt }
+    else {
+      const e = setzeAbRuecklauf(projekt.data, String(body.ruecklauf) as AbStand, jetzt)
+      if ('fehler' in e) return fehler(e.fehler)
+      neu = { ...(projekt.data ?? {}), abRuecklauf: e.abRuecklauf }
+    }
+    const r = await fetch(`${url}/rest/v1/projects?id=eq.${projectId}`, { method: 'PATCH', headers, body: JSON.stringify({ data: neu }) })
     if (!r.ok) throw new Error(await r.text())
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ success: true, abRuecklauf: neu.abRuecklauf ?? null })
   } catch (err) { return serverErrorResponse(err, 'auftragsbestaetigung POST') }
 }
