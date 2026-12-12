@@ -24,7 +24,7 @@ import layherRoh from '@/lib/data/layher-katalog.json';
 
 export type MjListe = 'optima' | 'optima-top' | 'optima-metric' | 'uni-connect' | 'combi' | 'combi-metric-top' | 'uni' | 'uni-top' | 'wand-dach' | 'paletten' | 'zubehoer' | 'zipko' | 'opti-rack'
   | 'sx-framescaff' | 'sx-super' | 'sx-ringscaff' | 'sx-ringscaff-trt' | 'sx-super-rs' | 'sx-wbs' | 'sx-zubehoer' | 'sx-plex' | 'sx-miete'
-  | 'layher-allround' | 'layher-schutz' | 'layher-zubehoer' | 'layher-blitz';
+  | 'layher-allround' | 'layher-schutz' | 'layher-zubehoer' | 'layher-blitz' | 'layher-fahrgeruest';
 
 export interface MjArtikel {
   /** Artikelnummer laut MJ (6 Stellen) */
@@ -121,6 +121,7 @@ export const MJ_LISTEN: Record<MjListe, MjListeInfo> = {
   'layher-allround': { key: 'layher-allround', hersteller: 'Layher', name: 'Layher AllroundGerüst', preislisteVersion: 'Katalog & Preisliste 2026/2027', preislisteStand: '2026/2027', zulassungen: [] },
   'layher-schutz': { key: 'layher-schutz', hersteller: 'Layher', name: 'Layher Schutz-Systeme (Kederdach, Kassettendach, Protect)', preislisteVersion: 'Katalog & Preisliste 2026/2027', preislisteStand: '2026/2027', zulassungen: [] },
   'layher-blitz': { key: 'layher-blitz', hersteller: 'Layher', name: 'Layher Blitz Gerüst', preislisteVersion: 'Katalog & Preisliste 2025/2026', preislisteStand: '2025/2026', zulassungen: [] },
+  'layher-fahrgeruest': { key: 'layher-fahrgeruest', hersteller: 'Layher', name: 'Layher Fahrgerüste (Steigtechnik)', preislisteVersion: 'Katalog & Preisliste Steigtechnik 2025/2026', preislisteStand: '2025/2026', zulassungen: [] },
   'layher-zubehoer': { key: 'layher-zubehoer', hersteller: 'Layher', name: 'Layher Systemfreies Zubehör', preislisteVersion: 'Katalog & Preisliste 2026/2027', preislisteStand: '2026/2027', zulassungen: [] },
   'sx-miete': { key: 'sx-miete', hersteller: 'SCAFOM-RUX', name: 'SCAFOM-RUX Mietpreisliste', preislisteVersion: '2026-08-DE', preislisteStand: '08.2026', zulassungen: [] },
 };
