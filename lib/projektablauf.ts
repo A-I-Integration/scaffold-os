@@ -8,7 +8,9 @@ import { normalisiereVereinbarung, istIso } from '@/lib/vorhaltung'
 import { PHASEN } from '@/lib/disposition/konstanten'
 import { leseZeilen, pruefeZeilen } from '@/lib/schnellaufmass'
 import { leseLadeliste } from '@/lib/ladeliste'
+import { leseAbRuecklauf, AB_STAND_TEXT, type AbStand } from '@/lib/ab-ruecklauf'
 
+export { AB_STAND_TEXT }
 export const ABLAUF_SCHRITTE = ['Anfrage', 'Aufmaß', 'Angebot', 'Auftrag', 'Aufbau', 'Abrechnung'] as const
 
 export interface AblaufEingabe {
@@ -37,6 +39,8 @@ export type AblaufAktion =
   | { art: 'phase'; phase: 'angebot'; text: string }
   /** Auftragsbestätigung zum angenommenen Angebot aus dem Aufmaß erstellen (PDF, im Projekt vermerkt) */
   | { art: 'ab'; text: string }
+  /** Rücklauf der Auftragsbestätigung eintragen (beim Kunden / unterschrieben zurück) */
+  | { art: 'abRuecklauf'; stand: Exclude<AbStand, 'erstellt'>; text: string }
 export interface Ablauf {
   schritte: AblaufSchritt[]
   /** Sprungziel je Schritt (Index 0 = Schritt 1) */
@@ -63,6 +67,8 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const status = typeof d.angebotsStatus === 'string' ? d.angebotsStatus : ''
   // Auftragsbestätigung zum Aufmaß-Angebot schon erstellt (projects.data.abErstelltAm, siehe /api/auftragsbestaetigung)
   const abErstellt = typeof d.abErstelltAm === 'string' && d.abErstelltAm.length > 0
+  const abStand = leseAbRuecklauf(d)
+  const datumDe = (iso?: string) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '')
   const v = normalisiereVereinbarung(d.vorhaltung)
   const rechnungen = e.rechnungen ?? 0
 
@@ -88,7 +94,7 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
     schritt(1, anfrage, c.schritte[0].stand),
     schritt(2, aufmass, masseErfasst ? c.schritte[1].stand : listeFertig ? `${liste.length} ${liste.length === 1 ? 'Position' : 'Positionen'} erfasst` : fa ? 'Ohne Aufmaß: freies Angebot' : fr ? 'Ohne Aufmaß: Angebot aus Nachunternehmer-Angebot' : liste.length ? 'Positionsliste unvollständig' : c.schritte[1].stand),
     schritt(3, angebotRaus, angebotRaus ? (fa && !status ? `Angebot ${fa.nummer || ''} ${fa.status}`.replace(/\s+/g, ' ').trim() : `Angebot ${status || 'versendet'}`) : status === 'erstellt' || fa ? 'Angebot erstellt, noch nicht versendet' : fr ? 'Angebot erstellt, Versand nicht erfasst' : 'Noch kein Angebot'),
-    schritt(4, beauftragt, beauftragt ? 'Auftrag erteilt' : 'Wartet auf die Zusage des Kunden'),
+    schritt(4, beauftragt, beauftragt ? (abStand?.stand === 'unterschrieben' ? `Auftrag erteilt, AB zurück ${datumDe(abStand.unterschriebenAm)}` : abStand?.stand === 'versendet' ? 'Auftrag erteilt, AB beim Kunden' : abStand ? 'Auftrag erteilt, AB erstellt' : 'Auftrag erteilt') : 'Wartet auf die Zusage des Kunden'),
     schritt(5, aufgebaut, aufgebaut ? (steht && v ? `Gerüst steht seit ${v.beginn.slice(8, 10)}.${v.beginn.slice(5, 7)}.${v.beginn.slice(0, 4)}` : 'Gerüst steht') : 'Noch nicht aufgebaut'),
     schritt(6, abgerechnet, abgerechnet ? 'Abgerechnet' : rechnungen > 0 ? `${rechnungen} ${rechnungen === 1 ? 'Rechnung' : 'Rechnungen'} erstellt` : 'Noch keine Rechnung'),
   ]
@@ -123,6 +129,11 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
     ]; break
     case 6: aktionen = [faktura]; break
     default: aktionen = [faktura]
+  }
+  // Rücklauf der Auftragsbestätigung gilt unabhängig vom nächsten Schritt, solange die unterschriebene AB nicht zurück ist
+  if (status === 'angenommen' && abStand && abStand.stand !== 'unterschrieben') {
+    if (abStand.stand === 'erstellt') aktionen = [...aktionen, { art: 'abRuecklauf', stand: 'versendet', text: 'Auftragsbestätigung ist beim Kunden: als versendet eintragen' }]
+    aktionen = [...aktionen, { art: 'abRuecklauf', stand: 'unterschrieben', text: 'Unterschriebene Auftragsbestätigung ist zurück' }]
   }
   const links = [`/aufmass/schritt1?id=${id}`, '#cockpit-aufmass', zumAngebot.art === 'link' ? zumAngebot.href : '', zumAngebot.art === 'link' ? zumAngebot.href : '', '/disposition?bereich=baustellen', faktura.art === 'link' ? faktura.href : '']
   return { schritte, links, naechster, aktionen }
