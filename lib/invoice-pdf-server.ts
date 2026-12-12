@@ -1,5 +1,5 @@
 import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz';
-import { kopfBezugTeile, zahlungsAufstellung } from './rechnung-kopf';
+import { kopfBezugTeile, zahlungsAufstellung, leistungszeitraumTeil } from './rechnung-kopf';
 import { regieSummeText } from './rechnung-position';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
@@ -78,7 +78,7 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
   page.drawText(`Datum: ${fmtDate(inv.invoice_date)}`, { x: 292, y: y - 32, size: 9, font, color: grauDunkel });
   page.drawText(`Zahlbar bis: ${fmtDate(inv.due_date)}`, { x: 292, y: y - 44, size: 9, font, color: grauDunkel });
   if (hatKopf) {
-    const extra = [inv.geruest_nr ? `Gerüst-Nr.: ${inv.geruest_nr}` : '', `Leistungsdatum: ${fmtDate(leistungsdatumFuer(inv).datum)}${leistungsdatumFuer(inv).eigene ? '' : ' (= Rechnungsdatum)'}`].filter(Boolean).join('   ');
+    const extra = [inv.geruest_nr ? `Gerüst-Nr.: ${inv.geruest_nr}` : '', (leistungszeitraumTeil(inv)?.text ?? `Leistungsdatum: ${fmtDate(leistungsdatumFuer(inv).datum)}${leistungsdatumFuer(inv).eigene ? '' : ' (= Rechnungsdatum)'}`)].filter(Boolean).join('   ');
     page.drawText(extra, { x: 292, y: y - 53, size: 8, font, color: grauDunkel });
   }
   y -= hatKopf ? 70 : 60;

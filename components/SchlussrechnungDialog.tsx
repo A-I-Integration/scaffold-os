@@ -80,6 +80,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   // Kopfdaten der Rechnung
   const [geruestNr, setGeruestNr] = useState('');
   const [leistungsdatum, setLeistungsdatum] = useState('');
+  const [leistungVon, setLeistungVon] = useState('');
   const [bemerkung, setBemerkung] = useState('');
   const [danachAnhaenge, setDanachAnhaenge] = useState(false);
   // Weitere Einzelpositionen (Modul, Zusatzarbeitslage, Rollgerüst, Hängegerüst, Gitterträger, Konsolen, Plane, Zelt …)
@@ -285,6 +286,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
           notes: [bemerkung.trim(), [eingabe.anpassungen?.skonto ? '2% Skonto bei Zahlung innerhalb von 8 Tagen.' : '', abzugsText || ''].filter(Boolean).join(' ')].filter(Boolean).join('\n') || undefined,
           geruest_nr: geruestNr.trim() || undefined,
           leistungsdatum: leistungsdatum || undefined,
+          leistung_von: leistungVon && leistungsdatum ? leistungVon : undefined,
           positions: positionen,
           regiebericht_ids: regieIds.length && art !== 'abschlag' ? regieIds : undefined,
           override_grund: overrideGrund || undefined,
@@ -602,8 +604,14 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
                   <input value={geruestNr} onChange={(e) => setGeruestNr(e.target.value)} maxLength={60} placeholder="z. B. G-2026-014" className={inputCls} />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[#86868b] mb-1">Leistungsdatum</label>
+                  <label className="block text-[11px] text-[#86868b] mb-1">{leistungVon ? 'Leistungszeitraum bis' : 'Leistungsdatum'}</label>
                   <input type="date" value={leistungsdatum} onChange={(e) => setLeistungsdatum(e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[#86868b] mb-1">Leistungszeitraum von (optional)</label>
+                  <input type="date" data-testid="leistung-von" value={leistungVon} max={leistungsdatum || undefined} onChange={(e) => setLeistungVon(e.target.value)} className={inputCls} />
+                  {leistungVon && !leistungsdatum && <p className="text-[11px] text-red-600 mt-1">Bitte auch das Ende des Zeitraums eintragen, sonst wird nur das Leistungsdatum verwendet.</p>}
+                  {leistungVon && leistungsdatum && leistungVon >= leistungsdatum && <p className="text-[11px] text-red-600 mt-1">Der Beginn muss vor dem Ende liegen.</p>}
                 </div>
               </div>
               {onAnhaengeHinzufuegen && (

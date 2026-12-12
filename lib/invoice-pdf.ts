@@ -17,7 +17,7 @@ import { baueLayoutZeilen, trenneAbzuege, leistungswert } from './rechnung-layou
 import { zeichnePositionsTabelle } from './rechnung-tabelle';
 import { zeichneKopf, zeichneBriefkopf, holeAktivesLayout, schliesseDokumentAb, akzent, dataUriMitAgb } from './dokument-layout-pdf';
 import { stelleLayoutSicher } from './dokument-layout-client';
-import { kopfBezugTeile, zahlungsAufstellung } from './rechnung-kopf';
+import { kopfBezugTeile, zahlungsAufstellung, leistungszeitraumTeil } from './rechnung-kopf';
 import { leistungsdatumFuer, steuerFall, aufbewahrungsHinweis, kundenUstIdZeile } from './rechnung-steuer';
 import { erstelleZahlungstext, skontoAngabe } from './zahlungsbedingungen';
 
@@ -77,7 +77,8 @@ export interface Invoice {
   geprueft_von?: string | null;
   geprueft_am?: string | null;
   geruest_nr?: string | null; // Gerüstnummer zur eindeutigen Zuordnung
-  leistungsdatum?: string | null; // Datum der Leistung (sonst Rechnungsdatum)
+  leistungsdatum?: string | null; // Datum der Leistung (sonst Rechnungsdatum); bei einem Leistungszeitraum das Ende
+  leistung_von?: string | null; // Beginn des Leistungszeitraums (optional, nur zusammen mit leistungsdatum als Ende)
   steuerfall?: 'regel' | '13b' | 'kleinunternehmer' | 'lu_tva' | 'ig_lieferung' | null; // gewählte Steuerbehandlung
   grundstuecksbezug?: boolean; // Leistung an einem Grundstück (Standard)
   customer_privat?: boolean; // Kunde ist Privatperson (Hinweis auf Aufbewahrungspflicht)
@@ -240,7 +241,8 @@ export function generateInvoicePDF(inv: Invoice) {
       ...(inv.customer_number ? [`Kundennummer: ${inv.customer_number}`] : []),
       ...(inv.projektnummer ? [`Projektnummer: ${inv.projektnummer}`] : []),
       ...(inv.geruest_nr ? [`Gerüst-Nr.: ${inv.geruest_nr}`] : []),
-      `Leistungsdatum: ${fmtDate(ld.datum)}${ld.eigene ? '' : ' (= Rechnungsdatum)'}`,
+      ...kopfBezugTeile(inv),
+      leistungszeitraumTeil(inv)?.text ?? `Leistungsdatum: ${fmtDate(ld.datum)}${ld.eigene ? '' : ' (= Rechnungsdatum)'}`,
       `Zahlbar bis: ${fmtDate(inv.due_date)}`,
     ];
     const anschrift = [inv.customer_name, ...String(inv.customer_address || '').split('\n').map((t) => t.trim()).filter(Boolean), ...(ustZeile ? [ustZeile] : [])];
@@ -284,7 +286,8 @@ export function generateInvoicePDF(inv: Invoice) {
     // Leistungsdatum ist Pflichtangabe (§ 14 Abs. 4 Nr. 6 UStG): ohne eigene Angabe gilt das Rechnungsdatum
     doc.setFontSize(8);
     const ld = leistungsdatumFuer(inv);
-    const extra = [inv.geruest_nr ? `Gerüst-Nr.: ${inv.geruest_nr}` : '', `Leistungsdatum: ${fmtDate(ld.datum)}${ld.eigene ? '' : ' (= Rechnungsdatum)'}`].filter(Boolean).join('   ');
+    const lz = leistungszeitraumTeil(inv);
+    const extra = [inv.geruest_nr ? `Gerüst-Nr.: ${inv.geruest_nr}` : '', lz ? lz.text : `Leistungsdatum: ${fmtDate(ld.datum)}${ld.eigene ? '' : ' (= Rechnungsdatum)'}`].filter(Boolean).join('   ');
     doc.text(extra, 112, y + 32);
     doc.setFontSize(9);
   }

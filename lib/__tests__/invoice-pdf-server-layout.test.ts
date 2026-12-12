@@ -80,4 +80,11 @@ describe('E-Rechnung: Layout wie das Browser-PDF', () => {
     expect(t).toContain('Offene Gesamtforderung')
     expect(t).toContain('690,00 €')
   })
+  it('druckt den Leistungszeitraum statt des Leistungsdatums, wenn Beginn und Ende vorliegen', async () => {
+    if (!hatPdftotext) return
+    const t = await text({ ...basis([P('01.01.0010', 'Aufbau', 1, 'psch', 100)]), leistung_von: '2026-10-01', leistungsdatum: '2026-11-30' })
+    expect(t).toContain('Leistungszeitraum: 01.10.2026')
+    expect(t).toContain('30.11.2026')
+    expect(t).not.toContain('Leistungsdatum:')
+  })
 })

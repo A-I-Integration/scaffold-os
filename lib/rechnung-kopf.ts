@@ -57,3 +57,16 @@ export function aufmassBezugZu(rechnungId: string, liste: { nr: number; stichtag
   const nr = `ZA-${String(z.nr).padStart(2, '0')}`
   return m ? `${nr}, Stichtag ${m[3]}.${m[2]}.${m[1]}` : nr
 }
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/
+const deDatum = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`
+
+/**
+ * Leistungszeitraum für den Kopf: nur wenn ein Beginn UND ein Ende (leistungsdatum) vorliegen und der Beginn vor dem Ende liegt.
+ * Sonst bleibt es beim einzelnen Leistungsdatum (Ende bzw. Rechnungsdatum). Es wird nichts abgeleitet oder geraten.
+ */
+export function leistungszeitraumTeil(inv: { leistung_von?: string | null; leistungsdatum?: string | null }): { von: string; bis: string; text: string } | null {
+  const von = inv.leistung_von, bis = inv.leistungsdatum
+  if (typeof von !== 'string' || typeof bis !== 'string' || !ISO.test(von) || !ISO.test(bis) || von >= bis) return null
+  return { von, bis, text: `Leistungszeitraum: ${deDatum(von)} – ${deDatum(bis)}` }
+}

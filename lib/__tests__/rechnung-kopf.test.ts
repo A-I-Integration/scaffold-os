@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aufmassBezugZu, kopfBezugTeile, zahlungsAufstellung } from '@/lib/rechnung-kopf'
+import { aufmassBezugZu, kopfBezugTeile, leistungszeitraumTeil, zahlungsAufstellung } from '@/lib/rechnung-kopf'
 
 describe('Kopf-Bezug', () => {
   it('druckt nur vorhandene Angaben', () => {
@@ -29,5 +29,18 @@ describe('Zahlungsaufstellung', () => {
   it('Gutschrift und Storno bekommen keine Aufstellung', () => {
     expect(zahlungsAufstellung({ gross_amount: -100, paid_amount: 50, invoice_type: 'gutschrift' })).toBeNull()
     expect(zahlungsAufstellung({ gross_amount: 100, paid_amount: 50, status: 'storniert' })).toBeNull()
+  })
+})
+
+describe('Leistungszeitraum', () => {
+  it('Beginn und Ende vorhanden: Zeitraum', () => {
+    expect(leistungszeitraumTeil({ leistung_von: '2026-10-01', leistungsdatum: '2026-11-30' })?.text).toBe('Leistungszeitraum: 01.10.2026 – 30.11.2026')
+  })
+  it('ohne Ende, ohne Beginn, gleicher Tag oder Beginn nach dem Ende: kein Zeitraum (es bleibt beim Leistungsdatum)', () => {
+    expect(leistungszeitraumTeil({ leistung_von: '2026-10-01', leistungsdatum: null })).toBeNull()
+    expect(leistungszeitraumTeil({ leistung_von: null, leistungsdatum: '2026-11-30' })).toBeNull()
+    expect(leistungszeitraumTeil({ leistung_von: '2026-11-30', leistungsdatum: '2026-11-30' })).toBeNull()
+    expect(leistungszeitraumTeil({ leistung_von: '2026-12-01', leistungsdatum: '2026-11-30' })).toBeNull()
+    expect(leistungszeitraumTeil({ leistung_von: 'gestern', leistungsdatum: '2026-11-30' })).toBeNull()
   })
 })
