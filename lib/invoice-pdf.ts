@@ -17,6 +17,7 @@ import { baueLayoutZeilen, trenneAbzuege, leistungswert } from './rechnung-layou
 import { zeichnePositionsTabelle } from './rechnung-tabelle';
 import { zeichneKopf, zeichneBriefkopf, holeAktivesLayout, schliesseDokumentAb, akzent, dataUriMitAgb } from './dokument-layout-pdf';
 import { stelleLayoutSicher } from './dokument-layout-client';
+import { kopfBezugTeile, zahlungsAufstellung } from './rechnung-kopf';
 import { leistungsdatumFuer, steuerFall, aufbewahrungsHinweis, kundenUstIdZeile } from './rechnung-steuer';
 import { erstelleZahlungstext, skontoAngabe } from './zahlungsbedingungen';
 
@@ -49,6 +50,10 @@ export interface Invoice {
   /** Kundennummer des Kunden (vom Server ergänzt, nicht in der Rechnungstabelle gespeichert); steht auf dem Dokument, sofern vorhanden */
   customer_number?: string | null;
   customer_address: string | null;
+  /** Bezugsangaben für den Kopf (vom Server ergänzt, nicht in der Rechnungstabelle gespeichert); siehe lib/rechnung-kopf.ts */
+  projekt_name?: string | null;
+  bestellnummer?: string | null;
+  aufmass_bezug?: string | null;
   positions: Position[];
   net_amount: number;
   tax_rate: number;
@@ -283,8 +288,15 @@ export function generateInvoicePDF(inv: Invoice) {
     doc.text(extra, 112, y + 32);
     doc.setFontSize(9);
   }
+  // Bezug: Projekt, Bestellnummer des Kunden, Aufmaß (nur, was vorliegt)
+  const bezugText = kopfBezugTeile(inv).join('   ');
+  if (bezugText) {
+    doc.setFontSize(8); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105);
+    doc.text(doc.splitTextToSize(bezugText, 182).slice(0, 2), 14, y + 42);
+    doc.setFontSize(9);
+  }
 
-  y = 91;
+  y = bezugText ? 99 : 91;
   doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold');
   doc.text('Leistungen', 14, y);
   y += 5;
@@ -373,6 +385,17 @@ export function generateInvoicePDF(inv: Invoice) {
   doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
   doc.text('RECHNUNGSBETRAG', 116, cy + 4);
   doc.text(fmtEur(Number(inv.gross_amount)) + ' €', 190, cy + 4, { align: 'right' }); cy += 16;
+
+  // Zahlungsaufstellung: nur wenn schon gezahlt wurde
+  const zs = zahlungsAufstellung(inv);
+  if (zs) {
+    doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105);
+    doc.text('Bereits gezahlt', 116, cy + 1);
+    doc.text('-' + fmtEur(zs.gezahlt) + ' €', 190, cy + 1, { align: 'right' }); cy += 8;
+    doc.setFont('helvetica', 'bold'); doc.setTextColor(15, 23, 42);
+    doc.text('Offene Gesamtforderung', 116, cy + 1);
+    doc.text(fmtEur(zs.offen) + ' €', 190, cy + 1, { align: 'right' }); cy += 12;
+  }
 
   if (inv.status === 'storniert') {
     doc.setTextColor(220, 38, 38); doc.setFontSize(14); doc.setFont('helvetica', 'bold');
