@@ -258,9 +258,26 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
       if (!project_id || !zaId) return NextResponse.json({ success: false, code: 'AUFMASS_NICHT_GEFUNDEN', error: 'Für die Abrechnung nach Zwischenaufmaß fehlen Auftrag oder Zwischenaufmaß.' }, { status: 400 });
       if (replace_invoice_id) return NextResponse.json({ success: false, code: 'AUFMASS_NUR_ABSCHLAG', error: 'Eine Aufmaß-Abrechnung kann nicht als neue Version angelegt werden.' }, { status: 400 });
       if (projektZaRoh === undefined) return NextResponse.json({ success: false, code: 'AUFMASS_SPERRE_NICHT_MOEGLICH', error: 'Das Zwischenaufmaß konnte nicht geprüft werden. Die Rechnung wurde NICHT angelegt.' }, { status: 503 });
-      const pr = pruefeAufmassBezug({ rohListe: projektZaRoh, zaId, stand, positionen: positionen as any, rechnungsart: String(invoice_type) });
+      const pr = pruefeAufmassBezug({ rohListe: projektZaRoh, zaId, stand, positionen: positionen as any, rechnungsart: String(invoice_type), kumuliert: body.aufmass.kumuliert === true });
       if (!pr.ok) return NextResponse.json({ success: false, code: pr.fehler.code, error: pr.fehler.text }, { status: 409 });
       aufmassPlan = { zaId, roh: pr.roh };
+      if (pr.kumuliert) {
+        // Kumulierte Darstellung: die Abzüge müssen genau den gespeicherten früheren Abschlagsrechnungen entsprechen (nichts davon kommt ungeprüft aus dem Browser)
+        const ids = pr.kumuliert.vorherRechnungIds.filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+        let vorher: { id: string; net_amount: number | string; status: string }[] | null = null;
+        if (ids.length) {
+          try {
+            const vr = await fetch(`${url}/rest/v1/invoices?id=in.(${ids.join(',')})&select=id,net_amount,status`, { headers });
+            if (vr.ok) vorher = await vr.json();
+          } catch { vorher = null; }
+          if (!vorher) return NextResponse.json({ success: false, code: 'AUFMASS_SPERRE_NICHT_MOEGLICH', error: 'Die früheren Abschlagsrechnungen konnten nicht geprüft werden. Die Rechnung wurde NICHT angelegt.' }, { status: 503 });
+        } else vorher = [];
+        const zaehlt = vorher.filter((v) => v.status !== 'storniert');
+        const soll = Math.round(zaehlt.reduce((sum, v) => sum + (Number(v.net_amount) || 0), 0) * 100) / 100;
+        if (zaehlt.length !== pr.kumuliert.anzahlAbzuege || Math.abs(soll - pr.kumuliert.abzugNetto) > 0.01) {
+          return NextResponse.json({ success: false, code: 'AUFMASS_KUMULIERT_ABWEICHUNG', error: 'Der Abzug der früheren Abschlagsrechnungen stimmt nicht mit den gespeicherten Rechnungen überein. Bitte den Dialog neu öffnen.' }, { status: 409 });
+        }
+      }
       bauabschnitt = abschnittVon(pr.za);
       if (bauabschnitt) {
         // Ohne die Datenbank-Spalte würde die Teilschlussrechnung wie eine Schlussrechnung für den ganzen Auftrag zählen: lieber nichts anlegen

@@ -4,7 +4,7 @@
 // ============================================================
 import { normalisiereNachtraege, nachtragNummer } from '@/lib/nachtrag'
 import {
-  normalisiereZwischenaufmasse, baueTeilleistungsPositionen, baueTeilleistungsPosition, baueSchlussaufmassPositionen, positionsKey, pruefePositionenGegenStand, nurAbschnitt, abschnittVon, aktuellerStandJePosition,
+  normalisiereZwischenaufmasse, baueTeilleistungsPositionen, baueTeilleistungsPosition, baueSchlussaufmassPositionen, baueKumulierteAbschlagPositionen, positionsKey, pruefePositionenGegenStand, nurAbschnitt, abschnittVon, aktuellerStandJePosition,
   type Zwischenaufmass,
 } from '@/lib/zwischenaufmass'
 
@@ -15,13 +15,16 @@ export function aufmassStand(z: Zwischenaufmass): string {
   return JSON.stringify([z.id, z.stichtag, runde2(z.flaecheM2), (z.positionen || []).map((p) => [p.key, runde2(p.menge), runde2(p.einzelpreis), runde2(p.vertragsmenge ?? 0), runde2(p.nachtragMenge ?? 0), p.nachtragId ?? '', p.posNr ?? '', p.bezeichnung])])
 }
 
-export interface RechnungsPos { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }
-export type AufmassBezugFehler = { code: 'AUFMASS_NICHT_GEFUNDEN' | 'AUFMASS_GEAENDERT' | 'AUFMASS_ABWEICHUNG' | 'AUFMASS_BEREITS_ABGERECHNET' | 'AUFMASS_NUR_ABSCHLAG' | 'AUFMASS_SCHLUSS_ABWEICHUNG'; text: string }
+export interface RechnungsPos { bezeichnung: string; menge: number; einheit: string; einzelpreis: number; abzug?: { nummer?: string; netto?: number } }
+export interface KumuliertPlan { vorherRechnungIds: string[]; abzugNetto: number; anzahlAbzuege: number }
+export type AufmassBezugFehler = { code: 'AUFMASS_NICHT_GEFUNDEN' | 'AUFMASS_GEAENDERT' | 'AUFMASS_ABWEICHUNG' | 'AUFMASS_BEREITS_ABGERECHNET' | 'AUFMASS_NUR_ABSCHLAG' | 'AUFMASS_SCHLUSS_ABWEICHUNG' | 'AUFMASS_KUMULIERT_ABWEICHUNG'; text: string }
 
 /** Prüft, ob die angebotenen Rechnungspositionen genau der noch nicht abgerechneten Differenz des Zwischenaufmaßes entsprechen. */
 export function pruefeAufmassBezug(args: {
   rohListe: unknown; zaId: string; stand: string; positionen: RechnungsPos[]; rechnungsart: string
-}): { ok: true; za: Zwischenaufmass; roh: unknown } | { ok: false; fehler: AufmassBezugFehler } {
+  /** Abschlag in kumulierter Darstellung (Gesamtleistung minus bisherige Abschläge) statt nur der neuen Menge */
+  kumuliert?: boolean
+}): { ok: true; za: Zwischenaufmass; roh: unknown; kumuliert?: KumuliertPlan } | { ok: false; fehler: AufmassBezugFehler } {
   const f = (code: AufmassBezugFehler['code'], text: string) => ({ ok: false as const, fehler: { code, text } })
   if (args.rechnungsart !== 'abschlag' && args.rechnungsart !== 'schluss') return f('AUFMASS_NUR_ABSCHLAG', 'Ein Zwischenaufmaß kann nur mit einer Abschlags- oder Schlussrechnung abgerechnet werden.')
   const liste = normalisiereZwischenaufmasse(args.rohListe)
@@ -41,6 +44,23 @@ export function pruefeAufmassBezug(args: {
     })
     if (!ok) return f('AUFMASS_SCHLUSS_ABWEICHUNG', 'Die Rechnungspositionen stimmen nicht mit der Gesamtleistung des Schlussaufmaßes überein. Bitte den Dialog neu öffnen.')
     return { ok: true, za, roh }
+  }
+  if (args.kumuliert) {
+    // Kumulierte Darstellung: erst die Gesamtleistung je Position, danach NUR Abzugszeilen früherer Abschläge (Pauschale, negativ).
+    // Die Höhe der Abzüge prüft der Server gegen die gespeicherten Rechnungen (vorherRechnungIds).
+    const r = baueKumulierteAbschlagPositionen(za, liste)
+    if (r.fehler) return f('AUFMASS_KUMULIERT_ABWEICHUNG', r.fehler)
+    const n = r.positionen.length
+    const kopfOk = args.positionen.length >= n && r.positionen.every((e, i) => {
+      const p = args.positionen[i]
+      return !!p && p.einheit === e.einheit && Math.abs(Number(p.menge) - e.menge) < 0.005 && Math.abs(Number(p.einzelpreis) - e.einzelpreis) < 0.005
+    })
+    if (!kopfOk) return f('AUFMASS_KUMULIERT_ABWEICHUNG', 'Die Rechnungspositionen stimmen nicht mit der Gesamtleistung des Zwischenaufmaßes überein. Bitte den Dialog neu öffnen.')
+    const rest = args.positionen.slice(n)
+    const restOk = rest.every((p) => p.einheit === 'Pauschale' && Number(p.menge) === 1 && Number(p.einzelpreis) < 0 && !!p.abzug)
+    if (!restOk) return f('AUFMASS_KUMULIERT_ABWEICHUNG', 'Nach der Gesamtleistung dürfen nur Abzüge früherer Abschlagsrechnungen folgen.')
+    const abzugNetto = runde2(rest.reduce((sum, p) => sum - Number(p.einzelpreis), 0))
+    return { ok: true, za, roh, kumuliert: { vorherRechnungIds: r.vorherRechnungIds, abzugNetto, anzahlAbzuege: rest.length } }
   }
   let erwartet: RechnungsPos[]
   if (za.positionen?.length) {

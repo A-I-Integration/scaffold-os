@@ -398,6 +398,37 @@ export function baueTeilleistungsPositionen(z: Zwischenaufmass, liste: Zwischena
   return { positionen, fehler: null, hinweise };
 }
 
+/**
+ * Abschlagsrechnung nach Zwischenaufmaß in der kumulierten Darstellung (wie bei Schlussrechnungen): Die Positionen weisen die
+ * GESAMTLEISTUNG bis zum Stichtag aus (kumulierte Menge × Preis); die bisherigen Abschläge aus diesem Aufmaß-Verlauf werden danach
+ * abgezogen (siehe `vorherRechnungIds`). Das ergibt denselben Zahlbetrag wie die Darstellung „nur die neue Menge“, wenn die früheren
+ * Rechnungen genau mit Menge × Preis berechnet wurden; sonst gleicht der Abzug die Differenz aus.
+ */
+export function baueKumulierteAbschlagPositionen(z: Zwischenaufmass, liste: Zwischenaufmass[]): {
+  positionen: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number }[]; fehler: string | null; hinweise: string[]
+  /** Rechnungen früherer Zwischenaufmaße im selben Verlauf (Abschnitt), die abzuziehen sind */
+  vorherRechnungIds: string[]
+} {
+  const nr = zwischenaufmassNr(z)
+  const leer = (fehler: string) => ({ positionen: [], fehler, hinweise: [] as string[], vorherRechnungIds: [] as string[] })
+  if (z.rechnungId) return leer(`${nr} ist bereits mit Rechnung ${z.rechnungNr || ''} abgerechnet.`.replace('  ', ' '))
+  if (!z.positionen?.length) return leer(`${nr} wurde nur mit der Gesamtfläche erfasst. Die kumulierte Darstellung braucht ein Zwischenaufmaß je Position.`)
+  const alle = zaZeilen(z, liste)
+  const zeilen = alle.filter((r) => r.menge > 0)
+  const ohnePreis = zeilen.filter((r) => !(r.einzelpreis > 0))
+  if (ohnePreis.length) return leer(`Für ${ohnePreis.map((r) => `„${positionsTitel(r)}“`).join(', ')} fehlt der Preis.`)
+  if (!zeilen.length) return leer(`${nr} enthält keine Menge.`)
+  const d = new Date(z.stichtag + 'T12:00:00')
+  const datum = Number.isNaN(d.getTime()) ? z.stichtag : d.toLocaleDateString('de-DE')
+  const positionen = zeilen.map((r) => ({
+    bezeichnung: `${positionsTitel(r)} – Zwischenaufmaß ${nr} vom ${datum}: Gesamtleistung ${fmt(r.menge)} ${r.einheit}`.slice(0, 500),
+    menge: r.menge, einheit: r.einheit, einzelpreis: r.einzelpreis,
+  }))
+  const hinweise = alle.filter((r) => r.zuViel > 0).map((r) => `„${positionsTitel(r)}“: ${fmt(r.zuViel)} ${r.einheit} mehr abgerechnet (${fmt(r.bisher)}) als aufgemessen (${fmt(r.menge)}). Wird über den Abzug der Abschläge verrechnet; bitte prüfen.`)
+  const vorherRechnungIds = [...rechnungenAusAufmass(liste, z.id)]
+  return { positionen, fehler: null, hinweise, vorherRechnungIds }
+}
+
 /** True, wenn dieses Zwischenaufmaß der aktuellste Stand ist (höchste Nr.). Nur dann kann es das Schlussaufmaß sein. */
 export function istLetzterStand(z: Zwischenaufmass, liste: Zwischenaufmass[]): boolean {
   return imAbschnittVon(z, liste).every((x) => x.nr <= z.nr);
