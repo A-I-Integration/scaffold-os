@@ -522,6 +522,7 @@ CREATE TABLE public.invoices (
     paid_amount numeric(12,2) DEFAULT 0 NOT NULL,
     geruest_nr text,
     leistungsdatum date,
+    leistung_von date,
     pruef_status text,
     geprueft_von text,
     geprueft_am timestamp with time zone,
