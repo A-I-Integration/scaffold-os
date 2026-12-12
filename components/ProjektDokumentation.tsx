@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { uploadEventPhotoClient, EventPhoto } from '@/lib/project-events-client';
 import { generatePruefprotokollPDF, type PruefungDetails } from '@/lib/pruefprotokoll-pdf';
+import { sollProtokollSenden } from '@/lib/pruefprotokoll-versand';
 import { PRUEFPUNKTE, LASTKLASSEN, BREITENKLASSEN, STATUS_LABEL, fehlendeAngaben, klasseText, type PunktStatus } from '@/lib/pruefcheckliste';
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client';
 import SignaturePad from '@/components/aufmaß/SignaturePad';
@@ -152,10 +153,15 @@ export default function ProjektDokumentation({ projectId, employeeId }: Props) {
         try { await protokollInMappe({ ...pruefung, geruestklasse: klasseText(pruefung.lastklasse, pruefung.breitenklasse) || pruefung.geruestklasse }, text.trim() || null); mappeHinweis = ' Das Protokoll liegt jetzt in der Baustellenmappe (QR).'; }
         catch (err: any) { mappeHinweis = ' Das PDF konnte nicht in die Baustellenmappe gelegt werden: ' + err.message; }
       }
+      // Freigabe ohne offene Mängel: Protokoll automatisch an den Auftraggeber (der Server prüft und sendet höchstens einmal je Prüfung)
+      let versandHinweis = '';
+      if (istPruefung && sollProtokollSenden(pruefung) && json.event?.id) {
+        versandHinweis = await protokollVersenden({ ...pruefung, geruestklasse: klasseText(pruefung.lastklasse, pruefung.breitenklasse) || pruefung.geruestklasse }, text.trim() || null, json.event.id as string);
+      }
       setText('');
       setPendingPhotos([]);
       setPruefung(leerePruefung());
-      setMsg({ ok: true, text: '✅ Eintrag gespeichert.' + mappeHinweis });
+      setMsg({ ok: true, text: '✅ Eintrag gespeichert.' + mappeHinweis + versandHinweis });
       load();
     } catch (e: any) {
       setMsg({ ok: false, text: '❌ ' + e.message });
@@ -217,6 +223,18 @@ export default function ProjektDokumentation({ projectId, employeeId }: Props) {
       setMaterialMsg({ ok: false, text: '❌ ' + e.message });
     }
     setMaterialSaving(false);
+  }
+
+  async function protokollVersenden(details: PruefungDetails, notiz: string | null, ereignisId: string): Promise<string> {
+    try {
+      const [pRes, cRes] = await Promise.all([fetch(`/api/projects?id=${projectId}`).then(r => r.json()), fetch('/api/company').then(r => r.json())]);
+      const doc = generatePruefprotokollPDF(details, pRes.success ? pRes.project : {}, cRes.success ? cRes.company : null, details.pruefdatum || new Date().toISOString().slice(0, 10), notiz);
+      const r = await fetch('/api/pruefprotokoll-versand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: projectId, event_id: ereignisId, pdfBase64: doc.output('datauristring') }) });
+      const j = await r.json();
+      if (!r.ok || !j.success) return ' Das Protokoll konnte nicht per Mail versendet werden: ' + (j.error || 'Fehler');
+      if (!j.versendet) return ' ' + (j.grund || 'Das Protokoll wurde nicht versendet.');
+      return j.test ? ` TESTMODUS: Das Protokoll ging an ${j.an}${j.kundenEmail ? ` (statt an ${j.kundenEmail})` : ''}.` : ` Das Protokoll wurde an ${j.an} gesendet.`;
+    } catch (err) { return ' Das Protokoll konnte nicht per Mail versendet werden: ' + (err instanceof Error ? err.message : 'Fehler'); }
   }
 
   async function protokollInMappe(details: PruefungDetails, notiz: string | null) {
