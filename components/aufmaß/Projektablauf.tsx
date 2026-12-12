@@ -82,10 +82,28 @@ export default function Projektablauf({ projekt, darfBuero, onPhase }: {
     finally { setLaeuft(false) }
   }
 
+  // Auftragsbestätigung zum angenommenen Angebot aus dem Aufmaß: dieselben Wege wie auf der Kundenseite (components/KundeAuftrag.tsx)
+  const [abErstellt, setAbErstellt] = useState(false)
+  const auftragsbestaetigung = async () => {
+    setLaeuft(true); setFehler('')
+    try {
+      const r = await fetch(`/api/auftragsbestaetigung/${projekt.id}`, { cache: 'no-store' })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Die Auftragsbestätigung konnte nicht erstellt werden.')
+      const [{ generateAbPdf }, { stelleLayoutSicher }] = await Promise.all([import('@/lib/ab-pdf'), import('@/lib/dokument-layout-client')])
+      await stelleLayoutSicher()
+      generateAbPdf(j.daten).save(`Auftragsbestaetigung_${String(j.daten.abNummer).replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`)
+      await fetch(`/api/auftragsbestaetigung/${projekt.id}`, { method: 'POST' }).catch(() => undefined)
+      setAbErstellt(true)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Auftragsbestätigung konnte nicht erstellt werden.') }
+    finally { setLaeuft(false) }
+  }
+
   const knopf = (a: AblaufAktion, haupt: boolean) => {
     const klasse = haupt ? 'inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' : 'inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50'
     const stil = haupt ? { background: AKZENT } : undefined
     if (a.art === 'phase') return darfBuero ? <button key={a.text} type="button" onClick={() => void phaseSetzen(a.phase)} disabled={laeuft} className={klasse} style={stil} data-testid="ablauf-phase">{a.text}</button> : null
+    if (a.art === 'ab') return darfBuero && !abErstellt ? <button key={a.text} type="button" onClick={() => void auftragsbestaetigung()} disabled={laeuft} className={klasse} style={stil} data-testid="ablauf-ab">{laeuft ? 'Erstelle …' : a.text}</button> : null
     if (a.art === 'beauftragen') return darfBuero ? <button key={a.text} type="button" onClick={beauftragen} disabled={laeuft} className={klasse} style={stil} data-testid="ablauf-beauftragen">{a.text}</button> : null
     return a.href.startsWith('#')
       ? <a key={a.text} href={a.href} className={klasse} style={stil} data-testid="ablauf-aktion">{a.text}{haupt && <ArrowRight className="h-4 w-4" aria-hidden="true" />}</a>

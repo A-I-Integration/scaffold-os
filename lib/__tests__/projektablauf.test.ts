@@ -15,7 +15,7 @@ describe('Projektablauf: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau 
   it('Kunde eingetragen, keine Maße: Aufmaß ist dran, mit dem Weg ohne Aufmaß (1 psch.)', () => {
     const a = projektAblauf({ ...basis, data: mitKunde })
     expect(a.naechster?.nr).toBe(2)
-    expect(a.aktionen.map((x) => x.art === 'link' && x.href)).toEqual(['#cockpit-aufmass', '/freies-angebot/neu'])
+    expect(a.aktionen.map((x) => x.art === 'link' && x.href)).toEqual(['#cockpit-aufmass', '/freies-angebot/neu?projekt=p1'])
   })
   it('Maße erfasst, Angebot nur erstellt: Angebot ist noch offen', () => {
     const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'erstellt' } })
@@ -112,5 +112,16 @@ describe('Projektablauf: Angebot aus einem Nachunternehmer-Angebot', () => {
     const a = projektAblauf({ ...b, fremdAngebot: { status: 'beauftragt' } })
     expect(a.schritte.slice(0, 4).every((s) => s.fertig)).toBe(true)
     expect(a.naechster?.nr).toBe(5)
+  })
+  it('freies Angebot aus dem Hub bleibt beim Projekt und beim Kunden', () => {
+    const a = projektAblauf({ ...basis, customerId: 'k1', data: mitKunde })
+    expect(a.aktionen.map((x) => x.art === 'link' && x.href)).toContain('/freies-angebot/neu?projekt=p1&kunde=k1')
+  })
+  it('Angebot aus dem Aufmaß angenommen: Auftragsbestätigung wird im Hub angeboten, danach nicht mehr', () => {
+    const offen = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'angenommen' } })
+    expect(offen.naechster?.nr).toBe(5)
+    expect(offen.aktionen.some((x) => x.art === 'ab')).toBe(true)
+    const fertig = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'angenommen', abErstelltAm: '2026-12-12T10:00:00Z' } })
+    expect(fertig.aktionen.some((x) => x.art === 'ab')).toBe(false)
   })
 })

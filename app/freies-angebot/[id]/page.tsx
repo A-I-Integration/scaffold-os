@@ -112,7 +112,13 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         if (neu) {
           const t = vorlagenTexte(null, f, '', '')
           const liste = bedingungenDerFirma(f)
-          setKopf((k) => ({ ...k, ...t, zahlungsbedingung: zahlungFuer(null, liste) }))
+          // Aus dem Projekt gekommen (?projekt=…&kunde=…): Kunde und Baustelle sind vorbelegt, das Angebot bleibt beim Projekt
+          const url = new URLSearchParams(window.location.search)
+          const vorKunde = url.get('kunde') || ''
+          const vorProjekt = url.get('projekt') || ''
+          const kListe = ((kj?.kunden || []) as Kunde[]).filter((k) => k.name)
+          const k = vorKunde ? kListe.find((x) => x.id === vorKunde) || null : null
+          setKopf((kopf) => ({ ...kopf, ...vorlagenTexte(k, f, '', ''), ...(k ? {} : t), zahlungsbedingung: zahlungFuer(k, liste), kundeId: k ? k.id : '', projektId: k && vorProjekt ? vorProjekt : '' }))
         } else {
           if (!aj?.success) throw new Error(aj?.error || 'Das Angebot konnte nicht geladen werden.')
           const a = aj.angebot
