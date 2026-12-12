@@ -90,3 +90,24 @@ export function leseEntwurfId(): string | null {
   if (typeof window === 'undefined') return null;
   try { return localStorage.getItem(ENTWURF_ID_KEY); } catch { return null; }
 }
+
+// Übergabe an die Datenbank: Sobald das Projekt im Aufmaß-Cockpit geöffnet ist, lebt es nur noch dort.
+// Der Browser-Entwurf (Schritt 1–5 ohne ?id=) für GENAU dieses Projekt wird verworfen, damit ein späteres
+// „Weiter“ ohne Projekt-ID nicht mit veralteten Browserdaten über den Datenbank-Stand schreibt.
+// Pläne, Fotos und LiDAR-Daten bleiben im Browser (das Cockpit liest sie von dort).
+const SCHRITT_KEYS = ['scaffold_step1', 'scaffold_step2', 'scaffold_step3', 'scaffold_step4', 'scaffold_step5', 'scaffold_step6'];
+const SCHRITT_GELADEN_KEYS = [1, 2, 3, 4, 5, 6].map((n) => `scaffold_schritt_geladenes_projekt_${n}`);
+const MARKER_KEY = 'scaffold_editing_project_id';
+/** Reine Entscheidung (testbar): nur der Entwurf dieses Projekts wird übergeben, fremde Entwürfe bleiben. */
+export function sollEntwurfUebergebenWerden(entwurfId: string | null, projektId: string): boolean {
+  return !!entwurfId && entwurfId === projektId;
+}
+/** Verwirft den Browser-Entwurf dieses Projekts. Liefert true, wenn etwas verworfen wurde. */
+export function uebergebeEntwurfAnDatenbank(projektId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (!sollEntwurfUebergebenWerden(leseEntwurfId(), projektId)) return false;
+    [ENTWURF_ID_KEY, MARKER_KEY, ...SCHRITT_KEYS, ...SCHRITT_GELADEN_KEYS].forEach((k) => localStorage.removeItem(k));
+    return true;
+  } catch { return false; }
+}
