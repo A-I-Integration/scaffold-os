@@ -35,6 +35,8 @@ export type AblaufAktion =
   | { art: 'beauftragen'; text: string }
   /** Stand von Hand festhalten: setzt die Phase des Projekts (z. B. „Angebot“, wenn das Angebot beim Kunden ist und der Versand nicht erfasst wird) */
   | { art: 'phase'; phase: 'angebot'; text: string }
+  /** Auftragsbestätigung zum angenommenen Angebot aus dem Aufmaß erstellen (PDF, im Projekt vermerkt) */
+  | { art: 'ab'; text: string }
 export interface Ablauf {
   schritte: AblaufSchritt[]
   /** Sprungziel je Schritt (Index 0 = Schritt 1) */
@@ -59,6 +61,8 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const c = cockpitAus({ name: e.name, adresse: e.adresse, data: d })
   const fa = e.freiesAngebot && e.freiesAngebot.status !== 'abgelehnt' ? e.freiesAngebot : null
   const status = typeof d.angebotsStatus === 'string' ? d.angebotsStatus : ''
+  // Auftragsbestätigung zum Aufmaß-Angebot schon erstellt (projects.data.abErstelltAm, siehe /api/auftragsbestaetigung)
+  const abErstellt = typeof d.abErstelltAm === 'string' && d.abErstelltAm.length > 0
   const v = normalisiereVereinbarung(d.vorhaltung)
   const rechnungen = e.rechnungen ?? 0
 
@@ -94,6 +98,8 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const hatMaterial = ki(d.step4) || ki(d) || leseLadeliste(d.ladeliste).length > 0
 
   const id = e.projektId
+  // Freies Angebot (z. B. 1 psch.) bleibt beim Projekt: Kunde und Baustelle sind dort schon vorbelegt
+  const freiesAngebotNeu = `/freies-angebot/neu?projekt=${id}${e.customerId ? `&kunde=${e.customerId}` : ''}`
   const zuNachunternehmer: AblaufAktion | null = fr && !fa && !status && e.customerId ? { art: 'link', text: `Angebot ${fr.nummer || ''} öffnen (Nachunternehmer-Angebote)`.replace(/\s+/g, ' '), href: `/kunden/${e.customerId}?baustelle=${id}&tab=subangebote` } : null
   const zumAngebot: AblaufAktion = zuNachunternehmer ?? (fa && !status
     ? { art: 'link', text: `Angebot ${fa.nummer || ''} öffnen`.replace(/\s+/g, ' '), href: `/freies-angebot/${fa.id}` }
@@ -104,12 +110,14 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   let aktionen: AblaufAktion[] = []
   switch (naechster?.nr) {
     case 1: aktionen = [{ art: 'link', text: 'Kunde und Baustelle eintragen', href: `/aufmass/schritt1?id=${id}` }]; break
-    case 2: aktionen = [{ art: 'link', text: 'Aufmaß erfassen', href: '#cockpit-aufmass' }, { art: 'link', text: 'Ohne Aufmaß: Angebot frei schreiben (z. B. 1 psch.)', href: '/freies-angebot/neu' }]; break
+    case 2: aktionen = [{ art: 'link', text: 'Aufmaß erfassen', href: '#cockpit-aufmass' }, { art: 'link', text: 'Ohne Aufmaß: Angebot frei schreiben (z. B. 1 psch.)', href: freiesAngebotNeu }]; break
     case 3: aktionen = zuNachunternehmer ? [zuNachunternehmer, { art: 'phase', phase: 'angebot', text: 'Angebot ist beim Kunden: als versendet eintragen' }] : listeFertig && !fa && !status ? [{ art: 'link', text: 'Angebot aus der Positionsliste erstellen', href: '#cockpit-aufmass' }, zumAngebot] : [zumAngebot]; break
     // Angebot aus dem Aufmaß: die Annahme wird im Angebot gesetzt, weil dort Lager-Reservierung und Transport mit ausgelöst werden
     case 4: aktionen = (fa || fr) && !status ? [{ art: 'beauftragen', text: 'Kunde hat angenommen: Auftrag erteilen' }, zumAngebot] : [{ art: 'link', text: 'Kunde hat angenommen: im Angebot auf „angenommen“ setzen', href: `/aufmass/schritt6?id=${id}` }]; break
     case 5: aktionen = [
       ...(fa && fa.status === 'angenommen' && !fa.abErstellt ? [{ art: 'link', text: 'Auftragsbestätigung erstellen', href: `/freies-angebot/${fa.id}` } as AblaufAktion] : []),
+      // Angebot aus dem Aufmaß angenommen: die Auftragsbestätigung entsteht hier im Projekt, nicht auf der Kundenseite
+      ...(status === 'angenommen' && !abErstellt ? [{ art: 'ab', text: 'Auftragsbestätigung erstellen' } as AblaufAktion] : []),
       hatMaterial ? { art: 'link', text: 'Materialliste für das Lager (Verladeliste)', href: `/materialmanager?projekt=${id}` } : { art: 'link', text: 'Ladeliste für das Lager schreiben', href: '#cockpit-ladeliste' },
       { art: 'link', text: 'Aufbau einplanen (Disposition)', href: '/disposition?bereich=baustellen' },
     ]; break
