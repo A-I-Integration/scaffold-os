@@ -3,6 +3,13 @@ import { steuerFall, einheitZuUnitCode, zerlegeAdresse, leistungsdatumFuer, aufb
 
 /** Baut aus einer gespeicherten Rechnung die strukturierten Daten der E-Rechnung (EN 16931). Reine Logik, ohne Datenbank. */
 /** `optionen.kundenEmail`: E-Mail des Kunden als elektronische Adresse des Käufers (XRechnung verlangt sie). */
+function zeitraumVon(inv: any): string | null {
+  const iso = /^\d{4}-\d{2}-\d{2}$/
+  const von = typeof inv?.leistung_von === 'string' ? inv.leistung_von : ''
+  const bis = typeof inv?.leistungsdatum === 'string' ? inv.leistungsdatum : ''
+  return iso.test(von) && iso.test(bis) && von < bis ? von : null
+}
+
 export function baueERechnungEingabe(inv: any, optionen: { kundenEmail?: string | null } = {}) {
   const cs = inv.company_snapshot || {};
     const netAmount = Number(inv.net_amount);
@@ -25,6 +32,8 @@ export function baueERechnungEingabe(inv: any, optionen: { kundenEmail?: string 
       },
       // Leistungsdatum: das gespeicherte Feld, sonst das Rechnungsdatum
       delivery: { date: String(leistungsdatumFuer(inv).datum) },
+      // Leistungszeitraum (EN 16931 BG-14): nur bei gültigem Beginn vor dem Ende (= gespeichertes Leistungsdatum)
+      ...(zeitraumVon(inv) ? { billingPeriod: { startDate: zeitraumVon(inv)!, endDate: String(leistungsdatumFuer(inv).datum) } } : {}),
       seller: {
         name: cs.company_name,
         address: { line1: cs.street, city: cs.city, postalCode: cs.zip, country: 'DE' },

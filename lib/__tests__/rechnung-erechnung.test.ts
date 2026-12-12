@@ -84,3 +84,19 @@ describe('Archiv', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('Leistungszeitraum (BG-14)', () => {
+  it('gültiger Zeitraum steht als billingPeriod in der Eingabe und im XML', () => {
+    const e = baueERechnungEingabe(inv({ leistung_von: '2026-10-01', leistungsdatum: '2026-11-30' }))
+    expect(e.billingPeriod).toEqual({ startDate: '2026-10-01', endDate: '2026-11-30' })
+    expect(validateInput(e, Profile.EN16931).valid).toBe(true)
+    const r = toXRechnung(e, { validate: false })
+    expect(r.xml).toContain('BillingSpecifiedPeriod')
+    expect(r.xml).toContain('20261001')
+  })
+  it('ohne Beginn, mit Beginn nach dem Ende oder ungültigem Datum: kein Zeitraum', () => {
+    expect(baueERechnungEingabe(inv({ leistungsdatum: '2026-11-30' })).billingPeriod).toBeUndefined()
+    expect(baueERechnungEingabe(inv({ leistung_von: '2026-12-05', leistungsdatum: '2026-11-30' })).billingPeriod).toBeUndefined()
+    expect(baueERechnungEingabe(inv({ leistung_von: '01.10.2026', leistungsdatum: '2026-11-30' })).billingPeriod).toBeUndefined()
+  })
+})
