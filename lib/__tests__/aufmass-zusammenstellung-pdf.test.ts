@@ -1,4 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { AUFMASS } from './aufmass-beispiel'
 import { berechneAufmass } from '../aufmass-kern'
 import { erzeugeZusammenstellungPdf, faktorText, zusammenstellungZeilen, type ZsZeile } from '../aufmass-zusammenstellung-pdf'
@@ -80,5 +84,17 @@ describe('Zusammenstellung: PDF', () => {
     const e = berechneAufmass(viele, { abrechnungsende: '2027-01-31' })
     expect(zusammenstellungZeilen(e).filter((z) => z.art === 'mass').length).toBe(zeilen.filter((z) => z.art === 'mass').length + 120)
     expect(erzeugeZusammenstellungPdf(e, KOPF).getNumberOfPages()).toBeGreaterThan(8)
+  })
+  it('Fortsetzungsseiten wiederholen Position mit Langtext (nicht nur „Fortsetzung“)', () => {
+    const viele = { ...AUFMASS, zeilen: [...AUFMASS.zeilen, ...Array.from({ length: 120 }, (_, i) => ({ id: `V${i}`, kennung: `V${String(i).padStart(4, '0')}`, positionId: 'p111', bereichId: 'b1', bezeichnung: `Achse ${i}`, laenge: 10, hoehe: 2, aufbauEreignisId: 'a1-E' }))] }
+    const doc = erzeugeZusammenstellungPdf(berechneAufmass(viele, { abrechnungsende: '2027-01-31' }), KOPF)
+    const f = join(mkdtempSync(join(tmpdir(), 'zs-')), 'z.pdf')
+    writeFileSync(f, Buffer.from(doc.output('arraybuffer')))
+    if (spawnSync('pdftotext', ['-v']).error) return
+    const text = execFileSync('pdftotext', ['-layout', f, '-']).toString()
+    const seiten = text.split('\f')
+    const mitLangtext = seiten.filter((t) => /Grundvorhaltezeit 8 Wochen/.test(t)).length
+    expect(mitLangtext).toBeGreaterThan(1)
+    expect(text).not.toContain('(Fortsetzung)')
   })
 })

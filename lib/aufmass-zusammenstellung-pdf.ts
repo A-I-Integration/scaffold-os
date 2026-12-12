@@ -132,13 +132,16 @@ function zeichneEreignis(doc: jsPDF, e: ZsEreignis, x: number, y: number, vor = 
   return cx + doc.getTextWidth(e.kw)
 }
 
+/** Längster Langtext, der auf Fortsetzungsseiten wiederholt wird (Zeilen). Auf der ersten Seite steht er immer vollständig. */
+export const FORTSETZUNG_MAX_ZEILEN = 25
+
 export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: ZusammenstellungKopf): jsPDF {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
   const breite = doc.internal.pageSize.getWidth(), hoehe = doc.internal.pageSize.getHeight()
   const unten = hoehe - 14
   const textBreite = X.menge - X.text
   let y = 0
-  let offenePosition: { oz: string; kurztext: string } | null = null
+  let offenePosition: { oz: string; kurztext: string; lang: string[] } | null = null
   let uebersicht = true
 
   const schrift = (stil: 'normal' | 'bold' | 'italic', groesse: number, farbe = SCHWARZ) => { doc.setFont('helvetica', stil); doc.setFontSize(groesse); doc.setTextColor(...farbe); doc.setFillColor(...farbe) }
@@ -171,7 +174,15 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
       schrift('italic', 8); doc.text('abgebaut', X.abgebaut, y, { align: 'right' }); doc.text('Maß', RAND + 14, y + 3.6)
       schrift('normal', 8); doc.text('Mietzeit', X.hoehe, y + 3.6, { align: 'right' }); doc.text('Basismenge', X.abgebaut, y + 3.6, { align: 'right' })
       linie(y + 5.2, 0.35); y += 9.5
-      if (offenePosition) { schrift('bold', 8.5); doc.text(offenePosition.oz, RAND, y); doc.text(`${offenePosition.kurztext} (Fortsetzung)`, X.text, y, { maxWidth: textBreite }); y += 6 }
+      if (offenePosition) {
+        // Fortsetzungsseite: Position wie auf der ersten Seite wiederholen, mit Langtext (höchstens FORTSETZUNG_MAX_ZEILEN Zeilen, damit das Maß noch Platz hat)
+        schrift('bold', 8.5); doc.text(offenePosition.oz, RAND, y); doc.text(offenePosition.kurztext, X.text, y, { maxWidth: textBreite }); y += 4.6
+        schrift('normal', 8)
+        const lang = offenePosition.lang
+        const sichtbar = lang.length > FORTSETZUNG_MAX_ZEILEN ? [...lang.slice(0, FORTSETZUNG_MAX_ZEILEN - 1), `${lang[FORTSETZUNG_MAX_ZEILEN - 1]} …`] : lang
+        for (const t of sichtbar) { doc.text(t, X.text, y); y += 3.7 }
+        y += sichtbar.length ? 2.3 : 1.4
+      }
     }
   }
   const neueSeite = () => { doc.addPage(); seitenKopf() }
@@ -212,7 +223,7 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
         schrift('normal', 8)
         for (const t of lang) { platz(3.7); doc.text(t, X.text, y); y += 3.7 }
         if (lang.length) y += 1.5
-        offenePosition = { oz: z.oz, kurztext: z.kurztext }
+        offenePosition = { oz: z.oz, kurztext: z.kurztext, lang }
         break
       }
       case 'bereich': {
