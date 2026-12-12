@@ -143,6 +143,11 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
     // Strukturierte Kopfangaben: Gerüstnummer (frei, z. B. "G-2026-014") und Leistungsdatum
     const gerüstNr = typeof body.geruest_nr === 'string' && body.geruest_nr.trim() ? body.geruest_nr.trim().slice(0, 60) : null;
     const leistungsdatum = typeof body.leistungsdatum === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.leistungsdatum) ? body.leistungsdatum : null;
+    // Beginn des Leistungszeitraums (optional): nur zusammen mit einem Ende (leistungsdatum), davor liegend
+    const leistungVon = typeof body.leistung_von === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.leistung_von) ? body.leistung_von : null;
+    if (leistungVon && (!leistungsdatum || leistungVon >= leistungsdatum)) {
+      return NextResponse.json({ success: false, code: 'LEISTUNGSZEITRAUM', error: 'Der Leistungszeitraum braucht ein Ende (Leistungsdatum), und der Beginn muss davor liegen.' }, { status: 400 });
+    }
 
     const grundstuecksbezug = body.grundstuecksbezug !== false; // Gerüste stehen in der Regel an einem Grundstück
     let steuerbehandlung: Steuerbehandlung = ['13b', 'kleinunternehmer', 'lu_tva', 'ig_lieferung'].includes(body.steuerfall) ? body.steuerfall : 'regel';
@@ -576,6 +581,15 @@ async function anlegen(req: NextRequest, idem?: { key: string; hash: string }) {
           }
         }
       } catch { kopfWarnung = 'Gerüstnummer, Leistungsdatum oder Steuerangaben konnten nicht gespeichert werden.'; }
+    }
+
+    // Beginn des Leistungszeitraums getrennt speichern: fehlt die Spalte noch (Migration), gehen die übrigen Kopfangaben nicht verloren
+    if (leistungVon && rows[0]?.id) {
+      try {
+        const lr = await fetch(`${url}/rest/v1/invoices?id=eq.${rows[0].id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ leistung_von: leistungVon }) });
+        if (lr.ok) { const lj = await lr.json(); if (lj?.[0]) rows[0] = lj[0]; }
+        else kopfWarnung = (kopfWarnung ? kopfWarnung + ' ' : '') + 'Der Beginn des Leistungszeitraums konnte nicht gespeichert werden (Datenbank-Migration phase-rechnung-leistungszeitraum.sql ausführen). Es gilt das Leistungsdatum.';
+      } catch { kopfWarnung = (kopfWarnung ? kopfWarnung + ' ' : '') + 'Der Beginn des Leistungszeitraums konnte nicht gespeichert werden.'; }
     }
 
     // Bauabschnitt an der Rechnung vermerken (Teilschlussrechnung bzw. Abschlag je Abschnitt). Ohne den Vermerk würde die Prüfung sie falsch einordnen.
