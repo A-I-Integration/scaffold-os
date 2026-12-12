@@ -5,6 +5,8 @@ import Link from 'next/link'
 import type { MaterialPosition } from '@/lib/materialmanager'
 import { MAX_LADEZEILEN, fuegeHinzu, ladeGewicht, leseLadeliste, zeileAusKatalog } from '@/lib/ladeliste'
 import { leseZeilen } from '@/lib/schnellaufmass'
+import { geplanteFreigabe, lagerHinweis, leseLagerFreigabe, type LagerFreigabe } from '@/lib/ladeliste-lager'
+import { lokalesDatumIso } from '@/lib/datum'
 import { GERUEST_SYSTEME, findeSystem, STANDARD_SYSTEM_ID } from '@/lib/calculations/geruest-systeme'
 
 // Ladeliste im Projekt: Material von Hand zusammenstellen (aus dem Katalog oder frei) und ans Lager geben.
@@ -16,7 +18,7 @@ const leer = (): Eingabe => ({ name: '', quantity: '', unit: 'Stk.', articleNumb
 const FELD = 'h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-900'
 type Treffer = { nr: string; gruppe: string; untertitel: string; attribute: Record<string, string | number> }
 
-export default function Ladeliste({ projektId, gespeichert, aufmass, systemVorgabe, onGespeichert }: { projektId: string; /** im Projekt schon gewähltes Gerüstsystem (Aufmaß nach Fassaden) */ systemVorgabe?: string; /** `projects.data.ladeliste` */ gespeichert: unknown; /** `projects.data.schnellaufmass`: Grundlage für den Vorschlag */ aufmass?: unknown; onGespeichert: (wert: { positionen: MaterialPosition[] }) => void }) {
+export default function Ladeliste({ projektId, gespeichert, aufmass, systemVorgabe, onGespeichert, lagerGespeichert, onLager, darfLager }: { projektId: string; /** `projects.data.ladelisteLager` */ lagerGespeichert?: unknown; /** Büro: darf die Ladeliste ans Lager geben */ darfLager?: boolean; /** nach „ans Lager geben“ / „zurücknehmen“: neuer Wert (null = zurückgenommen) */ onLager?: (wert: LagerFreigabe | null) => void; /** im Projekt schon gewähltes Gerüstsystem (Aufmaß nach Fassaden) */ systemVorgabe?: string; /** `projects.data.ladeliste` */ gespeichert: unknown; /** `projects.data.schnellaufmass`: Grundlage für den Vorschlag */ aufmass?: unknown; onGespeichert: (wert: { positionen: MaterialPosition[] }) => void }) {
   const [zeilen, setZeilen] = useState<Eingabe[]>(() => leseLadeliste(gespeichert).map(alsEingabe))
   const [offen, setOffen] = useState(() => leseLadeliste(gespeichert).length > 0)
   const [gesichert, setGesichert] = useState(() => leseLadeliste(gespeichert).length > 0)
@@ -64,6 +66,22 @@ export default function Ladeliste({ projektId, gespeichert, aufmass, systemVorga
     } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' }) }
     finally { setLaeuft(false) }
   }
+
+  // Ans Lager geben: Aufbautag und Übergabe stehen im Projekt (data.ladelisteLager); das Lager sieht sie im Materialmanager
+  const [lager, setLager] = useState<LagerFreigabe | null>(() => leseLagerFreigabe(lagerGespeichert))
+  const [aufbauAm, setAufbauAm] = useState(() => leseLagerFreigabe(lagerGespeichert)?.aufbauAm ?? '')
+  const lagerSpeichern = async (wert: LagerFreigabe | null) => {
+    setLaeuft(true); setMeldung(null)
+    try {
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, autosave: true, data: { ladelisteLager: wert } }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Die Übergabe ans Lager konnte nicht gespeichert werden.')
+      setLager(wert); onLager?.(wert)
+      setMeldung({ ok: true, text: wert ? 'Die Ladeliste liegt jetzt beim Lager (Materialmanager).' : 'Die Übergabe ans Lager wurde zurückgenommen.' })
+    } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Speichern fehlgeschlagen.' }) }
+    finally { setLaeuft(false) }
+  }
+  const anLagerGeben = () => { const f = geplanteFreigabe(aufbauAm, new Date().toISOString()); if ('fehler' in f) { setMeldung({ ok: false, text: f.fehler }); return } void lagerSpeichern(f) }
 
   return (
     <section id="cockpit-ladeliste" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]" data-testid="ladeliste">
@@ -123,6 +141,15 @@ export default function Ladeliste({ projektId, gespeichert, aufmass, systemVorga
             <button type="button" onClick={speichern} disabled={laeuft} className="h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50" style={{ background: AKZENT }} data-testid="ll-speichern">Ladeliste speichern</button>
             {gesichert && sauber.length > 0 && <Link href={`/materialmanager?projekt=${projektId}`} className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50" data-testid="ll-verladeliste">Verladeliste (PDF/Excel) öffnen</Link>}
           </div>
+          {darfLager && gesichert && sauber.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2" data-testid="ll-lager">
+              <label className="flex items-center gap-2 text-sm text-slate-700">Aufbau am
+                <input type="date" value={aufbauAm} onChange={(e) => setAufbauAm(e.target.value)} disabled={!!lager} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-900" data-testid="ll-aufbau" />
+              </label>
+              {!lager && <button type="button" onClick={anLagerGeben} disabled={laeuft} className="h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50" style={{ background: AKZENT }} data-testid="ll-an-lager">Ladeliste ans Lager geben</button>}
+              {lager && <><span className="text-sm text-emerald-700" data-testid="ll-lager-stand">Beim Lager: {lagerHinweis(lager, lokalesDatumIso())}</span><button type="button" onClick={() => void lagerSpeichern(null)} disabled={laeuft} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50" data-testid="ll-lager-zurueck">Zurücknehmen (Termin ändern)</button></>}
+            </div>
+          )}
           {meldung && <p role={meldung.ok ? 'status' : 'alert'} className={`px-2 text-sm ${meldung.ok ? 'text-emerald-700' : 'text-red-700'}`}>{meldung.text}</p>}
         </div>
       )}
