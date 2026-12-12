@@ -17,7 +17,7 @@ import { katalogAlsPosition, normalisiereKatalog, type KatalogPosition, type Lei
 import PositionDetails from '@/components/rechnung/PositionDetails';
 import { normalisiereBauphasen, berechneBauphasen, baueBauphasenPosition, markiereBauphaseAbgerechnet, type Bauphase, type BauphasenEinstellung } from '@/lib/bauphasen';
 import { aufmassStand } from '@/lib/aufmass-integritaet';
-import { nurAbschnitt, abschnittsNamen, normalisiereZwischenaufmasse, baueTeilleistungsPosition, baueTeilleistungsPositionen, baueSchlussaufmassPositionen, zwischenaufmassNr, neueMengeM2, nachtraegeUeberAufmass, rechnungenAusAufmass, abschnittVon, type Zwischenaufmass } from '@/lib/zwischenaufmass';
+import { nurAbschnitt, abschnittsNamen, normalisiereZwischenaufmasse, baueTeilleistungsPosition, baueTeilleistungsPositionen, baueKumulierteAbschlagPositionen, baueSchlussaufmassPositionen, zwischenaufmassNr, neueMengeM2, nachtraegeUeberAufmass, rechnungenAusAufmass, abschnittVon, type Zwischenaufmass } from '@/lib/zwischenaufmass';
 
 // ============================================================
 // SCAFFOLD OS – Schlussrechnung aus Auftrag erstellen
@@ -64,6 +64,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   // Prozent-Abschlag: Miete zu 100 % getrennt abrechnen (lib/abschlag-miete.ts)
   const [mieteVoll, setMieteVoll] = useState(true);
   const [zwischenaufmasse, setZwischenaufmasse] = useState<Zwischenaufmass[]>([]);
+  const [zaKumuliert, setZaKumuliert] = useState(false);
   const [abschlagModus, setAbschlagModus] = useState<'betrag' | 'zwischenaufmass' | 'bauphase'>(startPhaseId ? 'bauphase' : 'betrag');
   const [bauphasen, setBauphasen] = useState<Bauphase[]>([]);
   const [bauphasenEinst, setBauphasenEinst] = useState<Partial<BauphasenEinstellung>>({});
@@ -213,6 +214,19 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
     () => (zaModus && zaAuswahl && zaAuswahl.positionen?.length ? baueTeilleistungsPositionen(zaAuswahl, zwischenaufmasse) : { positionen: [], fehler: null as string | null, hinweise: [] as string[] }),
     [zaModus, zaAuswahl, zwischenaufmasse],
   );
+  // Kumulierte Darstellung (optional): Gesamtleistung bis zum Stichtag, davon die bisherigen Abschläge abgezogen. Voreinstellung ist AUS.
+  const kumuliert = zaModus && zaJePosition && zaKumuliert && !!zaAuswahl;
+  const kumResult = useMemo(() => {
+    if (!kumuliert || !zaAuswahl) return null;
+    const r = baueKumulierteAbschlagPositionen(zaAuswahl, zwischenaufmasse);
+    if (r.fehler) return { ...r, abzugsPositionen: [] as ReturnType<typeof baueAbzugsPositionen>, fehlend: [] as string[] };
+    const ids = new Set(r.vorherRechnungIds);
+    const gefunden = abschlagKandidaten.filter((i) => ids.has(i.id));
+    // Frühere Abschläge werden mit ihrem vollen Nettobetrag abgezogen (nach Leistung, nicht nach Zahlung)
+    const abz = gefunden.map((i) => ({ ...abschlagAbzug(i), netto: Math.round(Number(i.net_amount) * 100) / 100, ust: Math.round(Number(i.tax_amount) * 100) / 100, brutto: Math.round(Number(i.gross_amount) * 100) / 100, gezahlt: true, teilweise: false }));
+    const fehlend = [...ids].filter((id) => !gefunden.some((i) => i.id === id));
+    return { ...r, abzugsPositionen: baueAbzugsPositionen(abz), fehlend };
+  }, [kumuliert, zaAuswahl, zwischenaufmasse, abschlagKandidaten]);
   const bpModus = art === 'abschlag' && abschlagModus === 'bauphase';
   const bpErgebnis = useMemo(() => berechneBauphasen(bauphasen, bauphasenEinst), [bauphasen, bauphasenEinst]);
   const bpAuswahl = bauphasen.find((x) => x.id === gewaehltePhase) || null;
@@ -223,6 +237,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   const prozentAbschlag = useMemo(() => berechneProzentAbschlag([...leistungsPositionen, ...extraGueltig], zahl(abschlagProzent), mieteVoll), [leistungsPositionen, extraGueltig, abschlagProzent, mieteVoll]);
   const abschlagNetto = art !== 'abschlag' ? 0
     : bpModus ? Math.round((bpPosition.position ? bpPosition.position.menge * bpPosition.position.einzelpreis : 0) * 100) / 100
+    : kumuliert ? (kumResult && !kumResult.fehler && kumResult.fehlend.length === 0 ? summeNetto([...kumResult.positionen, ...kumResult.abzugsPositionen]) : 0)
     : zaModus && zaJePosition ? summeNetto(teilleistungen.positionen)
     : zaModus ? Math.round((teilleistung.position ? teilleistung.position.menge * teilleistung.position.einzelpreis : 0) * 100) / 100
     : zahl(abschlagBetrag) > 0 ? Math.round(zahl(abschlagBetrag) * 100) / 100
@@ -230,6 +245,8 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   const abschlagZuHoch = art === 'abschlag' && !zaModus && !bpModus && istAbschlagZuHoch(abschlagNetto, gesamtNetto);
   const positionen = useMemo(() => {
     if (bpModus) return bpPosition.position ? [bpPosition.position] : [];
+    if (kumResult && !kumResult.fehler && kumResult.fehlend.length === 0) return [...kumResult.positionen, ...kumResult.abzugsPositionen];
+    if (kumuliert) return [];
     if (zaModus && zaJePosition) return teilleistungen.positionen;
     if (zaModus) return teilleistung.position ? [teilleistung.position] : [];
     if (art === 'abschlag') {
@@ -239,7 +256,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
     }
     return [...leistungsPositionen, ...extraGueltig, ...baueAbzugsPositionen(abzuege)];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [art, zaModus, teilleistung, abschlagNetto, abschlagBetrag, abschlagProzent, prozentAbschlag, leistungsPositionen, extraGueltig, abzuege]);
+  }, [art, zaModus, kumResult, kumuliert, teilleistung, abschlagNetto, abschlagBetrag, abschlagProzent, prozentAbschlag, leistungsPositionen, extraGueltig, abzuege]);
   const netto = summeNetto(positionen);
   const abzugNetto = Math.round(abzuege.reduce((s, a) => s + a.netto, 0) * 100) / 100;
   const ustRest = Math.round(netto * 19) / 100;
@@ -252,7 +269,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   const basisOk = basis === 'angebot' ? hatAngebotspreis : aufmassMoeglich && preisM2Zahl > 0;
   // Abschlag mit festem Betrag braucht keine Kalkulationsbasis, mit Prozent schon
   const kannAnlegen = !laeuft && !angelegt && !abschnittFehlt && positionen.length > 0 && netto > 0 && !abschlagZuHoch
-    && (schlussModus ? !!schlussPos && !schlussPos.fehler : zaModus ? (zaJePosition ? teilleistungen.positionen.length > 0 : !!teilleistung.position) : art === 'abschlag' && zahl(abschlagBetrag) > 0 ? true : basisOk || (art !== 'abschlag' && extraGueltig.length > 0));
+    && (schlussModus ? !!schlussPos && !schlussPos.fehler : zaModus ? (kumuliert ? !!kumResult && !kumResult.fehler && kumResult.fehlend.length === 0 && netto > 0 : zaJePosition ? teilleistungen.positionen.length > 0 : !!teilleistung.position) : art === 'abschlag' && zahl(abschlagBetrag) > 0 ? true : basisOk || (art !== 'abschlag' && extraGueltig.length > 0));
 
   async function anlegen(overrideGrund?: string) {
     if (!eingabe) return;
@@ -272,7 +289,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
           regiebericht_ids: regieIds.length && art !== 'abschlag' ? regieIds : undefined,
           override_grund: overrideGrund || undefined,
           // Die Menge wird auf dem Server noch einmal geprüft und atomar reserviert (Doppelabrechnung, geändertes Aufmaß)
-          aufmass: zaModus && zaAuswahl ? { za_id: zaAuswahl.id, stand: aufmassStand(zaAuswahl) } : schlussModus && schlussZA ? { za_id: schlussZA.id, stand: aufmassStand(schlussZA) } : undefined,
+          aufmass: zaModus && zaAuswahl ? { za_id: zaAuswahl.id, stand: aufmassStand(zaAuswahl), ...(kumuliert ? { kumuliert: true } : {}) } : schlussModus && schlussZA ? { za_id: schlussZA.id, stand: aufmassStand(schlussZA) } : undefined,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -456,7 +473,26 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
                         ))}
                       </select>
                     </div>
-                    {zaJePosition ? (
+                    {zaJePosition && (
+                      <label className="flex items-start gap-2 text-xs text-[#1d1d1f]">
+                        <input type="checkbox" data-testid="za-kumuliert" checked={zaKumuliert} onChange={(e) => setZaKumuliert(e.target.checked)} className="mt-0.5" />
+                        <span>Gesamtleistung bis zum Stichtag ausweisen und die bisherigen Abschläge abziehen (statt nur die neue Menge). Der Zahlbetrag ist gleich, wenn die früheren Rechnungen genau nach Menge × Preis gestellt wurden.</span>
+                      </label>
+                    )}
+                    {kumuliert && kumResult ? (
+                      <div className="space-y-1" data-testid="za-kumuliert-positionen">
+                        {kumResult.fehler && <p className="text-xs text-red-600">{kumResult.fehler}</p>}
+                        {kumResult.fehlend.length > 0 && <p className="text-xs text-red-600">⚠️ Eine frühere Abschlagsrechnung dieses Aufmaßes wurde nicht gefunden (storniert oder gelöscht?). Bitte die Darstellung „nur neue Menge“ wählen oder die Rechnungen prüfen.</p>}
+                        {kumResult.positionen.map((p, i) => (
+                          <p key={i} className="text-xs text-[#1d1d1f]">{p.bezeichnung.split(' – ')[0]}: {p.menge.toLocaleString('de-DE')} {p.einheit} × {eur(p.einzelpreis)} = <b>{eur(Math.round(p.menge * p.einzelpreis * 100) / 100)}</b></p>
+                        ))}
+                        {kumResult.abzugsPositionen.map((p, i) => (
+                          <p key={`a${i}`} className="text-xs text-[#1d1d1f]">{p.bezeichnung.split(' (netto')[0]}: <b>{eur(p.einzelpreis)}</b></p>
+                        ))}
+                        {kumResult.hinweise.map((h, i) => <p key={`h${i}`} className="text-xs text-red-600">⚠️ {h}</p>)}
+                        {!kumResult.fehler && <p className="text-xs text-[#1d1d1f]">Zahlbetrag netto <b>{eur(abschlagNetto)}</b></p>}
+                      </div>
+                    ) : zaJePosition ? (
                       <div className="space-y-1" data-testid="za-dialog-positionen">
                         {teilleistungen.fehler && <p className="text-xs text-red-600">{teilleistungen.fehler}</p>}
                         {teilleistungen.positionen.map((p, i) => (

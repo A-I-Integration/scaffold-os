@@ -95,7 +95,7 @@ import { readFileSync } from 'node:fs'
 describe('Dialog und Server sind verdrahtet', () => {
   it('der Dialog schickt den Aufmaß-Bezug mit und markiert nicht mehr selbst im Browser', () => {
     const d = readFileSync('components/SchlussrechnungDialog.tsx', 'utf8')
-    expect(d).toMatch(/aufmass: zaModus && zaAuswahl \? \{ za_id: zaAuswahl\.id, stand: aufmassStand\(zaAuswahl\) \}/)
+    expect(d).toMatch(/aufmass: zaModus && zaAuswahl \? \{ za_id: zaAuswahl\.id, stand: aufmassStand\(zaAuswahl\), \.\.\.\(kumuliert \? \{ kumuliert: true \} : \{\}\) \}/)
     expect(d).not.toMatch(/markiereAbgerechnet/)
   })
   it('Rechnungs-Route reserviert vor dem Anlegen und gibt bei Fehler frei', () => {
