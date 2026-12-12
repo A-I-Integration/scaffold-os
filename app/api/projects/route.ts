@@ -7,6 +7,7 @@ import { beiAngebotsannahmeSicher } from '@/lib/angebot-annahme';
 import { fahrtNachholenSicher } from '@/lib/auto-tour';
 import { projektFuerRolle, schreibdatenFuerRolle } from '@/lib/projekt-sicht';
 import { autosaveGesperrt, filtereAutosaveData, AUTOSAVE_PROJEKT_ABGESCHLOSSEN_FEHLER } from '@/lib/aufmass-autosave-regeln';
+import { istEntwurfSendung, pruefeEntwurfSendung } from '@/lib/aufmass-entwurf-regeln';
 import { pruefeVorhaltePeriodenAenderung, pruefeVorhaltungVereinbarungAenderung, normalisiereVereinbarung } from '@/lib/vorhaltung';
 import { normalisierePositionsMiete } from '@/lib/positions-miete';
 import { pruefeAufmassAenderung } from '@/lib/aufmass-integritaet';
@@ -176,7 +177,7 @@ export async function PATCH(req: NextRequest) {
     // Bestellnummer des Kunden (Phase 168) – darf in beiden Modi mitkommen
     const bestellnummer = typeof body.bestellnummer === 'string' ? body.bestellnummer.trim().slice(0, 100) : undefined;
     // Mitarbeiter/Lager: nie Angebot, Stückliste oder Preise schreiben – nur die Aufmaß-Schritte 1–5
-    const data = autosave ? filtereAutosaveData(body.data) : schreibdatenFuerRolle(body.data, role) as Record<string, any>;
+    let data = autosave ? filtereAutosaveData(body.data) : schreibdatenFuerRolle(body.data, role) as Record<string, any>;
     // Nachträge werden nur über /api/nachtraege geschrieben (Versionsprüfung). Ein veralteter Browser-Stand darf sie hier nie überschreiben.
     if (data && typeof data === 'object' && 'nachtraege' in data) delete (data as Record<string, unknown>).nachtraege;
     if (autosave && Object.keys(data).length === 0) {
@@ -240,6 +241,17 @@ export async function PATCH(req: NextRequest) {
           { success: false, error: AUTOSAVE_PROJEKT_ABGESCHLOSSEN_FEHLER, code: 'PROJEKT_ABGESCHLOSSEN' },
           { status: 409 }
         );
+      }
+
+      // Entwurf aus dem Browser (Schritt 1–5 ohne ?id=): darf nur ergänzen, nie Schritte löschen und nie ein
+      // fertig gespeichertes Projekt treffen – die Datenbank ist die einzige Quelle (lib/aufmass-entwurf-regeln.ts).
+      if (!autosave && istEntwurfSendung(data)) {
+        const e = pruefeEntwurfSendung(bisher, { data, name, adresse });
+        if (e.fehler) return NextResponse.json({ success: false, error: e.fehler, code: 'KEIN_ENTWURF' }, { status: 409 });
+        data = e.data;
+        delete patch.name; delete patch.adresse;
+        if (e.name !== undefined) patch.name = e.name;
+        if (e.adresse !== undefined) patch.adresse = e.adresse;
       }
 
       if (data.angebotsStatus === 'angenommen' && bisher.data?.angebotsStatus !== 'angenommen') {

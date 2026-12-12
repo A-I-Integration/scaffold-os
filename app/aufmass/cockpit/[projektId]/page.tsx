@@ -10,6 +10,7 @@ import { ArrowRight, Camera, Check, CircleDashed, Home, MapPin, Plus } from 'luc
 import { cockpitAus, mitAbgeleitetenSchritten } from '@/lib/aufmass-cockpit'
 import { setzeFassade, neueFassade, entferneFassade, setzeDach, DACHFORMEN, SEITEN_NAMEN, type FassadeEingabe } from '@/lib/aufmass-fassaden'
 import { aktualisiereSchrittCache, loescheWizardDaten } from '@/lib/aufmass-projekt-session'
+import { uebergebeEntwurfAnDatenbank } from '@/lib/aufmass-entwurf'
 import { leseOeffnungen, setzeOeffnung, entferneOeffnung, neueOeffnung, type Oeffnung, type OeffnungArt } from '@/lib/aufmass-oeffnungen'
 import GeruestFormular, { LEERES_FORM_S3, type AbschnittS3, type FormS3 } from '@/components/aufmaß/GeruestFormular'
 import SicherheitFormular, { LEERES_FORM_S4, type FormS4 } from '@/components/aufmaß/SicherheitFormular'
@@ -112,6 +113,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   useEffect(() => { if (darfPreise) fetch('/api/company').then((r) => r.json()).then((j) => { if (j?.success) setKranSatz(Number(j.company?.calc_crane_day) || 850) }).catch(() => { /* Standardwert */ }) }, [darfPreise])
 
   useEffect(() => {
+    // Ab hier ist die Datenbank die einzige Quelle: den Browser-Entwurf dieses Projekts verwerfen (lib/aufmass-entwurf.ts)
+    uebergebeEntwurfAnDatenbank(projektId)
     fetch(`/api/projects?id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
       if (!j?.success) throw new Error(j?.error || 'Das Aufmaß konnte nicht geladen werden.')
       setProjekt(j.project); setFehler('')
