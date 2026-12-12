@@ -256,6 +256,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
   const [steuerbehandlung, setSteuerbehandlung] = useState<'regel' | '13b' | 'kleinunternehmer' | 'ig_lieferung'>('regel');
   const [geruestNr, setGeruestNr] = useState('');
   const [leistungsdatum, setLeistungsdatum] = useState('');
+  const [leistungVon, setLeistungVon] = useState('');
   const [detailOffen, setDetailOffen] = useState<Record<number, boolean>>({});
   const [projectId, setProjectId] = useState<string | null>(null);
   // Steuervorschlag nach dem Land der Baustelle (Luxemburg → 17 % TVA); wird nie über eine Eingabe von Hand gelegt
@@ -395,7 +396,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         setTaxRate(Number.isFinite(Number(d.tax_rate)) ? Number(d.tax_rate) : 19);
         setSteuerbehandlung(d.steuerfall === '13b' || d.steuerfall === 'kleinunternehmer' || d.steuerfall === 'ig_lieferung' ? d.steuerfall : 'regel');
         setGrundstuecksbezug(d.grundstuecksbezug !== false);
-        setGeruestNr(d.geruest_nr || ''); setLeistungsdatum(d.leistungsdatum || ''); setRegieIds(Array.isArray(d.regiebericht_ids) ? d.regiebericht_ids : []);
+        setGeruestNr(d.geruest_nr || ''); setLeistungsdatum(d.leistungsdatum || ''); setLeistungVon(d.leistung_von || ''); setRegieIds(Array.isArray(d.regiebericht_ids) ? d.regiebericht_ids : []);
         setPositions(Array.isArray(d.positions) && d.positions.length ? d.positions : [{ bezeichnung: '', menge: 1, einheit: 'Stk.', einzelpreis: 0 }]);
         // Rechnungsdatum und Fälligkeit bleiben auf den heutigen Standardwerten: sie gelten erst beim Festschreiben
         setShowForm(true);
@@ -484,7 +485,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         body: JSON.stringify({
           id: entwurfId || undefined, customer_name: customerName, customer_address: customerAddress, customer_id: kundeId, project_id: projectId, lv_id: lvId,
           invoice_type: invoiceType, positions, tax_rate: taxRate, steuerfall: taxRate === 17 ? 'lu_tva' : taxRate === 0 ? steuerbehandlung : 'regel', grundstuecksbezug,
-          notes, geruest_nr: geruestNr, leistungsdatum: leistungsdatum || undefined, regiebericht_ids: regieIds,
+          notes, geruest_nr: geruestNr, leistungsdatum: leistungsdatum || undefined, leistung_von: leistungVon && leistungsdatum ? leistungVon : undefined, regiebericht_ids: regieIds,
         }),
       });
       const json = await res.json();
@@ -522,6 +523,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
           grundstuecksbezug,
           geruest_nr: geruestNr.trim() || undefined,
           leistungsdatum: leistungsdatum || undefined,
+          leistung_von: leistungVon && leistungsdatum ? leistungVon : undefined,
           invoice_type: invoiceType,
           regiebericht_ids: regieIds.length ? regieIds : undefined,
           override_grund: overrideGrund || undefined,
@@ -564,7 +566,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
       setBedingungId(''); setFaelligManuell(false);
       setKundeId(null);
       setShowForm(false);
-      setCustomerName(''); setCustomerAddress(''); setNotes(''); setSteuerbehandlung('regel'); setProjectId(null); setGeruestNr(''); setLeistungsdatum(''); setDetailOffen({}); setRegieIds([]); setAbzPosten([]);
+      setCustomerName(''); setCustomerAddress(''); setNotes(''); setSteuerbehandlung('regel'); setProjectId(null); setGeruestNr(''); setLeistungsdatum(''); setLeistungVon(''); setDetailOffen({}); setRegieIds([]); setAbzPosten([]);
       setInvoiceType('standard');
       setPositions([{ bezeichnung: '', menge: 1, einheit: 'Stk.', einzelpreis: 0 }]);
       let angebotRest = '';
@@ -823,13 +825,26 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#86868b] mb-1">Leistungsdatum</label>
+                <label className="block text-xs text-[#86868b] mb-1">{leistungVon ? 'Leistungszeitraum bis' : 'Leistungsdatum'}</label>
                 <input
                   type="date"
                   value={leistungsdatum}
                   onChange={(e) => setLeistungsdatum(e.target.value)}
                   className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
                 />
+              </div>
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Leistungszeitraum von (optional)</label>
+                <input
+                  type="date"
+                  data-testid="leistung-von"
+                  value={leistungVon}
+                  max={leistungsdatum || undefined}
+                  onChange={(e) => setLeistungVon(e.target.value)}
+                  className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
+                />
+                {leistungVon && !leistungsdatum && <p className="text-[11px] text-red-600 mt-1">Bitte auch das Ende des Zeitraums eintragen.</p>}
+                {leistungVon && leistungsdatum && leistungVon >= leistungsdatum && <p className="text-[11px] text-red-600 mt-1">Der Beginn muss vor dem Ende liegen.</p>}
               </div>
             </div>
 

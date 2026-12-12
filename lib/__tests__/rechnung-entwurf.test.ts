@@ -18,6 +18,14 @@ describe('Rechnungsentwurf', () => {
     expect(Object.keys(r.daten)).not.toContain('invoice_date');
     expect(Object.keys(r.daten)).not.toContain('due_date');
   });
+  it('Leistungszeitraum: Beginn nur gültig, wenn Ende da und Beginn davor liegt', () => {
+    const a = bereinigeEntwurf({ customer_name: 'x', leistung_von: '2026-10-01', leistungsdatum: '2026-11-30' });
+    expect(a.ok && a.daten.leistung_von).toBe('2026-10-01');
+    const b = bereinigeEntwurf({ customer_name: 'x', leistung_von: '2026-10-01' });
+    expect(b.ok && b.daten.leistung_von).toBeNull();
+    const c = bereinigeEntwurf({ customer_name: 'x', leistung_von: '2026-12-01', leistungsdatum: '2026-11-30' });
+    expect(c.ok && c.daten.leistung_von).toBeNull();
+  });
   it('unvollständig ist erlaubt, leer nicht', () => {
     expect(bereinigeEntwurf({ customer_name: 'Nur Name', positions: [] }).ok).toBe(true);
     expect(bereinigeEntwurf({ customer_name: '', positions: [pos()] }).ok).toBe(true);
