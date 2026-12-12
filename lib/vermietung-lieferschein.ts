@@ -56,6 +56,21 @@ export function katalogGewichtKg(a: Pick<MjArtikel, 'attribute'>): number | unde
   return Number.isFinite(n) && n > 0 ? n : undefined
 }
 
+/** Art.-Nr. aus Hersteller-Exporten (z. B. „1205285“) in die Schreibweise der Preisliste („1205.285“) bringen; andere Formen bleiben unverändert. */
+export function artikelnrWieKatalog(nr: string): string {
+  const t = nr.trim()
+  return /^\d{7}$/.test(t) ? `${t.slice(0, 4)}.${t.slice(4)}` : t
+}
+
+/** Gewicht je Stück aus dem Katalog für eine Art.-Nr. (erster Treffer mit lesbarem Gewicht); ohne Treffer undefined. */
+export function katalogGewichtFuerArtikelnr(nr: string, nachNr: (nr: string) => Pick<MjArtikel, 'attribute'>[]): number | undefined {
+  for (const a of nachNr(artikelnrWieKatalog(nr))) {
+    const g = katalogGewichtKg(a)
+    if (g) return g
+  }
+  return undefined
+}
+
 /** Katalogartikel als Fremdmaterial-Position der Vermietung (Menge 1, Mietpreis 0 – der Listenpreis ist ein Kaufpreis und wird nicht übernommen). */
 export function positionAusKatalog(a: Pick<MjArtikel, 'nr' | 'untertitel' | 'gruppe' | 'attribute'>): VermietungPosition {
   const gewicht = katalogGewichtKg(a)

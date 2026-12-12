@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { holePdfZeilen } from '@/lib/fremdangebot-pdftext'
 import { leseTeileliste } from '@/lib/teileliste-lesen'
-import { lieferscheinAusVermietung, positionAusKatalog, katalogGewichtKg, teilelisteAusVermietung } from '@/lib/vermietung-lieferschein'
+import { lieferscheinAusVermietung, positionAusKatalog, katalogGewichtKg, katalogGewichtFuerArtikelnr, teilelisteAusVermietung } from '@/lib/vermietung-lieferschein'
 import { generateLieferscheinPDF } from '@/lib/lieferschein-pdf'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { bereinigePositionen, centZuEuro, mietTage, PREISMODELL_LABEL, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
@@ -115,13 +115,22 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     try {
       const erg = leseTeileliste(await holePdfZeilen(datei))
       if (erg.positionen.length === 0) { setMeldung({ ok: false, text: erg.warnungen[0] || 'Keine Positionen erkannt.' }); return }
-      setZeilen((z) => [...z, ...erg.positionen.map((p) => ({
-        kategorie: 'fremd' as const, inventory_id: '', sku: p.artikelnr, bezeichnung: p.bezeichnung, einheit: 'Stk.', menge: p.anzahl, preismodell: 'woche' as const, einzelpreis: 0,
-        ...(p.einzelgewichtKg ? { gewicht_kg: p.einzelgewichtKg } : {}), preisText: '', mengeText: String(p.anzahl),
-      }))])
+      // Fehlt das Gewicht in der Liste, wird es (falls vorhanden) aus dem Herstellerkatalog ergänzt
+      const kat = erg.positionen.some((p) => !p.einzelgewichtKg) ? await import('@/lib/mj-katalog') : null
+      let ausKatalogErgaenzt = 0
+      const neu = erg.positionen.map((p) => {
+        const ausKat = !p.einzelgewichtKg && kat ? katalogGewichtFuerArtikelnr(p.artikelnr, kat.mjArtikelNachNr) : undefined
+        if (ausKat) ausKatalogErgaenzt++
+        const gewicht = p.einzelgewichtKg || ausKat
+        return {
+          kategorie: 'fremd' as const, inventory_id: '', sku: p.artikelnr, bezeichnung: p.bezeichnung, einheit: 'Stk.', menge: p.anzahl, preismodell: 'woche' as const, einzelpreis: 0,
+          ...(gewicht ? { gewicht_kg: gewicht } : {}), preisText: '', mengeText: String(p.anzahl),
+        }
+      })
+      setZeilen((z) => [...z, ...neu])
       if (!bemerkung.trim() && erg.kopf.length) setBemerkung(erg.kopf.filter((k) => /^(Projekt|Standhöhe)/i.test(k)).map((k) => k.replace(/^Projekt:\s*/i, '')).join(' · ').slice(0, 300))
       const kg = erg.summeKgBerechnet.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-      setMeldung({ ok: erg.warnungen.length === 0, text: `${erg.positionen.length} Positionen aus der Teileliste übernommen (${kg} kg). Die Mietpreise bitte selbst eintragen.${erg.warnungen.length ? ' Hinweise: ' + erg.warnungen.join(' ') : ''}` })
+      setMeldung({ ok: erg.warnungen.length === 0, text: `${erg.positionen.length} Positionen aus der Teileliste übernommen (${kg} kg). Die Mietpreise bitte selbst eintragen.${ausKatalogErgaenzt > 0 ? ` Bei ${ausKatalogErgaenzt} Positionen stammt das Gewicht aus dem Herstellerkatalog (Richtwert).` : ''}${erg.warnungen.length ? ' Hinweise: ' + erg.warnungen.join(' ') : ''}` })
     } catch (e) {
       setMeldung({ ok: false, text: 'Die PDF konnte nicht gelesen werden: ' + (e instanceof Error ? e.message : String(e)) })
     }
