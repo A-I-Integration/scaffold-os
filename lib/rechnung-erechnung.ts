@@ -3,7 +3,7 @@ import { steuerFall, einheitZuUnitCode, zerlegeAdresse, leistungsdatumFuer, aufb
 
 /** Baut aus einer gespeicherten Rechnung die strukturierten Daten der E-Rechnung (EN 16931). Reine Logik, ohne Datenbank. */
 /** `optionen.kundenEmail`: E-Mail des Kunden als elektronische Adresse des Käufers (XRechnung verlangt sie). */
-function zeitraumVon(inv: any): string | null {
+function zeitraumVon(inv: { leistung_von?: unknown; leistungsdatum?: unknown } | null | undefined): string | null {
   const iso = /^\d{4}-\d{2}-\d{2}$/
   const von = typeof inv?.leistung_von === 'string' ? inv.leistung_von : ''
   const bis = typeof inv?.leistungsdatum === 'string' ? inv.leistungsdatum : ''
