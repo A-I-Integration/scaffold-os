@@ -18,7 +18,7 @@ const uhr = (iso?: string | null) => (iso ? new Intl.DateTimeFormat('de-DE', { h
 
 export async function GET(req: NextRequest) {
   try {
-    const p = req.nextUrl.searchParams;
+    const p = new URL(req.url).searchParams;
     const employeeId = p.get('employee_id') || '';
     const monat = p.get('monat') || heuteBerlin().slice(0, 7);
     const g = monatsGrenzen(monat);

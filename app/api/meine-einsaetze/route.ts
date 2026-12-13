@@ -16,7 +16,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(req: NextRequest) {
   try {
-    const p = req.nextUrl.searchParams;
+    const p = new URL(req.url).searchParams;
     const employeeId = p.get('employee_id') || '';
     const von = p.get('von') || '', bis = p.get('bis') || von;
     if (!UUID.test(employeeId)) return NextResponse.json({ success: false, error: 'Mitarbeiter fehlt.' }, { status: 400 });
