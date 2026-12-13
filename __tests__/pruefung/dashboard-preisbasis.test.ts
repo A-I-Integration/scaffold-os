@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://db.test'
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'k'
-vi.mock('@/lib/auth', () => ({ pruefeRolle: async () => ({ ok: true }), requireAuth: async () => ({}), unauthorizedResponse: () => new Response('x', { status: 401 }) }))
+vi.mock('@/lib/auth', () => ({ pruefeRolle: async () => ({ ok: true, userId: 'u1', role: 'admin' }), requireAuth: async () => ({}), unauthorizedResponse: () => new Response('x', { status: 401 }) }))
 
 // Dashboard: Der Projektwert folgt der gewählten Preisbasis (wie Angebot und Auftragsstand), nicht dem reinen KI-Preis.
 const ki = { suggestedPrice: 152447, totalCost: 114335, totalAreaM2: 1000, marginPercent: 25 }

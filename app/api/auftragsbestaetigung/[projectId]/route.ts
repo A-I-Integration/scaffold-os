@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { baueRechnungsPositionen, eingabeAusProjektData, summeNetto } from '@/lib/schlussrechnung'
-import { bezahltAnteil } from '@/lib/forderung'
+import { bezahltAnteil, berechneForderung } from '@/lib/forderung'
 import { abArt, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
 import type { AbDaten } from '@/lib/ab-pdf'
 import { setzeAbRuecklauf, type AbStand } from '@/lib/ab-ruecklauf'
@@ -41,7 +41,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pro
     const [firmaZeilen, kundeZeilen, rechnungen] = await Promise.all([
       hole(`company_settings?id=eq.${SINGLETON}&select=*`),
       projekt.customer_id ? hole(`customers?id=eq.${projekt.customer_id}&select=*`) : Promise.resolve([]),
-      hole(`invoices?project_id=eq.${projectId}&status=neq.storniert&select=invoice_number,invoice_date,net_amount,tax_amount,gross_amount,paid_amount,status,invoice_type&order=invoice_date.asc`).catch(() => []),
+      hole(`invoices?project_id=eq.${projectId}&status=neq.storniert&select=id,reference_invoice_number,invoice_number,invoice_date,net_amount,tax_amount,gross_amount,paid_amount,status,invoice_type&order=invoice_date.asc`).catch(() => []),
     ])
     const firma = firmaZeilen[0] ?? {}
     const kunde = kundeZeilen[0] ?? null
@@ -50,6 +50,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pro
       .map((p) => ({ beschreibung: p.bezeichnung, menge: Number(p.menge) || 0, einheit: p.einheit, einzelpreisEur: Number(p.einzelpreis) || 0, gesamtpreisEur: runde((Number(p.menge) || 0) * (Number(p.einzelpreis) || 0)) }))
     if (!positionen.length) return fehler('Zu diesem Auftrag ist kein Angebot mit Positionen gespeichert.')
     const nettoEur = summeNetto(positionen.map((p) => ({ bezeichnung: p.beschreibung, menge: p.menge, einheit: p.einheit, einzelpreis: p.einzelpreisEur })))
+    // Offener Betrag je Rechnung zentral (inkl. verrechneter Gutschriften), keine eigene „brutto − bezahlt“-Formel
+    const forderung = berechneForderung(rechnungen)
     const ustSatz = 19
     const ustEur = runde(nettoEur * ustSatz / 100)
     const bestellnummer = String(projekt.bestellnummer ?? '').trim() || null
@@ -69,7 +71,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pro
       zahlungsziel: bedingung ? bedingungKurz(bedingung) : null,
       rechnungen: rechnungen.filter((r) => r.invoice_type !== 'gutschrift').map((r) => {
         const brutto = Number(r.gross_amount) || 0, bezahlt = runde(bezahltAnteil(r))
-        return { nummer: r.invoice_number, datum: r.invoice_date, netto: Number(r.net_amount) || 0, ust: Number(r.tax_amount) || 0, brutto, bezahlt, offen: runde(Math.max(0, brutto - bezahlt)) }
+        return { nummer: r.invoice_number, datum: r.invoice_date, netto: Number(r.net_amount) || 0, ust: Number(r.tax_amount) || 0, brutto, bezahlt, offen: forderung.je.get(String(r.id ?? r.invoice_number ?? '')) ?? 0 }
       }),
       firma,
       vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), firma), firma),
