@@ -185,9 +185,9 @@ describe('Sperre nur bei tatsächlicher Verwendung im Dokument, VOR dem Versand'
   })
   it('Dokumente drucken die Projektnummer', () => {
     const t = quelle('lib/invoice-pdf.ts')
-    expect((t.match(/zeichneProjektnummer\(doc, inv\.projektnummer\)/g) || []).length).toBe(3)
+    expect((t.match(/zeichneProjektnummer\(doc, inv\.projektnummer(, inv\.customer_number)?\)/g) || []).length).toBe(3)
     expect(quelle('lib/invoice-pdf-server.ts')).toContain('Projektnummer:')
-    expect(quelle('lib/angebot-pdf.ts')).toContain('zeichneProjektnummer(doc, projektnummer)') // Angebots-PDF (Schritt 6 und KI-Angebot nutzen dieselbe Funktion)
+    expect(quelle('lib/angebot-pdf.ts')).toMatch(/zeichneProjektnummer\(doc, projektnummer(, [\w.]+)?\)/) // Angebots-PDF (Schritt 6 und KI-Angebot nutzen dieselbe Funktion)
   })
 })
 
