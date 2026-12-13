@@ -101,6 +101,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   // Abweichung in der Abrechnung: Begründung als Eingabefeld im Dialog statt Browser-Prompt
   const [abwFrage, setAbwFrage] = useState<{ text: string; antwort: (g: string | null) => void } | null>(null);
   const [abwGrund, setAbwGrund] = useState('');
+  const [hinweis, setHinweis] = useState('');
   const fragAbweichung = (text: string) => new Promise<string | null>((resolve) => { setAbwGrund(''); setAbwFrage({ text, antwort: (g) => { setAbwFrage(null); resolve(g); } }); });
 
   useEffect(() => {
@@ -279,7 +280,8 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
 
   async function anlegen(overrideGrund?: string) {
     if (!eingabe) return;
-    setLaeuft(true); setFehler('');
+    setLaeuft(true); setFehler(''); setHinweis('');
+    let abgelehnt = false;
     try {
       const res = await fetchRechnungAnlegen('/api/invoices', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -298,9 +300,11 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
           // Die Menge wird auf dem Server noch einmal geprüft und atomar reserviert (Doppelabrechnung, geändertes Aufmaß)
           aufmass: zaModus && zaAuswahl ? { za_id: zaAuswahl.id, stand: aufmassStand(zaAuswahl), ...(kumuliert ? { kumuliert: true } : {}) } : schlussModus && schlussZA ? { za_id: schlussZA.id, stand: aufmassStand(schlussZA) } : undefined,
         }),
-      }, fragAbweichung);
+      }, async (text) => { const g = await fragAbweichung(text); if (!g) abgelehnt = true; return g; });
       const json = await res.json().catch(() => ({}));
       if (!json.success) {
+        // Bewusst nicht angelegt: ruhiger Hinweis statt rotem Fehler
+        if (abgelehnt && json.code === 'ABRECHNUNG_ABWEICHUNG') { setHinweis('Nicht angelegt. Es wurde nichts gespeichert.'); return; }
         if (json.code === 'REGIE_NICHT_IN_RECHNUNG') setRegieIds((prev) => prev.filter((x) => !(json.regie_ids || []).includes(x)));
         if (json.code === 'FREIGABE_FEHLT_OVERRIDE_MOEGLICH') { setBrauchtBegruendung(json.error); return; }
         throw new Error(json.error || 'Rechnung konnte nicht angelegt werden.');
@@ -730,6 +734,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
               </div>
             )}
 
+            {hinweis && <p className="text-xs text-[#1d1d1f]" data-testid="abw-hinweis">{hinweis}</p>}
             {fehler && <p className="text-xs text-red-600">❌ {fehler}</p>}
             <div className="flex gap-2">
               <button onClick={() => anlegen()} disabled={!kannAnlegen || !!brauchtBegruendung} className="flex-1 rounded-lg bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-50 py-2 text-sm font-semibold text-white">
