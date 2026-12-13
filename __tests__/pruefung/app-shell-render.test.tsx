@@ -19,8 +19,8 @@ const nav = (h: string) => h.slice(h.indexOf('<nav'), h.indexOf('</nav>'))
 describe('Linke Leiste', () => {
   it('Chef auf der Übersicht: Arbeitsplatz oben, alle sieben Bereiche zugeklappt, Übersicht markiert', () => {
     const n = nav(html('admin', '/dashboard'))
-    expect(n.indexOf('Arbeitsplatz')).toBeLessThan(n.indexOf('Kunden &amp; Aufträge'))
-    for (const t of ['Übersicht', 'Meine Aufgaben', 'Tagesplanung', 'Kunden &amp; Aufträge', 'Aufmaß &amp; Planung', 'Baustellen &amp; Disposition', 'Lager &amp; Material', 'Personal &amp; Fuhrpark', 'Abrechnung &amp; Finanzen', 'Verwaltung']) expect(n, t).toContain(t)
+    expect(n.indexOf('Arbeitsplatz')).toBeLessThan(n.indexOf('Kunden &amp; Projekte'))
+    for (const t of ['Übersicht', 'Meine Aufgaben', 'Tagesplanung', 'Kunden &amp; Projekte', 'Aufmaß &amp; Planung', 'Baustellen &amp; Disposition', 'Lager &amp; Material', 'Personal &amp; Fuhrpark', 'Abrechnung &amp; Finanzen', 'Verwaltung']) expect(n, t).toContain(t)
     expect((n.match(/aria-expanded="false"/g) || []).length).toBe(7)
     expect(n).not.toContain('aria-expanded="true"')
     expect(n).toMatch(/href="\/dashboard"[^>]*aria-current="page"/)
@@ -35,9 +35,11 @@ describe('Linke Leiste', () => {
     expect((n.match(/aria-current="page"/g) || []).length).toBe(1)
   })
 
-  it('Lager sieht keinen Arbeitsplatz-Kopf (weder Übersicht noch Aufgaben) und keine Abrechnung', () => {
+  it('Lager sieht nur „Meine Aufgaben“ im Arbeitsplatz (keine Übersicht, keine Tagesplanung) und keine Abrechnung', () => {
     const n = nav(html('lager', '/lager'))
-    expect(n).not.toContain('Arbeitsplatz')
+    expect(n).toContain('Meine Aufgaben')
+    expect(n).not.toContain('Tagesplanung')
+    expect(n).not.toContain('Übersicht')
     expect(n).not.toContain('Abrechnung')
     expect(n).toContain('Materialmanager')
     expect(n).not.toContain('Materialverkauf')
