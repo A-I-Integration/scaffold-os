@@ -88,3 +88,23 @@ describe('E-Rechnung: Layout wie das Browser-PDF', () => {
     expect(t).not.toContain('Leistungsdatum:')
   })
 })
+
+describe('E-Rechnung: Summenblock auf eigener letzter Seite', () => {
+  // 71 Positionen füllen die Seiten bis zum Rand; die Abzüge und der Summenblock rutschen auf eine weitere Seite.
+  const pos = [
+    ...Array.from({ length: 71 }, (_, i) => P(`${String(i + 1).padStart(2, '0')}.01`, `Gerüst Gesamtleistung ${i + 1}`, i + 1, 'm²', 4.5)),
+    abzug('2505036', '20.05.2025', 306),
+  ]
+  it('die letzte Seite trägt Kopfzeile und Übertrag, die Vorseite Zwischensumme und „Seite n folgt“', async () => {
+    if (!hatPdftotext) return
+    const seiten = (await text(basis(pos))).split('\f').filter((x) => x.trim())
+    const letzte = seiten[seiten.length - 1]
+    const vorletzte = seiten[seiten.length - 2]
+    expect(letzte).not.toMatch(/Gerüst Gesamtleistung/)
+    expect(letzte).toContain(`${seiten.length}. Seite zur Rechnung RE-T1`)
+    expect(letzte).toContain('Übertrag:')
+    expect(letzte).toContain('Vorangegangene Rechnungen')
+    expect(vorletzte).toContain('Zwischensumme:')
+    expect(vorletzte).toContain(`Seite ${seiten.length} folgt`)
+  })
+})

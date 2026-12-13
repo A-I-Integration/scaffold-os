@@ -176,7 +176,23 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
     }
   });
   page = aktSeite;
+  const letztePositionsSeite = aktSeite;
+  const yEndePositionen = y;
   y -= 14;
+  // Rutscht der Rest (Abzüge/Summenblock) auf eine neue Seite: die Vorseite bekommt Zwischensumme und „Seite n folgt“,
+  // die neue Seite dieselbe Kopfzeile wie die anderen Folgeseiten und den Übertrag – so bleibt jede Seite der Rechnung zuzuordnen.
+  const aufNeueSeite = () => {
+    const n = doc.getPageCount() + 1;
+    const zy = page === letztePositionsSeite ? yEndePositionen : y;
+    if (zy - 14 > UNTEN) { rechts(page, 'Zwischensumme:', XTEXT_R, zy - 11, fontBold); rechts(page, fmtEur(lfd), XGP_R, zy - 11, fontBold); }
+    const folgt = `Seite ${n} folgt`;
+    page.drawLine({ start: { x: W / 2 - 28, y: 92 }, end: { x: W / 2 + 28, y: 92 }, thickness: 0.4, color: grauMittel });
+    page.drawText(folgt, { x: W / 2 - font.widthOfTextAtSize(folgt, 8) / 2, y: 82, size: 8, font, color: grauMittel });
+    page = doc.addPage([595.28, 841.89]);
+    page.drawText(`${n}. Seite zur Rechnung ${inv.invoice_number} vom ${fmtDate(inv.invoice_date)}`, { x: RAND_L, y: 800, size: 9, font: fontBold, color: grauDunkel });
+    rechts(page, 'Übertrag:', XTEXT_R, 782, fontBold); rechts(page, fmtEur(lfd), XGP_R, 782, fontBold);
+    y = 764;
+  };
   const regieText = regieSummeText(inv.positions || []);
   if (regieText) {
     page.drawText(regieText, { x: 14, y: y + 4, size: 8, font, color: grauMittel });
@@ -197,7 +213,7 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
         return { fett: false, text: `abzgl. Abschlagsrechnung ${a.nummer} vom ${datum}${zusatz}`, spalten: [`Netto ${fmtEur(a.netto)}`, `MwSt ${fmtEur(a.ust)}`, `Brutto -${fmtEur(a.brutto)} €`] };
       }),
     ];
-    if (y - 20 - bloecke.length * 12 < UNTEN + 70) { page = doc.addPage([595.28, 841.89]); y = 790; }
+    if (y - 20 - bloecke.length * 12 < UNTEN + 70) aufNeueSeite();
     page.drawText('Vorangegangene Rechnungen', { x: RAND_L, y, size: 9, font: fontBold, color: grauDunkel });
     y -= 6;
     bloecke.forEach((b) => {
@@ -213,7 +229,7 @@ export async function generateInvoicePdfCompliant(inv: Invoice): Promise<Uint8Ar
 
   // Summenblock (braucht ca. 60 pt über der Fußzeile; sonst auf eine neue Seite)
   const zs = zahlungsAufstellung(inv);
-  if (y - 55 - (zs ? 26 : 0) < UNTEN) { page = doc.addPage([595.28, 841.89]); y = 790; }
+  if (y - 55 - (zs ? 26 : 0) < UNTEN) aufNeueSeite();
   page.drawRectangle({ x: 310, y: y - 42, width: 195, height: 42, color: grauHell });
   page.drawText('Nettobetrag', { x: 316, y: y - 8, size: 9, font, color: grauMittel });
   page.drawText(fmtEur(Number(inv.net_amount)) + ' €', { x: 495 - font.widthOfTextAtSize(fmtEur(Number(inv.net_amount)) + ' €', 9), y: y - 8, size: 9, font, color: grauMittel });
