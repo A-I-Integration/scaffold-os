@@ -41,7 +41,8 @@ describe('zentrale Forderungsberechnung', () => {
     //  • app/api/import/rechnungen/route.ts: Vorschau-Summe beim CSV-Import (Importzeilen, Gutschriftbezug zur Importzeit nicht auflösbar)
     //  • lib/schlussrechnung.ts: bereits bezahlte Abschläge bei der Anrechnung (Bezahlt-Anteil je Abschlag)
     //  • lib/abrechnung-pruefung.ts: Plausibilitätsprüfung „mehr bezahlt als berechnet“
-    const ausnahmen = new Set(['lib/forderung.ts', 'app/api/import/rechnungen/route.ts', 'lib/schlussrechnung.ts', 'lib/abrechnung-pruefung.ts'])
+    //  • lib/provision/kunden-schema.ts: aus supabase/kunden-schema.sql generierter Text; enthält die Datenbankfunktion faktura_offen_berechne (SQL-Spiegel der zentralen Formel, kein TypeScript-Rechenweg)
+    const ausnahmen = new Set(['lib/forderung.ts', 'app/api/import/rechnungen/route.ts', 'lib/schlussrechnung.ts', 'lib/abrechnung-pruefung.ts', 'lib/provision/kunden-schema.ts'])
     it('keine Funktion „offenerBetrag“ und keine „brutto − bezahlt“-Formel außerhalb der zentralen Quelle', () => {
       const parallel = /function\s+offenerBetrag\b|gross_amount\)?\s*-\s*\(?(Number\()?[\w.]*paid_amount|(brutto|gross)\w*\)?\s*-\s*\(?[\w.]*(bezahlt|paid)/i
       for (const f of serverDateien) {
