@@ -81,6 +81,16 @@ export default function ZeitTagesuebersicht({ canEdit }: { canEdit: boolean }) {
     finally { setSpeichert(false); }
   }
 
+  const [stempelFrage, setStempelFrage] = useState<string | null>(null);
+  async function stempelzeitLoeschen(id: string) {
+    setMeldung('');
+    const r = await fetch(`/api/zeiterfassung?id=${id}`, { method: 'DELETE' });
+    const j = await r.json().catch(() => ({}));
+    if (!j.success) setMeldung(j.error || 'Löschen fehlgeschlagen.');
+    setStempelFrage(null);
+    await laden();
+  }
+
   async function loeschen(id: string) {
     setMeldung('');
     const r = await fetch(`/api/zeit-abschnitte?id=${id}`, { method: 'DELETE' });
@@ -148,6 +158,20 @@ export default function ZeitTagesuebersicht({ canEdit }: { canEdit: boolean }) {
               <span className="text-[#86868b]">gebucht {z.gebuchtStunden.toLocaleString('de-DE', { minimumFractionDigits: 2 })} h · Pause laut Stempelzeit {z.pauseGebucht} min</span>
             </div>
             {z.hinweise.map(h => <p key={h} className="text-xs text-amber-700 mt-1" data-testid="tag-hinweis">⚠ {h}</p>)}
+            {canEdit && eintraege.filter(e => e.employee_id === emp.id).map(e => (
+              <div key={e.id} className="flex flex-wrap items-center gap-2 text-xs text-[#86868b] mt-1" data-testid="tag-stempelzeit">
+                <span>Stempelzeit {uhr(e.start_time)}–{uhr(e.end_time)}{e.hours != null ? ` · ${Number(e.hours).toLocaleString('de-DE', { minimumFractionDigits: 2 })} h` : ''}</span>
+                {stempelFrage === e.id ? (
+                  <span className="inline-flex items-center gap-2">
+                    <span className="text-red-600">Diese Stempelzeit endgültig löschen?</span>
+                    <button className="border border-red-600 text-red-600 rounded-md px-2 py-0.5" onClick={() => stempelzeitLoeschen(e.id)} data-testid="stempelzeit-loeschen-ja">Ja, löschen</button>
+                    <button className="border border-black/10 rounded-md px-2 py-0.5" onClick={() => setStempelFrage(null)}>Abbrechen</button>
+                  </span>
+                ) : (
+                  <button className="border border-black/10 rounded-md px-2 py-0.5 text-red-600" onClick={() => setStempelFrage(e.id)} data-testid="stempelzeit-loeschen">Stempelzeit löschen</button>
+                )}
+              </div>
+            ))}
             {(meine.length > 0 || lauf) && <Zusammen z={zus} lauf={lauf} />}
             {meine.length > 0 && (
               <ul className="mt-2 text-sm">
