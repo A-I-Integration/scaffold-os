@@ -98,3 +98,19 @@ describe('Zusammenstellung: PDF', () => {
     expect(text).not.toContain('(Fortsetzung)')
   })
 })
+
+describe('Zusammenstellung hinter eine bestehende Rechnung (Hochformat) hängen', () => {
+  it('neue Querformat-Seiten, Rechnungsseite bleibt, Seitenzahlen zählen nur die Anlage', async () => {
+    const { jsPDF } = await import('jspdf')
+    const rechnung = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+    rechnung.text('Rechnung', 20, 20)
+    const vorher = rechnung.getNumberOfPages()
+    const doc = erzeugeZusammenstellungPdf(ergebnis, KOPF, { anhaengenAn: rechnung })
+    expect(doc).toBe(rechnung)
+    expect(doc.getNumberOfPages()).toBeGreaterThan(vorher + 1)
+    doc.setPage(1); expect(doc.internal.pageSize.getWidth()).toBeLessThan(doc.internal.pageSize.getHeight())
+    doc.setPage(vorher + 1); expect(doc.internal.pageSize.getWidth()).toBeGreaterThan(doc.internal.pageSize.getHeight())
+    const einzeln = erzeugeZusammenstellungPdf(ergebnis, KOPF)
+    expect(doc.getNumberOfPages() - vorher).toBe(einzeln.getNumberOfPages())
+  })
+})

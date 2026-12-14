@@ -3,13 +3,14 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
 import { ergaenzeRechnungskopf } from '@/lib/rechnung-kopf-server'
 import { erwarteteProjektnummer, SperreFehler } from '@/lib/cad/projektnummer-sperre'
-import { zusammenstellungFuerRechnung } from '@/lib/aufmass-anlage-server'
+import { zusammenstellungFuerRechnung, anlageDaten } from '@/lib/aufmass-anlage-server'
 
 // ============================================================
 // SCAFFOLD OS – Zusammenstellung zum Aufmaß als Anlage einer Rechnung (nur Admin/Disposition)
 //
 // GET ?invoice_id=…            → PDF (Querformat) der Zusammenstellung zum festgehaltenen Stand dieser Rechnung
 // GET ?invoice_id=…&pruefen=1  → JSON { success, vorhanden, lfdNr, stichtag, seiten } ohne PDF
+// GET ?invoice_id=…&daten=1    → JSON { success, vorhanden, aufmass, stichtag, kopf } – der Browser zeichnet die Anlage selbst hinter die Rechnung
 // 404 mit Klartext, wenn die Rechnung nicht aus dem Aufmaß stammt.
 // ============================================================
 
@@ -32,6 +33,10 @@ export async function GET(req: NextRequest) {
     try { inv.projektnummer = await erwarteteProjektnummer(inv.project_id) }
     catch (e) { if (e instanceof SperreFehler) return NextResponse.json({ success: false, error: e.message }, { status: e.status }); throw e }
     Object.assign(inv, (await ergaenzeRechnungskopf([inv]))[0])
+    if (q.get('daten') === '1') {
+      const d = await anlageDaten({ url, headers }, inv)
+      return NextResponse.json(d ? { success: true, vorhanden: true, aufmass: d.stand.aufmass, stichtag: d.anlage.abrechnung.stichtag, lfdNr: d.anlage.lfdNr, kopf: d.kopf } : { success: true, vorhanden: false })
+    }
     const anlage = await zusammenstellungFuerRechnung({ url, headers }, inv)
     if (q.get('pruefen') === '1') return NextResponse.json({ success: true, vorhanden: !!anlage, lfdNr: anlage?.lfdNr ?? null, stichtag: anlage?.stichtag ?? null, seiten: anlage?.seiten ?? 0 })
     if (!anlage) return NextResponse.json({ success: false, error: 'Zu dieser Rechnung gibt es keine Zusammenstellung: Sie wurde nicht aus der Massenermittlung angelegt oder der Abrechnungsstand ist nicht festgehalten.' }, { status: 404 })

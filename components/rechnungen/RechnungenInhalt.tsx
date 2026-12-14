@@ -1,5 +1,6 @@
 'use client';
 
+import { anlageAnRechnungHaengen } from '@/lib/aufmass-anlage-client';
 import { speichereDokument } from '@/lib/dokument-layout-pdf';
 import AbsenderWahl from '@/components/AbsenderWahl';
 import { absenderFeld } from '@/lib/mail-absender-wahl';
@@ -669,8 +670,13 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
     } catch (err) { alert('❌ ' + (err instanceof Error ? err.message : 'Fehler')); }
   }
 
-  function handlePDF(inv: Invoice) {
+  async function handlePDF(inv: Invoice) {
     const doc = generateInvoicePDF(inv);
+    // Rechnung aus der Massenermittlung: Zusammenstellung zum Aufmaß dahinter, wie bei der E-Rechnung
+    if (inv.project_id) {
+      try { await anlageAnRechnungHaengen(doc, inv.id); }
+      catch (err) { alert('⚠️ Die Zusammenstellung zum Aufmaß konnte nicht angehängt werden' + (err instanceof Error ? ` (${err.message})` : '') + '. Die Rechnung wird ohne Anlage gespeichert.'); }
+    }
     void speichereDokument(doc, 'rechnung', `Rechnung_${inv.invoice_number}.pdf`);
   }
 
