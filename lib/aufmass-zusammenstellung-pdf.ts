@@ -35,6 +35,8 @@ export interface ZusammenstellungOptionen {
   schrift?: string
   /** Wird vor dem Zeichnen aufgerufen, z. B. um eine Schrift im Dokument zu registrieren */
   vorbereiten?: (doc: jsPDF) => void
+  /** In ein bestehendes Dokument zeichnen (z. B. hinter die Rechnung): die Zusammenstellung beginnt auf einer neuen Querformat-Seite */
+  anhaengenAn?: jsPDF
 }
 
 const zahl = (n: number, stellen = 3) => n.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen })
@@ -148,7 +150,10 @@ function zeichneEreignis(doc: jsPDF, e: ZsEreignis, x: number, y: number, vor = 
 export const FORTSETZUNG_MAX_ZEILEN = 25
 
 export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: ZusammenstellungKopf, optionen: ZusammenstellungOptionen = {}): jsPDF {
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+  const doc = optionen.anhaengenAn ?? new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+  // Hinter einer Rechnung: eigene Seiten im Querformat, Seitenzahlen „x von n“ zählen nur die Zusammenstellung
+  const ersteSeite = optionen.anhaengenAn ? doc.getNumberOfPages() + 1 : 1
+  if (optionen.anhaengenAn) doc.addPage('a4', 'landscape')
   optionen.vorbereiten?.(doc)
   const schriftName = optionen.schrift || 'helvetica'
   const breite = doc.internal.pageSize.getWidth(), hoehe = doc.internal.pageSize.getHeight()
@@ -167,7 +172,7 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
     schrift('bold', 9); doc.text('Bauvorhaben:', RAND, 34); doc.text(kopf.bauvorhaben, RAND + 25, 34, { maxWidth: 190 })
     schrift('normal', 9)
     let ky = 38.5
-    if (kopf.baustellenAnschrift && doc.getCurrentPageInfo().pageNumber === 1) { doc.text('Baustelle:', RAND, ky); doc.text(kopf.baustellenAnschrift, RAND + 25, ky); ky += 4.5 }
+    if (kopf.baustellenAnschrift && doc.getCurrentPageInfo().pageNumber === ersteSeite) { doc.text('Baustelle:', RAND, ky); doc.text(kopf.baustellenAnschrift, RAND + 25, ky); ky += 4.5 }
     if (kopf.leistungsverzeichnis) { doc.text('Leistungsverz.:', RAND, ky); doc.text(kopf.leistungsverzeichnis, RAND + 25, ky) }
     const rx = 232
     schrift('bold', 13); doc.text('Zusammenstellung', rx, 17)
@@ -200,7 +205,7 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
       }
     }
   }
-  const neueSeite = () => { doc.addPage(); seitenKopf() }
+  const neueSeite = () => { doc.addPage('a4', 'landscape'); seitenKopf() }
   const platz = (mm: number) => { if (y + mm > unten) neueSeite() }
 
   seitenKopf()
@@ -291,8 +296,8 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
   for (const [t, x, b] of felder) { doc.line(x, y, x + b, y); doc.text(t, x, y + 4) }
 
   // Seitenzahl „x von n“ in jeden Kopf
-  const n = doc.getNumberOfPages()
-  for (let i = 1; i <= n; i++) { doc.setPage(i); schrift('normal', 9); doc.text(`${i} von ${n}`, 232 + 28, 26.3) }
+  const n = doc.getNumberOfPages() - ersteSeite + 1
+  for (let i = 1; i <= n; i++) { doc.setPage(ersteSeite + i - 1); schrift('normal', 9); doc.text(`${i} von ${n}`, 232 + 28, 26.3) }
   void breite
   return doc
 }

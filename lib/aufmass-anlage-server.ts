@@ -9,9 +9,9 @@ import { readFile } from 'fs/promises'
 import path from 'path'
 import { PDFDocument } from 'pdf-lib'
 import type { jsPDF } from 'jspdf'
-import { normalisiereStand } from './aufmass-kern'
-import { anlageKopf, ergebnisZumStand, standFuerRechnung } from './aufmass-anlage'
-import { erzeugeZusammenstellungPdf } from './aufmass-zusammenstellung-pdf'
+import { normalisiereStand, type AufmassStand } from './aufmass-kern'
+import { anlageKopf, ergebnisZumStand, standFuerRechnung, type AnlageStand } from './aufmass-anlage'
+import { erzeugeZusammenstellungPdf, type ZusammenstellungKopf } from './aufmass-zusammenstellung-pdf'
 
 export interface AnlageVerbindung { url: string; headers: Record<string, string> }
 export interface AnlageRechnung { id?: string; invoice_number?: string | null; invoice_date?: string | null; project_id?: string | null; customer_id?: string | null; projektnummer?: string | null }
@@ -47,8 +47,10 @@ async function lies<T>(v: AnlageVerbindung, pfad: string): Promise<T | null> {
   return j?.[0] ?? null
 }
 
-/** Zusammenstellung zur Rechnung; null, wenn die Rechnung keinen festgehaltenen Aufmaßstand hat. */
-export async function zusammenstellungFuerRechnung(v: AnlageVerbindung, inv: AnlageRechnung): Promise<AnlageErgebnis | null> {
+export interface AnlageDaten { stand: AufmassStand; anlage: AnlageStand; kopf: ZusammenstellungKopf }
+
+/** Daten der Anlage (für Server-PDF und Browser-PDF gleich); null, wenn die Rechnung keinen festgehaltenen Aufmaßstand hat. */
+export async function anlageDaten(v: AnlageVerbindung, inv: AnlageRechnung): Promise<AnlageDaten | null> {
   if (!inv.project_id || !inv.invoice_number) return null
   const projekt = await lies<{ id: string; name: string | null; adresse: string | null; customer_id: string | null; data: unknown }>(v, `projects?id=eq.${inv.project_id}&select=id,name,adresse,customer_id,data`)
   if (!projekt) return null
@@ -62,10 +64,17 @@ export async function zusammenstellungFuerRechnung(v: AnlageVerbindung, inv: Anl
     kundeId ? lies<{ name: string; street: string | null; zip: string | null; city: string | null; kundennummer: string | number | null }>(v, `customers?id=eq.${kundeId}&select=name,street,zip,city,kundennummer`) : Promise.resolve(null),
     lies<{ company_name: string | null; street: string | null; zip: string | null; city: string | null }>(v, 'company_settings?select=company_name,street,zip,city&limit=1'),
   ])
-  const ergebnis = ergebnisZumStand(stand, anlage)
   const kopf = anlageKopf({ firma, kunde, projekt, rechnungNr: inv.invoice_number, rechnungsdatum: inv.invoice_date || anlage.abrechnung.festgehaltenAm, projektnummer: inv.projektnummer ?? null, lfdNr: anlage.lfdNr })
-  const doc = erzeugeZusammenstellungPdf(ergebnis, kopf, { schrift: SCHRIFT, vorbereiten: await schriftRegistrierer() })
-  return { pdf: new Uint8Array(doc.output('arraybuffer')), lfdNr: anlage.lfdNr, stichtag: anlage.abrechnung.stichtag, seiten: doc.getNumberOfPages() }
+  return { stand, anlage, kopf }
+}
+
+/** Zusammenstellung zur Rechnung als PDF mit eingebetteter Schrift; null ohne festgehaltenen Stand. */
+export async function zusammenstellungFuerRechnung(v: AnlageVerbindung, inv: AnlageRechnung): Promise<AnlageErgebnis | null> {
+  const d = await anlageDaten(v, inv)
+  if (!d) return null
+  const ergebnis = ergebnisZumStand(d.stand, d.anlage)
+  const doc = erzeugeZusammenstellungPdf(ergebnis, d.kopf, { schrift: SCHRIFT, vorbereiten: await schriftRegistrierer() })
+  return { pdf: new Uint8Array(doc.output('arraybuffer')), lfdNr: d.anlage.lfdNr, stichtag: d.anlage.abrechnung.stichtag, seiten: doc.getNumberOfPages() }
 }
 
 /** Anlage hinter die Rechnung hängen (Rechnung zuerst, dann alle Seiten der Zusammenstellung). */
