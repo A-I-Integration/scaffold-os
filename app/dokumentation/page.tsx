@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import ProjektDokumentation from '@/components/ProjektDokumentation';
+import { istAnfragePhase } from '@/lib/auftragsliste';
 
 // ============================================================
 // SCAFFOLD OS – Dokumentation (Phase 18)
@@ -31,7 +32,8 @@ export default function DokumentationPage() {
       const res = await fetch('/api/projects', { cache: 'no-store' });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Projekte konnten nicht geladen werden.');
-      const list: Project[] = json.projects || [];
+      // nur feste Aufträge, keine Anfragen oder Angebote
+      const list: Project[] = (json.projects || []).filter((p: { dispo_phase?: string | null }) => !istAnfragePhase(p.dispo_phase ?? ''));
       setProjects(list);
       const saved = localStorage.getItem(PROJECT_KEY);
       if (saved && list.some(p => p.id === saved)) setProjectId(saved);
