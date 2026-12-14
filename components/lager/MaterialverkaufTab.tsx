@@ -168,7 +168,7 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
         inventory_id: '', ohneLager: true, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge).replace('.', ','),
         // Nebenkosten (Fracht) haben keinen Listenpreis und keinen Nachlass: Einzelpreis fest
         preis: euroText(p.einzelpreis), liste: p.listenpreis !== undefined ? euroText(p.listenpreis) : '', nachlass: p.listenpreis !== undefined ? euroText(p.nachlass) : '', ek: p.ek_betrag,
-        ...(p.hersteller_pos ? { hpos: p.hersteller_pos } : {}),
+        ...(p.hersteller_pos ? { hpos: p.hersteller_pos } : {}), ...(p.beschreibung ? { beschreibung: p.beschreibung } : {}),
       }))]);
       const ok = erg.warnungen.length === 0 && erg.nettoLaut !== null;
       setMeldung({ ok, text: `${erg.positionen.length} Position${erg.positionen.length === 1 ? '' : 'en'}${erg.nebenkosten.length ? ` und ${erg.nebenkosten.map((n) => n.bezeichnung).join(', ')}` : ''} eingelesen.${ok ? ' Die Summe stimmt mit dem Nettobetrag der PDF überein.' : ''} Der Nachlass (${nachlassZahl().toString().replace('.', ',')} %) ist angewendet.${erg.warnungen.length ? ' Bitte prüfen: ' + erg.warnungen.join(' ') : ''}` });
