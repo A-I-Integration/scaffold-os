@@ -68,7 +68,7 @@ function parseLAS(buf) {
   if (pointFormat > 3) throw new Error(`LAS-Punktformat ${pointFormat} nicht unterstützt`);
   const recordLen = buf.readUInt16LE(105);
   let count = buf.readUInt32LE(107);
-  if (buf.length >= 375) { const ext = Number(buf.readBigUInt64LE(247)); if (ext > 0) count = ext; }
+  if (buf.length >= 375) { const ext = Number(buf.readUInt32LE(247) + buf.readUInt32LE(251) * 4294967296); if (ext > 0) count = ext; }
   const sX = buf.readDoubleLE(131), sY = buf.readDoubleLE(139), sZ = buf.readDoubleLE(147);
   const oX = buf.readDoubleLE(155), oY = buf.readDoubleLE(163), oZ = buf.readDoubleLE(171);
   const n = Math.min(count, Math.floor((buf.length - pointDataOffset) / recordLen));

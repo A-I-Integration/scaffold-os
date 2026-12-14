@@ -45,6 +45,19 @@ describe('Scan-Dateien im Browser lesen', () => {
     expect(r.ok).toBe(true)
     if (r.ok && r.aussehen.art === 'punkte') { expect(r.aussehen.positionen.length).toBeGreaterThan(60); expect(r.oben).toBe('z') }
   })
+  it('E57: liest auch, wenn der Buffer keine 64-Bit-Methoden hat (Browser)', () => {
+    const d = readFileSync('workers/punktwolke/testdaten/klein-haus.e57')
+    const proto = Buffer.prototype as unknown as Record<string, unknown>
+    const a = proto.readBigUInt64LE, b = proto.readBigInt64LE
+    delete proto.readBigUInt64LE; delete proto.readBigInt64LE
+    try {
+      expect(typeof (Buffer.from([0]) as unknown as Record<string, unknown>).readBigUInt64LE).toBe('undefined')
+      // direkt am Worker-Leser: ohne eigene Patches muss er trotzdem lesen
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { parseE57 } = require('../../../workers/punktwolke/xyz-e57.js')
+      expect(() => parseE57(Buffer.from(d))).not.toThrow()
+    } finally { proto.readBigUInt64LE = a; proto.readBigInt64LE = b }
+  })
   it('Anzeige: ausdünnen und zum Schwerpunkt verschieben (große Koordinaten bleiben genau)', () => {
     const p = parseLasEinfach(lasDatei(wuerfel()))
     const a = fuerAnzeige(p, 50)
