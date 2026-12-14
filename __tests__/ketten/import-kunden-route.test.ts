@@ -62,4 +62,47 @@ describe('Kundenimport aus der Altsoftware', () => {
     expect(j.importiert).toBe(1)
     expect(db.customers[0]).toMatchObject({ mobil: '0170 99', webseite: 'www.c.de', branche: 'Bau', anrede: 'Firma' })
   })
+  describe('Kundennummer: Altsoftware hat Vorrang vor App-Nummern', () => {
+    const appKunde = { id: 'app1', name: 'Anderer Kunde GmbH', kundennummer: '10002', alt_nummer: null, is_active: true }
+    it('der importierte Kunde behält seine Nummer, der App-Kunde bekommt die nächste freie', async () => {
+      db.customers.push({ ...appKunde }, { id: 'app2', name: 'Zweiter App-Kunde', kundennummer: '10003', alt_nummer: null, is_active: true })
+      const j = await (await post([
+        { alt_nummer: '10002', name: 'Emil Antony Schornsteintechnik S.a.r.l.' },
+        { alt_nummer: '10200', name: 'Faberhaus SARL' },
+      ])).json()
+      expect(j).toMatchObject({ success: true, neu: 2, importiert: 2 })
+      expect((db.customers.find((c: any) => c.id === 'app1') as any).kundennummer).toBe('10201')
+      expect((db.customers.find((c: any) => c.name === 'Emil Antony Schornsteintechnik S.a.r.l.') as any).kundennummer).toBe('10002')
+      expect((db.customers.find((c: any) => c.name === 'Faberhaus SARL') as any).kundennummer).toBe('10200')
+      expect(j.hinweise.some((h: any) => /neue Nummer 10201/.test(h.text) && /Anderer Kunde GmbH/.test(h.text))).toBe(true)
+      const nummern = db.customers.map((c: any) => c.kundennummer)
+      expect(new Set(nummern).size).toBe(nummern.length)
+    })
+    it('der Probelauf meldet die Umnummerierung, ändert aber nichts', async () => {
+      db.customers.push({ ...appKunde })
+      const j = await (await post([{ alt_nummer: '10002', name: 'Emil Antony Schornsteintechnik S.a.r.l.' }], true)).json()
+      expect(j.hinweise.some((h: any) => /bekäme dafür die Nummer 10003/.test(h.text))).toBe(true)
+      expect((db.customers[0] as any).kundennummer).toBe('10002')
+      expect(db.customers).toHaveLength(1)
+    })
+    it('ein früher aus der Altsoftware importierter Kunde wird nie umnummeriert', async () => {
+      db.customers.push({ id: 'alt1', name: 'Importiert GmbH', kundennummer: '10002', alt_nummer: '10002', is_active: true })
+      const j = await (await post([{ alt_nummer: '10002', name: 'Anderer Name AG' }])).json()
+      // gleiche Altsoftware-Nummer: übersprungen, nichts verändert
+      expect(j).toMatchObject({ neu: 0, uebersprungen: 1 })
+      expect((db.customers[0] as any).kundennummer).toBe('10002')
+    })
+    it('ohne Kollision bleibt alles beim Alten', async () => {
+      db.customers.push({ ...appKunde })
+      await post([{ alt_nummer: '10500', name: 'Neuer Kunde' }])
+      expect((db.customers[0] as any).kundennummer).toBe('10002')
+      expect((db.customers[1] as any).kundennummer).toBe('10500')
+    })
+    it('ungültige Zeile (z. B. falsche E-Mail) verdrängt keinen App-Kunden', async () => {
+      db.customers.push({ ...appKunde })
+      const j = await (await post([{ alt_nummer: '10002', name: 'Emil Antony', email: 'kein-mail' }])).json()
+      expect(j.fehler).toHaveLength(1)
+      expect((db.customers[0] as any).kundennummer).toBe('10002')
+    })
+  })
 })
