@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import RegieberichtBlock from '@/components/RegieberichtBlock';
+import { istAnfragePhase } from '@/lib/auftragsliste';
 
 // ============================================================
 // SCAFFOLD OS – Regieberichte auf der Baustelle (Paket 10)
@@ -10,7 +11,7 @@ import RegieberichtBlock from '@/components/RegieberichtBlock';
 // Mitarbeiter sehen keine Preise.
 // ============================================================
 
-interface Projekt { id: string; name: string | null; adresse: string | null; status: string }
+interface Projekt { id: string; name: string | null; adresse: string | null; status: string; dispo_phase?: string | null }
 const KEY = 'scaffold_regiebericht_project';
 
 function RegieberichtInhalt() {
@@ -25,7 +26,7 @@ function RegieberichtInhalt() {
     try {
       const j = await fetch('/api/projects', { cache: 'no-store' }).then((r) => r.json());
       if (!j.success) throw new Error(j.error || 'Baustellen konnten nicht geladen werden.');
-      const liste: Projekt[] = (j.projects || []).filter((p: Projekt) => p.status === 'active');
+      const liste: Projekt[] = (j.projects || []).filter((p: Projekt) => p.status === 'active' && !istAnfragePhase(p.dispo_phase ?? ''));
       setProjekte(liste);
       if (vorgabe && liste.some((p) => p.id === vorgabe)) setId(vorgabe);
       else try { const s = localStorage.getItem(KEY); if (s && liste.some((p) => p.id === s)) setId(s); } catch { /* ohne Speicher */ }
