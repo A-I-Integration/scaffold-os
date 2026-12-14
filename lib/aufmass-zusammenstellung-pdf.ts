@@ -26,6 +26,15 @@ export interface ZusammenstellungKopf {
   datum: string
   projektnummer?: string
   kundennummer?: string
+  /** laufende Nummer der Abrechnung (1 = erste Abschlagsrechnung); leer = nicht gezeigt */
+  lfdNr?: number
+}
+
+export interface ZusammenstellungOptionen {
+  /** Name einer mit doc.addFont registrierten Schrift (eingebettet, für PDF/A); leer = Standardschrift */
+  schrift?: string
+  /** Wird vor dem Zeichnen aufgerufen, z. B. um eine Schrift im Dokument zu registrieren */
+  vorbereiten?: (doc: jsPDF) => void
 }
 
 const zahl = (n: number, stellen = 3) => n.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen })
@@ -138,8 +147,10 @@ function zeichneEreignis(doc: jsPDF, e: ZsEreignis, x: number, y: number, vor = 
 /** Längster Langtext, der auf Fortsetzungsseiten wiederholt wird (Zeilen). Auf der ersten Seite steht er immer vollständig. */
 export const FORTSETZUNG_MAX_ZEILEN = 25
 
-export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: ZusammenstellungKopf): jsPDF {
+export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: ZusammenstellungKopf, optionen: ZusammenstellungOptionen = {}): jsPDF {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+  optionen.vorbereiten?.(doc)
+  const schriftName = optionen.schrift || 'helvetica'
   const breite = doc.internal.pageSize.getWidth(), hoehe = doc.internal.pageSize.getHeight()
   const unten = hoehe - 14
   const textBreite = X.menge - X.text
@@ -147,7 +158,7 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
   let offenePosition: { oz: string; kurztext: string; lang: string[] } | null = null
   let uebersicht = true
 
-  const schrift = (stil: 'normal' | 'bold' | 'italic', groesse: number, farbe = SCHWARZ) => { doc.setFont('helvetica', stil); doc.setFontSize(groesse); doc.setTextColor(...farbe); doc.setFillColor(...farbe) }
+  const schrift = (stil: 'normal' | 'bold' | 'italic', groesse: number, farbe = SCHWARZ) => { doc.setFont(schriftName, stil); doc.setFontSize(groesse); doc.setTextColor(...farbe); doc.setFillColor(...farbe) }
   const linie = (yy: number, staerke = 0.2, farbe = SCHWARZ) => { doc.setDrawColor(...farbe); doc.setLineWidth(staerke); doc.line(RAND, yy, X.menge, yy) }
 
   const seitenKopf = () => {
@@ -164,6 +175,7 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
     const paare: [string, string][] = [['zu Rech.-Nr.:', kopf.rechnungNr || 'Probedruck'], ['Seite:', ''], ['Datum:', datumLang(kopf.datum)]]
     if (kopf.projektnummer) paare.push(['Projektnummer:', kopf.projektnummer])
     if (kopf.kundennummer) paare.push(['Kundennummer:', kopf.kundennummer])
+    if (kopf.lfdNr && kopf.lfdNr > 0) paare.push(['Abrechnung Nr.:', String(kopf.lfdNr)])
     paare.forEach(([l, v], i) => { doc.text(l, rx, 22 + i * 4.3); doc.text(v, rx + 28, 22 + i * 4.3) })
     y = 54
     schrift('normal', 8)

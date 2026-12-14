@@ -12,6 +12,7 @@ import { baueERechnungEingabe } from '@/lib/rechnung-erechnung';
 import { archiviereXml } from '@/lib/rechnung-archiv';
 import { ergaenzeRechnungskopf } from '@/lib/rechnung-kopf-server';
 import { erwarteteProjektnummer, SperreFehler } from '@/lib/cad/projektnummer-sperre';
+import { zusammenstellungFuerRechnung, anlageAnhaengen } from '@/lib/aufmass-anlage-server';
 
 // ============================================================
 // SCAFFOLD OS – E-Rechnung / ZUGFeRD (Phase 39)
@@ -81,7 +82,11 @@ export async function POST(req: NextRequest) {
     // NEU (Nachtrag Phase 39): eigene, server-seitige PDF mit eingebetteter
     // Schriftart statt der vom Browser (jsPDF, Schrift nicht eingebettet)
     // geschickten – schließt die PDF/A-3-Lücke von eben vollständig.
-    const pdfBuffer = Buffer.from(await generateInvoicePdfCompliant(inv));
+    let rechnungPdf = await generateInvoicePdfCompliant(inv);
+    // Rechnung aus der Massenermittlung: die Zusammenstellung zum Aufmaß (Stichtag der Rechnung) wird als Anlage angehängt
+    const anlage = await zusammenstellungFuerRechnung({ url, headers }, inv);
+    if (anlage) rechnungPdf = await anlageAnhaengen(rechnungPdf, anlage.pdf);
+    const pdfBuffer = Buffer.from(rechnungPdf);
 
     const result = await embedFacturX({
       pdf: pdfBuffer, input, profile: Profile.EN16931, flavor: Flavor.ZUGFERD, rgbIccProfile: iccProfile,
@@ -92,6 +97,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true, pdfBase64: Buffer.from(result.pdf).toString('base64'), archiviert, projektnummer: inv.projektnummer ?? null,
+      anlage: anlage ? { lfdNr: anlage.lfdNr, stichtag: anlage.stichtag, seiten: anlage.seiten } : null,
       ...(archiviert ? {} : { warnung: 'Die E-Rechnung wurde erstellt, konnte aber nicht archiviert werden (Datenbank-Migration ausgeführt?).' }),
     });
   } catch (err: any) {
