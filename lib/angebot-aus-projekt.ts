@@ -22,6 +22,19 @@ const obj = (v: unknown): Record<string, unknown> => {
   return v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
 }
 
+/** Vorgaben der Angebots-Anpassungen wie im Speicher von Schritt 6; gespeicherte Werte gehen vor, fehlende Teile werden ergänzt (das PDF liest z. B. miete.aktiv direkt) */
+export function mitVorgaben(roh: unknown): Record<string, unknown> {
+  const a = obj(roh)
+  return {
+    skonto: false, angebotAnsicht: 'fassaden', zulagen: [], zusatz: [], ...a,
+    miete: { aktiv: false, wochen: '', preisProWoche: '', inklWochen: '', standzeit: '', satz: '', basis: 'woche', ...obj(a.miete) },
+    nachtrag: { aktiv: false, text: '', betrag: '', ...obj(a.nachtrag) },
+    statik: { aktiv: false, text: '', betrag: '', ...obj(a.statik) },
+    rabatt: { aktiv: false, betrag: '', ...obj(a.rabatt) },
+    fahrt: { aktiv: false, km: '', satzProKm: '', ...obj(a.fahrt) },
+  }
+}
+
 export interface AngebotStand {
   /** Berechnung aus Schritt 6 liegt vor (ohne sie gibt es kein PDF) */
   berechnet: boolean
@@ -49,7 +62,7 @@ export function angebotStandAusProjekt(data: unknown, kranTagessatz = 850): Ange
   const eingabe = eingabeAusProjektData({ ...d, ...steps }, kranTagessatz)
   const ang = berechneAngebot(eingabe)
   const status = STATUS.includes(String(d.angebotsStatus)) ? (d.angebotsStatus as AngebotStatus) : 'erstellt'
-  const anpassungen = obj(d.angebotAnpassungen)
+  const anpassungen = mitVorgaben(d.angebotAnpassungen)
   const miete = obj(anpassungen.miete)
   // Schritt 1 speichert die Mail des Ansprechpartners (ansprechpartnerEmail); ältere Projekte: email
   const roh = [steps.step1.ansprechpartnerEmail, steps.step1.email].find((v) => typeof v === 'string' && v.trim())
