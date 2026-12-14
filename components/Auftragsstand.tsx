@@ -7,8 +7,9 @@ import { summiereEingang } from '@/lib/eingangsrechnung'
 import { kontrolleBaustelle, korrekturkette } from '@/lib/abrechnung-pruefung'
 import { AKTION_LABEL, historieKurz } from '@/lib/abrechnung-historie'
 import { berechneAuftragsstand, angebotNettoAusProjekt, auftragUrl, type StandRechnung } from '@/lib/auftragsstand'
+import { ABSCHLAG_STANDARD_PROZENT } from '@/lib/freies-angebot'
 
-// Gesamtübersicht einer Baustelle: Auftragswert, Teilrechnungen (z. B. 70/30), Nachträge/Verlängerungen,
+// Gesamtübersicht einer Baustelle: Auftragswert, Abschläge (Standard 65 %, Miete zu 100 %), Nachträge/Verlängerungen,
 // bezahlt/offen. Alle Rechnungen sind anklickbar. Die Zahlen kommen aus den vorhandenen Daten; es wird nichts doppelt gepflegt.
 
 const stand0 = (l: { status: string; betrag: number }[], s: string) => l.filter(n => n.status === s).reduce((a, n) => a + (Number(n.betrag) || 0), 0)
@@ -175,8 +176,8 @@ export default function Auftragsstand({ project, invoices, onRechnungStellen, on
       {!baustelleAnsicht && onRechnungStellen && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">Rechnung stellen:</span>
-          {[70, 30].map(p => <button key={p} type="button" onClick={() => onRechnungStellen('abschlag', p)} className="px-3 py-1.5 text-sm rounded border border-black/40 bg-white hover:bg-[#f0f0f0]">Teilrechnung {p} %</button>)}
-          <button type="button" onClick={() => onRechnungStellen('abschlag')} className="px-3 py-1.5 text-sm rounded border border-black/40 bg-white hover:bg-[#f0f0f0]">Teilrechnung (Prozent oder Betrag frei)</button>
+          <button type="button" onClick={() => onRechnungStellen('abschlag', ABSCHLAG_STANDARD_PROZENT)} className="px-3 py-1.5 text-sm rounded border border-black/40 bg-white hover:bg-[#f0f0f0]">Abschlag {ABSCHLAG_STANDARD_PROZENT} % (Miete 100 %)</button>
+          <button type="button" onClick={() => onRechnungStellen('abschlag')} className="px-3 py-1.5 text-sm rounded border border-black/40 bg-white hover:bg-[#f0f0f0]">Abschlag frei (Prozent oder Betrag)</button>
           <button type="button" onClick={() => onRechnungStellen('schluss')} className="px-3 py-1.5 text-sm rounded border border-black/40 bg-white hover:bg-[#f0f0f0]">Schlussrechnung</button>
           <span className="text-xs text-black/70 w-full">Die Prozente beziehen sich auf die Gesamtleistung im Dialog und lassen sich dort ändern. Es wird erst gespeichert, wenn Sie die Rechnung dort anlegen.</span>
         </div>
