@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/server';
 import { computeNetHours } from '@/lib/worktime';
 import { serverErrorResponse } from '@/lib/auth';
 import { pruefeZeitFelder, leseAlleZeilen } from '@/lib/zeit-validierung';
+import { wendeKuerzungAn } from '@/lib/zeit-kuerzung';
 
 // ============================================================
 // SCAFFOLD OS – Monatsübersicht Zeiterfassung (Nr. 6)
@@ -110,7 +111,10 @@ export async function GET(req: NextRequest) {
     // Einträge pro Mitarbeiter gruppieren + Summen bilden
     const byEmployee: Record<string, any[]> = {};
     const summary: Record<string, { ist_hours: number; pause_minutes: number; days: number }> = {};
+    // Der Grund einer Stundenkürzung ist nur für Admin und Disposition (Büro); andere Leser bekommen ihn nicht
+    const grundSichtbar = WRITE_ROLES.includes(role);
     for (const e of entries) {
+      if (!grundSichtbar) delete e.kuerzung_grund;
       const id = e.employee_id;
       if (!byEmployee[id]) {
         byEmployee[id] = [];
@@ -144,7 +148,7 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { id, start_time, end_time, work_date, hours, break_minutes, note, project_id, spesen_euro, fahrzeit_minuten, uebernachtung } = body;
+    const { id, start_time, end_time, work_date, hours, break_minutes, note, project_id, spesen_euro, fahrzeit_minuten, uebernachtung, kuerzung_stunden, kuerzung_grund } = body;
     if (!id) {
       return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
     }
@@ -189,12 +193,31 @@ export async function PUT(req: NextRequest) {
       }
     }
 
+    // Stundenkürzung mit internem Grund (lib/zeit-kuerzung.ts): hours = Zeit nach der Kürzung, Original = hours + kuerzung_stunden
+    if (kuerzung_stunden !== undefined) {
+      let basis: number | null = typeof updates.hours === 'number' ? updates.hours : null;
+      if (basis === null) {
+        const r = await fetch(`${url}/rest/v1/time_entries?id=eq.${id}&select=hours,kuerzung_stunden`, { headers });
+        if (!r.ok) throw new Error(await r.text());
+        const z = (await r.json())?.[0];
+        if (!z) return NextResponse.json({ success: false, error: 'Eintrag nicht gefunden.' }, { status: 404 });
+        basis = Number(z.hours ?? 0) + Number(z.kuerzung_stunden ?? 0);
+      }
+      const k = wendeKuerzungAn({ basisStunden: basis, kuerzung: kuerzung_stunden, grund: kuerzung_grund });
+      if (!k.ok) return NextResponse.json({ success: false, error: k.fehler }, { status: 400 });
+      updates.hours = k.hours; updates.kuerzung_stunden = k.kuerzung_stunden; updates.kuerzung_grund = k.kuerzung_grund;
+    }
+
     const res = await fetch(`${url}/rest/v1/time_entries?id=eq.${id}`, {
       method: 'PATCH',
       headers: { ...headers, Prefer: 'return=representation' },
       body: JSON.stringify(updates),
     });
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) {
+      const t = await res.text();
+      if (/kuerzung_/.test(t)) return NextResponse.json({ success: false, error: 'Die Datenbank-Erweiterung für die Stundenkürzung fehlt noch (SQL phase-204-zeit-kuerzung.sql im Supabase SQL Editor ausführen).' }, { status: 503 });
+      throw new Error(t);
+    }
     return NextResponse.json({ success: true, entry: (await res.json())[0] });
   } catch (err: any) {
     return serverErrorResponse(err);
