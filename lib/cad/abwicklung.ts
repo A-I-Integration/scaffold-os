@@ -22,6 +22,10 @@ export interface AbwicklungSeite {
   flaecheM2: number
   /** Anteil der Wandlänge, der im Scan tatsächlich Punkte hat (der Rest ist verdeckt und wird überbrückt) */
   abdeckungProzent: number
+  /** Geländehöhe am Wandfuß (tiefster Wert) und Oberkante der Wand (Mittel / höchster Wert), absolut in Metern (Z der Datei) */
+  fussMinM: number
+  obenMittelM: number
+  obenMaxM: number
   /** Wand des Hauptgebäudes (das umlaufende Rechteck); weitere Wände (Anbauten, Mauern, Garagen) sind zum Zuschalten da */
   hauptbau: boolean
   /** Anfang und Ende der Wand in den Koordinaten der Datei, umgerechnet in Meter */
@@ -33,6 +37,8 @@ export interface AbwicklungErgebnis {
   einheit: Einheit
   einheitSicher: boolean
   drehungGrad: number
+  /** Faktor Dateieinheit → Meter (die Wandkoordinaten `von`/`bis` sind bereits in Metern) */
+  faktor: number
   seiten: AbwicklungSeite[]
   summeLaengeM: number
   hoeheMaxM: number
@@ -168,6 +174,7 @@ export function abwicklungAusPunkten(punkte: ArrayLike<number>, opt: { einheit?:
       else vorneN[b].push(pz[i])
     }
     const hoehen: number[] = new Array(bins).fill(NaN)
+    const fussBins: number[] = new Array(bins).fill(NaN)
     for (let b = 0; b < bins; b++) {
       if (wand[b].length < 5) continue
       const w = [...wand[b]].sort((p, q) => p - q)
@@ -178,7 +185,7 @@ export function abwicklungAusPunkten(punkte: ArrayLike<number>, opt: { einheit?:
         if (seite.length >= 5) fuss = Math.min(fuss, prozentil([...seite].sort((p, q) => p - q), 0.05))
       }
       const h = oben - fuss
-      if (h > 0.5) hoehen[b] = h
+      if (h > 0.5) { hoehen[b] = h; fussBins[b] = fuss }
     }
     const belegt = hoehen.filter((h) => Number.isFinite(h)).length
     if (belegt < bins * 0.3) return null // zu lückenhaft: kein verlässlicher Wandabschnitt
@@ -192,10 +199,14 @@ export function abwicklungAusPunkten(punkte: ArrayLike<number>, opt: { einheit?:
     const erster = hoehen.findIndex((h) => Number.isFinite(h))
     for (let b = 0; b < erster; b++) hoehen[b] = hoehen[erster]
     for (let b = bins - 1; b >= 0 && !Number.isFinite(hoehen[b]); b--) hoehen[b] = hoehen[letzte]
+    // Fußhöhe in den Lücken: letzter bekannter Wert (nur für Mittel/Maximum der Oberkante)
+    let lf = fussBins.find((f) => Number.isFinite(f)) as number
+    const fussFuell = fussBins.map((f) => { if (Number.isFinite(f)) lf = f; return lf })
+    const obenAbs = hoehen.map((h, b) => fussFuell[b] + h)
     const flaeche = hoehen.reduce((sum, h) => sum + h * (laenge / bins), 0)
     const von = achseU ? fromUV(linie, anf) : fromUV(anf, linie)
     const bis = achseU ? fromUV(linie, anf + laenge) : fromUV(anf + laenge, linie)
-    return { laengeM: laenge, hoeheMaxM: Math.max(...hoehen), hoeheMittelM: flaeche / laenge, flaecheM2: flaeche, abdeckungProzent: Math.round((belegt / bins) * 100), hauptbau, von, bis }
+    return { laengeM: laenge, hoeheMaxM: Math.max(...hoehen), hoeheMittelM: flaeche / laenge, flaecheM2: flaeche, abdeckungProzent: Math.round((belegt / bins) * 100), fussMinM: Math.min(...fussFuell), obenMittelM: obenAbs.reduce((a, b) => a + b, 0) / bins, obenMaxM: Math.max(...obenAbs), hauptbau, von, bis }
   }
 
   // --- 1) Hauptgebäude: das Rechteck, dessen vier Seiten am meisten durch Wandzellen gestützt sind ---
@@ -268,6 +279,7 @@ export function abwicklungAusPunkten(punkte: ArrayLike<number>, opt: { einheit?:
     einheit: erk.einheit,
     einheitSicher: erk.sicher,
     drehungGrad: Math.round(grad * 10) / 10,
+    faktor: erk.faktor,
     seiten: fertig,
     summeLaengeM: summe.reduce((s, x) => s + x.laengeM, 0),
     hoeheMaxM: Math.max(...summe.map((x) => x.hoeheMaxM)),
@@ -280,4 +292,49 @@ export function abwicklungAusPunkten(punkte: ArrayLike<number>, opt: { einheit?:
 export function summiereAbwicklung(seiten: AbwicklungSeite[], gewaehlt: ReadonlySet<number>): { laengeM: number; hoeheMaxM: number; flaecheM2: number; anzahl: number } {
   const g = seiten.filter((s) => gewaehlt.has(s.nr))
   return { laengeM: g.reduce((s, x) => s + x.laengeM, 0), hoeheMaxM: g.reduce((m, x) => Math.max(m, x.hoeheMaxM), 0), flaecheM2: g.reduce((s, x) => s + x.flaecheM2, 0), anzahl: g.length }
+}
+
+export interface Haupthaus {
+  /** Mitte des Hauses in Metern (Koordinaten der Datei, Einheit schon umgerechnet) */
+  mitteX: number
+  mitteY: number
+  /** Richtung der langen Seite in der Datei-Ebene (Einheitsvektor) */
+  achseX: number
+  achseY: number
+  laengeM: number
+  breiteM: number
+  /** Traufe und First über dem tiefsten Wandfuß */
+  traufeM: number
+  firstM: number
+  dachform: 'satteldach' | 'flachdach'
+  /** Absolute Höhe (Z der Datei, Meter) des tiefsten Wandfußes: dort liegt später der Boden des Gerüsts */
+  bodenZM: number
+  hinweise: string[]
+}
+
+/** Maße des Hauptgebäudes (Rechteck aus vier Wänden). Ohne die vier Hauptwände: null. */
+export function haupthausAus(e: AbwicklungErgebnis, gewaehlt?: ReadonlySet<number>): Haupthaus | null {
+  const w = e.seiten.filter((s) => s.hauptbau && (!gewaehlt || gewaehlt.has(s.nr)))
+  if (w.length !== 4) return null
+  const lang = [...w].sort((a, b) => b.laengeM - a.laengeM)
+  const laengs = lang.slice(0, 2), quer = lang.slice(2)
+  const dx = laengs[0].bis[0] - laengs[0].von[0], dy = laengs[0].bis[1] - laengs[0].von[1], dl = Math.hypot(dx, dy) || 1
+  const pts = w.flatMap((s) => [s.von, s.bis])
+  const mitteX = pts.reduce((a, p) => a + p[0], 0) / pts.length, mitteY = pts.reduce((a, p) => a + p[1], 0) / pts.length
+  const boden = Math.min(...w.map((s) => s.fussMinM))
+  const traufe = (laengs[0].obenMittelM + laengs[1].obenMittelM) / 2 - boden
+  const first = Math.max(...quer.map((s) => s.obenMaxM), ...laengs.map((s) => s.obenMaxM)) - boden
+  const hinweise: string[] = []
+  const giebel = first - traufe >= 1.5
+  if (e.seiten.some((s) => s.hauptbau && s.fussMinM - boden > 0.8)) hinweise.push('Das Gelände steigt an dem Haus an; das Gerüst steht im Modell auf dem tiefsten Wandfuß.')
+  return {
+    mitteX, mitteY, achseX: dx / dl, achseY: dy / dl,
+    laengeM: Math.round(((laengs[0].laengeM + laengs[1].laengeM) / 2) * 100) / 100,
+    breiteM: Math.round(((quer[0].laengeM + quer[1].laengeM) / 2) * 100) / 100,
+    traufeM: Math.round(traufe * 100) / 100,
+    firstM: Math.round((giebel ? first : traufe) * 100) / 100,
+    dachform: giebel ? 'satteldach' : 'flachdach',
+    bodenZM: boden,
+    hinweise,
+  }
 }

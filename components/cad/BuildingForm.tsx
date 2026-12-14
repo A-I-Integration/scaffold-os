@@ -28,7 +28,7 @@ import { holeStempel } from '@/lib/cad/arbeitsstand'
 import { erkenneGrundriss, FORM_NAME } from '@/lib/cad/grundriss-erkennung'
 import { portalAlsTuer } from '@/lib/cad/portal-erkennung'
 import type { AbwicklungErgebnis } from '@/lib/cad/abwicklung'
-import { summiereAbwicklung } from '@/lib/cad/abwicklung'
+import { summiereAbwicklung, type Haupthaus } from '@/lib/cad/abwicklung'
 import { analysiereDreiecke, schaetzeEinheit, spannweiten, nullpunktUeberTiefstem, abschnitteAusTeilen, abschnitteAusTeileListe, vorgabeAchseEinheit, type GebaeudeTeil } from '@/lib/cad/modell-analyse'
 import { planLesen } from '@/lib/cad/plan-import'
 import { bauwerkAusPdfs } from '@/lib/cad/bauwerk-lesen'
@@ -108,6 +108,11 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   // Abwicklung aus dem Scan (Wände, Länge, Höhe): wird nach dem Lesen der Scan-Datei berechnet, nicht gespeichert
   const [abwicklung, setAbwicklung] = useState<{ status: 'rechnet' } | { status: 'fertig'; ergebnis: AbwicklungErgebnis; gewaehlt: number[] } | { status: 'fehler'; meldung: string } | null>(null)
   const [geruestAbstand, setGeruestAbstand] = useState('1')
+  // Scan-Punkte der Anzeige (für das Platzieren des Hauses im Gerüst) und das daraus erzeugte Hauptgebäude
+  const scanAnzeigeRef = useRef<{ aussehen: Extract<import('@/lib/cad/modell-aussehen').Aussehen, { art: 'punkte' }>; mitte: [number, number, number]; faktor: number } | null>(null)
+  const buildingRef = useRef(building)
+  buildingRef.current = building
+  const [hausAusScan, setHausAusScan] = useState<Haupthaus | null>(null)
   // Das hochgeladene Modell überlebt Neuladen und Programmwechsel (IndexedDB im Browser). Weg ist es nur nach
   // „Verwerfen“, „Neu starten“, Kunden-Zuordnung oder einem neuen Upload.
   useEffect(() => {
@@ -215,6 +220,23 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
 
   const [turmVorschlag, setTurmVorschlag] = useState<{ v: BauwerkAusPlaenen; werte: { laenge: string; breite: string; hoehe: string }; helm: boolean } | null>(null)
   const zahlText = (x?: number) => (x === undefined ? '' : String(x).replace('.', ','))
+  // Gerüst um das aus dem Scan erkannte Hauptgebäude (Rechteck aus vier Wänden) bauen und die Punktwolke so legen, dass das Haus im Gerüst steht.
+  // Ersetzt die Hülle aus der Gebäudeerkennung (die Gelände, Bäume und Nachbarn mitnimmt und ein viel zu großes „Gerüst-Feld“ ergibt).
+  async function uebernehmeHausAusScan(haus: Haupthaus) {
+    const anz = scanAnzeigeRef.current
+    const [{ platziereHaus }] = await Promise.all([import('@/lib/cad/haus-platzierung')])
+    const b0 = buildingRef.current
+    const dachH = Math.max(0, Math.round((haus.firstM - haus.traufeM) * 100) / 100)
+    const gb: BuildingParams = { ...b0, umriss: undefined, sections: undefined, sides: ['front', 'back', 'left', 'right'], lengthM: haus.laengeM, widthM: haus.breiteM, heightM: haus.firstM, eavesHeightM: haus.traufeM, roofHeightM: dachH, roofForm: haus.dachform, floors: Math.max(1, Math.round(haus.traufeM / 3)), floorHeightsM: [] }
+    if (onModellUebernehmen) onModellUebernehmen(gb); else onChange(gb)
+    setHausAusScan(haus)
+    if (anz && onAussehen) {
+      const pl = platziereHaus(anz.aussehen.positionen, anz.aussehen.farben, anz.mitte, anz.faktor, haus)
+      const text = `Gerüst um das erkannte Hauptgebäude gebaut: ${haus.laengeM.toLocaleString('de-DE')} × ${haus.breiteM.toLocaleString('de-DE')} m, Traufe ${haus.traufeM.toLocaleString('de-DE')} m, First ${haus.firstM.toLocaleString('de-DE')} m (aus den Wänden des Scans gemessen, bitte prüfen). Gelände unterhalb des Hausfußes ist ausgeblendet.${haus.hinweise.length ? ' ' + haus.hinweise.join(' ') : ''} Fenster und Türen bitte selbst eintragen.`
+      onAussehen({ ...anz.aussehen, positionen: pl.positionen, farben: pl.farben }, text, pl.versatz)
+      setAnalyseHinweis(text)
+    }
+  }
   async function handlePlanUpload(file: File, weitere: File[] = []) {
     setPlanGeschossHoehen(null)
     setTurmVorschlag(null)
@@ -233,6 +255,8 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     setAnalyseHinweis(null);
     setModellImport(null);
     setAbwicklung(null);
+    setHausAusScan(null);
+    scanAnzeigeRef.current = null;
     void vergissModell(); // neuer Upload ersetzt das gemerkte Modell
     const ext = '.' + (file.name.split('.').pop() || '').toLowerCase();
     setLetzterPlan(['.pdf', '.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? file : null);
@@ -250,11 +274,15 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
         // Abwicklung nach dem Anzeigen rechnen (dauert einige Sekunden), damit zuerst das Modell erscheint
         setAbwicklung({ status: 'rechnet' })
         const roh = r.rohPunkte
+        if (r.aussehen.art === 'punkte') scanAnzeigeRef.current = { aussehen: r.aussehen, mitte: r.anzeigeMitte, faktor: 1 }
         setTimeout(() => {
-          import('@/lib/cad/abwicklung').then(({ abwicklungAusPunkten }) => {
+          import('@/lib/cad/abwicklung').then(({ abwicklungAusPunkten, haupthausAus }) => {
             const a = abwicklungAusPunkten(roh)
-            if ('fehler' in a) setAbwicklung({ status: 'fehler', meldung: a.fehler })
-            else setAbwicklung({ status: 'fertig', ergebnis: a, gewaehlt: a.seiten.filter((s) => s.hauptbau).map((s) => s.nr) })
+            if ('fehler' in a) { setAbwicklung({ status: 'fehler', meldung: a.fehler }); return }
+            setAbwicklung({ status: 'fertig', ergebnis: a, gewaehlt: a.seiten.filter((s) => s.hauptbau).map((s) => s.nr) })
+            if (scanAnzeigeRef.current) scanAnzeigeRef.current.faktor = a.faktor
+            const haus = haupthausAus(a)
+            if (haus) void uebernehmeHausAusScan(haus)
           }).catch((e) => setAbwicklung({ status: 'fehler', meldung: (e as Error)?.message || 'Fehler' }))
         }, 50)
       } catch (err) {
@@ -854,7 +882,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                   {analyse && (
                     <p className='text-[#86868b]'>Einheit {modellImport.einheitGeschaetzt ? 'automatisch geschätzt' : 'von dir gewählt'}; „oben“ {modellImport.obenAusKopf ? 'steht im Dateikopf' : `ist nach Dateityp angenommen (${modellImport.quelle === 'nwd' ? 'NWD: Z, wie in Navisworks' : 'OBJ: Y, STL: Z'})`} – bitte prüfen. {analyse.hinweise.join(' ')}</p>
                   )}
-                  {baukoerper?.mehrteilig && (
+                  {baukoerper?.mehrteilig && !hausAusScan && (
                     <div className='rounded-lg bg-[#fff7ed] p-2 space-y-1'>
                       <p><b>Gebäudeteile automatisch erkannt und übernommen</b> (von links nach rechts) – bitte Maße und Dachformen unter „Mehrteiliges Gebäude“ prüfen:</p>
                       <ul className='list-disc pl-4'>
@@ -942,6 +970,10 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                       </tbody>
                     </table>
                   </div>
+                  {hausAusScan && (
+                    <p data-testid='haus-aus-scan'>Gerüst steht um das Hauptgebäude: {hausAusScan.laengeM.toLocaleString('de-DE')} × {hausAusScan.breiteM.toLocaleString('de-DE')} m, Traufe {hausAusScan.traufeM.toLocaleString('de-DE')} m, First {hausAusScan.firstM.toLocaleString('de-DE')} m.{' '}
+                      <button type='button' className='underline' onClick={() => { void uebernehmeHausAusScan(hausAusScan) }}>Gerüst neu um das Haus setzen</button></p>
+                  )}
                   <p><b>Abwicklung der gewählten Wände ({sum.anzahl}):</b> Länge {fmt(sum.laengeM)} m · größte Höhe {fmt(sum.hoeheMaxM)} m · Wandfläche {fmt(sum.flaecheM2, 1)} m²</p>
                   {umlauf && (
                     <p>Gerüst-Abwicklung bei geschlossenem Umlauf: {fmt(sum.laengeM + 2 * abst * sum.anzahl)} m
