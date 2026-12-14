@@ -273,3 +273,25 @@ export async function POST(req: NextRequest) {
     return serverErrorResponse(err);
   }
 }
+
+// ─── DELETE: Stempelzeit löschen (nur admin/disponent) ───
+// Für versehentliche Buchungen (z. B. Probe-Stempeln). Abschnitte und Spesen des Tages bleiben unberührt.
+export async function DELETE(req: NextRequest) {
+  const role = await callerRole();
+  if (!role || !WRITE_ROLES.includes(role)) {
+    return NextResponse.json({ success: false, error: 'Nur Admin und Disposition dürfen Stempelzeiten löschen.' }, { status: 403 });
+  }
+  const id = new URL(req.url).searchParams.get('id') || '';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
+  }
+  try {
+    const r = await fetch(`${url}/rest/v1/time_entries?id=eq.${id}`, { method: 'DELETE', headers: { ...headers, Prefer: 'return=representation' } });
+    if (!r.ok) throw new Error(await r.text());
+    const geloescht = (await r.json()) as unknown[];
+    if (!geloescht.length) return NextResponse.json({ success: false, error: 'Die Stempelzeit wurde nicht gefunden.' }, { status: 404 });
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    return serverErrorResponse(err);
+  }
+}
