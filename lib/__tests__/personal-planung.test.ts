@@ -35,9 +35,19 @@ describe('Zeiterfassung: Büro erfasst Stunden, Geschäftsführung nicht', () =>
     expect(REST_FILTER_ZEITERFASSUNG).toBe('role=not.in.(geschaeftsfuehrer)')
     expect(OHNE_ZEITERFASSUNG_ROLLEN).toEqual(['geschaeftsfuehrer'])
   })
-  it('Zeiterfassungs-Route nutzt die Zeiterfassungsregel, nicht die Planungsregel', () => {
-    const quelle = fs.readFileSync('app/api/zeiterfassung/route.ts', 'utf8')
+  it.each([
+    ['app/api/zeiterfassung/route.ts'],
+    ['app/api/zeit-abschnitte/route.ts'],
+    ['app/api/zeit-uebersicht/route.ts'],
+  ])('%s nutzt die Zeiterfassungsregel, nicht die Planungsregel', (datei) => {
+    const quelle = fs.readFileSync(datei, 'utf8')
     expect(quelle).toContain('REST_FILTER_ZEITERFASSUNG')
     expect(quelle).not.toContain('REST_FILTER_PLANBAR')
+  })
+  it.each([['app/api/zeit-abschnitte/route.ts'], ['app/api/zeit-uebersicht/route.ts']])('%s: jede Mitarbeiterliste ist gefiltert', (datei) => {
+    const quelle = fs.readFileSync(datei, 'utf8')
+    const listen = [...quelle.matchAll(/rest\/v1\/employees\?select=[^`'"]*/g)].map((m) => m[0])
+    expect(listen.length).toBeGreaterThan(0)
+    for (const l of listen) expect(l).toContain('${REST_FILTER_ZEITERFASSUNG}')
   })
 })

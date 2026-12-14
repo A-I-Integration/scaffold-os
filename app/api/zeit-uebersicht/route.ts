@@ -1,3 +1,4 @@
+import { REST_FILTER_ZEITERFASSUNG } from '@/lib/personal-planung';
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { leseAlleZeilen } from '@/lib/zeit-validierung';
@@ -24,8 +25,8 @@ export async function GET(req: NextRequest) {
   const bis = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
   try {
     // Mit Soll je Wochentag (Spalte employees.tages_soll, SQL phase-202); fehlt sie noch, läuft die Abfrage ohne.
-    const empMit = `${url}/rest/v1/employees?select=id,first_name,last_name,weekly_hours,status,tages_soll&order=last_name.asc,first_name.asc,id.asc`;
-    const empOhne = `${url}/rest/v1/employees?select=id,first_name,last_name,weekly_hours,status&order=last_name.asc,first_name.asc,id.asc`;
+    const empMit = `${url}/rest/v1/employees?select=id,first_name,last_name,weekly_hours,status,tages_soll&${REST_FILTER_ZEITERFASSUNG}&order=last_name.asc,first_name.asc,id.asc`;
+    const empOhne = `${url}/rest/v1/employees?select=id,first_name,last_name,weekly_hours,status&${REST_FILTER_ZEITERFASSUNG}&order=last_name.asc,first_name.asc,id.asc`;
     let spalteFehlt = false;
     const mitarbeiterLesen = async () => {
       try { return await leseAlleZeilen<any>(empMit, headers); }
