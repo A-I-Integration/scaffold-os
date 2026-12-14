@@ -6,6 +6,8 @@ import AbsenderWahl from '@/components/AbsenderWahl';
 import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { erzeugeMaterialAngebotPdf, standardGueltigBis } from '@/lib/materialangebot-pdf'
 import type { VerkaufPosition } from '@/lib/materialverkauf'
+import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
+import { dataUriMitAgb, speichereDokument } from '@/lib/dokument-layout-pdf'
 
 export interface AngebotVerkauf {
   nummer: string
@@ -99,7 +101,8 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
     if (!window.confirm(`Angebot ${verkauf.nummer} jetzt an ${empfaenger.trim()} senden?`)) return
     setSendet(true)
     try {
-      const pdfBase64 = baue().output('datauristring').split(',')[1]
+      await stelleLayoutSicher()
+      const pdfBase64 = (await dataUriMitAgb(baue().output('datauristring'), 'angebot')).split(',')[1]
       const res = await fetch(`/api/kunden/${kunde.id}/mail`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ to: empfaenger.trim(), subject: betreff.trim(), text, pdfBase64, pdfName: `Angebot_${verkauf.nummer}.pdf`, materialAngebot: true, zweck: 'angebot', zusatzAnhaenge: blaetter.map((b) => ({ name: b.name, content: b.content })), datenblattLinks: ablage.filter((b) => gewaehlt.includes(b.id)).map((b) => ({ name: b.bezeichnung, url: b.url })), ...absenderFeld('angebot') }),
@@ -113,10 +116,11 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
     } finally { setSendet(false) }
   }
 
-  const laden = () => {
+  const laden = async () => {
     setFehler(null)
     try {
-      baue().save(`Angebot-${verkauf.nummer}.pdf`)
+      await stelleLayoutSicher()
+      await speichereDokument(baue(), 'angebot', `Angebot-${verkauf.nummer}.pdf`)
     } catch (e) {
       setFehler(e instanceof Error ? e.message : 'Das Angebot konnte nicht erstellt werden.')
     }
