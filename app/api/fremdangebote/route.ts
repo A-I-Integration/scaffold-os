@@ -8,6 +8,7 @@ import { aufschlagWert, bereinigeHinweise, bereinigePositionen } from '@/lib/fre
 // Das Original liegt im privaten Bucket fremdangebote und ist nur intern abrufbar.
 //
 // GET ?project_id=…        → Angebote der Baustelle
+// GET ?customer_id=…       → Kopfdaten aller Angebote an Baustellen des Kunden
 // GET ?id=…&datei=1        → kurzlebige (60 s) Adresse zum Original
 // POST multipart: project_id, bezeichnung, positionen (JSON), hinweise (JSON), aufschlag_prozent?, file? (PDF, max. 10 MB)
 // PATCH JSON: id und die geänderten Felder (bezeichnung, positionen, hinweise, aufschlag_prozent, angebotsnummer, zahlungsbedingung, gueltig_bis)
@@ -45,6 +46,18 @@ export async function GET(req: NextRequest) {
       const sign = await fetch(`${url}/storage/v1/object/sign/fremdangebote/${d.file_path}`, { method: 'POST', headers, body: JSON.stringify({ expiresIn: 60 }) })
       if (!sign.ok) throw new Error(await sign.text())
       return NextResponse.json({ success: true, url: `${url}/storage/v1${(await sign.json()).signedURL}`, file_name: d.file_name })
+    }
+    // Alle Sub-Angebote eines Kunden (für die Baustellenliste der Kundenseite): nur Kopfdaten, ohne Positionen
+    const customerId = p.get('customer_id') || ''
+    if (customerId) {
+      if (!UUID.test(customerId)) return fehler('customer_id ungültig')
+      const pr = await fetch(`${url}/rest/v1/projects?customer_id=eq.${customerId}&select=id&limit=5000`, { headers })
+      if (!pr.ok) throw new Error(await pr.text())
+      const ids = ((await pr.json()) as { id: string }[]).map((x) => x.id).filter((x) => UUID.test(x))
+      if (ids.length === 0) return NextResponse.json({ success: true, angebote: [] })
+      const res = await fetch(`${url}/rest/v1/fremd_angebote?project_id=in.(${ids.join(',')})&select=id,project_id,bezeichnung,angebotsnummer,status,created_at&order=created_at.desc`, { headers })
+      if (!res.ok) { const t = await res.text(); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
+      return NextResponse.json({ success: true, angebote: await res.json() })
     }
     const projectId = p.get('project_id') || ''
     if (!UUID.test(projectId)) return fehler('project_id erforderlich')
