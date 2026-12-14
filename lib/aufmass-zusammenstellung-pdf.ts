@@ -62,11 +62,14 @@ function massZeile(z: AmZeileErgebnis, einheit: string): ZsZeile {
   }
 }
 function mietZeile(m: AmMietZeile, einheit: string): ZsZeile {
-  // vorläufig: gezeigt wird der letzte Tag der letzten vollen Mietwoche (bis dahin ist gerechnet), nicht das Abrechnungsende selbst
-  const endeTag = m.vorlaeufig ? plusTage(m.beginn, m.wochen * 7 - 1) : m.ende
+  // Anzeige wie auf Gerüstbau-Abrechnungen üblich: Der Aufbautag zählt noch zur Grundvorhaltezeit, gezeigt wird als Mietbeginn
+  // der erste Tag danach. Gerechnet wird unverändert (Wochen und Mengen kommen aus dem Kern), nur die Anzeige verschiebt sich um einen Tag.
+  const beginnTag = plusTage(m.beginn, 1)
+  // vorläufig: gezeigt wird der letzte Tag der letzten vollen Mietwoche ab dem angezeigten Beginn, nicht das Abrechnungsende selbst
+  const endeTag = m.vorlaeufig ? plusTage(beginnTag, m.wochen * 7 - 1) : m.ende
   return {
     art: 'miete', kennung: m.kennung, bezeichnung: m.bezeichnung,
-    beginn: { kuerzel: m.beginnKuerzel, symbol: 'miete', kw: kwText(m.beginn) },
+    beginn: { kuerzel: m.beginnKuerzel, symbol: 'miete', kw: kwText(beginnTag) },
     ende: { kuerzel: m.endeKuerzel, symbol: m.vorlaeufig ? 'ende' : 'ab', kw: kwText(endeTag) },
     vorlaeufig: m.vorlaeufig, mietzeit: `${zahl(m.wochen)} Wo`, basismenge: zahl(m.basismenge), menge: `${zahl(m.menge)} ${einheit}`.trim(),
   }
