@@ -1,4 +1,4 @@
-import { REST_FILTER_PLANBAR } from '@/lib/personal-planung';
+import { REST_FILTER_ZEITERFASSUNG } from '@/lib/personal-planung';
 import { leseMitPersonalnummer } from '@/lib/personalnummer'
 type MitarbeiterZeile = { id: string; first_name: string; last_name: string; weekly_hours: number | null; status: string | null; personalnummer?: string | null }
 import { NextRequest, NextResponse } from 'next/server';
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ success: false, error: 'project_id ungültig' }, { status: 400 });
       }
       const [employees, entries] = await Promise.all([
-        leseAlleZeilen(`${url}/rest/v1/employees?select=id,first_name,last_name,status&${REST_FILTER_PLANBAR}&order=last_name.asc,first_name.asc,id.asc`, headers),
+        leseAlleZeilen(`${url}/rest/v1/employees?select=id,first_name,last_name,status&${REST_FILTER_ZEITERFASSUNG}&order=last_name.asc,first_name.asc,id.asc`, headers),
         leseAlleZeilen(`${url}/rest/v1/time_entries?select=*&project_id=eq.${projectId}&order=work_date.desc,start_time.desc,id.asc`, headers),
       ]);
       return NextResponse.json({ success: true, employees, entries });
@@ -91,7 +91,7 @@ export async function GET(req: NextRequest) {
 
     let empEndpoint = `${url}/rest/v1/employees?select=id,first_name,last_name,weekly_hours,status`;
     if (employeeId) empEndpoint += `&id=eq.${employeeId}`;
-    else empEndpoint += `&${REST_FILTER_PLANBAR}`;
+    else empEndpoint += `&${REST_FILTER_ZEITERFASSUNG}`;
     empEndpoint += '&order=last_name.asc,first_name.asc,id.asc';
 
     // Mit Land der Baustelle (Spalte projects.land, SQL phase-139); fehlt sie noch, läuft die Abfrage ohne Land.
