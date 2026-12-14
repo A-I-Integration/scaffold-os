@@ -189,6 +189,15 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, []);
 
+  // Hinweis „Ersteinrichtung“ dauerhaft ausblenden (setzt wie der Assistent onboarding_done im Firmenprofil)
+  async function onboardingAusblenden() {
+    setZeigeOnboarding(false);
+    try {
+      const r = await fetch('/api/company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ onboarding_done: true }) });
+      if (!r.ok) setZeigeOnboarding(true);
+    } catch { setZeigeOnboarding(true); }
+  }
+
   // ─── Projekt abschließen / wieder öffnen ───
   async function setProjectStatus(p: Project, status: 'active' | 'completed') {
     setBusyId(p.id);
@@ -385,10 +394,17 @@ export default function DashboardPage() {
               <div className="font-semibold text-blue-900">Ersteinrichtung noch nicht abgeschlossen</div>
               <div className="text-sm text-blue-700">Firmenprofil, Stammdaten und Demo-Daten – der Assistent führt Sie in 3 Schritten durch.</div>
             </div>
-            <button onClick={() => router.push('/onboarding')}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold transition-colors">
-              Einrichtung starten →
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={onboardingAusblenden} data-testid="onboarding-ausblenden"
+                title="Die Einrichtung gilt dann als erledigt, der Hinweis verschwindet für alle Administratoren."
+                className="px-4 py-2 bg-white hover:bg-blue-100 text-blue-800 border border-blue-300 rounded text-sm font-semibold transition-colors">
+                Schon eingerichtet – ausblenden
+              </button>
+              <button onClick={() => router.push('/onboarding')}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold transition-colors">
+                Einrichtung starten →
+              </button>
+            </div>
           </div>
         )}
 
