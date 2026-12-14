@@ -40,9 +40,9 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   const [abgabeOffen, setAbgabeOffen] = useState(false)
   const [abgDatum, setAbgDatum] = useState('')
   const [abgUhr, setAbgUhr] = useState('')
-  // Anlage zum Angebot (eine PDF je Anfrage, wird beim Versand des Angebots mitgeschickt)
+  // Anlagen zum Angebot (mehrere PDFs je Anfrage, werden beim Versand des Angebots mitgeschickt)
   const [anlageOffen, setAnlageOffen] = useState(false)
-  const [anlageName, setAnlageName] = useState<string | null>(null)
+  const [anlagen, setAnlagen] = useState<{ id: string; name: string; groesse: number }[]>([])
   const [anlageLaedt, setAnlageLaedt] = useState(false)
 
   const lade = useCallback(async () => {
@@ -109,35 +109,41 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   }
   async function anlageOeffnen() {
     if (!aktivZeile) return
-    setAbgabeOffen(false); setAnlageOffen(true); setAnlageName(null); setMeldung(''); setFehler(''); setAnlageLaedt(true)
+    setAbgabeOffen(false); setAnlageOffen(true); setAnlagen([]); setMeldung(''); setFehler(''); setAnlageLaedt(true)
     try {
       const j = await fetch(`/api/projekt-anlage?id=${aktivZeile.id}`, { cache: 'no-store' }).then((r) => r.json())
-      if (!j.success) throw new Error(j.error || 'Die Anlage konnte nicht geladen werden.')
-      setAnlageName(j.anlage_name ?? null)
-    } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Anlage konnte nicht geladen werden.') }
+      if (!j.success) throw new Error(j.error || 'Die Anlagen konnten nicht geladen werden.')
+      setAnlagen(j.anlagen ?? [])
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Anlagen konnten nicht geladen werden.') }
     setAnlageLaedt(false)
   }
-  async function anlageHochladen(datei: File | undefined) {
-    if (!aktivZeile || !datei) return
-    if (datei.size > 3 * 1024 * 1024) { setFehler('Die Anlage ist zu groß (höchstens 3 MB).'); return }
+  async function anlagenHochladen(dateien: FileList | null) {
+    if (!aktivZeile || !dateien?.length) return
     setAnlageLaedt(true); setMeldung(''); setFehler('')
-    try {
-      const pdfBase64 = await new Promise<string>((ok, nein) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => nein(new Error('Die Datei konnte nicht gelesen werden.')); fr.readAsDataURL(datei) })
-      const r = await fetch('/api/projekt-anlage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, name: datei.name, pdfBase64 }) })
-      const j = await r.json().catch(() => ({}))
-      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
-      setAnlageName(j.anlage_name)
-      setMeldung(`Anlage zu „${aktivZeile.name}“ abgelegt. Sie wird beim E-Mail-Versand des Angebots mitgeschickt.`)
-    } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Anlage konnte nicht abgelegt werden.') }
+    let stand = anlagen
+    const probleme: string[] = []
+    let neu = 0
+    for (const datei of Array.from(dateien)) {
+      if (datei.size > 3 * 1024 * 1024) { probleme.push(`${datei.name}: zu groß (höchstens 3 MB)`); continue }
+      try {
+        const pdfBase64 = await new Promise<string>((ok, nein) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => nein(new Error('Die Datei konnte nicht gelesen werden.')); fr.readAsDataURL(datei) })
+        const r = await fetch('/api/projekt-anlage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, name: datei.name, pdfBase64 }) })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+        stand = j.anlagen; setAnlagen(stand); neu += 1
+      } catch (e) { probleme.push(`${datei.name}: ${e instanceof Error ? e.message : 'konnte nicht abgelegt werden'}`) }
+    }
+    if (neu) setMeldung(`${neu === 1 ? 'Eine Anlage' : `${neu} Anlagen`} zu „${aktivZeile.name}“ abgelegt. Sie werden beim E-Mail-Versand des Angebots mitgeschickt.`)
+    if (probleme.length) setFehler(probleme.join(' · '))
     setAnlageLaedt(false)
   }
-  async function anlageEntfernen() {
+  async function anlageEntfernen(anlageId: string) {
     if (!aktivZeile) return
     setAnlageLaedt(true); setMeldung(''); setFehler('')
     try {
-      const j = await fetch(`/api/projekt-anlage?id=${aktivZeile.id}`, { method: 'DELETE' }).then((r) => r.json()).catch(() => null)
+      const j = await fetch(`/api/projekt-anlage?id=${aktivZeile.id}&anlage=${anlageId}`, { method: 'DELETE' }).then((r) => r.json()).catch(() => null)
       if (!j?.success) throw new Error(j?.error || 'Die Anlage konnte nicht entfernt werden.')
-      setAnlageName(null)
+      setAnlagen(j.anlagen ?? [])
       setMeldung(`Anlage zu „${aktivZeile.name}“ entfernt.`)
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Anlage konnte nicht entfernt werden.') }
     setAnlageLaedt(false)
@@ -245,7 +251,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
         ))}
         <span className="ml-auto flex gap-2">
           <button type="button" className={KNOPF} onClick={auftragErteilt} disabled={speichert || !aktivZeile || !istAnfragePhase(aktivZeile.phase)} title="Zeile wählen: Kunde hat bestätigt" data-testid="auftrag-erteilt">{speichert ? 'Speichert …' : 'Auftrag erteilt'}</button>
-          {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={anlageOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: eine PDF (z. B. Fremdangebot) als Anlage zum Angebot ablegen" data-testid="anlage-bearbeiten">Anlage</button>}
+          {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={anlageOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: PDFs (z. B. Fremdangebote) als Anlagen zum Angebot ablegen" data-testid="anlage-bearbeiten">Anlagen</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={abgabeOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Abgabetermin (Submission) eintragen" data-testid="abgabe-bearbeiten">Abgabetermin</button>}
           <button type="button" className={KNOPF} onClick={archivWechsel} disabled={speichert || !aktivZeile} title="Zeile wählen: ins Archiv legen bzw. aus dem Archiv holen" data-testid="archiv-wechsel">{aktivZeile?.archiviert ? 'Wiederherstellen' : 'Archivieren'}</button>
           <button type="button" className={KNOPF} onClick={() => setFilter(startFilterFuer(modus))}>Filter zurücksetzen</button>
@@ -257,19 +263,28 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
         <p className="text-[12.5px]" data-testid="anfragen-hinweis">{anfragenAnzahl} {anfragenAnzahl === 1 ? 'Anfrage bzw. Angebot' : 'Anfragen bzw. Angebote'} stehen unter <Link href="/anfragen-angebote" className="underline" style={{ color: '#1d4ed8' }}>Anfragen &amp; Angebote</Link>.</p>
       )}
       {modus === 'anfragen' && anlageOffen && aktivZeile && (
-        <div className="flex flex-wrap items-center gap-3 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="anlage-editor">
-          <span className="text-[12.5px] font-semibold">Anlage zum Angebot „{aktivZeile.name}“</span>
-          {anlageLaedt ? <span className="text-[12px]">Einen Moment …</span> : anlageName ? (
-            <>
-              <span className="text-[12.5px]" data-testid="anlage-name">{anlageName}</span>
-              <label className={`${KNOPF} cursor-pointer`}>Ersetzen<input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { void anlageHochladen(e.target.files?.[0]); e.target.value = '' }} /></label>
-              <button type="button" className={KNOPF} onClick={() => void anlageEntfernen()} data-testid="anlage-entfernen">Entfernen</button>
-            </>
-          ) : (
-            <label className={`${KNOPF} cursor-pointer`}>PDF auswählen<input type="file" accept="application/pdf,.pdf" className="hidden" data-testid="anlage-datei" onChange={(e) => { void anlageHochladen(e.target.files?.[0]); e.target.value = '' }} /></label>
+        <div className="flex flex-col gap-2 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="anlage-editor">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-[12.5px] font-semibold">Anlagen zum Angebot „{aktivZeile.name}“</span>
+            <label className={`${KNOPF} cursor-pointer`}>{anlagen.length ? 'Weitere PDFs hinzufügen' : 'PDFs auswählen'}<input type="file" multiple accept="application/pdf,.pdf" className="hidden" disabled={anlageLaedt || anlagen.length >= 8} data-testid="anlage-datei" onChange={(e) => { void anlagenHochladen(e.target.files); e.target.value = '' }} /></label>
+            <button type="button" className={KNOPF} onClick={() => setAnlageOffen(false)}>Schließen</button>
+            {anlageLaedt && <span className="text-[12px]">Einen Moment …</span>}
+          </div>
+          {anlagen.length > 0 && (
+            <ul className="flex flex-col gap-1" data-testid="anlage-liste">
+              {anlagen.map((a) => (
+                <li key={a.id} className="flex flex-wrap items-center gap-3 text-[12.5px]">
+                  <span data-testid="anlage-name">{a.name}</span>
+                  <span className="text-slate-500 tabular-nums">{(a.groesse / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB</span>
+                  <button type="button" className="text-red-600 underline" onClick={() => void anlageEntfernen(a.id)} disabled={anlageLaedt} data-testid="anlage-entfernen">Entfernen</button>
+                </li>
+              ))}
+            </ul>
           )}
-          <button type="button" className={KNOPF} onClick={() => setAnlageOffen(false)}>Schließen</button>
-          <span className="text-[12px] text-slate-600">Eine PDF je Anfrage, höchstens 3 MB, zum Beispiel das Angebot eines Partners. Sie wird beim E-Mail-Versand des Angebots als zweiter Anhang mitgeschickt und hat keinen Einfluss auf Positionen oder Abrechnung.</span>
+          {anlagen.reduce((x, a) => x + a.groesse, 0) > 2_000_000 && (
+            <span className="text-[12px] font-semibold text-amber-700" data-testid="anlage-groessenhinweis">Achtung: Über ein verbundenes Outlook-Postfach dürfen alle Anhänge zusammen, also das Angebot und diese Anlagen, höchstens rund 2,8 MB groß sein. Sonst wird die Mail nicht gesendet.</span>
+          )}
+          <span className="text-[12px] text-slate-600">Bis zu 8 PDFs je Anfrage, jede höchstens 3 MB, zum Beispiel Angebote von Partnern. Sie werden beim E-Mail-Versand des Angebots als weitere Anhänge mitgeschickt und haben keinen Einfluss auf Positionen oder Abrechnung.</span>
         </div>
       )}
       {modus === 'anfragen' && abgabeOffen && aktivZeile && (
