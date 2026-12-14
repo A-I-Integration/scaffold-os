@@ -42,6 +42,7 @@ export function bereinigePositionen(roh: unknown): { ok: true; positionen: Freie
   if (!Array.isArray(roh)) return { ok: false, fehler: 'Positionen ungültig.' }
   if (roh.length > LIMITS.positionen) return { ok: false, fehler: `Zu viele Positionen (höchstens ${LIMITS.positionen}).` }
   const positionen: FreiePosition[] = []
+  let nr = 0 // Titel zählen nicht mit: „Position 2“ ist die zweite Position, nicht die zweite Zeile
   for (const [i, r] of roh.entries()) {
     const p = (r ?? {}) as Record<string, unknown>
     const text = String(p.text ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, LIMITS.text)
@@ -52,10 +53,12 @@ export function bereinigePositionen(roh: unknown): { ok: true; positionen: Freie
     }
     const epLeer = p.ep === null || p.ep === undefined || String(p.ep).trim() === ''
     if (!text && epLeer) continue
-    if (!text) return { ok: false, fehler: `Position ${i + 1}: Bitte eine Beschreibung eintragen.` }
+    nr++
+    if (!text) return { ok: false, fehler: `Position ${nr}: Bitte eine Beschreibung eintragen.` }
     const menge = leseZahl(String(p.menge ?? '').trim() === '' ? 0 : p.menge), ep = leseZahl(p.ep)
-    if (menge === null || menge < 0 || menge > 1e7) return { ok: false, fehler: `Position ${i + 1}: Die Menge ist ungültig.` }
-    if (ep === null || Math.abs(ep) > 1e8) return { ok: false, fehler: `Position ${i + 1}: Der Einzelpreis ist ungültig.` }
+    if (menge === null || menge < 0 || menge > 1e7) return { ok: false, fehler: `Position ${nr}: Die Menge ist ungültig.` }
+    if (epLeer) return { ok: false, fehler: `Position ${nr}: Bitte den Einzelpreis eintragen.` }
+    if (ep === null || Math.abs(ep) > 1e8) return { ok: false, fehler: `Position ${nr}: Der Einzelpreis ist ungültig.` }
     positionen.push({ text, menge: Math.round(menge * 1000) / 1000, einheit: String(p.einheit ?? '').trim().slice(0, LIMITS.einheit), ep: Math.round(ep * 100) / 100, eventual: p.eventual === true })
   }
   const erste = positionen.find(() => true)
