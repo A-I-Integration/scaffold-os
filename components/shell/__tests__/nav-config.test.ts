@@ -17,7 +17,7 @@ const VORHER: Record<string, string[]> = {
   // „Leistungsverzeichnis“ (/gaeb) steht nicht mehr im Menü: an seiner Stelle steht das Ausschreibungsmanagement, das dorthin verlinkt; die Seite bleibt erreichbar
   '/disposition': BAU, '/kolonnen': BAU, '/nachunternehmer': BUERO, '/dokumentation': ALLE,
   '/regiebericht': ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],
-  '/monatsabrechnung': BUERO, '/auftragsliste': BUERO, '/rechnung-erfassen': BUERO, '/herstellerverkauf': BUERO, '/buchhaltung': BUERO,
+  '/monatsabrechnung': BUERO, '/auftragsliste': BUERO, '/anfragen-angebote': BUERO, '/rechnung-erfassen': BUERO, '/herstellerverkauf': BUERO, '/buchhaltung': BUERO,
   '/lager': ['admin', 'disponent', 'bauleiter', 'lager'], '/materialmanager': ['admin', 'disponent', 'bauleiter', 'lager'],
   '/gestell-simulator': ['admin', 'disponent', 'lager'], '/prognose': ['admin', 'disponent', 'lager'],
   '/mitarbeiter': BUERO, '/meine-touren': ALLE, '/zeiterfassung': BAU, '/stundenzettel': ALLE, '/arbeitsschutz': BUERO,
@@ -99,7 +99,7 @@ describe('Zuordnung der Bereiche', () => {
     expect(alleLinks('bauleiter')).toContain('/disposition?bereich=plan')
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
-    expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/kunden', '/auftragsliste', '/meine-email'])
+    expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/kunden', '/auftragsliste', '/meine-email'])
     expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/ausschreibungen', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/freies-angebot'])
     expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
