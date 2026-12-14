@@ -3,6 +3,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { modellAusScan, netzZuDreiecke, quaderAusDreiecken, rasterFuerDichte, zObenNachYOben } from '../cad/scan-als-modell'
 import { masseAusQuader } from '../cad/modell-import'
+import { punkteAusScanDaten, sorge64BitLeser } from '../cad/punktwolke-lesen'
 
 const lies = (n: string) => { const b = readFileSync(join(__dirname, '../../workers/punktwolke/testdaten', n)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
 
@@ -53,5 +54,30 @@ describe('Scan-Datei direkt im CAD als 3D-Gebäudemodell', () => {
     expect(rasterFuerDichte(px, py, 1600)).toBe(0.5)   // Abstand 0,25 → 0,5
     expect(rasterFuerDichte(px, py, 10)).toBe(1)
     expect(rasterFuerDichte(px, py, 0)).toBe(0.3)
+  })
+
+  it('Browser-Buffer ohne readBigUInt64LE (Fehler „is not a function“): E57 wird trotzdem gelesen', () => {
+    const proto = Buffer.prototype as unknown as Record<string, unknown>
+    const [a, b] = [proto.readBigUInt64LE, proto.readBigInt64LE]
+    try {
+      delete proto.readBigUInt64LE; delete proto.readBigInt64LE
+      expect(typeof proto.readBigUInt64LE).toBe('undefined')
+      const p = punkteAusScanDaten(lies('klein-haus.e57'), 'klein-haus.e57')
+      expect(p.length / 3).toBe(9100)
+      expect(typeof proto.readBigUInt64LE).toBe('function')
+    } finally { proto.readBigUInt64LE = a; proto.readBigInt64LE = b }
+  })
+  it('nachgerüstete 64-Bit-Leser rechnen wie Node (klein, groß, negativ) und lassen vorhandene Methoden in Ruhe', () => {
+    class Alt extends Uint8Array { readUInt32LE(o: number) { return new DataView(this.buffer, this.byteOffset).getUint32(o, true) } }
+    sorge64BitLeser(Alt)
+    const roh = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 255, 255, 255, 255, 255, 255, 255, 255])
+    const alt = Alt.from(roh) as unknown as { readBigUInt64LE: (o: number) => bigint; readBigInt64LE: (o: number) => bigint }
+    expect(alt.readBigUInt64LE(0)).toBe(roh.readBigUInt64LE(0))
+    expect(alt.readBigUInt64LE(8)).toBe(roh.readBigUInt64LE(8))
+    expect(alt.readBigInt64LE(8)).toBe(roh.readBigInt64LE(8))
+    const vorher = Buffer.prototype.readBigUInt64LE
+    sorge64BitLeser(Buffer)
+    expect(Buffer.prototype.readBigUInt64LE).toBe(vorher)
+    expect(() => sorge64BitLeser(undefined)).not.toThrow()
   })
 })
