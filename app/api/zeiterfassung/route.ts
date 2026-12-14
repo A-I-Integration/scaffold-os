@@ -1,3 +1,4 @@
+import { REST_FILTER_ZEITERFASSUNG } from '@/lib/personal-planung';
 import { leseMitPersonalnummer } from '@/lib/personalnummer'
 type MitarbeiterZeile = { id: string; first_name: string; last_name: string; weekly_hours: number | null; status: string | null; personalnummer?: string | null }
 import { NextRequest, NextResponse } from 'next/server';
@@ -5,6 +6,7 @@ import { createClient } from '@/lib/supabase/server';
 import { computeNetHours } from '@/lib/worktime';
 import { serverErrorResponse } from '@/lib/auth';
 import { pruefeZeitFelder, leseAlleZeilen } from '@/lib/zeit-validierung';
+import { wendeKuerzungAn } from '@/lib/zeit-kuerzung';
 
 // ============================================================
 // SCAFFOLD OS – Monatsübersicht Zeiterfassung (Nr. 6)
@@ -66,7 +68,7 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ success: false, error: 'project_id ungültig' }, { status: 400 });
       }
       const [employees, entries] = await Promise.all([
-        leseAlleZeilen(`${url}/rest/v1/employees?select=id,first_name,last_name,status&order=last_name.asc,first_name.asc,id.asc`, headers),
+        leseAlleZeilen(`${url}/rest/v1/employees?select=id,first_name,last_name,status&${REST_FILTER_ZEITERFASSUNG}&order=last_name.asc,first_name.asc,id.asc`, headers),
         leseAlleZeilen(`${url}/rest/v1/time_entries?select=*&project_id=eq.${projectId}&order=work_date.desc,start_time.desc,id.asc`, headers),
       ]);
       return NextResponse.json({ success: true, employees, entries });
@@ -90,6 +92,7 @@ export async function GET(req: NextRequest) {
 
     let empEndpoint = `${url}/rest/v1/employees?select=id,first_name,last_name,weekly_hours,status`;
     if (employeeId) empEndpoint += `&id=eq.${employeeId}`;
+    else empEndpoint += `&${REST_FILTER_ZEITERFASSUNG}`;
     empEndpoint += '&order=last_name.asc,first_name.asc,id.asc';
 
     // Mit Land der Baustelle (Spalte projects.land, SQL phase-139); fehlt sie noch, läuft die Abfrage ohne Land.
@@ -108,7 +111,10 @@ export async function GET(req: NextRequest) {
     // Einträge pro Mitarbeiter gruppieren + Summen bilden
     const byEmployee: Record<string, any[]> = {};
     const summary: Record<string, { ist_hours: number; pause_minutes: number; days: number }> = {};
+    // Der Grund einer Stundenkürzung ist nur für Admin und Disposition (Büro); andere Leser bekommen ihn nicht
+    const grundSichtbar = WRITE_ROLES.includes(role);
     for (const e of entries) {
+      if (!grundSichtbar) delete e.kuerzung_grund;
       const id = e.employee_id;
       if (!byEmployee[id]) {
         byEmployee[id] = [];
@@ -142,7 +148,7 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { id, start_time, end_time, work_date, hours, break_minutes, note, project_id, spesen_euro, fahrzeit_minuten, uebernachtung } = body;
+    const { id, start_time, end_time, work_date, hours, break_minutes, note, project_id, spesen_euro, fahrzeit_minuten, uebernachtung, kuerzung_stunden, kuerzung_grund } = body;
     if (!id) {
       return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
     }
@@ -187,12 +193,31 @@ export async function PUT(req: NextRequest) {
       }
     }
 
+    // Stundenkürzung mit internem Grund (lib/zeit-kuerzung.ts): hours = Zeit nach der Kürzung, Original = hours + kuerzung_stunden
+    if (kuerzung_stunden !== undefined) {
+      let basis: number | null = typeof updates.hours === 'number' ? updates.hours : null;
+      if (basis === null) {
+        const r = await fetch(`${url}/rest/v1/time_entries?id=eq.${id}&select=hours,kuerzung_stunden`, { headers });
+        if (!r.ok) throw new Error(await r.text());
+        const z = (await r.json())?.[0];
+        if (!z) return NextResponse.json({ success: false, error: 'Eintrag nicht gefunden.' }, { status: 404 });
+        basis = Number(z.hours ?? 0) + Number(z.kuerzung_stunden ?? 0);
+      }
+      const k = wendeKuerzungAn({ basisStunden: basis, kuerzung: kuerzung_stunden, grund: kuerzung_grund });
+      if (!k.ok) return NextResponse.json({ success: false, error: k.fehler }, { status: 400 });
+      updates.hours = k.hours; updates.kuerzung_stunden = k.kuerzung_stunden; updates.kuerzung_grund = k.kuerzung_grund;
+    }
+
     const res = await fetch(`${url}/rest/v1/time_entries?id=eq.${id}`, {
       method: 'PATCH',
       headers: { ...headers, Prefer: 'return=representation' },
       body: JSON.stringify(updates),
     });
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) {
+      const t = await res.text();
+      if (/kuerzung_/.test(t)) return NextResponse.json({ success: false, error: 'Die Datenbank-Erweiterung für die Stundenkürzung fehlt noch (SQL phase-204-zeit-kuerzung.sql im Supabase SQL Editor ausführen).' }, { status: 503 });
+      throw new Error(t);
+    }
     return NextResponse.json({ success: true, entry: (await res.json())[0] });
   } catch (err: any) {
     return serverErrorResponse(err);
@@ -268,6 +293,28 @@ export async function POST(req: NextRequest) {
     if (!res.ok) throw new Error(await res.text());
     return NextResponse.json({ success: true, entry: (await res.json())[0] });
   } catch (err: any) {
+    return serverErrorResponse(err);
+  }
+}
+
+// ─── DELETE: Stempelzeit löschen (nur admin/disponent) ───
+// Für versehentliche Buchungen (z. B. Probe-Stempeln). Abschnitte und Spesen des Tages bleiben unberührt.
+export async function DELETE(req: NextRequest) {
+  const role = await callerRole();
+  if (!role || !WRITE_ROLES.includes(role)) {
+    return NextResponse.json({ success: false, error: 'Nur Admin und Disposition dürfen Stempelzeiten löschen.' }, { status: 403 });
+  }
+  const id = new URL(req.url).searchParams.get('id') || '';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
+  }
+  try {
+    const r = await fetch(`${url}/rest/v1/time_entries?id=eq.${id}`, { method: 'DELETE', headers: { ...headers, Prefer: 'return=representation' } });
+    if (!r.ok) throw new Error(await r.text());
+    const geloescht = (await r.json()) as unknown[];
+    if (!geloescht.length) return NextResponse.json({ success: false, error: 'Die Stempelzeit wurde nicht gefunden.' }, { status: 404 });
+    return NextResponse.json({ success: true });
+  } catch (err) {
     return serverErrorResponse(err);
   }
 }

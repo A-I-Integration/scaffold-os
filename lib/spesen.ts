@@ -46,7 +46,13 @@ export function berechneSpesen(e: SpesenEingabe, saetze: Satz[]): SpesenErgebnis
     ['steuer', 'pauschale_ueber_8h'], ['steuer', 'pauschale_schwelle_stunden'], ['steuer', 'pauschale_24h'], ['steuer', 'pauschale_an_abreise'],
     ['steuer', 'kuerzung_fruehstueck_prozent'], ['steuer', 'kuerzung_mittag_prozent'], ['steuer', 'kuerzung_abend_prozent']] as const;
   const fehlt = noetig.filter(([rw, k]) => s(rw, k) === null).map(([, k]) => k);
-  if (fehlt.length) return { ok: false, fehler: `Für den ${e.datum} fehlen Spesensätze: ${fehlt.join(', ')}.` };
+  if (fehlt.length) {
+    const datum = `${e.datum.slice(8, 10)}.${e.datum.slice(5, 7)}.${e.datum.slice(0, 4)}`;
+    const alle = fehlt.length === noetig.length;
+    return { ok: false, fehler: alle
+      ? `Für den ${datum} sind noch keine Spesensätze hinterlegt. Bitte unten unter „Spesensätze“ die Beträge eintragen (Tarif und steuerliche Pauschalen); solange gibt es keinen Vorschlag.`
+      : `Für den ${datum} fehlen Spesensätze: ${fehlt.map((k) => satzLabel(k)).join(', ')}. Bitte unten unter „Spesensätze“ ergänzen.` };
+  }
 
   const h = e.abwesenheitStunden;
   const hinweise: string[] = [];
@@ -100,6 +106,16 @@ export function auszahlungsMonat(arbeitsMonat: string, versatz: number): string 
   const d = new Date(Date.UTC(y, m - 1 + Math.max(0, Math.round(versatz)), 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
+
+/** Klartext je Satz-Schlüssel (für Meldungen und die Sätze-Tabelle; eine Quelle für beide) */
+export const SATZ_LABEL: Record<string, string> = {
+  verpflegung_heimfahrt: 'Verpflegungszuschuss je Tag (Heimfahrt)', verpflegung_schwelle_stunden: 'Verpflegungszuschuss ab Stunden Abwesenheit',
+  ausloesung_voll: 'Auslösung je voller Tag', ausloesung_an_abreise: 'Auslösung An-/Abreisetag',
+  pauschale_ueber_8h: 'Pauschale mehr als Schwelle', pauschale_schwelle_stunden: 'Schwelle in Stunden', pauschale_24h: 'Pauschale 24 Stunden', pauschale_an_abreise: 'Pauschale An-/Abreisetag',
+  kuerzung_fruehstueck_prozent: 'Kürzung Frühstück (%)', kuerzung_mittag_prozent: 'Kürzung Mittagessen (%)', kuerzung_abend_prozent: 'Kürzung Abendessen (%)',
+  auszahlung_monate_versatz: 'Auszahlung: Monate nach dem Arbeitsmonat',
+};
+export const satzLabel = (schluessel: string): string => SATZ_LABEL[schluessel] ?? schluessel;
 
 export const SATZ_SCHLUESSEL: Record<string, string[]> = {
   tarif: ['verpflegung_heimfahrt', 'verpflegung_schwelle_stunden', 'ausloesung_voll', 'ausloesung_an_abreise'],

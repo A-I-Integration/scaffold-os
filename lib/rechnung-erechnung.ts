@@ -57,7 +57,9 @@ export function baueERechnungEingabe(inv: any, optionen: { kundenEmail?: string 
       lines: (inv.positions || []).map((p: any, i: number) => ({
         id: String(i + 1),
         name: p.geruestId ? `${p.bezeichnung} [Gerüst: ${p.geruestId}]` : p.bezeichnung,
-        quantity: Math.abs(Number(p.menge)) || 1,
+        // Abzugszeilen (z. B. „abzüglich Abschlagsrechnung“) haben einen negativen Betrag. Der Einzelpreis darf in EN 16931 nicht negativ sein (BR-27),
+        // deshalb steht das Vorzeichen in der Menge. Bei Gutschriften sind die Positionen positiv erfasst, der Beleg selbst ist negativ.
+        quantity: (Math.abs(Number(p.menge)) || 1) * (inv.invoice_type !== 'gutschrift' && (Number(p.einzelpreis) < 0) !== (Number(p.menge) < 0) ? -1 : 1),
         unitCode: einheitZuUnitCode(p.einheit),
         unitPrice: Math.abs(Number(p.einzelpreis)) || 0,
         vatCategoryCode: kategorie,

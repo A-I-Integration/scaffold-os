@@ -4,6 +4,7 @@
 // SCAFFOLD OS – Mitarbeiter-Planung Server Actions
 // ============================================================
 
+import { NICHT_PLANBARE_ROLLEN } from '@/lib/personal-planung';
 import { istAbsenceType, istKrankArt, planeNachGenehmigungUm } from '@/lib/abwesenheit';
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
@@ -88,7 +89,7 @@ export async function getEmployees(opts?: { ohneBuero?: boolean }): Promise<Empl
   let abfrage = supabase
     .from('employees')
     .select('*');
-  if (opts?.ohneBuero) abfrage = abfrage.neq('role', 'buero');
+  if (opts?.ohneBuero) abfrage = abfrage.not('role', 'in', `(${NICHT_PLANBARE_ROLLEN.join(',')})`);
   const { data: employees, error } = await abfrage.order('last_name');
 
   if (error) throw new Error(`Fehler beim Laden: ${error.message}`);

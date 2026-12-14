@@ -26,6 +26,17 @@ export interface ZusammenstellungKopf {
   datum: string
   projektnummer?: string
   kundennummer?: string
+  /** laufende Nummer der Abrechnung (1 = erste Abschlagsrechnung); leer = nicht gezeigt */
+  lfdNr?: number
+}
+
+export interface ZusammenstellungOptionen {
+  /** Name einer mit doc.addFont registrierten Schrift (eingebettet, für PDF/A); leer = Standardschrift */
+  schrift?: string
+  /** Wird vor dem Zeichnen aufgerufen, z. B. um eine Schrift im Dokument zu registrieren */
+  vorbereiten?: (doc: jsPDF) => void
+  /** In ein bestehendes Dokument zeichnen (z. B. hinter die Rechnung): die Zusammenstellung beginnt auf einer neuen Querformat-Seite */
+  anhaengenAn?: jsPDF
 }
 
 const zahl = (n: number, stellen = 3) => n.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen })
@@ -62,11 +73,14 @@ function massZeile(z: AmZeileErgebnis, einheit: string): ZsZeile {
   }
 }
 function mietZeile(m: AmMietZeile, einheit: string): ZsZeile {
-  // vorläufig: gezeigt wird der letzte Tag der letzten vollen Mietwoche (bis dahin ist gerechnet), nicht das Abrechnungsende selbst
-  const endeTag = m.vorlaeufig ? plusTage(m.beginn, m.wochen * 7 - 1) : m.ende
+  // Anzeige wie auf Gerüstbau-Abrechnungen üblich: Der Aufbautag zählt noch zur Grundvorhaltezeit, gezeigt wird als Mietbeginn
+  // der erste Tag danach. Gerechnet wird unverändert (Wochen und Mengen kommen aus dem Kern), nur die Anzeige verschiebt sich um einen Tag.
+  const beginnTag = plusTage(m.beginn, 1)
+  // vorläufig: gezeigt wird der letzte Tag der letzten vollen Mietwoche ab dem angezeigten Beginn, nicht das Abrechnungsende selbst
+  const endeTag = m.vorlaeufig ? plusTage(beginnTag, m.wochen * 7 - 1) : m.ende
   return {
     art: 'miete', kennung: m.kennung, bezeichnung: m.bezeichnung,
-    beginn: { kuerzel: m.beginnKuerzel, symbol: 'miete', kw: kwText(m.beginn) },
+    beginn: { kuerzel: m.beginnKuerzel, symbol: 'miete', kw: kwText(beginnTag) },
     ende: { kuerzel: m.endeKuerzel, symbol: m.vorlaeufig ? 'ende' : 'ab', kw: kwText(endeTag) },
     vorlaeufig: m.vorlaeufig, mietzeit: `${zahl(m.wochen)} Wo`, basismenge: zahl(m.basismenge), menge: `${zahl(m.menge)} ${einheit}`.trim(),
   }
@@ -135,8 +149,13 @@ function zeichneEreignis(doc: jsPDF, e: ZsEreignis, x: number, y: number, vor = 
 /** Längster Langtext, der auf Fortsetzungsseiten wiederholt wird (Zeilen). Auf der ersten Seite steht er immer vollständig. */
 export const FORTSETZUNG_MAX_ZEILEN = 25
 
-export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: ZusammenstellungKopf): jsPDF {
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: ZusammenstellungKopf, optionen: ZusammenstellungOptionen = {}): jsPDF {
+  const doc = optionen.anhaengenAn ?? new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+  // Hinter einer Rechnung: eigene Seiten im Querformat, Seitenzahlen „x von n“ zählen nur die Zusammenstellung
+  const ersteSeite = optionen.anhaengenAn ? doc.getNumberOfPages() + 1 : 1
+  if (optionen.anhaengenAn) doc.addPage('a4', 'landscape')
+  optionen.vorbereiten?.(doc)
+  const schriftName = optionen.schrift || 'helvetica'
   const breite = doc.internal.pageSize.getWidth(), hoehe = doc.internal.pageSize.getHeight()
   const unten = hoehe - 14
   const textBreite = X.menge - X.text
@@ -144,7 +163,7 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
   let offenePosition: { oz: string; kurztext: string; lang: string[] } | null = null
   let uebersicht = true
 
-  const schrift = (stil: 'normal' | 'bold' | 'italic', groesse: number, farbe = SCHWARZ) => { doc.setFont('helvetica', stil); doc.setFontSize(groesse); doc.setTextColor(...farbe); doc.setFillColor(...farbe) }
+  const schrift = (stil: 'normal' | 'bold' | 'italic', groesse: number, farbe = SCHWARZ) => { doc.setFont(schriftName, stil); doc.setFontSize(groesse); doc.setTextColor(...farbe); doc.setFillColor(...farbe) }
   const linie = (yy: number, staerke = 0.2, farbe = SCHWARZ) => { doc.setDrawColor(...farbe); doc.setLineWidth(staerke); doc.line(RAND, yy, X.menge, yy) }
 
   const seitenKopf = () => {
@@ -153,7 +172,7 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
     schrift('bold', 9); doc.text('Bauvorhaben:', RAND, 34); doc.text(kopf.bauvorhaben, RAND + 25, 34, { maxWidth: 190 })
     schrift('normal', 9)
     let ky = 38.5
-    if (kopf.baustellenAnschrift && doc.getCurrentPageInfo().pageNumber === 1) { doc.text('Baustelle:', RAND, ky); doc.text(kopf.baustellenAnschrift, RAND + 25, ky); ky += 4.5 }
+    if (kopf.baustellenAnschrift && doc.getCurrentPageInfo().pageNumber === ersteSeite) { doc.text('Baustelle:', RAND, ky); doc.text(kopf.baustellenAnschrift, RAND + 25, ky); ky += 4.5 }
     if (kopf.leistungsverzeichnis) { doc.text('Leistungsverz.:', RAND, ky); doc.text(kopf.leistungsverzeichnis, RAND + 25, ky) }
     const rx = 232
     schrift('bold', 13); doc.text('Zusammenstellung', rx, 17)
@@ -161,6 +180,7 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
     const paare: [string, string][] = [['zu Rech.-Nr.:', kopf.rechnungNr || 'Probedruck'], ['Seite:', ''], ['Datum:', datumLang(kopf.datum)]]
     if (kopf.projektnummer) paare.push(['Projektnummer:', kopf.projektnummer])
     if (kopf.kundennummer) paare.push(['Kundennummer:', kopf.kundennummer])
+    if (kopf.lfdNr && kopf.lfdNr > 0) paare.push(['Abrechnung Nr.:', String(kopf.lfdNr)])
     paare.forEach(([l, v], i) => { doc.text(l, rx, 22 + i * 4.3); doc.text(v, rx + 28, 22 + i * 4.3) })
     y = 54
     schrift('normal', 8)
@@ -185,7 +205,7 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
       }
     }
   }
-  const neueSeite = () => { doc.addPage(); seitenKopf() }
+  const neueSeite = () => { doc.addPage('a4', 'landscape'); seitenKopf() }
   const platz = (mm: number) => { if (y + mm > unten) neueSeite() }
 
   seitenKopf()
@@ -276,8 +296,8 @@ export function erzeugeZusammenstellungPdf(e: AufmassErgebnis, kopf: Zusammenste
   for (const [t, x, b] of felder) { doc.line(x, y, x + b, y); doc.text(t, x, y + 4) }
 
   // Seitenzahl „x von n“ in jeden Kopf
-  const n = doc.getNumberOfPages()
-  for (let i = 1; i <= n; i++) { doc.setPage(i); schrift('normal', 9); doc.text(`${i} von ${n}`, 232 + 28, 26.3) }
+  const n = doc.getNumberOfPages() - ersteSeite + 1
+  for (let i = 1; i <= n; i++) { doc.setPage(ersteSeite + i - 1); schrift('normal', 9); doc.text(`${i} von ${n}`, 232 + 28, 26.3) }
   void breite
   return doc
 }

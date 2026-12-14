@@ -1,5 +1,6 @@
 'use client';
 
+import { anlageAnRechnungHaengen } from '@/lib/aufmass-anlage-client';
 import { speichereDokument } from '@/lib/dokument-layout-pdf';
 import AbsenderWahl from '@/components/AbsenderWahl';
 import { absenderFeld } from '@/lib/mail-absender-wahl';
@@ -173,6 +174,8 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
   const router = useRouter();
   // Kommt der Entwurf aus einem freien Angebot, wird die Rechnung dort vermerkt und nach dem Anlegen direkt geöffnet
   const freiesAngebotId = useRef<string | null>(null);
+  // Rechnung aus der Massenermittlung: nach dem Anlegen wird der Abrechnungsstand mit der Rechnungsnummer im Auftrag festgehalten
+  const aufmassProjektId = useRef<string | null>(null);
   const [alleInvoices, setInvoices] = useState<Invoice[]>([]);
   // Offener Betrag je Rechnung zentral (lib/forderung.ts), identisch zu Kundenakte, Auftragsstand, Faktura-Übersicht und Zahlungsabgleich
   // Gutschriften werden über ihre Bezugsnummer über ALLE geladenen Rechnungen aufgelöst, nicht nur über die gerade sichtbaren
@@ -370,6 +373,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
       // Rechnungsart aus der Abrechnung des Angebots (Abschlag bzw. Schlussrechnung)
       if (draft.invoice_type === 'abschlag' || draft.invoice_type === 'schluss') setInvoiceType(draft.invoice_type);
       freiesAngebotId.current = typeof draft.freies_angebot_id === 'string' ? draft.freies_angebot_id : null;
+      aufmassProjektId.current = draft.aufmass_stand === true && typeof draft.project_id === 'string' ? draft.project_id : null;
       setShowForm(true);
       sessionStorage.removeItem('scaffold_invoice_draft');
     } catch {
@@ -570,6 +574,20 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
       setCustomerName(''); setCustomerAddress(''); setNotes(''); setSteuerbehandlung('regel'); setProjectId(null); setGeruestNr(''); setLeistungsdatum(''); setLeistungVon(''); setDetailOffen({}); setRegieIds([]); setAbzPosten([]);
       setInvoiceType('standard');
       setPositions([{ bezeichnung: '', menge: 1, einheit: 'Stk.', einzelpreis: 0 }]);
+      let aufmassRest = '';
+      const aufmassId = aufmassProjektId.current;
+      if (aufmassId && json.invoice?.invoice_number) {
+        // Abrechnungsstand im Auftrag festhalten; darüber findet die Rechnung ihre Zusammenstellung (Fehler verhindern die Rechnung nicht)
+        try {
+          const sr = await fetch('/api/aufmass-stand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: aufmassId, invoice_number: json.invoice.invoice_number }) });
+          const sj = await sr.json().catch(() => ({}));
+          if (!sj.success) throw new Error(sj.error || 'x');
+          aufmassRest = `\n\nAbrechnungsstand Nr. ${sj.lfdNr} zum Aufmaß festgehalten. Die Zusammenstellung hängt an der E-Rechnung und steht im Menü der Rechnung.`;
+        } catch (e) {
+          aufmassRest = '\n\nHinweis: Der Abrechnungsstand zum Aufmaß konnte nicht festgehalten werden' + (e instanceof Error && e.message !== 'x' ? ` (${e.message})` : '') + '. Bitte in der Massenermittlung „Stand festhalten“ mit dieser Rechnungsnummer nachholen.';
+        }
+        aufmassProjektId.current = null;
+      }
       let angebotRest = '';
       const angebotId = freiesAngebotId.current;
       if (angebotId && json.invoice?.id) {
@@ -579,7 +597,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
         freiesAngebotId.current = null;
       }
       await load();
-      alert('✅ Rechnung ' + json.invoice.invoice_number + ' angelegt!' + entwurfRest + abzRest + angebotRest + (json.warnung ? '\n\n⚠️ ' + json.warnung : '') + (json.regie_warnung ? '\n\n⚠️ ' + json.regie_warnung : '') + (json.regie_hinweis ? '\n\nHinweis: ' + json.regie_hinweis : '') + (json.steuer_warnungen?.length ? '\n\n⚠️ Steuer prüfen:\n• ' + json.steuer_warnungen.join('\n• ') : ''));
+      alert('✅ Rechnung ' + json.invoice.invoice_number + ' angelegt!' + entwurfRest + abzRest + angebotRest + aufmassRest + (json.warnung ? '\n\n⚠️ ' + json.warnung : '') + (json.regie_warnung ? '\n\n⚠️ ' + json.regie_warnung : '') + (json.regie_hinweis ? '\n\nHinweis: ' + json.regie_hinweis : '') + (json.steuer_warnungen?.length ? '\n\n⚠️ Steuer prüfen:\n• ' + json.steuer_warnungen.join('\n• ') : ''));
       // Schlussrechnung angelegt: Projekt als abgeschlossen führen und archivieren (nur nach Rückfrage, jederzeit rückgängig)
       if (schlussProjektId && window.confirm('Schlussrechnung ist angelegt.\n\nProjekt jetzt als abgeschlossen führen und archivieren?\n\nDas Projekt verschwindet dann aus Listen und Dashboard. Du findest es in der Projektliste unter Archiv → „nur Archiv“ und kannst es dort mit einem Klick wiederherstellen.')) {
         try {
@@ -651,8 +669,24 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
     }
   }
 
-  function handlePDF(inv: Invoice) {
+  // Zusammenstellung zum Aufmaß (Anlage) in neuem Tab öffnen; gibt es keine, erklärt die Meldung den Grund
+  async function handleZusammenstellung(inv: Invoice) {
+    try {
+      const r = await fetch(`/api/invoices/zusammenstellung?invoice_id=${inv.id}&pruefen=1`, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!j.success) throw new Error(j.error || 'Prüfung fehlgeschlagen.');
+      if (!j.vorhanden) { alert('Zu dieser Rechnung gibt es keine Zusammenstellung: Sie wurde nicht aus der Massenermittlung angelegt oder der Abrechnungsstand ist dort nicht mit dieser Rechnungsnummer festgehalten.'); return; }
+      window.open(`/api/invoices/zusammenstellung?invoice_id=${inv.id}`, '_blank', 'noopener');
+    } catch (err) { alert('❌ ' + (err instanceof Error ? err.message : 'Fehler')); }
+  }
+
+  async function handlePDF(inv: Invoice) {
     const doc = generateInvoicePDF(inv);
+    // Rechnung aus der Massenermittlung: Zusammenstellung zum Aufmaß dahinter, wie bei der E-Rechnung
+    if (inv.project_id) {
+      try { await anlageAnRechnungHaengen(doc, inv.id); }
+      catch (err) { alert('⚠️ Die Zusammenstellung zum Aufmaß konnte nicht angehängt werden' + (err instanceof Error ? ` (${err.message})` : '') + '. Die Rechnung wird ohne Anlage gespeichert.'); }
+    }
     void speichereDokument(doc, 'rechnung', `Rechnung_${inv.invoice_number}.pdf`);
   }
 
@@ -1177,6 +1211,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
                                 onZugferd={z.onZugferd} onXrechnung={z.onXrechnung}
                                 onBezahltToggle={() => handleStatus(inv, inv.status === 'bezahlt' ? 'offen' : 'bezahlt')}
                                 onAnhang={() => setAnhangFuer(inv)}
+                                onZusammenstellung={inv.project_id ? () => handleZusammenstellung(inv) : undefined}
                                 onPruefLink={() => handlePruefLink(inv)}
                                 mahnEintraege={mahnBusy === inv.id ? [] : mahnEintraegeFuer(inv)}
                                 onLoeschen={inv.status === 'offen' ? () => handleDelete(inv) : undefined}

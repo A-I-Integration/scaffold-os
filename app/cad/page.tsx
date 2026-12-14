@@ -49,6 +49,7 @@ import { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore
 function onlineAbo(cb: () => void) { window.addEventListener('online', cb); window.addEventListener('offline', cb); return () => { window.removeEventListener('online', cb); window.removeEventListener('offline', cb) } }
 import StatikDatenPanel from '@/components/cad/StatikDatenPanel'
 import { huelleAusAnzeigePunkten } from '@/lib/cad/huelle'
+import { istScanEndung } from '@/lib/cad/punktwolke-lesen'
 import { passeWandabstandAn, passeWandabstandJeSeiteAn } from '@/lib/cad/fassade-anpassung'
 import { erkenneOeffnungen, oeffnungenAlsTueren, type OeffnungsErgebnis } from '@/lib/cad/oeffnungen'
 import { platziereAnzeigePunkte } from '@/lib/cad/huelle'
@@ -278,6 +279,8 @@ export default function CADPage() {
       await planUploadRef.current(einzeln)
       return
     }
+    // Eine einzelne Scan-Datei (E57, PTX, LAS, XYZ/PTS) läuft ebenfalls durch den Gebäude-Import: Hülle als 3D-Modell (Maße, Übernehmen) + Punktwolke zur Anzeige.
+    if (einzeln && istScanEndung(einzeln.name) && !/\.laz$/i.test(einzeln.name) && planUploadRef.current) { await planUploadRef.current(einzeln); return }
     if (einzeln && /\.glb$/i.test(einzeln.name) && planUploadRef.current) {
       try {
         if (!glbHatTurmKoerper(await einzeln.arrayBuffer(), istTurmKoerperKnoten)) { await planUploadRef.current(einzeln); return }

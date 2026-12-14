@@ -1,5 +1,6 @@
 'use client';
 
+import { FAHRTGELD_BEHANDLUNGEN } from '@/lib/fahrtgeld';
 import { useEffect, useMemo, useState } from 'react';
 import { berechnePfaendung, geltendeImMonat, type Grenze, type PfaendungEintrag } from '@/lib/pfaendung';
 import { ladeExcel } from '@/lib/excel-liste';
@@ -92,19 +93,30 @@ export function PfaendungBlock({ pfaendungen, monate, grenzen, laeuft, senden, l
   );
 }
 
-export function KmSatzBlock({ kmSatz, laeuft, senden }: { kmSatz: { satz: number; gueltig_ab: string } | null; laeuft: boolean; senden: (b: Record<string, unknown>, t: string) => Promise<boolean> }) {
+export function KmSatzBlock({ kmSatz, behandlung, laeuft, senden }: { kmSatz: { satz: number; gueltig_ab: string } | null; behandlung?: { code: number; label: string; gueltig_ab: string } | null; laeuft: boolean; senden: (b: Record<string, unknown>, t: string) => Promise<boolean> }) {
   const [satz, setSatz] = useState(''); const [ab, setAb] = useState(heute());
-  return (
+  const [code, setCode] = useState(''); const [abB, setAbB] = useState(heute());
+  return (<>
     <div className="flex flex-wrap items-end gap-2 text-sm" data-testid="kmsatz-block">
       <span className="text-[#86868b]">Kilometersatz im Betrieb: {kmSatz ? `${kmSatz.satz.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} € je km (ab ${de(kmSatz.gueltig_ab)})` : 'noch nicht festgelegt'}</span>
       <input value={satz} onChange={e => setSatz(e.target.value)} placeholder="€ je km" inputMode="decimal" className={inputCls + ' w-24'} aria-label="Satz je km" data-testid="kmsatz-eingabe" />
       <input type="date" value={ab} onChange={e => setAb(e.target.value)} className={inputCls + ' w-40'} aria-label="Gilt ab" />
       <button type="button" disabled={laeuft || !satz.trim()} onClick={async () => { if (await senden({ typ: 'kmsatz', satz, gueltig_ab: ab }, 'Kilometersatz gespeichert.')) setSatz(''); }} className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 font-medium disabled:opacity-60" data-testid="kmsatz-speichern">Satz speichern</button>
     </div>
-  );
+    <div className="flex flex-wrap items-end gap-2 text-sm" data-testid="fahrtgeld-behandlung-block">
+      <span className="text-[#86868b]">Steuerliche Behandlung des Fahrtgelds: {behandlung ? `${behandlung.label} (ab ${de(behandlung.gueltig_ab)})` : 'noch nicht festgelegt'}</span>
+      <select value={code} onChange={e => setCode(e.target.value)} className={inputCls + ' w-80'} aria-label="Steuerliche Behandlung" data-testid="fahrtgeld-behandlung-auswahl">
+        <option value="">Bitte wählen …</option>
+        {FAHRTGELD_BEHANDLUNGEN.map(b => <option key={b.code} value={b.code}>{b.label}</option>)}
+      </select>
+      <input type="date" value={abB} onChange={e => setAbB(e.target.value)} className={inputCls + ' w-40'} aria-label="Behandlung gilt ab" />
+      <button type="button" disabled={laeuft || !code} onClick={async () => { if (await senden({ typ: 'fahrtgeld_behandlung', code, gueltig_ab: abB }, 'Steuerliche Behandlung gespeichert.')) setCode(''); }} className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 disabled:opacity-40" data-testid="fahrtgeld-behandlung-speichern">Speichern</button>
+      <p className="w-full text-xs text-[#86868b]">Die Auswahl gibt nur weiter, was der Steuerberater vorgegeben hat; sie wird in der Lohnübersicht und im Steuerberater-Paket mit ausgegeben.</p>
+    </div>
+  </>);
 }
 
-interface UebZeile { employee_id: string; name: string; kostenstelle?: string | null; zahlungen: { art: string; art_label: string; bezeichnung: string | null; betrag: number | null; notiz: string | null; menge?: number | null; satz?: number | null }[]; hinweise: string[]; pfaendung: ReturnType<typeof berechnePfaendung>; pfaendungOhneNetto: boolean }
+interface UebZeile { employee_id: string; name: string; kostenstelle?: string | null; zahlungen: { art: string; art_label: string; bezeichnung: string | null; betrag: number | null; notiz: string | null; behandlung?: string | null; menge?: number | null; satz?: number | null }[]; hinweise: string[]; pfaendung: ReturnType<typeof berechnePfaendung>; pfaendungOhneNetto: boolean }
 
 export function LohnMonatsUebersicht() {
   const [monat, setMonat] = useState(heute().slice(0, 7));
@@ -126,7 +138,7 @@ export function LohnMonatsUebersicht() {
   }, [monat]);
 
   const flach = zeilen.flatMap(z => [
-    ...z.zahlungen.map(p => [z.name, p.art_label + (p.bezeichnung ? `: ${p.bezeichnung}` : ''), p.menge ? `${p.menge} km` : '', p.betrag, p.notiz || ''] as (string | number | null)[]),
+    ...z.zahlungen.map(p => [z.name, p.art_label + (p.bezeichnung ? `: ${p.bezeichnung}` : ''), p.menge ? `${p.menge} km` : '', p.betrag, [p.notiz, p.behandlung].filter(Boolean).join(' · ')] as (string | number | null)[]),
     ...(z.pfaendung ? [[z.name, 'Pfändung (Einbehalt)', '', -z.pfaendung.einbehalt, z.pfaendung.verteilung.map(v => `${v.glaeubiger} ${v.betrag.toFixed(2).replace('.', ',')} €`).join('; ')] as (string | number | null)[]] : []),
   ]);
   const kopf = ['Mitarbeiter', 'Art', 'Menge', 'Betrag (EUR)', 'Hinweis'];
@@ -156,7 +168,7 @@ export function LohnMonatsUebersicht() {
             <tr key={z.employee_id} className="border-t border-black/5 align-top">
               <td className="py-1.5 pr-3">{z.name}{z.kostenstelle ? <span className="ml-2 text-xs text-[#86868b]" data-testid="lohn-kostenstelle">{z.kostenstelle}</span> : null}</td>
               <td>
-                {z.zahlungen.map((p, i) => <div key={i}>{p.art_label}{p.bezeichnung ? `: ${p.bezeichnung}` : ''}{p.menge ? ` (${p.menge} km)` : ''} {p.betrag != null ? `– ${eur(p.betrag)}` : ''}</div>)}
+                {z.zahlungen.map((p, i) => <div key={i}>{p.art_label}{p.bezeichnung ? `: ${p.bezeichnung}` : ''}{p.menge ? ` (${p.menge} km)` : ''} {p.betrag != null ? `– ${eur(p.betrag)}` : ''}{p.behandlung ? <span className="ml-2 text-xs text-[#86868b]" data-testid="lohn-behandlung">{p.behandlung}</span> : null}</div>)}
                 {z.pfaendung && <div>Pfändung: Einbehalt {eur(z.pfaendung.einbehalt)}</div>}
                 {z.pfaendungOhneNetto && <div className="text-amber-700">Pfändung gilt, aber das Netto für diesen Monat fehlt noch.</div>}
                 {z.hinweise.map(h => <div key={h} className="text-amber-700">{h}</div>)}

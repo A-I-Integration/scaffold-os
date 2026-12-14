@@ -1,3 +1,4 @@
+import { REST_FILTER_ZEITERFASSUNG } from '@/lib/personal-planung';
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeAbschnitt, ueberschneidet } from '@/lib/zeit-abschnitte';
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) return fehler('datum=JJJJ-MM-TT erforderlich');
   try {
     const [emp, ent, abs, lauf] = await Promise.all([
-      fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,status&order=last_name.asc,first_name.asc`, { headers }),
+      fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,status&${REST_FILTER_ZEITERFASSUNG}&order=last_name.asc,first_name.asc`, { headers }),
       fetch(`${url}/rest/v1/time_entries?select=id,employee_id,project_id,start_time,end_time,hours,break_minutes,note,project:project_id(id,name)&work_date=eq.${datum}&order=start_time.asc`, { headers }),
       fetch(`${url}/rest/v1/zeit_abschnitte?select=*,project:project_id(id,name)&work_date=eq.${datum}&order=start_time.asc`, { headers }),
       fetch(`${url}/rest/v1/zeit_lauf?select=employee_id,art,start_time,project_id,project:project_id(id,name)`, { headers }),

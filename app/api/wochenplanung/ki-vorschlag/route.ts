@@ -1,3 +1,4 @@
+import { REST_FILTER_PLANBAR } from '@/lib/personal-planung';
 import { NextRequest, NextResponse } from 'next/server';
 import { kiRateLimitPruefen } from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
     if (!start || !ende) return NextResponse.json({ success: false, error: 'start und ende erforderlich' }, { status: 400 });
 
     const [employees, einsaetze, absences, projects] = await Promise.all([
-      rest(`employees?status=eq.active&select=id,first_name,last_name`),
+      rest(`employees?status=eq.active&${REST_FILTER_PLANBAR}&select=id,first_name,last_name`),
       rest(`taeglicher_einsatz?einsatz_datum=gte.${start}&einsatz_datum=lte.${ende}&select=employee_id,einsatz_datum,project_id`),
       rest(`absences?status=eq.approved&start_date=lte.${ende}&end_date=gte.${start}&select=employee_id,start_date,end_date`),
       rest(`projects?status=eq.active&select=id,name`),

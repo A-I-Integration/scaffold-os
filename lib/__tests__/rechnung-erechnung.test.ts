@@ -100,3 +100,27 @@ describe('Leistungszeitraum (BG-14)', () => {
     expect(baueERechnungEingabe(inv({ leistung_von: '01.10.2026', leistungsdatum: '2026-11-30' })).billingPeriod).toBeUndefined()
   })
 })
+
+describe('Abzugszeilen (kumulierter Abschlag)', () => {
+  it('negative Zeilen bleiben negativ: Summe der Positionen = Nettobetrag, gültig nach EN 16931', () => {
+    const e = baueERechnungEingabe(inv({
+      invoice_type: 'abschlag', net_amount: 78.5, tax_amount: 14.92, gross_amount: 93.42,
+      positions: [
+        { bezeichnung: 'Pos. 01.01 Gerüst', menge: 50, einheit: 'm²', einzelpreis: 4.5 },
+        { bezeichnung: 'Pos. 01.02 Gerüst', menge: 60, einheit: 'm²', einzelpreis: 5.2 },
+        { bezeichnung: 'Pos. 01.03 Gerüst', menge: 35, einheit: 'm²', einzelpreis: 6 },
+        { bezeichnung: 'abzüglich Abschlagsrechnung RE-1', menge: 1, einheit: 'Pauschale', einzelpreis: -78.5, abzug: true },
+        { bezeichnung: 'abzüglich Abschlagsrechnung RE-2', menge: 1, einheit: 'Pauschale', einzelpreis: -590, abzug: true },
+      ],
+    }))
+    const summe = e.lines.reduce((s: number, l: { quantity: number; unitPrice: number }) => s + l.quantity * l.unitPrice, 0)
+    expect(Math.round(summe * 100) / 100).toBe(78.5)
+    expect(e.lines.every((l: { unitPrice: number }) => l.unitPrice >= 0)).toBe(true)
+    expect(e.lines.slice(3).every((l: { quantity: number }) => l.quantity < 0)).toBe(true)
+    expect(validateInput(e, Profile.EN16931).valid).toBe(true)
+  })
+  it('Gutschrift mit positiv erfassten Positionen bleibt unverändert', () => {
+    const e = baueERechnungEingabe(inv({ invoice_type: 'gutschrift', net_amount: -100, tax_amount: -19, gross_amount: -119, positions: [{ bezeichnung: 'Nachlass', menge: 1, einheit: 'Pauschale', einzelpreis: 100 }] }))
+    expect(e.lines[0]).toMatchObject({ quantity: 1, unitPrice: 100 })
+  })
+})
