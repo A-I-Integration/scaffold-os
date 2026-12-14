@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { randomBytes } from 'crypto'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
-import { UUID_MUSTER, STATUS, statusWechselErlaubt, zugangStatus } from '@/lib/anfragen'
+import { UUID_MUSTER, STATUS, statusWechselErlaubt, zugangStatus, loeschenErlaubt, zusammenlegenErlaubt, haengeZusammenlegung } from '@/lib/anfragen'
 import { pruefeAbgabe, abgabeStatus, ABGABE_VORLAUF } from '@/lib/abgabetermine'
-import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, benutzerName, signierteDownloadUrl, benachrichtige } from '@/lib/anfragen-server'
+import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, benutzerName, signierteDownloadUrl, benachrichtige, loescheDatei } from '@/lib/anfragen-server'
 
 // ============================================================
 // SCAFFOLD OS – Externe Anfragen: interne Verwaltung (nur Admin + Disposition)
@@ -14,6 +14,8 @@ import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, benutzerN
 //   GET  ?zugaenge=1            → Zugangslinks
 //   POST {aktion:'zugang', customer_id?, bezeichnung?, tage?}  → neuen Zugangslink anlegen
 //   PATCH {id, aktion:'status'|'notiz'|'benachrichtigung'} | {aktion:'zugang_widerrufen', zugang_id}
+//   PATCH {id, aktion:'zusammenlegen', quelle_id} → die Anfrage quelle_id wird in id aufgenommen (Dateien, Text, Verlauf) und entfällt
+//   DELETE ?id=…               → Anfrage samt Dateien und Verlauf löschen (nicht, wenn schon übernommen)
 // Die Übernahme liegt in /api/anfragen/uebernahme.
 // ============================================================
 
@@ -136,6 +138,29 @@ export async function PATCH(req: NextRequest) {
       await schreibeProtokoll(id, { benutzerId: rolle.userId, benutzerName: name, aktion: 'abgabe', text: e.datum ? `Abgabetermin: ${e.datum.split('-').reverse().join('.')}${e.uhrzeit ? `, ${e.uhrzeit} Uhr` : ''}` : 'Abgabetermin entfernt' })
       return NextResponse.json({ success: true })
     }
+    if (b.aktion === 'zusammenlegen') {
+      const qid = String(b.quelle_id || '')
+      if (!UUID_MUSTER.test(qid)) return fehler('Ungültige Anfrage.')
+      const sel = 'id,status,nummer,beschreibung,interne_notiz'
+      const qr = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${qid}&select=${sel}`, { headers: sbHeaders() })
+      const q = qr.ok ? (await qr.json())?.[0] : null
+      const zr = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${id}&select=${sel}`, { headers: sbHeaders() })
+      const ziel = zr.ok ? (await zr.json())?.[0] : null
+      if (!q || !ziel || q.status === 'entwurf') return fehler('Anfrage nicht gefunden.', 404)
+      const w = zusammenlegenErlaubt(ziel, q); if (!w.ok) return fehler(w.fehler, 409)
+      // Erst Dateien und Verlauf umhängen, dann Text ergänzen, zuletzt die andere Anfrage entfernen (nichts geht bei einem Fehler verloren)
+      for (const t of ['externe_anfragen_dateien', 'externe_anfragen_protokoll']) {
+        const u = await fetch(`${sbUrl()}/rest/v1/${t}?anfrage_id=eq.${qid}`, { method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ anfrage_id: id }) })
+        if (!u.ok) throw new Error(await u.text())
+      }
+      const notiz = [ziel.interne_notiz, q.interne_notiz ? `(aus ${q.nummer || 'weiterer Anfrage'}) ${q.interne_notiz}` : ''].filter(Boolean).join('\n')
+      const up = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${id}`, { method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ beschreibung: haengeZusammenlegung(ziel.beschreibung, q.nummer, q.beschreibung) || null, interne_notiz: notiz || null, updated_at: new Date().toISOString() }) })
+      if (!up.ok) throw new Error(await up.text())
+      const del = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${qid}`, { method: 'DELETE', headers: sbHeaders() })
+      if (!del.ok) throw new Error(await del.text())
+      await schreibeProtokoll(id, { benutzerId: rolle.userId, benutzerName: name, aktion: 'zusammengelegt', text: `Mit ${q.nummer || 'einer weiteren Anfrage'} zusammengelegt (Dateien, Text und Verlauf übernommen).` })
+      return NextResponse.json({ success: true })
+    }
     if (b.aktion === 'notiz') {
       const notiz = String(b.notiz ?? '').trim().slice(0, 4000)
       const u = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${id}`, { method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ interne_notiz: notiz || null, updated_at: new Date().toISOString() }) })
@@ -150,4 +175,25 @@ export async function PATCH(req: NextRequest) {
     }
     return fehler('Ungültige Aktion.')
   } catch (err) { return serverErrorResponse(err, 'anfragen PATCH') }
+}
+
+export async function DELETE(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO); if (!rolle.ok) return rolle.response
+  const id = req.nextUrl.searchParams.get('id') || ''
+  if (!UUID_MUSTER.test(id)) return fehler('Ungültige Anfrage.')
+  try {
+    const ar = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${id}&select=id,status,nummer`, { headers: sbHeaders() })
+    if (!ar.ok) { const t = await ar.text(); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
+    const a = (await ar.json())?.[0]
+    if (!a) return fehler('Anfrage nicht gefunden.', 404)
+    const ok = loeschenErlaubt(a.status); if (!ok.ok) return fehler(ok.fehler, 409)
+    // Dateien aus dem privaten Speicher entfernen, dann die Anfrage (Dateiliste und Verlauf fallen per Datenbank mit weg)
+    const dr = await fetch(`${sbUrl()}/rest/v1/externe_anfragen_dateien?anfrage_id=eq.${id}&select=storage_path`, { headers: sbHeaders() })
+    const dateien = dr.ok ? ((await dr.json()) as { storage_path: string }[]) : []
+    for (const f of dateien) await loescheDatei(f.storage_path)
+    for (const t of ['externe_anfragen_dateien', 'externe_anfragen_protokoll']) await fetch(`${sbUrl()}/rest/v1/${t}?anfrage_id=eq.${id}`, { method: 'DELETE', headers: sbHeaders() })
+    const del = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${id}`, { method: 'DELETE', headers: sbHeaders() })
+    if (!del.ok) throw new Error(await del.text())
+    return NextResponse.json({ success: true, nummer: a.nummer })
+  } catch (err) { return serverErrorResponse(err, 'anfragen DELETE') }
 }

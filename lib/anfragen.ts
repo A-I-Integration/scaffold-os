@@ -203,3 +203,26 @@ export function teileMitLinks(text: string): TextTeil[] {
   if (pos < text.length) teile.push({ text: text.slice(pos) })
   return teile
 }
+
+// ─── Löschen und Zusammenlegen (Büro) ───
+/** Löschen: nur Anfragen, die noch nicht in ein Projekt übernommen wurden. */
+export function loeschenErlaubt(status: string): { ok: true } | { ok: false; fehler: string } {
+  if (status === 'entwurf') return { ok: false, fehler: 'Diese Anfrage wurde noch nicht abgeschickt.' }
+  if (status === 'uebernommen') return { ok: false, fehler: 'Die Anfrage ist schon in ein Projekt übernommen und kann nicht gelöscht werden.' }
+  return { ok: true }
+}
+/** Zusammenlegen: beide offen (oder abgelehnt/neu), verschieden, keine übernommene. */
+export function zusammenlegenErlaubt(ziel: { id: string; status: string }, quelle: { id: string; status: string }): { ok: true } | { ok: false; fehler: string } {
+  if (ziel.id === quelle.id) return { ok: false, fehler: 'Bitte eine andere Anfrage wählen.' }
+  for (const a of [ziel, quelle]) {
+    if (!OFFEN.includes(a.status)) return { ok: false, fehler: 'Zusammenlegen geht nur mit offenen Anfragen (nicht übernommen, nicht abgelehnt).' }
+  }
+  return { ok: true }
+}
+/** Beschreibung nach dem Zusammenlegen: die Ziel-Anfrage bleibt, der Text der anderen steht mit Nummer darunter. */
+export function haengeZusammenlegung(zielBeschreibung: string | null | undefined, quelleNummer: string | null | undefined, quelleBeschreibung: string | null | undefined): string {
+  const alt = (zielBeschreibung ?? '').trim()
+  const q = (quelleBeschreibung ?? '').trim()
+  if (!q) return alt
+  return `${alt}${alt ? '\n\n' : ''}— Zusammengelegt mit ${quelleNummer || 'einer weiteren Anfrage'} —\n${q}`
+}
