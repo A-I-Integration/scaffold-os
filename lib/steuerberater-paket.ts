@@ -31,13 +31,13 @@ export function stundenCsv(employees: MitarbeiterKurz[], eintraegeJe: Record<str
   return { csv: out.join('\r\n'), zeilen: out.length - 1 }
 }
 
-export interface SonderZeile { employee_id: string; monat: string; art: string; bezeichnung?: string | null; betrag?: number | null; menge?: number | null; satz?: number | null; notiz?: string | null }
+export interface SonderZeile { employee_id: string; monat: string; art: string; bezeichnung?: string | null; betrag?: number | null; menge?: number | null; satz?: number | null; notiz?: string | null; behandlung?: string | null }
 export function zulagenCsv(employees: MitarbeiterKurz[], zeilen: SonderZeile[], artLabel: Record<string, string> = {}): { csv: string; zeilen: number } {
   const emp = new Map(employees.map((e) => [e.id, e]))
-  const out = ['Personalnummer;Nachname;Vorname;Monat;Art;Bezeichnung;Betrag (EUR);Menge;Satz;Notiz']
+  const out = ['Personalnummer;Nachname;Vorname;Monat;Art;Bezeichnung;Betrag (EUR);Menge;Satz;Notiz;Steuerliche Behandlung']
   for (const z of zeilen) {
     const m = emp.get(z.employee_id); if (!m) continue
-    out.push([zq(pnrVon(m.id, m.personalnummer)), zq(m.last_name || ''), zq(m.first_name || ''), z.monat.split('-').reverse().join('/'), zq(artLabel[z.art] || z.art), zq(z.bezeichnung || ''), zahl(z.betrag), zahl(z.menge), zahl(z.satz), zq(z.notiz || '')].join(';'))
+    out.push([zq(pnrVon(m.id, m.personalnummer)), zq(m.last_name || ''), zq(m.first_name || ''), z.monat.split('-').reverse().join('/'), zq(artLabel[z.art] || z.art), zq(z.bezeichnung || ''), zahl(z.betrag), zahl(z.menge), zahl(z.satz), zq(z.notiz || ''), zq(z.behandlung || '')].join(';'))
   }
   return { csv: out.join('\r\n'), zeilen: out.length - 1 }
 }

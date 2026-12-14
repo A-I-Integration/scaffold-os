@@ -33,8 +33,8 @@ export function gestempelteTage(buchungen: TagesBuchung[], employeeId: string, m
   return tage.size
 }
 
-/** Kilometersatz, der am Monatsende gilt (jüngster Eintrag mit „gültig ab“ bis dahin). */
-export function kmSatzFuerMonat(saetze: KmSatzZeile[] | null | undefined, monat: string): number | null {
+/** Wert aus lohn_saetze, der am Monatsende gilt (jüngster Eintrag mit „gültig ab“ bis dahin). */
+export function satzFuerMonat(saetze: KmSatzZeile[] | null | undefined, monat: string): number | null {
   const [j, m] = monat.split('-').map(Number)
   if (!j || !m) return null
   const ende = `${monat}-${String(new Date(j, m, 0).getDate()).padStart(2, '0')}`
@@ -42,6 +42,39 @@ export function kmSatzFuerMonat(saetze: KmSatzZeile[] | null | undefined, monat:
   if (!gueltig) return null
   const n = Number(gueltig.wert)
   return Number.isFinite(n) && n > 0 ? n : null
+}
+
+/** Kilometersatz, der am Monatsende gilt. */
+export const kmSatzFuerMonat = satzFuerMonat
+
+// ------------------------------------------------------------
+// Steuerliche Behandlung des Fahrtgelds: wählt der Betrieb nach Rücksprache mit seinem Steuerberater.
+// Gespeichert wie der Kilometersatz in lohn_saetze (Schlüssel fahrtgeld_behandlung, Wert = Code, mit „gültig ab“).
+// Die Software bewertet nichts steuerlich, sie gibt die Auswahl nur in Lohnübersicht und Steuerberater-Paket weiter.
+// ------------------------------------------------------------
+export const FAHRTGELD_BEHANDLUNG_SCHLUESSEL = 'fahrtgeld_behandlung'
+export const FAHRTGELD_BEHANDLUNGEN = [
+  { code: 1, value: 'pauschal_15_svfrei', label: 'Pauschal versteuert 15 %, sozialversicherungsfrei' },
+  { code: 2, value: 'laufender_lohn', label: 'Steuer- und sozialversicherungspflichtig (laufender Lohn)' },
+  { code: 3, value: 'steuerfrei', label: 'Steuer- und sozialversicherungsfrei' },
+] as const
+export type FahrtgeldBehandlung = (typeof FAHRTGELD_BEHANDLUNGEN)[number]
+
+export function behandlungVonCode(code: number | string | null | undefined): FahrtgeldBehandlung | null {
+  const n = Number(code)
+  return FAHRTGELD_BEHANDLUNGEN.find(b => b.code === n) ?? null
+}
+
+/** Behandlung, die am Monatsende gilt; null = noch nicht festgelegt. */
+export function behandlungFuerMonat(saetze: KmSatzZeile[] | null | undefined, monat: string): FahrtgeldBehandlung | null {
+  return behandlungVonCode(satzFuerMonat(saetze, monat))
+}
+
+/** Gemeinsame Liste aus lohn_saetze in Kilometersatz und Behandlung aufteilen. */
+export function trenneLohnSaetze(zeilen: (KmSatzZeile & { schluessel?: string })[] | null | undefined): { kmSaetze: KmSatzZeile[]; behandlungen: KmSatzZeile[] } {
+  const kmSaetze: KmSatzZeile[] = [], behandlungen: KmSatzZeile[] = []
+  for (const z of zeilen || []) (z.schluessel === FAHRTGELD_BEHANDLUNG_SCHLUESSEL ? behandlungen : kmSaetze).push({ wert: z.wert, gueltig_ab: z.gueltig_ab })
+  return { kmSaetze, behandlungen }
 }
 
 export function berechneFahrtgeld(e: { entfernungKm: number; hinRueck: boolean; satz: number; tage: number }): FahrtgeldBerechnung {
@@ -55,16 +88,19 @@ export const FAHRTGELD_BEZEICHNUNG = 'Fahrtgeld Wohnung–Betrieb'
 export interface FahrtgeldZeile {
   employee_id: string; art: 'kilometergeld'; bezeichnung: string; betrag: number; monat: string
   notiz: string; menge: number; satz: number
+  /** Steuerliche Behandlung laut Betriebseinstellung; null = nicht festgelegt. */
+  behandlung: string | null
 }
 export interface FahrtgeldErgebnis { zeilen: FahrtgeldZeile[]; hinweise: string[] }
 
 const komma = (n: number, min = 2, max = 4) => n.toLocaleString('de-DE', { minimumFractionDigits: min, maximumFractionDigits: max })
 
 /** Fahrtgeld-Zeilen eines Monats, als Sonderzahlung der Art „kilometergeld“, damit alle Lohn-Auswertungen sie ohne Umbau mitzählen. */
-export function fahrtgeldImMonat(einstellungen: FahrtgeldEinstellung[] | null | undefined, buchungen: TagesBuchung[], saetze: KmSatzZeile[] | null | undefined, monat: string, namen?: Record<string, string>): FahrtgeldErgebnis {
+export function fahrtgeldImMonat(einstellungen: FahrtgeldEinstellung[] | null | undefined, buchungen: TagesBuchung[], saetze: KmSatzZeile[] | null | undefined, monat: string, namen?: Record<string, string>, behandlungSaetze?: KmSatzZeile[] | null): FahrtgeldErgebnis {
   const zeilen: FahrtgeldZeile[] = []
   const hinweise: string[] = []
   const satz = kmSatzFuerMonat(saetze, monat)
+  const behandlung = behandlungFuerMonat(behandlungSaetze, monat)
   const aktive = (einstellungen || []).filter(e => e.aktiv)
   if (aktive.length && satz === null) {
     hinweise.push('Fahrtgeld ist eingeschaltet, aber es ist kein Kilometersatz hinterlegt. Bitte unter Lohn & Zulagen den Kilometersatz speichern.')
@@ -81,7 +117,9 @@ export function fahrtgeldImMonat(einstellungen: FahrtgeldEinstellung[] | null | 
       employee_id: e.employee_id, art: 'kilometergeld', bezeichnung: FAHRTGELD_BEZEICHNUNG, betrag: r.betrag, monat,
       notiz: `${tage} Tage × ${komma(r.kmProTag, 1, 2)} km${e.hin_rueck ? ' (hin und zurück)' : ''} × ${komma(satz as number)} €`,
       menge: r.kmGesamt, satz: satz as number,
+      behandlung: behandlung?.label ?? null,
     })
   }
+  if (zeilen.length && !behandlung) hinweise.push('Die steuerliche Behandlung des Fahrtgelds ist noch nicht festgelegt. Bitte unter Lohn & Zulagen beim Kilometersatz auswählen, was der Steuerberater vorgegeben hat.')
   return { zeilen, hinweise }
 }

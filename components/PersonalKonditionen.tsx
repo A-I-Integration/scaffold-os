@@ -51,6 +51,7 @@ export default function PersonalKonditionen({ employees }: { employees: Ma[] }) 
   const [pfm, setPfm] = useState<PfaendungMonatDaten[]>([]);
   const [grenzen, setGrenzen] = useState<Grenze[]>([]);
   const [kmSatz, setKmSatz] = useState<{ satz: number; gueltig_ab: string } | null>(null);
+  const [behandlung, setBehandlung] = useState<{ code: number; label: string; gueltig_ab: string } | null>(null);
   const [tabellenFehlen, setTabellenFehlen] = useState(false);
 
   const laden = useCallback(async (id: string) => {
@@ -61,7 +62,7 @@ export default function PersonalKonditionen({ employees }: { employees: Ma[] }) 
     if (!j.success) { setMeldung({ ok: false, text: j.error || 'Laden fehlgeschlagen' }); return; }
     setEintritt(j.eintrittsdatum || ''); setFrist(j.konditionen?.kuendigungsfrist || ''); setProbe(j.konditionen?.probezeit_ende || ''); setKNotiz(j.konditionen?.notiz || '');
     setUrlaub(j.urlaub || []); setSonder(j.sonderzahlungen || []); setStand(x => x + 1);
-    setPf(j.pfaendungen || []); setPfm(j.pfaendungMonate || []); setGrenzen(j.grenzen || []); setKmSatz(j.kmSatz || null); setTabellenFehlen(!!j.neueTabellenFehlen);
+    setPf(j.pfaendungen || []); setPfm(j.pfaendungMonate || []); setGrenzen(j.grenzen || []); setKmSatz(j.kmSatz || null); setBehandlung(j.fahrtgeldBehandlung || null); setTabellenFehlen(!!j.neueTabellenFehlen);
   }, []);
   useEffect(() => { setMeldung(null); setSArt(''); laden(empId); }, [empId, laden]);
 
@@ -161,7 +162,7 @@ export default function PersonalKonditionen({ employees }: { employees: Ma[] }) 
               </div>
             )}
             {lohnHinweise(sonder, sMonat).map(h => <p key={h} className="text-sm text-amber-700" data-testid="sonder-hinweis">{h}</p>)}
-            <KmSatzBlock kmSatz={kmSatz} laeuft={laeuft} senden={senden} />
+            <KmSatzBlock kmSatz={kmSatz} behandlung={behandlung} laeuft={laeuft} senden={senden} />
             {sonder.length > 0 ? (
               <table className="w-full text-sm" data-testid="sonder-liste">
                 <thead><tr className="text-left text-[11px] uppercase text-[#86868b]"><th className="font-normal">Monat</th><th className="font-normal">Art</th><th className="font-normal">Betrag</th><th className="font-normal">Notiz</th><th /></tr></thead>

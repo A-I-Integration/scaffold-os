@@ -1,3 +1,4 @@
+import { behandlungVonCode, FAHRTGELD_BEHANDLUNG_SCHLUESSEL } from '@/lib/fahrtgeld';
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeKonditionen, pruefeSonderzahlung, pruefeUrlaubsanspruch } from '@/lib/konditionen';
@@ -38,14 +39,18 @@ export async function GET(req: NextRequest) {
       lies(`employee_urlaubsanspruch?employee_id=eq.${id}&select=id,tage_pro_jahr,gueltig_ab,notiz`),
       lies(`employee_sonderzahlungen?employee_id=eq.${id}&select=id,art,bezeichnung,betrag,monat,notiz,created_at,menge,satz`).catch(() => lies(`employee_sonderzahlungen?employee_id=eq.${id}&select=id,art,bezeichnung,betrag,monat,notiz,created_at`)),
     ]);
-    const [pfaendungen, pfMonate, grenzenDb, saetze] = await Promise.all([
+    const [pfaendungen, pfMonate, grenzenDb, saetze, behandlungSaetze] = await Promise.all([
       optional(`employee_pfaendungen?employee_id=eq.${id}&select=*&order=rang.asc,gueltig_ab.asc`),
       optional(`pfaendung_monate?employee_id=eq.${id}&select=*&order=monat.desc`),
       optional('pfaendung_grenzen?select=*&order=gueltig_ab.asc'),
       optional('lohn_saetze?schluessel=eq.kilometergeld&select=wert,gueltig_ab&order=gueltig_ab.desc'),
+      optional(`lohn_saetze?schluessel=eq.${FAHRTGELD_BEHANDLUNG_SCHLUESSEL}&select=wert,gueltig_ab&order=gueltig_ab.desc`),
     ]);
     const heute = new Date().toLocaleDateString('sv-SE');
     const kmSatz = [...(saetze || [])].sort((a: any, b: any) => String(b.gueltig_ab).localeCompare(String(a.gueltig_ab))).find((x: any) => x.gueltig_ab <= heute) ?? null;
+    type SatzZeile = { wert: number | string; gueltig_ab: string };
+    const behRoh = ([...((behandlungSaetze || []) as SatzZeile[])].sort((a, b) => String(b.gueltig_ab).localeCompare(String(a.gueltig_ab))).find((x) => x.gueltig_ab <= heute) ?? null) as SatzZeile | null;
+    const beh = behRoh ? behandlungVonCode(behRoh.wert) : null;
     const neu = <T extends Record<string, any>>(l: T[], f: string) => [...l].sort((a, b) => String(b[f]).localeCompare(String(a[f])));
     return NextResponse.json({
       success: true,
@@ -57,6 +62,7 @@ export async function GET(req: NextRequest) {
       pfaendungMonate: pfMonate || [],
       grenzen: (grenzenDb && grenzenDb.length ? grenzenDb : STANDARD_GRENZEN).map((g: any): Grenze => ({ gueltig_ab: g.gueltig_ab, grundbetrag: Number(g.grundbetrag), erhoehung_erste: Number(g.erhoehung_erste), erhoehung_weitere: Number(g.erhoehung_weitere), obergrenze: Number(g.obergrenze) })),
       kmSatz: kmSatz ? { satz: Number(kmSatz.wert), gueltig_ab: kmSatz.gueltig_ab } : null,
+      fahrtgeldBehandlung: beh && behRoh ? { code: beh.code, label: beh.label, gueltig_ab: behRoh.gueltig_ab } : null,
       neueTabellenFehlen: pfaendungen === null,
     });
   } catch (err) {
@@ -127,6 +133,13 @@ export async function POST(req: NextRequest) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.gueltig_ab ?? ''))) return fehler('Bitte angeben, ab wann der Satz gilt.');
       const z = await post('lohn_saetze?on_conflict=schluessel,gueltig_ab', { schluessel: 'kilometergeld', wert: Math.round(sz * 10000) / 10000, gueltig_ab: b.gueltig_ab, updated_by: rolle.userId }, 'resolution=merge-duplicates,return=representation');
       return NextResponse.json({ success: true, kmSatz: z });
+    }
+    if (b.typ === 'fahrtgeld_behandlung') {
+      const beh = behandlungVonCode(b.code as string);
+      if (!beh) return fehler('Bitte die steuerliche Behandlung des Fahrtgelds auswählen.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.gueltig_ab ?? ''))) return fehler('Bitte angeben, ab wann die Behandlung gilt.');
+      const z = await post('lohn_saetze?on_conflict=schluessel,gueltig_ab', { schluessel: FAHRTGELD_BEHANDLUNG_SCHLUESSEL, wert: beh.code, gueltig_ab: b.gueltig_ab, updated_by: rolle.userId }, 'resolution=merge-duplicates,return=representation');
+      return NextResponse.json({ success: true, fahrtgeldBehandlung: z });
     }
     return fehler('Unbekannter Typ');
   } catch (err) {
