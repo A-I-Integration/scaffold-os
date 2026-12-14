@@ -105,4 +105,41 @@ describe('Kundenimport aus der Altsoftware', () => {
       expect((db.customers[0] as any).kundennummer).toBe('10002')
     })
   })
+  describe('Sammel-Einfügen wie in der echten Datenbank (PostgREST: gleiche Felder je Zeile)', () => {
+    const streng = (modus: 'felder' | 'immer') => {
+      const fake = baueFakeRest(db)
+      vi.stubGlobal('fetch', async (eingabe: RequestInfo | URL, init?: RequestInit) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : null
+        if ((init?.method ?? 'GET') === 'POST' && String(eingabe).endsWith('/rest/v1/customers') && Array.isArray(body)) {
+          const schluessel = new Set(body.map((z: object) => Object.keys(z).sort().join(',')))
+          if (modus === 'immer' || schluessel.size > 1) {
+            return new Response(JSON.stringify({ code: 'PGRST102', message: 'All object keys must match' }), { status: 400 })
+          }
+          for (const z of body) db.customers.push({ id: `c${db.customers.length + 1}`, ...z })
+          return new Response(null, { status: 201 })
+        }
+        return fake(eingabe, init)
+      })
+    }
+    it('Zeilen mit unterschiedlich vielen Feldern werden trotzdem alle angelegt', async () => {
+      streng('felder')
+      const j = await (await post([
+        { alt_nummer: '10124', name: 'Eins GmbH', land: 'Deutschland', zip: '54290' },
+        { name: 'Zwei GmbH' },
+        { alt_nummer: '10300', name: 'Drei GmbH', email: 'a@b.de' },
+      ])).json()
+      expect(j).toMatchObject({ importiert: 3 })
+      expect(j.fehler).toHaveLength(0)
+      expect(db.customers).toHaveLength(3)
+    })
+    it('scheitert das Einfügen, behält der App-Kunde seine Nummer und der Fehlergrund wird genannt', async () => {
+      db.customers.push({ id: 'app1', name: 'Anderer Kunde GmbH', kundennummer: '10002', alt_nummer: null, is_active: true })
+      streng('immer')
+      const j = await (await post([{ alt_nummer: '10002', name: 'Emil Antony Schornsteintechnik S.a.r.l.' }])).json()
+      expect(j.importiert).toBe(0)
+      expect(j.fehler[0].grund).toMatch(/All object keys must match/)
+      expect((db.customers.find((c) => c.id === 'app1') as { kundennummer?: string }).kundennummer).toBe('10002')
+      expect(j.hinweise.some((h: { text: string }) => /behält die Nummer 10002/.test(h.text))).toBe(true)
+    })
+  })
 })
