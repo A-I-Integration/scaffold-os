@@ -13,7 +13,7 @@ import NeueAnfrageDialog from '@/components/NeueAnfrageDialog'
 // Liste mit Filtern, Detail mit Dateien/Vorschau/Notiz/Verlauf, Übernahme A/B, Zurückstellen (C), Zugangslinks.
 // ============================================================
 
-interface Zeile { id: string; nummer: string | null; status: string; eingereicht_am: string | null; created_at: string; absender_name: string; absender_firma: string | null; baustelle_adresse: string | null; baustelle_name: string | null; abgabedatum?: string | null; abgabe_uhrzeit?: string | null; benachrichtigung_fehler: string | null; uebernommen_project_id: string | null }
+interface Zeile { id: string; nummer: string | null; absender_email?: string | null; status: string; eingereicht_am: string | null; created_at: string; absender_name: string; absender_firma: string | null; baustelle_adresse: string | null; baustelle_name: string | null; abgabedatum?: string | null; abgabe_uhrzeit?: string | null; benachrichtigung_fehler: string | null; uebernommen_project_id: string | null }
 interface Datei { id: string; dateiname: string; mime: string | null; groesse: number | null; url: string | null }
 interface Eintrag { id: string; zeitpunkt: string; benutzer_name: string | null; aktion: string; von_status: string | null; nach_status: string | null; text: string | null }
 interface Kunde { id: string; name: string; email?: string | null }
@@ -83,14 +83,14 @@ function ExterneAnfragenInhalt() {
                 </button></li>))}
             </ul>
           </section>
-          <section>{offenId ? <Detail key={offenId} id={offenId} onAenderung={laden} onMeldung={setMeldung} /> : <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">Anfrage links auswählen.</p>}</section>
+          <section>{offenId ? <Detail key={offenId} id={offenId} kandidaten={liste.filter((x) => x.id !== offenId && OFFEN.includes(x.status))} onAenderung={laden} onGeloescht={() => { setOffenId(null); laden() }} onMeldung={setMeldung} /> : <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">Anfrage links auswählen.</p>}</section>
         </div>
       )}
     </div>
   )
 }
 
-function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () => void; onMeldung: (m: { art: 'ok' | 'fehler'; text: string }) => void }) {
+function Detail({ id, kandidaten, onAenderung, onGeloescht, onMeldung }: { id: string; kandidaten: Zeile[]; onAenderung: () => void; onGeloescht: () => void; onMeldung: (m: { art: 'ok' | 'fehler'; text: string }) => void }) {
   const [d, setD] = useState<{ anfrage: any; dateien: Datei[]; protokoll: Eintrag[]; kunde: Kunde | null } | null>(null)
   const [notiz, setNotiz] = useState('')
   const [abgDatum, setAbgDatum] = useState('')
@@ -99,6 +99,7 @@ function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () =>
   const [uebernahme, setUebernahme] = useState(false)
   const [nachweiseOffen, setNachweiseOffen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [mitId, setMitId] = useState('')
 
   const laden = useCallback(async () => {
     const j = await fetch(`/api/anfragen?id=${id}`).then((r) => r.json()).catch(() => null)
@@ -113,6 +114,22 @@ function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () =>
     setBusy(false)
     onMeldung(j?.success ? { art: 'ok', text: ok } : { art: 'fehler', text: j?.error || 'Das hat nicht geklappt.' })
     laden()
+  }
+
+  async function loeschen() {
+    if (busy || !d) return
+    if (!window.confirm(`Anfrage ${d.anfrage.nummer || ''} von ${d.anfrage.absender_firma || d.anfrage.absender_name} wirklich löschen?\n\nDie Anfrage, ihre Dateien und der Verlauf werden entfernt. Das kann nicht rückgängig gemacht werden. Der Nachreich-Link des Kunden funktioniert danach nicht mehr.`)) return
+    setBusy(true)
+    const j = await fetch(`/api/anfragen?id=${id}`, { method: 'DELETE' }).then((r) => r.json()).catch(() => null)
+    setBusy(false)
+    if (j?.success) { onMeldung({ art: 'ok', text: `Anfrage ${j.nummer || ''} gelöscht.` }); onGeloescht() } else onMeldung({ art: 'fehler', text: j?.error || 'Löschen hat nicht geklappt.' })
+  }
+  async function zusammenlegen() {
+    const q = kandidaten.find((k) => k.id === mitId)
+    if (busy || !q || !d) return
+    if (!window.confirm(`${q.nummer || 'Die gewählte Anfrage'} (${q.absender_firma || q.absender_name}) in ${d.anfrage.nummer || 'diese Anfrage'} aufnehmen?\n\nDateien, Text und Verlauf von ${q.nummer || 'der gewählten Anfrage'} wandern hierher. ${q.nummer || 'Sie'} wird danach gelöscht.`)) return
+    setMitId('')
+    await patch({ aktion: 'zusammenlegen', quelle_id: q.id }, `${q.nummer || 'Die Anfrage'} wurde zusammengelegt.`)
   }
 
   if (!d) return <p className="text-sm text-slate-500">Wird geladen …</p>
@@ -182,6 +199,23 @@ function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () =>
             {offen && <button className={knopf + ' text-red-700'} disabled={busy} onClick={() => { const t = window.prompt('Grund der Ablehnung (optional):'); if (t !== null) patch({ aktion: 'status', status: 'abgelehnt', text: t }, 'Anfrage abgelehnt.') }}>Ablehnen</button>}
             {a.status === 'abgelehnt' && <button className={knopf} disabled={busy} onClick={() => patch({ aktion: 'status', status: 'in_pruefung', text: 'Wieder geöffnet' }, 'Wieder „In Prüfung“.')}>Wieder öffnen</button>}
           </div>
+        </div>
+      )}
+
+      {a.status !== 'uebernommen' && (
+        <div className="space-y-2 rounded-lg border border-slate-200 p-3" data-testid="anfrage-aufraeumen">
+          <h3 className="text-sm font-semibold">Aufräumen</h3>
+          {offen && kandidaten.length > 0 && (
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="text-xs text-slate-500">Eine andere Anfrage hier aufnehmen (doppelt eingegangen?)
+                <select className={feld} value={mitId} onChange={(e) => setMitId(e.target.value)} data-testid="zusammenlegen-auswahl">
+                  <option value="">Anfrage wählen …</option>
+                  {[...kandidaten].sort((x, y) => Number((y.absender_email || '') === (a.absender_email || '') && !!a.absender_email) - Number((x.absender_email || '') === (a.absender_email || '') && !!a.absender_email)).map((k) => <option key={k.id} value={k.id}>{k.nummer} · {k.absender_firma || k.absender_name}{k.baustelle_name ? ` · ${k.baustelle_name}` : ''}</option>)}
+                </select></label>
+              <button className={knopf} disabled={busy || !mitId} onClick={zusammenlegen} data-testid="zusammenlegen-los">Zusammenlegen</button>
+            </div>
+          )}
+          <div><button className={knopf + ' text-red-700'} disabled={busy} onClick={loeschen} data-testid="anfrage-loeschen">Anfrage löschen</button></div>
         </div>
       )}
 

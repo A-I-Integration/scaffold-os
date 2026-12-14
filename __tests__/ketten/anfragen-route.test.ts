@@ -7,7 +7,7 @@ import { baueFakeRest, type Tabellen } from './fake-rest'
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://db.test'
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key'
 process.env.RESEND_API_KEY = 're_test'
-const ctx = vi.hoisted(() => ({ rolle: 'admin', uid: 'u1', mailFehler: false, mails: [] as { subject: string; to: string[] }[] }))
+const ctx = vi.hoisted(() => ({ rolle: 'admin', uid: 'u1', mailFehler: false, mails: [] as { subject: string; to: string[]; html?: string }[] }))
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: ctx.uid } } }) },
@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase/server', () => ({
 }))
 vi.mock('@/lib/rate-limit', () => ({ oeffentlichRateLimitPruefen: () => ({ ok: true }), kiRateLimitPruefen: async () => ({ ok: true }) }))
 vi.mock('resend', () => ({
-  Resend: class { emails = { send: async (m: { subject: string; to: string[] }) => { if (ctx.mailFehler) return { error: { message: 'Resend kaputt' } }; ctx.mails.push(m); return { error: null } } } },
+  Resend: class { emails = { send: async (m: { subject: string; to: string[]; html?: string }) => { if (ctx.mailFehler) return { error: { message: 'Resend kaputt' } }; ctx.mails.push(m); return { error: null } } } },
 }))
 
 const TOKEN = 'a'.repeat(48)
@@ -95,8 +95,11 @@ describe('Einreichen', () => {
     expect(j.nummer).toMatch(/^AF-\d{4}-0001$/)
     expect(db.externe_anfragen[0].status).toBe('neu')
     expect(db.externe_anfragen_protokoll[0].aktion).toBe('eingereicht')
-    expect(ctx.mails).toHaveLength(1)
+    expect(ctx.mails).toHaveLength(2) // Büro + Eingangsbestätigung an den Kunden
     expect(ctx.mails[0].to.sort()).toEqual(['chef@firma.de', 'dispo@firma.de'])
+    expect(ctx.mails[1].to).toEqual(['erika@neubau.de'])
+    expect(ctx.mails[1].subject).toContain(j.nummer)
+    expect((ctx.mails[1] as { html?: string }).html).toContain('?nachreichen=')
     expect(db.externe_anfragen[0].benachrichtigt_am).toBeTruthy()
   })
   it('doppeltes Abschließen erzeugt keinen zweiten Eingang und keine zweite Mail', async () => {
@@ -106,7 +109,7 @@ describe('Einreichen', () => {
     await e.abschliessen()
     expect(db.externe_anfragen.filter((x) => x.status === 'neu')).toHaveLength(1)
     expect(db.externe_anfragen_protokoll.filter((p) => p.aktion === 'eingereicht')).toHaveLength(1)
-    expect(ctx.mails).toHaveLength(1)
+    expect(ctx.mails).toHaveLength(2)
   })
   it('lehnt unzulässige Dateien vor dem Hochladen ab (Typ, Größe, Anzahl) und speichert nichts', async () => {
     for (const d of [{ name: 'virus.exe', type: 'application/x-msdownload', size: 10 }, { name: 'gross.pdf', type: 'application/pdf', size: 26 * 1024 * 1024 }, { name: 'leer.pdf', type: 'application/pdf', size: 0 }, { name: 'bild.pdf', type: 'image/png', size: 5 }]) {
@@ -168,8 +171,8 @@ describe('Nachreichen', () => {
     expect(String(db.externe_anfragen[0].beschreibung)).toContain('— Ergänzung vom')
     expect(String(db.externe_anfragen[0].beschreibung)).toContain('https://example.org/plan')
     expect(db.externe_anfragen_protokoll.some((p) => p.aktion === 'nachgereicht')).toBe(true)
-    expect(ctx.mails).toHaveLength(2)
-    expect(ctx.mails[1].subject).toContain('Ergänzung')
+    expect(ctx.mails).toHaveLength(3)
+    expect(ctx.mails[2].subject).toContain('Ergänzung')
   })
   it('falscher Code, fremde Anfrage oder bereits bearbeitete Anfrage werden abgelehnt', async () => {
     const a = await eingereicht()
@@ -301,5 +304,51 @@ describe('Übernahme', () => {
   it('Entwurf lässt sich nicht übernehmen', async () => {
     const e = await einreichen()
     expect((await uebernahme({ id: e.j1.anfrage_id, art: 'neu_kunde', kunde: { name: 'X' } })).status).toBe(404)
+  })
+})
+
+describe('Löschen und Zusammenlegen', () => {
+  const del = async (id: string) => (await import('@/app/api/anfragen/route')).DELETE(new NextRequest(`http://x/api/anfragen?id=${id}`, { method: 'DELETE' }) as never)
+  it('Löschen entfernt Anfrage, Dateien (auch im Speicher) und Verlauf; Nachreich-Link gilt danach nicht mehr', async () => {
+    const e = await einreichen(); const j = await (await e.abschliessen()).json()
+    expect(speicher.size).toBe(1)
+    const r = await del(e.j1.anfrage_id)
+    expect(r.status).toBe(200)
+    expect(db.externe_anfragen).toHaveLength(0)
+    expect(db.externe_anfragen_dateien).toHaveLength(0)
+    expect(speicher.size).toBe(0)
+    const n = await pub({ aktion: 'nachreichen_start', anfrage_id: e.j1.anfrage_id, code: j.code, dateien: [] })
+    expect(n.status).toBe(404)
+  })
+  it('übernommene Anfragen und Nicht-Büro-Rollen können nicht löschen', async () => {
+    const id = await eingegangen()
+    db.externe_anfragen[0].status = 'uebernommen'
+    expect((await del(id)).status).toBe(409)
+    expect(db.externe_anfragen).toHaveLength(1)
+    db.externe_anfragen[0].status = 'neu'; ctx.rolle = 'mitarbeiter'
+    expect((await del(id)).status).toBe(403)
+    expect(db.externe_anfragen).toHaveLength(1)
+  })
+  it('Zusammenlegen nimmt Dateien, Text und Verlauf der anderen Anfrage auf und entfernt sie', async () => {
+    const a = await eingegangen()
+    const e2 = await einreichen([{ name: 'zweite.pdf', type: 'application/pdf', bytes: PDF }]); await e2.abschliessen()
+    const b = e2.j1.anfrage_id as string
+    db.externe_anfragen.find((x) => x.id === b)!.beschreibung = 'Zweite Nachricht'
+    const r = await patch({ id: a, aktion: 'zusammenlegen', quelle_id: b })
+    expect(r.status).toBe(200)
+    expect(db.externe_anfragen.map((x) => x.id)).toEqual([a])
+    expect(db.externe_anfragen_dateien).toHaveLength(2)
+    expect(db.externe_anfragen_dateien.every((d) => d.anfrage_id === a)).toBe(true)
+    expect(speicher.size).toBe(2)
+    expect(String(db.externe_anfragen[0].beschreibung)).toContain('Zweite Nachricht')
+    expect(db.externe_anfragen_protokoll.some((p) => p.aktion === 'zusammengelegt' && p.anfrage_id === a)).toBe(true)
+  })
+  it('Zusammenlegen mit sich selbst oder mit übernommener Anfrage wird abgelehnt', async () => {
+    const a = await eingegangen()
+    expect((await patch({ id: a, aktion: 'zusammenlegen', quelle_id: a })).status).toBe(409)
+    const e2 = await einreichen(); await e2.abschliessen()
+    db.externe_anfragen.find((x) => x.id === e2.j1.anfrage_id)!.status = 'uebernommen'
+    expect((await patch({ id: a, aktion: 'zusammenlegen', quelle_id: e2.j1.anfrage_id })).status).toBe(409)
+    expect(db.externe_anfragen).toHaveLength(2)
   })
 })

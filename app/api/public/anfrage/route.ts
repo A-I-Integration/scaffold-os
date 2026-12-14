@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { serverErrorResponse } from '@/lib/auth'
 import { oeffentlichRateLimitPruefen } from '@/lib/rate-limit'
 import { TOKEN_MUSTER, UUID_MUSTER, pruefeEingabe, pruefeDateiAngaben, sichererDateiname, dateikopfPasst, naechsteAnfrageNummer, zugangStatus, MAX_DATEI_BYTES, CODE_MUSTER, OFFEN, MAX_DATEIEN_GESAMT, haengeNachtrag, nachreichParameter } from '@/lib/anfragen'
-import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, signierteUploadUrl, leseDateikopf, loescheDatei, benachrichtige } from '@/lib/anfragen-server'
+import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, signierteUploadUrl, leseDateikopf, loescheDatei, benachrichtige, sendeBestaetigung } from '@/lib/anfragen-server'
 
 // ============================================================
 // SCAFFOLD OS – Kundenportal: Anfrage einreichen (öffentlich, Zugangslink statt Konto)
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
     if (!z) return ungueltigerLink()
     if (aktion === 'nachreichen_start') return await nachreichenStart(b, z)
     if (aktion === 'nachreichen_abschliessen') return await nachreichenAbschliessen(b, z)
-    return aktion === 'start' ? await start(b, z) : await abschliessen(b, z)
+    return aktion === 'start' ? await start(b, z) : await abschliessen(b, z, new URL(req.url).origin, String(b.token))
   } catch (err: any) { return err?.migration ? fehler(MIGRATION, 503) : serverErrorResponse(err, 'public/anfrage POST') }
 }
 
@@ -92,7 +92,7 @@ async function start(b: any, z: { id: string; customer_id: string | null }) {
   return NextResponse.json({ success: true, anfrage_id: anfrage.id, uploads }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
-async function abschliessen(b: any, z: { id: string }) {
+async function abschliessen(b: any, z: { id: string }, origin: string, token: string) {
   const id = String(b.anfrage_id || '')
   if (!UUID_MUSTER.test(id)) return fehler('Ungültige Anfrage.')
   const ar = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${id}&zugang_id=eq.${z.id}&select=id,status,nummer,nachreich_code`, { headers: sbHeaders() })
@@ -128,6 +128,10 @@ async function abschliessen(b: any, z: { id: string }) {
       }
       await schreibeProtokoll(id, { aktion: 'eingereicht', nach: 'neu', text: `Anfrage ${nummer} über den Zugangslink eingegangen${dateien.length ? ` (${dateien.length} Datei${dateien.length === 1 ? '' : 'en'})` : ''}.` })
       const mail = await benachrichtige(id) // Fehler werden an der Anfrage vermerkt und lassen sich im Büro wiederholen
+      // Eingangsbestätigung an den Kunden (nur mit E-Mail-Adresse); ein Fehler hier ändert nichts an der gespeicherten Anfrage
+      const nl = code ? `${origin}/portal/${token}?nachreichen=${id}.${code}` : null
+      const best = await sendeBestaetigung(id, nl)
+      if (!best.ok) await schreibeProtokoll(id, { aktion: 'bestaetigung', text: `Bestätigungs-Mail an den Kunden fehlgeschlagen: ${best.fehler}` })
       return NextResponse.json({ success: true, nummer, code, benachrichtigt: mail.ok })
     }
     const t = await pr.text()

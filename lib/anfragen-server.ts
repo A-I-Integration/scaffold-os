@@ -102,4 +102,34 @@ export async function benachrichtige(anfrageId: string, ergaenzung?: { dateien: 
   }
 }
 
+/** Eingangsbestätigung an den Kunden: Referenz und persönlicher Link zum Nachreichen. Fehler sind unkritisch (nur Protokoll). */
+export async function sendeBestaetigung(anfrageId: string, nachreichLink: string | null): Promise<{ ok: boolean; fehler?: string; uebersprungen?: boolean }> {
+  try {
+    const ar = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${anfrageId}&select=nummer,absender_name,absender_email,baustelle_name,baustelle_adresse`, { headers: sbHeaders() })
+    const a = ar.ok ? (await ar.json())?.[0] : null
+    if (!a || !a.absender_email) return { ok: true, uebersprungen: true }
+    const apiKey = process.env.RESEND_API_KEY
+    if (!apiKey) return { ok: false, fehler: 'E-Mail-Versand ist nicht eingerichtet.' }
+    const fr = await fetch(`${sbUrl()}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=company_name,phone,email`, { headers: sbHeaders() })
+    const f = fr.ok ? (await fr.json())?.[0] : null
+    const firma = f?.company_name || 'Ihr Gerüstbauer'
+    const { Resend } = await import('resend')
+    const { error } = await new Resend(apiKey).emails.send({
+      from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
+      to: [a.absender_email],
+      ...(f?.email ? { replyTo: f.email } : {}),
+      subject: `Ihre Anfrage ${a.nummer || ''} ist bei ${firma} eingegangen`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#0f172a">
+        <p>Guten Tag ${esc(a.absender_name)},</p>
+        <p>vielen Dank, wir haben Ihre Anfrage erhalten.</p>
+        <p style="background:#f8fafc;padding:12px 16px;border-radius:8px;margin:16px 0"><strong>Ihre Referenz:</strong> ${esc(a.nummer || '')}${a.baustelle_name || a.baustelle_adresse ? `<br><strong>Baustelle:</strong> ${esc(a.baustelle_name || a.baustelle_adresse)}` : ''}</p>
+        ${nachreichLink ? `<p>Etwas vergessen? Über diesen persönlichen Link können Sie weitere Dateien oder Hinweise nachreichen, solange wir die Anfrage noch nicht bearbeitet haben:</p><p><a href="${esc(nachreichLink)}" style="background:#f59e0b;color:#0f172a;padding:10px 20px;text-decoration:none;border-radius:6px;font-weight:bold">Anfrage ergänzen</a></p>` : ''}
+        <p>Wir melden uns bei Ihnen${f?.phone ? `, oder Sie erreichen uns unter ${esc(f.phone)}` : ''}.</p>
+        <p>Freundliche Grüße<br>${esc(firma)}</p></div>`,
+    })
+    if (error) return { ok: false, fehler: error.message }
+    return { ok: true }
+  } catch (err) { return { ok: false, fehler: String((err as Error)?.message || err).slice(0, 300) } }
+}
+
 export { STATUS_LABEL }
