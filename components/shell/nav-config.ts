@@ -47,7 +47,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
   {
     key: 'kunden', nummer: 1, label: 'Kunden & Projekte',
     eintraege: [
-      { href: '/externe-anfragen', label: 'Anfragen', icon: Inbox, roles: BUERO, stichwoerter: 'externe anfragen kundenportal anfrage link upload plan eingang' },
+      { href: '/externe-anfragen', label: 'Portal-Anfragen', icon: Inbox, roles: BUERO, stichwoerter: 'externe anfragen kundenportal anfrage link upload plan eingang' },
       { href: '/anfragen-angebote', label: 'Anfragen & Angebote', icon: FileText, roles: BUERO, stichwoerter: 'anfragen angebote interne anfrage angebot noch nicht beauftragt auftrag erteilt' },
       { href: '/kunden', label: 'Kunden & Adressen', icon: Users, roles: BUERO },
       { href: '/auftragsliste', label: 'Projekte', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge anfragen angebote projekte liste faktura vorhaltung status offen' },
