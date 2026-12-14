@@ -68,7 +68,7 @@ export default function LvEinlesenDialog({ onUebernehmen, onSchliessen }: { onUe
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <input ref={eingabe} type="file" accept="application/pdf,.pdf" className="text-sm" onChange={(e) => void lies(e.target.files?.[0])} data-testid="lv-datei" disabled={!!arbeit} />
+          <input ref={eingabe} type="file" accept="application/pdf,.pdf" className="text-sm file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-orange-500 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-orange-600 disabled:file:opacity-50" onChange={(e) => void lies(e.target.files?.[0])} data-testid="lv-datei" disabled={!!arbeit} />
           {arbeit && <span className="text-sm text-slate-600" role="status">{arbeit}</span>}
         </div>
         {fehler && <p className="mt-2 text-sm text-red-700" role="alert">{fehler}</p>}
