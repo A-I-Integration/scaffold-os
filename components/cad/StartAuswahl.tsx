@@ -32,7 +32,7 @@ export default function StartAuswahl({ onDatei, onManuell, wartet, fortsetzen }:
         <label className={`${karte} cursor-pointer`}>
           <Upload className='h-7 w-7 text-[#e8590c]' aria-hidden />
           <span className='text-base font-semibold'>KI / Daten hochladen</span>
-          <span className='text-sm text-[#6e6e73]'>Plan, Foto, Grundriss (PDF, JPG, PNG), DXF, IFC oder ein 3D-Modell. Die KI liest das Gebäude, du prüfst es.</span>
+          <span className='text-sm text-[#6e6e73]'>Plan, Foto, Grundriss (PDF, JPG, PNG), DXF, IFC, ein 3D-Modell oder ein Scan (E57, PTX, LAS). Die KI liest das Gebäude, du prüfst es.</span>
           <span className='mt-auto rounded-lg bg-[#e8590c] px-3 py-1.5 text-sm font-medium text-white'>Datei wählen</span>
           <input type='file' className='sr-only' aria-label='Datei hochladen'
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onDatei(f) }} />

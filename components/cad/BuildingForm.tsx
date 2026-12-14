@@ -21,6 +21,7 @@ import { useSchwaerzung } from '@/components/cad/SchwaerzDialog'
 import { schwaerzbar } from '@/lib/cad/plan-schwaerzen-render'
 import { KIRCHE_STANDARD, kircheUebernehmen, pruefeKircheMasse, type KircheMasse } from '@/lib/cad/kirche-vorlage'
 import { quaderAusObj, quaderAusStl, masseAusQuader, dreieckeAusObj, dreieckeAusStl, draufsichtDreiecke, obenAusObjKopf, type Quader, type Einheit, type Achse, EINHEIT_FAKTOR } from '@/lib/cad/modell-import'
+import { istScanEndung } from '@/lib/cad/punktwolke-lesen'
 import { merkeModell, ladeGemerktesModell, vergissModell, nwdZwischenspeicher } from '@/lib/cad/modell-speicher'
 import { CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { holeStempel } from '@/lib/cad/arbeitsstand'
@@ -101,7 +102,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   const [kircheOffen, setKircheOffen] = useState(false)
   const [kirche, setKirche] = useState<KircheMasse>(KIRCHE_STANDARD)
   // 3D-Modell (OBJ/STL, z. B. aus SketchUp): Außenmaße im Browser lesen, Einheit/„oben“ wählt die Person
-  const [modellImport, setModellImport] = useState<{ name: string; format: 'obj' | 'stl'; quader: Quader; dreiecke: Float32Array; einheit: Einheit; oben: Achse; einheitGeschaetzt: boolean; quelle?: 'nwd'; obenAusKopf?: boolean } | null>(null)
+  const [modellImport, setModellImport] = useState<{ name: string; format: 'obj' | 'stl'; quader: Quader; dreiecke: Float32Array; einheit: Einheit; oben: Achse; einheitGeschaetzt: boolean; quelle?: 'nwd' | 'scan'; obenAusKopf?: boolean } | null>(null)
   // Das hochgeladene Modell überlebt Neuladen und Programmwechsel (IndexedDB im Browser). Weg ist es nur nach
   // „Verwerfen“, „Neu starten“, Kunden-Zuordnung oder einem neuen Upload.
   useEffect(() => {
@@ -229,6 +230,22 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     void vergissModell(); // neuer Upload ersetzt das gemerkte Modell
     const ext = '.' + (file.name.split('.').pop() || '').toLowerCase();
     setLetzterPlan(['.pdf', '.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? file : null);
+    // Scan-Dateien (E57, PTX, LAS, XYZ/PTS/TXT/CSV): im Browser lesen, Gebäudehülle als 3D-Modell in den Modell-Import
+    // (Maße prüfen, Übernehmen) und die Punktwolke als „Echtes Gebäude“ anzeigen – ohne KI, ohne Worker.
+    if (istScanEndung(file.name)) {
+      setAnalyseLaeuft(true)
+      try {
+        const { modellAusScan } = await import('@/lib/cad/scan-als-modell')
+        const r = modellAusScan(await file.arrayBuffer(), file.name)
+        if (!r.ok) { setAnalyseHinweis('❌ ' + r.meldung); return }
+        setModellImport({ name: file.name, format: 'obj', quader: r.quader, dreiecke: r.dreiecke, einheit: 'm', oben: 'y', einheitGeschaetzt: false, quelle: 'scan' })
+        onAussehen?.(r.aussehen, r.hinweis)
+        setAnalyseHinweis(r.hinweis)
+      } catch (err) {
+        setAnalyseHinweis('❌ Scan konnte nicht gelesen werden: ' + ((err as Error)?.message || 'Fehler'))
+      } finally { setAnalyseLaeuft(false) }
+      return
+    }
     if (ext === '.obj' || ext === '.stl') {
       if (file.size > 100 * 1024 * 1024) { setAnalyseHinweis('❌ Datei zu groß (max. 100 MB). Bitte das Modell vereinfachen oder nur das Gebäude exportieren.'); return; }
       try {
@@ -369,8 +386,8 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     if ((!ERLAUBT.includes(file.type) && !NEU_ERLAUBT.includes(ext)) || DXF_ARTEN.includes(ext)) {
       setAnalyseHinweis(
         DXF_ARTEN.includes(ext)
-          ? `❌ ${ext.toUpperCase()}-Dateien werden nicht unterstützt. Bitte als IFC, OBJ, STL, DXF oder PDF exportieren. Erlaubt: JPG, PNG, Webp, PDF, DXF, PLY, OBJ, STL, IFC.`
-          : `❌ Dateiformat nicht unterstützt (erkannt: ${file.type || ext}). Erlaubt: JPG, PNG, Webp, PDF, DXF, PLY, OBJ, STL, IFC.`
+          ? `❌ ${ext.toUpperCase()}-Dateien werden nicht unterstützt. Bitte als IFC, OBJ, STL, DXF oder PDF exportieren. Erlaubt: JPG, PNG, Webp, PDF, DXF, PLY, OBJ, STL, IFC, Scans (E57, PTX, LAS, XYZ, PTS).`
+          : `❌ Dateiformat nicht unterstützt (erkannt: ${file.type || ext}). Erlaubt: JPG, PNG, Webp, PDF, DXF, PLY, OBJ, STL, IFC, Scans (E57, PTX, LAS, XYZ, PTS).`
       );
       return;
     }
@@ -757,7 +774,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
             <label className={`flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-4 text-center cursor-pointer transition-colors ${analyseLaeuft ? 'border-black/10 bg-black/5' : 'border-[#e8590c]/40 hover:bg-[#fff4ed]'}`}>
               <span className='text-xl'>{analyseLaeuft ? '⏳' : '📐'}</span>
               <span className='text-xs font-semibold text-[#424245]'>{nwdFortschritt ? 'NWD wird umgewandelt (ohne KI)…' : ifcFortschritt ? 'IFC wird gelesen (ohne KI)…' : analyseLaeuft ? 'KI wertet aus…' : 'Grundriss/Foto hochladen (KI-Auswertung)'}</span>
-              <span className='text-[10px] text-[#86868b]'>Erlaubt: JPG, PNG, Webp, PDF, DXF (Beschriftungen werden gelesen), PLY (Punktwolke), OBJ/STL/GLB (3D-Modell, z. B. aus SketchUp: nur Außenmaße; GLB: Y oben, Meter), mehrere Pläne/Fotos gemeinsam (bis 5), IFC (BIM-Modell: Geschosse, Umriss und Teile werden ohne KI gelesen, bis 200 MB), NWD (Navisworks, bis 200 MB: Umwandlung in der Autodesk-Cloud, begrenzt auf 1 pro Minute und ein Tageslimit; IFC/OBJ ist schneller). DWG/SKP: bitte als DXF/OBJ/STL/IFC/PDF exportieren. Maße werden nur übernommen, wo eindeutig belegt; bitte prüfen</span>
+              <span className='text-[10px] text-[#86868b]'>Erlaubt: JPG, PNG, Webp, PDF, DXF (Beschriftungen werden gelesen), PLY (Punktwolke), Scans E57/PTX/LAS/XYZ (Gebäudehülle als 3D-Modell, ohne KI), OBJ/STL/GLB (3D-Modell, z. B. aus SketchUp: nur Außenmaße; GLB: Y oben, Meter), mehrere Pläne/Fotos gemeinsam (bis 5), IFC (BIM-Modell: Geschosse, Umriss und Teile werden ohne KI gelesen, bis 200 MB), NWD (Navisworks, bis 200 MB: Umwandlung in der Autodesk-Cloud, begrenzt auf 1 pro Minute und ein Tageslimit; IFC/OBJ ist schneller). DWG/SKP: bitte als DXF/OBJ/STL/IFC/PDF exportieren. Maße werden nur übernommen, wo eindeutig belegt; bitte prüfen</span>
               {/* Phase 75: 'accept' komplett entfernt. Der macOS-Dialog hat
                     DXF/PLY trotz Eintrag im accept-Attribut ausgegraut
                     (Safari-Filter + Cache). Jetzt zeigt der Dialog ALLE
