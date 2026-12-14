@@ -241,7 +241,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
     const e = bpAuswahl ? bpErgebnis.phasen.find((x) => x.id === bpAuswahl.id) : undefined;
     return bpModus && bpAuswahl && e ? baueBauphasenPosition(bpAuswahl, e) : { position: null, fehler: null };
   }, [bpModus, bpAuswahl, bpErgebnis]);
-  const prozentAbschlag = useMemo(() => berechneProzentAbschlag([...leistungsPositionen, ...extraGueltig], zahl(abschlagProzent), mieteVoll), [leistungsPositionen, extraGueltig, abschlagProzent, mieteVoll]);
+  const prozentAbschlag = useMemo(() => berechneProzentAbschlag([...leistungsPositionen, ...extraGueltig], zahl(abschlagProzent), mieteVoll, basis === 'angebot' ? Number(eingabe?.kiResult?.totalAreaM2) || 0 : 0), [leistungsPositionen, extraGueltig, abschlagProzent, mieteVoll, basis, eingabe]);
   const abschlagNetto = art !== 'abschlag' ? 0
     : bpModus ? Math.round((bpPosition.position ? bpPosition.position.menge * bpPosition.position.einzelpreis : 0) * 100) / 100
     : kumuliert ? (kumResult && !kumResult.fehler && kumResult.fehlend.length === 0 ? summeNetto([...kumResult.positionen, ...kumResult.abzugsPositionen]) : 0)

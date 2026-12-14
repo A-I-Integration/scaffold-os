@@ -37,3 +37,27 @@ describe('Abschlag mit Miete zu 100 %', () => {
     expect(berechneProzentAbschlag(leistung, 100, true).abschlagNetto).toBe(11000)
   })
 })
+
+describe('Abschlag als „Aufmaß“ in m²', () => {
+  const m2Leistung = [
+    { bezeichnung: 'Gerüst Nord', menge: 100, einzelpreis: 12.5, einheit: 'm²' },
+    { bezeichnung: 'Gerüst Süd', menge: 50, einzelpreis: 12.5, einheit: 'm²' },
+    { bezeichnung: 'Kran', menge: 1, einzelpreis: 400, einheit: 'Pauschale' },
+    { bezeichnung: 'Mietverlängerung 2 Wo.', menge: 1, einzelpreis: 300, einheit: 'Pauschale' },
+  ]
+  it('alle m² × 65 % vom Preis, Miete zu 100 %, Rest als Pauschale', () => {
+    const e = berechneProzentAbschlag(m2Leistung, 65, true)
+    expect(e.positionen[0]).toMatchObject({ bezeichnung: 'Aufmaß Gerüstbau (Abschlag 65 %)', menge: 150, einheit: 'm²', einzelpreis: 8.13 })
+    expect(e.positionen.map((p) => p.bezeichnung)).toContain('Miete (100 %)')
+    expect(e.abschlagNetto).toBeCloseTo(150 * 8.13 + 260 + 300, 2) // 65 % von Kran = 260
+  })
+  it('Pauschalzeile mit bekannter Gesamtfläche wird ebenfalls zum Aufmaß in m²', () => {
+    const e = berechneProzentAbschlag([{ bezeichnung: 'Gerüstbau gemäß Angebot', menge: 1, einzelpreis: 1875, einheit: 'Pauschale' }], 65, true, 150)
+    expect(e.positionen).toHaveLength(1)
+    expect(e.positionen[0]).toMatchObject({ menge: 150, einheit: 'm²', einzelpreis: 8.13 })
+  })
+  it('ohne m² und ohne Fläche bleibt die Pauschale wie bisher', () => {
+    const e = berechneProzentAbschlag([{ bezeichnung: 'Gerüstbau gemäß Angebot', menge: 1, einzelpreis: 1000, einheit: 'Pauschale' }], 65, true)
+    expect(e.positionen[0].einheit).toBe('Pauschale')
+  })
+})
