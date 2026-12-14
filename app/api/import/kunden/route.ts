@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { importLeseZeilen, importProtokollieren } from '@/lib/import-auth';
 import { bereinigeKundenname } from '@/lib/import-kunden';
 import { pruefeLand } from '@/lib/land';
+import { naechsteNummern } from '@/lib/kundennummer';
 
 // ============================================================
 // SCAFFOLD OS – CSV-Import: Kundenstamm
@@ -86,12 +87,24 @@ export async function POST(req: NextRequest) {
   // Kundennummer (phase-kundennummer.sql): die Nummer der Altsoftware wird zur Kundennummer, damit neue Kunden sie fortführen
   const kundennummerSpalteDa = await spalteKundennummerDa();
   const vergebeneNummern = new Set<string>();
+  // Wer hält welche Kundennummer? Ein in der App angelegter Kunde (ohne Altsoftware-Nummer) macht Platz, wenn die Altsoftware-Nummer
+  // eines importierten Kunden dieselbe ist: die Nummer aus der Altsoftware bleibt erhalten (Vorrang), der App-Kunde bekommt die nächste freie.
+  const halter = new Map<string, { id: string; name: string; ausApp: boolean }>();
   if (kundennummerSpalteDa) {
     try {
-      const r = await fetch(`${url}/rest/v1/customers?select=kundennummer&kundennummer=not.is.null&limit=100000`, { headers: adminHeaders });
-      if (r.ok) ((await r.json()) as { kundennummer: string }[]).forEach((x) => vergebeneNummern.add(x.kundennummer));
+      let r = await fetch(`${url}/rest/v1/customers?select=id,name,kundennummer${nummernSpalteDa ? ',alt_nummer' : ''}&kundennummer=not.is.null&limit=100000`, { headers: adminHeaders });
+      if (!r.ok) r = await fetch(`${url}/rest/v1/customers?select=kundennummer&kundennummer=not.is.null&limit=100000`, { headers: adminHeaders });
+      if (r.ok) {
+        ((await r.json()) as { id?: string; name?: string; kundennummer: string; alt_nummer?: string | null }[]).forEach((x) => {
+          vergebeneNummern.add(x.kundennummer);
+          // nur sicher erkennbare App-Kunden: Spalte alt_nummer lesbar und leer
+          if (x.id && nummernSpalteDa && 'alt_nummer' in x) halter.set(x.kundennummer, { id: x.id, name: String(x.name || ''), ausApp: !String(x.alt_nummer ?? '').trim() });
+        });
+      }
     } catch { /* ohne Prüfung */ }
   }
+  // Geplante Umnummerierungen: Kundennummer der Altsoftware → bisheriger Halter (App-Kunde), Index des importierten Eintrags
+  const umnummern: { nr: string; halter: { id: string; name: string }; eintrag: number; kunde: string; zeile: number }[] = [];
 
   const fehler: { zeile: number; grund: string }[] = [];
   const hinweise: { zeile: number; text: string }[] = [];
@@ -134,7 +147,9 @@ export async function POST(req: NextRequest) {
       if (v && !/[<>]/.test(v)) zusatz[f] = v;
     }
     vorhanden.add(nameKey); // gegen Dubletten INNERHALB derselben Import-Datei
-    const nrFrei = !!nr && !vergebeneNummern.has(nr);
+    const verdraengbar = !!nr && vergebeneNummern.has(nr) && kundennummerSpalteDa && halter.get(nr)?.ausApp === true && !umnummern.some((u) => u.nr === nr);
+    const nrFrei = !!nr && (!vergebeneNummern.has(nr) || verdraengbar);
+    if (nr && verdraengbar) umnummern.push({ nr, halter: halter.get(nr)!, eintrag: eintraege.length, kunde: name, zeile });
     if (nr && kundennummerSpalteDa && !nrFrei) hinweise.push({ zeile, text: `Die Nummer ${nr} ist als Kundennummer schon vergeben – Kunde „${name}“ bekommt keine Kundennummer aus der Altsoftware (später automatisch).` });
     if (nr) { vorhandenNr.add(nr); vergebeneNummern.add(nr); }
     eintraege.push({
@@ -164,6 +179,34 @@ export async function POST(req: NextRequest) {
 
   if (!zusatzSpalteDa && rows.some((r) => ['mobil', 'webseite', 'branche', 'anrede'].some((f) => s((r as Record<string, unknown>)[f], 200)))) {
     hinweise.push({ zeile: 0, text: 'Mobil, Webseite, Branche und Anrede wurden nicht gespeichert: Die Datenbank-Erweiterung phase-203-kunden-zusatzfelder.sql fehlt noch.' });
+  }
+
+  // Umnummerierung der App-Kunden, deren Nummer die Altsoftware behält. Die neuen Nummern setzen die Zählung fort
+  // und kollidieren weder mit vorhandenen noch mit den Nummern dieser Import-Datei.
+  if (umnummern.length > 0) {
+    const belegt = [...vergebeneNummern, ...eintraege.map((e) => e.kundennummer as string | undefined)];
+    const neueNummern = naechsteNummern(belegt, umnummern.length);
+    for (let i = 0; i < umnummern.length; i++) {
+      const u = umnummern[i];
+      const neu = neueNummern[i];
+      if (gelesen.trockenlauf) {
+        hinweise.push({ zeile: u.zeile, text: `Kundennummer ${u.nr} bleibt bei „${u.kunde}“ (Altsoftware). Der Kunde „${u.halter.name}“ in SCAFFOLD OS bekäme dafür die Nummer ${neu}.` });
+        continue;
+      }
+      let ok = false;
+      try {
+        const res = await fetch(`${url}/rest/v1/customers?id=eq.${u.halter.id}&kundennummer=eq.${encodeURIComponent(u.nr)}`, { method: 'PATCH', headers: { ...adminHeaders, Prefer: 'return=minimal' }, body: JSON.stringify({ kundennummer: neu }) });
+        ok = res.ok;
+      } catch { ok = false; }
+      if (ok) {
+        vergebeneNummern.add(neu);
+        hinweise.push({ zeile: u.zeile, text: `Kundennummer ${u.nr} bleibt bei „${u.kunde}“ (Altsoftware). Der Kunde „${u.halter.name}“ in SCAFFOLD OS hat dafür die neue Nummer ${neu} bekommen.` });
+      } else {
+        // Nummer nicht freigegeben: der importierte Kunde bekommt sie nicht (sonst gäbe es sie doppelt)
+        delete eintraege[u.eintrag].kundennummer;
+        hinweise.push({ zeile: u.zeile, text: `Die Nummer ${u.nr} ist als Kundennummer schon vergeben und konnte nicht freigegeben werden – Kunde „${u.kunde}“ bekommt keine Kundennummer aus der Altsoftware.` });
+      }
+    }
   }
 
   // Trockenlauf: nur zählen und melden, nichts schreiben
