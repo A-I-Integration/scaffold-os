@@ -74,7 +74,8 @@ export function erzeugeMaterialAngebotPdf(e: MaterialAngebotEingabe): jsPDF {
   const mengeText = (m: number) => m.toLocaleString('de-DE', { maximumFractionDigits: 3 })
   // Nummerierung: feste Positionen 1, 2, 3 …; Alternativen „Alt. 1“, „Alt. 2“ …
   let fest = 0, alt = 0
-  const nummern = e.positions.map((p) => (p.alternativ ? `Alt. ${++alt}` : String(++fest)))
+  // Positionen aus einem Herstellerangebot behalten dessen Nummer (auch Unterpositionen wie 10.1), damit das Angebot 1:1 dem Herstellerangebot entspricht
+  const nummern = e.positions.map((p) => (p.alternativ ? `Alt. ${++alt}` : (++fest, p.hersteller_pos || String(fest))))
   autoTable(doc, {
     startY: y + 2,
     head: [mitNachlass ? ['Pos.', 'Bezeichnung', 'Menge', 'Einheit', 'Listenpreis', 'Nachlass', 'Einzelpreis', 'Gesamt'] : ['Pos.', 'Bezeichnung', 'Menge', 'Einheit', 'Einzelpreis', 'Gesamt']],

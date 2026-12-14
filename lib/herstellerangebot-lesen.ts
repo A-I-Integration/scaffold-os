@@ -94,7 +94,7 @@ export function leseHerstellerangebot(seiten: PdfZeile[][]): HerstellerLeseErgeb
     // Fußbereich: Nettobetrag, Nebenkosten, Steuer, Endbetrag
     if (/^Nettobetrag/i.test(t)) { fertig(); const p = z.zellen.filter((c) => PREIS.test(c.s.trim())).pop(); e.nettoLaut = p ? deZahl(p.s.trim()) : null; ende = true; continue }
     // Zeile mit Positionsnummer und Materialnummer
-    const posZelle = z.zellen.find((c) => c.x < textX - 10 && /^\d+$/.test(c.s.trim()))
+    const posZelle = z.zellen.find((c) => c.x < textX - 10 && /^\d+(?:\.\d+){0,3}$/.test(c.s.trim()))
     const textZelle = z.zellen.find((c) => Math.abs(c.x - textX) <= 4 && /^\d{5,}\b/.test(c.s.trim()))
     if (posZelle && textZelle) {
       fertig()
@@ -172,7 +172,7 @@ export function zuVerkaufsPositionen(e: HerstellerLeseErgebnis, nachlass: number
   const pos: VerkaufPosition[] = e.positionen.map((p) => {
     const lp = p.listenpreis ?? (p.menge > 0 ? Math.round((p.betrag / p.menge) * 100) / 100 : 0)
     return {
-      inventory_id: '', ohne_lager: true, sku: p.materialnr, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: p.menge,
+      inventory_id: '', ohne_lager: true, ...(/^\d+(?:\.\d+){0,3}$/.test(p.pos) ? { hersteller_pos: p.pos } : {}), sku: p.materialnr, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: p.menge,
       listenpreis: lp, nachlass, einzelpreis: preisMitNachlass(lp, nachlass), ek_betrag: p.betrag,
     }
   })

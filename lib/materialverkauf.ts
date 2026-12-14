@@ -21,6 +21,8 @@ export interface VerkaufPosition {
   ek_betrag?: number
   /** Alternativposition (Variante zum Vergleich): steht auf dem Angebot, zählt aber nicht in die Summe und kommt nicht auf die Rechnung. */
   alternativ?: boolean
+  /** Positionsnummer laut Herstellerangebot (z. B. „10“ oder „10.1“): steht im Angebot an Stelle der laufenden Nummer, damit es dem Herstellerangebot 1:1 entspricht */
+  hersteller_pos?: string
   /** Beschreibung und enthaltene Artikel der Position (mehrzeilig), erscheint unter der Position im Angebot */
   beschreibung?: string
 }
@@ -75,6 +77,7 @@ export function bereinigeVerkaufPositionen(roh: unknown): VerkaufPosition[] {
       ...(nachlass !== undefined ? { nachlass } : {}),
       ...(ek !== undefined ? { ek_betrag: ek } : {}),
       ...(o.alternativ === true ? { alternativ: true } : {}),
+      ...(typeof o.hersteller_pos === 'string' && /^\d+(?:\.\d+){0,3}$/.test(o.hersteller_pos.trim()) ? { hersteller_pos: o.hersteller_pos.trim() } : {}),
       ...(typeof o.beschreibung === 'string' && o.beschreibung.trim() ? { beschreibung: o.beschreibung.replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 3000) } : {}),
       inventory_id: ohneLager ? '' : String(o.inventory_id ?? ''),
       sku: String(o.sku ?? '').trim().slice(0, 60),
