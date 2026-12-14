@@ -257,12 +257,17 @@ function drehung(q) { // Einheitsquaternion (w, x, y, z) → 3×3
   ];
 }
 
+// 64-Bit-Lesen ohne readBigUInt64LE: je nach Buffer-Implementierung (Browser-Polyfill) fehlt die Methode
+function lese64(b, o) {
+  return b.readUInt32LE(o) + b.readUInt32LE(o + 4) * 4294967296;
+}
+
 function parseE57(buf) {
   if (buf.length < 48 || buf.toString('ascii', 0, 8) !== 'ASTM-E57') throw new Error('Keine gültige E57-Datei (Kennung fehlt)');
   const major = buf.readUInt32LE(8);
   if (major !== 1) throw new Error(`E57-Version ${major} wird nicht unterstützt`);
-  const xmlOffset = Number(buf.readBigUInt64LE(24)), xmlLaenge = Number(buf.readBigUInt64LE(32));
-  const seite = Number(buf.readBigUInt64LE(40));
+  const xmlOffset = Number(lese64(buf, 24)), xmlLaenge = Number(lese64(buf, 32));
+  const seite = Number(lese64(buf, 40));
   if (seite !== SEITE) throw new Error('E57: ungewöhnliche Seitengröße wird nicht unterstützt');
   if (xmlOffset + xmlLaenge > buf.length) throw new Error('E57-Datei ist abgeschnitten (unvollständig hochgeladen?)');
   const log = ohnePruefsummen(buf);
@@ -301,8 +306,8 @@ function parseE57(buf) {
     // Abschnittskopf (32 Byte), dann die Pakete
     let p = logisch(sc.fileOffset);
     if (log.readUInt8(p) !== 1) throw new Error('E57: Punktabschnitt nicht gefunden');
-    const abschnittLaenge = Number(log.readBigUInt64LE(p + 8));
-    const dataStart = logisch(Number(log.readBigUInt64LE(p + 16)));
+    const abschnittLaenge = Number(lese64(log, p + 8));
+    const dataStart = logisch(Number(lese64(log, p + 16)));
     const ende = Math.min(log.length, p + abschnittLaenge);
     const teile = sc.felder.map(() => []);
     p = dataStart;
@@ -347,4 +352,4 @@ function parseE57(buf) {
   return mitFarben(aus.subarray(0, n), fs.ergebnis(n / 3));
 }
 
-module.exports = { parseXyz, parseE57, parsePtx, parseXml, bits };
+module.exports = { lese64, parseXyz, parseE57, parsePtx, parseXml, bits };

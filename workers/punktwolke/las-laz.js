@@ -27,7 +27,7 @@ function lasKopf(buf) {
   const komprimiert = (formatRoh & 0x80) !== 0;
   const recordLen = buf.readUInt16LE(105);
   let count = buf.readUInt32LE(107);
-  if (versionMinor >= 4 && buf.length >= 375) { const ext = Number(buf.readBigUInt64LE(247)); if (ext > 0) count = ext; }
+  if (versionMinor >= 4 && buf.length >= 375) { const ext = Number(buf.readUInt32LE(247) + buf.readUInt32LE(251) * 4294967296); if (ext > 0) count = ext; }
   if (format > 10) throw new Error(`LAS-Punktformat ${format} wird nicht unterstützt`);
   return {
     pointDataOffset, format, komprimiert, recordLen, count,
