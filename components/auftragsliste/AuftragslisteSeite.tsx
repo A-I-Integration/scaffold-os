@@ -68,6 +68,22 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
     setSpeichert(false)
   }
+  // Archivieren / Wiederherstellen (rückgängig machbar): Projekt verschwindet aus Listen und Dashboard, bleibt über den Filter „Archiv“ erreichbar
+  async function archivWechsel() {
+    if (!aktivZeile) return
+    const neu = !aktivZeile.archiviert
+    if (!window.confirm(neu ? `„${aktivZeile.name}“ archivieren? Das Projekt verschwindet aus Listen und Dashboard und lässt sich jederzeit über den Filter „Archiv“ wiederherstellen.` : `„${aktivZeile.name}“ aus dem Archiv holen?`)) return
+    setSpeichert(true); setMeldung(''); setFehler('')
+    try {
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, archiviert: neu }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+      setMeldung(neu ? `„${aktivZeile.name}“ ist archiviert.` : `„${aktivZeile.name}“ ist wieder in der Liste.`)
+      setAktiv(null)
+      await lade()
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    setSpeichert(false)
+  }
   const wechsleReiter = (loeschen: boolean) => { setLoeschModus(loeschen); setMarkiert(new Set()); setMeldung(''); setFehler('') }
   const umschalten = (id: string) => setMarkiert((alt) => { const neu = new Set(alt); if (neu.has(id)) neu.delete(id); else neu.add(id); return neu })
   const alleSichtbarMarkiert = sichtbar.length > 0 && sichtbar.every((z) => markiert.has(z.id))
@@ -156,6 +172,11 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
             <option value="alle">alle</option><option value="entwurf">Entwurf</option><option value="active">Aktiv</option><option value="completed">Abgeschlossen</option>
           </select>
         </label>
+        <label className="text-[12px] flex flex-col gap-0.5">Archiv
+          <select className={FELD} value={filter.archiv} onChange={(e) => setFilter({ ...filter, archiv: e.target.value as ListenFilter['archiv'] })} data-testid="filter-archiv">
+            <option value="ohne">ausblenden</option><option value="nur">nur Archiv</option><option value="alle">alle</option>
+          </select>
+        </label>
         {HAKEN.map((h) => (
           <label key={h.key} className="text-[12px] flex flex-col gap-0.5">{h.label}
             <select className={FELD} value={hakenWert(h.key)} onChange={(e) => setHaken(h.key, e.target.value)}>
@@ -165,6 +186,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
         ))}
         <span className="ml-auto flex gap-2">
           <button type="button" className={KNOPF} onClick={auftragErteilt} disabled={speichert || !aktivZeile || !istAnfragePhase(aktivZeile.phase)} title="Zeile wählen: Kunde hat bestätigt" data-testid="auftrag-erteilt">{speichert ? 'Speichert …' : 'Auftrag erteilt'}</button>
+          <button type="button" className={KNOPF} onClick={archivWechsel} disabled={speichert || !aktivZeile} title="Zeile wählen: ins Archiv legen bzw. aus dem Archiv holen" data-testid="archiv-wechsel">{aktivZeile?.archiviert ? 'Wiederherstellen' : 'Archivieren'}</button>
           <button type="button" className={KNOPF} onClick={() => setFilter(startFilterFuer(modus))}>Filter zurücksetzen</button>
           <button type="button" className={KNOPF} onClick={lade}>Aktualisieren</button>
           <button type="button" className={KNOPF} onClick={exportCsv} disabled={sichtbar.length === 0}>Als CSV exportieren</button>

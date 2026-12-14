@@ -22,6 +22,8 @@ export interface ListenProjekt {
   name?: string | null
   adresse?: string | null
   status?: string | null
+  /** Zeitpunkt der Archivierung (nach Schlussrechnung); leer = nicht archiviert, auch wenn die Spalte in der Datenbank fehlt */
+  archiviert_am?: string | null
   /** Phase aus der Disposition (anfrage, angebot, beauftragt …); leer, wenn die Spalte in der Datenbank fehlt */
   dispo_phase?: string | null
   data?: unknown
@@ -71,6 +73,7 @@ export interface AuftragsZeile {
   kunde: string
   einsatzort: string
   status: 'entwurf' | 'active' | 'completed'
+  archiviert: boolean
   /** Phase aus der Disposition; '' = unbekannt */
   phase: string
   angebot: boolean
@@ -140,6 +143,7 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       kunde: text(s1.name),
       einsatzort: text(s1.adresse) || text(p.adresse),
       status: st,
+      archiviert: !!p.archiviert_am,
       phase: text(p.dispo_phase),
       angebot: ausAufmass > 0 || (!!fa && fa.status !== 'entwurf') || (!!fr && zahl(fr.netto) > 0),
       aufmass: hatInhalt(data.step2) || hatInhalt(data.s2),
@@ -167,12 +171,14 @@ export interface ListenFilter {
   status: 'alle' | 'entwurf' | 'active' | 'completed'
   /** anfragen = Anfrage/Angebot (noch nicht bestätigt), auftraege = ab „Beauftragt“ (und ohne Phasenangabe) */
   phase: 'alle' | 'anfragen' | 'auftraege'
+  /** ohne = Archiv ausblenden (Standard), nur = nur Archiv, alle = beides */
+  archiv: 'ohne' | 'nur' | 'alle'
   /** nur Zeilen mit diesem Haken (leer = egal) */
   hakenAn: ('angebot' | 'aufmass' | 'aufbau' | 'miete' | 'abbau')[]
   /** nur Zeilen ohne diesen Haken */
   hakenAus: ('angebot' | 'aufmass' | 'aufbau' | 'miete' | 'abbau')[]
 }
-export const LEERER_FILTER: ListenFilter = { suche: '', status: 'alle', phase: 'alle', hakenAn: [], hakenAus: [] }
+export const LEERER_FILTER: ListenFilter = { suche: '', status: 'alle', phase: 'alle', archiv: 'ohne', hakenAn: [], hakenAus: [] }
 
 /** projekte = bestätigte Aufträge (Standard der Projektliste), anfragen = Anfragen & Angebote (eigene Seite, Phase fest) */
 export type ListenModus = 'projekte' | 'anfragen'
@@ -184,6 +190,8 @@ export const istAnfragePhase = (phase: string): boolean => phase === 'anfrage' |
 export function filtereZeilen(z: AuftragsZeile[], f: ListenFilter): AuftragsZeile[] {
   const q = f.suche.trim().toLowerCase()
   return z.filter((x) => {
+    if (f.archiv === 'ohne' && x.archiviert) return false
+    if (f.archiv === 'nur' && !x.archiviert) return false
     if (f.status !== 'alle' && x.status !== f.status) return false
     if (f.phase !== 'alle' && istAnfragePhase(x.phase) !== (f.phase === 'anfragen')) return false
     if (f.hakenAn.some((h) => !x[h])) return false

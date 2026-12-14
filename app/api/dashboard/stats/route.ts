@@ -42,7 +42,8 @@ export async function GET() {
     const firma = await safeFetch('company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=calc_crane_day');
     const kranSatz = Number(firma?.[0]?.calc_crane_day) || 850;
 
-    const enrichedProjects = allProjects.map((p: any) => {
+    // Archivierte Projekte (nach Schlussrechnung) erscheinen nicht mehr im Dashboard; sie bleiben über die Projektliste (Archiv) erreichbar
+    const enrichedProjects = allProjects.filter((p: { archiviert_am?: unknown }) => !p.archiviert_am).map((p: any) => {
       const data = parseData(p.data);
       const step6 = data?.step6 || data?.s6 || {};
       // FIX: Die CAD-Planung speichert ihr kiResult AUF data-Ebene
