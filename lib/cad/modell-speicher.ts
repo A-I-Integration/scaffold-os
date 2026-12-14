@@ -30,7 +30,7 @@ export interface GemerktesModell {
   einheit: string
   oben: string
   einheitGeschaetzt: boolean
-  quelle?: 'nwd'
+  quelle?: 'nwd' | 'scan'
   obenAusKopf?: boolean
   /** gehört zu diesem CAD-Stand (siehe arbeitsstand.ts); ohne Stempel oder mit anderem wird es nicht geladen */
   stempel?: string
