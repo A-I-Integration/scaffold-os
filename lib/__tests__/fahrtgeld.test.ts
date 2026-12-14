@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { berechneFahrtgeld, fahrtgeldImMonat, gestempelteTage, kmSatzFuerMonat, type FahrtgeldEinstellung } from '../fahrtgeld'
+import { berechneFahrtgeld, fahrtgeldImMonat, gestempelteTage, kmSatzFuerMonat, behandlungFuerMonat, behandlungVonCode, trenneLohnSaetze, FAHRTGELD_BEHANDLUNGEN, type FahrtgeldEinstellung } from '../fahrtgeld'
 
 const A = 'a0000000-0000-4000-8000-000000000001'
 const B = 'b0000000-0000-4000-8000-000000000002'
@@ -56,7 +56,7 @@ describe('fahrtgeldImMonat', () => {
     expect(r.zeilen).toHaveLength(1)
     expect(r.zeilen[0]).toMatchObject({ employee_id: A, art: 'kilometergeld', monat: '2026-11', menge: 375, satz: 0.38, betrag: 142.5 })
     expect(r.zeilen[0].notiz).toContain('15 Tage')
-    expect(r.hinweise).toEqual([])
+    expect(r.hinweise.filter(h => !/steuerliche Behandlung/.test(h))).toEqual([])
   })
   it('ausgeschaltete Mitarbeiter und Mitarbeiter ohne Tage bekommen nichts', () => {
     const r = fahrtgeldImMonat([einst({ aktiv: false }), einst({ employee_id: B })], [tag(A, 1)], saetze, '2026-11')
@@ -74,5 +74,37 @@ describe('fahrtgeldImMonat', () => {
   })
   it('ohne aktive Mitarbeiter kein Hinweis, auch ohne Satz', () => {
     expect(fahrtgeldImMonat([einst({ aktiv: false })], [], [], '2026-11')).toEqual({ zeilen: [], hinweise: [] })
+  })
+})
+
+describe('Steuerliche Behandlung des Fahrtgelds (Betriebseinstellung)', () => {
+  const saetze = [{ wert: 0.38, gueltig_ab: '2026-01-01' }]
+  it('drei auswählbare Behandlungen, Code 1 = pauschal 15 % und SV-frei', () => {
+    expect(FAHRTGELD_BEHANDLUNGEN).toHaveLength(3)
+    expect(behandlungVonCode(1)?.label).toBe('Pauschal versteuert 15 %, sozialversicherungsfrei')
+    expect(behandlungVonCode('2')?.value).toBe('laufender_lohn')
+    expect(behandlungVonCode(9)).toBeNull()
+    expect(behandlungVonCode(null)).toBeNull()
+  })
+  it('gilt wie der Kilometersatz ab einem Datum', () => {
+    const beh = [{ wert: 2, gueltig_ab: '2026-01-01' }, { wert: 1, gueltig_ab: '2026-12-01' }]
+    expect(behandlungFuerMonat(beh, '2026-11')?.code).toBe(2)
+    expect(behandlungFuerMonat(beh, '2026-12')?.code).toBe(1)
+    expect(behandlungFuerMonat([], '2026-12')).toBeNull()
+  })
+  it('trennt die gemeinsame lohn_saetze-Liste', () => {
+    const t = trenneLohnSaetze([{ schluessel: 'kilometergeld', wert: 0.38, gueltig_ab: '2026-01-01' }, { schluessel: 'fahrtgeld_behandlung', wert: 1, gueltig_ab: '2026-01-01' }])
+    expect(t.kmSaetze).toEqual([{ wert: 0.38, gueltig_ab: '2026-01-01' }])
+    expect(t.behandlungen).toEqual([{ wert: 1, gueltig_ab: '2026-01-01' }])
+  })
+  it('Fahrtgeld-Zeile trägt die Behandlung; ohne Einstellung ein Hinweis, aber der Betrag bleibt', () => {
+    const b = [tag(A, 2), tag(A, 3)]
+    const mit = fahrtgeldImMonat([einst()], b, saetze, '2026-11', undefined, [{ wert: 1, gueltig_ab: '2026-01-01' }])
+    expect(mit.zeilen[0].behandlung).toBe('Pauschal versteuert 15 %, sozialversicherungsfrei')
+    expect(mit.hinweise).toEqual([])
+    const ohne = fahrtgeldImMonat([einst()], b, saetze, '2026-11')
+    expect(ohne.zeilen[0].behandlung).toBeNull()
+    expect(ohne.zeilen[0].betrag).toBe(mit.zeilen[0].betrag)
+    expect(ohne.hinweise.join(' ')).toMatch(/steuerliche Behandlung/)
   })
 })

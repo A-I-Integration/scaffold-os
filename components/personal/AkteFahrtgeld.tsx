@@ -13,6 +13,7 @@ interface Daten {
   wohnadresse: string
   firmenadresse: string
   kmSatz: number | null
+  behandlung?: string | null
   vorschau: { monat: string; tage: number; kmProTag: number | null; kmGesamt: number | null; betrag: number | null }
 }
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm'
@@ -105,7 +106,9 @@ export default function AkteFahrtgeld({ employeeId }: { employeeId: string }) {
         {d.vorschau.betrag !== null && d.vorschau.kmProTag !== null && d.vorschau.kmGesamt !== null && d.kmSatz
           ? <p className="text-sm">{d.vorschau.tage} Tage × {zahl(d.vorschau.kmProTag, 1)} km × {zahl(d.kmSatz, 4)} € = <strong>{euro(d.vorschau.betrag)}</strong> <span className="text-[#86868b]">({zahl(d.vorschau.kmGesamt, 1)} km)</span>{e.aktiv ? '' : ' · noch nicht eingeschaltet, zählt im Lohn nicht mit'}</p>
           : <p className="text-sm text-[#86868b]">Eine Berechnung ist möglich, sobald Entfernung und Kilometersatz vorhanden sind.</p>}
-        <p className="text-xs text-[#86868b]">Ob und wie das Fahrtgeld steuer- und sozialversicherungspflichtig ist, bitte mit dem Steuerberater klären.</p>
+        {d.behandlung
+          ? <p className="text-xs text-[#86868b]" data-testid="fahrtgeld-behandlung">Steuerliche Behandlung laut Betriebseinstellung: {d.behandlung}</p>
+          : <p className="text-xs text-[#86868b]" data-testid="fahrtgeld-behandlung">Die steuerliche Behandlung ist noch nicht festgelegt. Bitte mit dem Steuerberater klären und unter Lohn &amp; Konditionen beim Kilometersatz auswählen.</p>}
       </div>
 
       {meldung && <p className={`text-sm ${meldung.ok ? 'text-green-700' : 'text-red-600'}`} role="status" data-testid="fahrtgeld-meldung">{meldung.text}</p>}

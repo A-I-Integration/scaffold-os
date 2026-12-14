@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { zahlAusEingabeStreng } from '@/lib/zahl-eingabe';
-import { berechneFahrtgeld, gestempelteTage, kmSatzFuerMonat } from '@/lib/fahrtgeld';
+import { berechneFahrtgeld, gestempelteTage, kmSatzFuerMonat, behandlungFuerMonat, trenneLohnSaetze, FAHRTGELD_BEHANDLUNG_SCHLUESSEL, type KmSatzZeile } from '@/lib/fahrtgeld';
 import { berechneStreckeKm } from '@/lib/fahrtgeld-strecke';
 import { leseAlleZeilen } from '@/lib/zeit-validierung';
 
@@ -47,12 +47,13 @@ export async function GET(req: NextRequest) {
     const einst = ((await fr.json()) as { aktiv: boolean; hin_rueck: boolean | null; entfernung_km: number | string | null; entfernung_manuell: boolean | null; berechnet_aus: string | null; berechnet_am: string | null }[])[0] ?? null;
     const [mr, sr, firma] = await Promise.all([
       fetch(`${url}/rest/v1/employees?id=eq.${id}&select=home_address`, { headers }),
-      fetch(`${url}/rest/v1/lohn_saetze?schluessel=eq.kilometergeld&select=wert,gueltig_ab`, { headers }),
+      fetch(`${url}/rest/v1/lohn_saetze?schluessel=in.(kilometergeld,${FAHRTGELD_BEHANDLUNG_SCHLUESSEL})&select=schluessel,wert,gueltig_ab`, { headers }),
       firmenadresse(),
     ]);
     const wohn = mr.ok ? (((await mr.json()) as { home_address: string | null }[])[0]?.home_address ?? '') : '';
-    const saetze = sr.ok ? await sr.json() : [];
+    const { kmSaetze: saetze, behandlungen } = trenneLohnSaetze(sr.ok ? ((await sr.json()) as (KmSatzZeile & { schluessel?: string })[]) : []);
     const satz = kmSatzFuerMonat(saetze, monat);
+    const behandlung = behandlungFuerMonat(behandlungen, monat);
     const [j, m] = monat.split('-').map(Number);
     const bis = `${monat}-${String(new Date(j, m, 0).getDate()).padStart(2, '0')}`;
     const buchungen = await leseAlleZeilen<Zeit>(`${url}/rest/v1/time_entries?employee_id=eq.${id}&select=employee_id,work_date,hours&work_date=gte.${monat}-01&work_date=lte.${bis}&order=work_date.asc`, headers);
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       einstellung: { aktiv: !!einst?.aktiv, hin_rueck: einst ? einst.hin_rueck !== false : true, entfernung_km: km, entfernung_manuell: !!einst?.entfernung_manuell, berechnet_aus: einst?.berechnet_aus ?? null, berechnet_am: einst?.berechnet_am ?? null },
-      wohnadresse: wohn || '', firmenadresse: firma, kmSatz: satz, vorschau,
+      wohnadresse: wohn || '', firmenadresse: firma, kmSatz: satz, behandlung: behandlung?.label ?? null, vorschau,
     });
   } catch (err) {
     return serverErrorResponse(err, 'mitarbeiter-fahrtgeld/GET');

@@ -16,7 +16,12 @@ describe('Stunden-CSV (Format wie bisheriger DATEV-Lohn-Download)', () => {
 describe('Zulagen, Abwesenheiten, Rechnungen', () => {
   it('Zulagen mit Klartext-Art', () => {
     const r = zulagenCsv(ma, [{ employee_id: ma[0].id, monat: '2026-11', art: 'gutschein', betrag: 50 }], { gutschein: 'Sachbezug Gutschein' })
-    expect(r.csv.split('\r\n')[1]).toBe('"AAAAAAAA";"Beispiel";"Anna";11/2026;"Sachbezug Gutschein";"";50;;;""')
+    expect(r.csv.split('\r\n')[0]).toBe('Personalnummer;Nachname;Vorname;Monat;Art;Bezeichnung;Betrag (EUR);Menge;Satz;Notiz;Steuerliche Behandlung')
+    expect(r.csv.split('\r\n')[1]).toBe('"AAAAAAAA";"Beispiel";"Anna";11/2026;"Sachbezug Gutschein";"";50;;;"";""')
+  })
+  it('Fahrtgeld trägt die steuerliche Behandlung in die eigene Spalte', () => {
+    const r = zulagenCsv(ma, [{ employee_id: ma[0].id, monat: '2026-11', art: 'kilometergeld', bezeichnung: 'Fahrtgeld Wohnung–Betrieb', betrag: 152, menge: 400, satz: 0.38, notiz: '20 Tage', behandlung: 'Pauschal versteuert 15 %, sozialversicherungsfrei' }], { kilometergeld: 'Kilometergeld' })
+    expect(r.csv.split('\r\n')[1]).toBe('"AAAAAAAA";"Beispiel";"Anna";11/2026;"Kilometergeld";"Fahrtgeld Wohnung–Betrieb";152;400;0,38;"20 Tage";"Pauschal versteuert 15 %, sozialversicherungsfrei"')
   })
   it('Abwesenheiten: nur die in den Monat reichen, Kalendertage im Monat gekürzt', () => {
     const r = abwesenheitenCsv(ma, [
