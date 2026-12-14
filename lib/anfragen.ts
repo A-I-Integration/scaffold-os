@@ -163,3 +163,43 @@ export function projektAusAnfrage(a: { id: string; nummer?: string | null; baust
     },
   }
 }
+
+// ─── Nachreichen (Kunde ergänzt eine schon abgeschickte Anfrage) ───
+/** Geheimer Nachreich-Code je Anfrage (32 Hex-Zeichen); nur wer ihn kennt, darf die Anfrage ergänzen. */
+export const CODE_MUSTER = /^[a-f0-9]{32}$/
+export const MAX_NACHTRAG = 2000
+/** Ergänzung des Kunden wird mit Datum unter die bisherige Beschreibung gehängt (nichts wird überschrieben). */
+export function haengeNachtrag(beschreibung: string | null | undefined, text: string, datumDe: string): string {
+  const z = kuerze(text, MAX_NACHTRAG)
+  if (!z) return beschreibung ?? ''
+  const alt = (beschreibung ?? '').trim()
+  return `${alt}${alt ? '\n\n' : ''}— Ergänzung vom ${datumDe} —\n${z}`
+}
+/** Nachreich-Link im Portal: …/portal/TOKEN?nachreichen=ANFRAGE-ID.CODE */
+export function nachreichParameter(wert: string | null | undefined): { id: string; code: string } | null {
+  const m = /^([0-9a-f-]{36})\.([a-f0-9]{32})$/i.exec((wert || '').trim())
+  return m && UUID_MUSTER.test(m[1]) && CODE_MUSTER.test(m[2]) ? { id: m[1], code: m[2].toLowerCase() } : null
+}
+/** Gesamtzahl der Dateien einer Anfrage, auch mit Nachträgen, ist begrenzt (doppelte Obergrenze einer Erstanfrage). */
+export const MAX_DATEIEN_GESAMT = MAX_DATEIEN * 2
+
+// ─── Links in Freitexten anklickbar machen ───
+export type TextTeil = { text: string } | { url: string }
+/** Zerlegt einen Text in normalen Text und http/https-Links (nur diese Schemata; Satzzeichen am Ende gehören nicht zum Link). */
+export function teileMitLinks(text: string): TextTeil[] {
+  const teile: TextTeil[] = []
+  const re = /https?:\/\/[^\s<>"']+/gi
+  let pos = 0
+  for (const m of text.matchAll(re)) {
+    const url = m[0].replace(/[.,;:!?)\]]+$/, '')
+    const start = m.index ?? 0
+    let gueltig = false
+    try { new URL(url); gueltig = true } catch { /* bleibt Text */ }
+    if (!gueltig) continue
+    if (start > pos) teile.push({ text: text.slice(pos, start) })
+    teile.push({ url })
+    pos = start + url.length
+  }
+  if (pos < text.length) teile.push({ text: text.slice(pos) })
+  return teile
+}
