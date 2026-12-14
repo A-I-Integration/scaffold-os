@@ -77,11 +77,33 @@ export function fuerAnzeige(punkte: ArrayLike<number>, max = PUNKTE_MAX, farben?
   return { positionen, mitte, anzahl: k, farben: farbenAus }
 }
 
+type MitLeser = { readUInt32LE: (o: number) => number; readBigUInt64LE?: (o: number) => bigint; readBigInt64LE?: (o: number) => bigint }
+/**
+ * Der E57-Leser liest 64-Bit-Werte mit readBigUInt64LE. Die Buffer-Varianten im Browser (die von Next.js mitgebrachte ältere
+ * und teils die npm-Bibliothek) haben diese Methode nicht („readBigUInt64LE is not a function“). Fehlt sie, wird sie hier
+ * aus zwei 32-Bit-Werten nachgerüstet; vorhandene Methoden bleiben unangetastet.
+ */
+export function sorge64BitLeser(puffer: { prototype: unknown } | undefined | null): void {
+  const proto = puffer?.prototype as Partial<MitLeser> | undefined
+  if (!proto || typeof proto.readUInt32LE !== 'function') return
+  if (typeof proto.readBigUInt64LE !== 'function') {
+    proto.readBigUInt64LE = function (this: MitLeser, o = 0): bigint { return BigInt(this.readUInt32LE(o)) + (BigInt(this.readUInt32LE(o + 4)) * BigInt(4294967296)) }
+  }
+  if (typeof proto.readBigInt64LE !== 'function') {
+    proto.readBigInt64LE = function (this: MitLeser, o = 0): bigint {
+      const lo = BigInt(this.readUInt32LE(o)), hi = BigInt(this.readUInt32LE(o + 4) | 0)
+      return lo + hi * BigInt(4294967296)
+    }
+  }
+}
+
 /** Punkte (flach, in Dateieinheiten) aus dem Inhalt einer Scan-Datei. Wirft verständliche Fehler. */
 export function punkteAusScanDaten(daten: ArrayBuffer, name: string): PunkteMitFarbe {
   const e = endung(name)
   const g = globalThis as unknown as { Buffer?: unknown }
   if (!g.Buffer) g.Buffer = PufferPolyfill // der E57-Leser braucht Buffer.concat/allocUnsafe
+  sorge64BitLeser(g.Buffer as { prototype: unknown })
+  sorge64BitLeser(PufferPolyfill as unknown as { prototype: unknown })
   if (e === 'las') return parseLasEinfach(daten)
   if (e === 'laz') throw new Error('LAZ ist komprimiert und wird nur im Aufmaß-Upload (Worker) gelesen. Für das CAD bitte als E57, PTX oder LAS exportieren.')
   const buf = PufferPolyfill.from(daten)
