@@ -32,7 +32,10 @@ describe('Freies Angebot', () => {
     const r = bereinigePositionen([{ text: '  Gerüst  ', menge: '1,00', einheit: ' Stk ', ep: '4.960,80', eventual: false }, { text: '', menge: '1', ep: '' }, { text: 'Miete', menge: '1', einheit: 'Stk/Wo.', ep: '297,65', eventual: true }])
     expect(r).toEqual({ ok: true, positionen: [{ text: 'Gerüst', menge: 1, einheit: 'Stk', ep: 4960.8, eventual: false }, { text: 'Miete', menge: 1, einheit: 'Stk/Wo.', ep: 297.65, eventual: true }] })
     expect(bereinigePositionen([{ text: 'x', menge: 'viel', ep: '1' }])).toEqual({ ok: false, fehler: 'Position 1: Die Menge ist ungültig.' })
-    expect(bereinigePositionen([{ text: 'x', menge: '1', ep: '' }])).toEqual({ ok: false, fehler: 'Position 1: Der Einzelpreis ist ungültig.' })
+    expect(bereinigePositionen([{ text: 'x', menge: '1', ep: '' }])).toEqual({ ok: false, fehler: 'Position 1: Bitte den Einzelpreis eintragen.' })
+    expect(bereinigePositionen([{ text: 'x', menge: '1', ep: 'abc' }])).toEqual({ ok: false, fehler: 'Position 1: Der Einzelpreis ist ungültig.' })
+    // Titel zählen bei der Nummerierung nicht mit
+    expect(bereinigePositionen([{ text: 'Titel', titel: true }, { text: 'a', menge: '1', ep: '' }])).toEqual({ ok: false, fehler: 'Position 1: Bitte den Einzelpreis eintragen.' })
     // Preis ohne Beschreibung: wird gemeldet, nie stillschweigend weggelassen
     expect(bereinigePositionen([{ text: '', menge: '1,00', einheit: 'Stk', ep: '2000', eventual: false }, { text: 'Miete', menge: '1', ep: '2333', eventual: true }])).toEqual({ ok: false, fehler: 'Position 1: Bitte eine Beschreibung eintragen.' })
     expect(rechneEingabe([{ menge: '1,00', ep: '2000', eventual: false }, { menge: '1,00', ep: '', eventual: false }, { menge: '1', ep: '2333', eventual: true }], 19)).toMatchObject({ nettoCent: 200000, ustCent: 38000, bruttoCent: 238000 })
