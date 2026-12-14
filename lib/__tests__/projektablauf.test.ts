@@ -54,6 +54,14 @@ describe('Projektablauf: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau 
     expect(ohneKunde.aktionen).toHaveLength(1)
     expect(ohneKunde.aktionen[0]).toMatchObject({ href: '#cockpit-abrechnung' })
   })
+  it('Angebot berechnet: Schritt 3 führt in den Block „Angebot“ im Projekt, ohne Berechnung nach Schritt 6', () => {
+    const mit = projektAblauf({ ...basis, data: { ...mitMassen, kiResult: { totalAreaM2: 120, suggestedPrice: 1000 } } })
+    expect(mit.naechster?.nr).toBe(3)
+    expect(mit.aktionen[0]).toMatchObject({ href: '#cockpit-angebot', text: 'Zum Angebot' })
+    expect(mit.links[2]).toBe('#cockpit-angebot')
+    const ohne = projektAblauf({ ...basis, data: mitMassen })
+    expect(ohne.aktionen[0]).toMatchObject({ href: '/aufmass/schritt6?id=p1', text: 'Angebot berechnen' })
+  })
   it('abgerechnet: alles erledigt', () => {
     const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'angenommen' }, dispoPhase: 'abgerechnet' })
     expect(a.naechster).toBeNull()

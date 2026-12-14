@@ -102,6 +102,8 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   // Stückliste aus der Materialberechnung (dieselben Stellen wie im Materialmanager)
   const ki = (o: unknown) => { const l = obj(obj(o).kiResult).materialList ?? obj(obj(o).ki_result).materialList; return Array.isArray(l) && l.length > 0 }
   const hatMaterial = ki(d.step4) || ki(d) || leseLadeliste(d.ladeliste).length > 0
+  // Angebot aus dem Aufmaß liegt berechnet vor (projects.data.kiResult)
+  const hatAngebot = !!d.kiResult && typeof d.kiResult === 'object'
 
   const id = e.projektId
   // Freies Angebot (z. B. 1 psch.) bleibt beim Projekt: Kunde und Baustelle sind dort schon vorbelegt
@@ -109,7 +111,8 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const zuNachunternehmer: AblaufAktion | null = fr && !fa && !status && e.customerId ? { art: 'link', text: `Angebot ${fr.nummer || ''} öffnen (Nachunternehmer-Angebote)`.replace(/\s+/g, ' '), href: `/kunden/${e.customerId}?baustelle=${id}&tab=subangebote` } : null
   const zumAngebot: AblaufAktion = zuNachunternehmer ?? (fa && !status
     ? { art: 'link', text: `Angebot ${fa.nummer || ''} öffnen`.replace(/\s+/g, ' '), href: `/freies-angebot/${fa.id}` }
-    : { art: 'link', text: 'Zum Angebot', href: `/aufmass/schritt6?id=${id}` })
+    // Angebot aus dem Aufmaß: berechnet → Block „Angebot“ im Projekt (ansehen, PDF, versenden); ohne Berechnung → Schritt 6
+    : hatAngebot ? { art: 'link', text: 'Zum Angebot', href: '#cockpit-angebot' } : { art: 'link', text: 'Angebot berechnen', href: `/aufmass/schritt6?id=${id}` })
   // Abrechnung im Projekt (Block „Abrechnung“ im Cockpit); die Kundenseite bleibt als zweiter Weg
   const faktura: AblaufAktion = { art: 'link', text: 'Rechnung schreiben (Abschlag oder Schluss)', href: '#cockpit-abrechnung' }
   const fakturaKunde: AblaufAktion | null = e.customerId ? { art: 'link', text: 'Faktura beim Kunden öffnen', href: `/kunden/${e.customerId}?baustelle=${id}&tab=rechnungen` } : null

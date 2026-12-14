@@ -25,6 +25,7 @@ import Schnellaufmass from '@/components/aufmaß/Schnellaufmass'
 import Ladeliste from '@/components/aufmaß/Ladeliste'
 import Nachaufmass from '@/components/aufmaß/Nachaufmass'
 import ProjektAbrechnung from '@/components/aufmaß/ProjektAbrechnung'
+import AngebotBlock from '@/components/aufmaß/AngebotBlock'
 import NachunternehmerAngebote from '@/components/aufmaß/NachunternehmerAngebote'
 import { fassadenAusUmriss, uebernimmFassaden } from '@/lib/aufmass-plan-fassaden'
 import type { PlanImport } from '@/lib/cad/plan-import'
@@ -594,6 +595,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
 
       {/* Projektablauf des Büros: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau → Abrechnung, mit dem nächsten Schritt */}
       {projekt && <Projektablauf projekt={{ ...projekt, id: projektId }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onPhase={(phase) => setProjekt((p) => (p ? { ...p, dispo_phase: phase } : p))} onData={(teil) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...teil } } : p))} rechnungenStand={rechnungenStand} />}
+      {/* Angebot aus dem Aufmaß: Wert, Stand, Vorschau, PDF und Versand im Projekt (Preise werden weiter in Schritt 6 bearbeitet) */}
+      {projekt && c.art !== 'bruecke' && <AngebotBlock projektId={projektId} projekt={projekt as { name?: unknown; data?: Record<string, unknown> | null; customer_id?: string | null }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onStatus={(status) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), angebotsStatus: status } } : p))} />}
       {/* Angebote ohne Aufmaß (Pauschalen, Miete, Fremdleistungen) gehören zum Projekt und stehen deshalb hier oben */}
       <FreieAngeboteBlock projectId={projektId} />
       {(rolle === 'admin' || rolle === 'disponent') && <NachunternehmerAngebote projectId={projektId} customerId={(projekt as { customer_id?: string | null } | null)?.customer_id} />}
