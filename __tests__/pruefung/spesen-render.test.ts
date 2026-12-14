@@ -17,7 +17,7 @@ describe('Spesen-Oberfläche', () => {
   })
   it('Fortbildung zeigt keinen Betrag; fehlende Sätze werden benannt', () => {
     expect(renderToStaticMarkup(createElement(SpesenTag, { employeeId: 'e1', datum: '2026-11-10', stempelStunden: 11, fortbildung: true, saetze, onGespeichert: () => {} }))).toContain('Vorschlag Tarif: 0,00')
-    expect(renderToStaticMarkup(createElement(SpesenTag, { employeeId: 'e1', datum: '2026-11-10', stempelStunden: 11, fortbildung: false, saetze: [], onGespeichert: () => {} }))).toContain('fehlen Spesensätze')
+    expect(renderToStaticMarkup(createElement(SpesenTag, { employeeId: 'e1', datum: '2026-11-10', stempelStunden: 11, fortbildung: false, saetze: [], onGespeichert: () => {} }))).toContain('noch keine Spesensätze hinterlegt')
   })
   it('Sätze-Block ist zunächst eingeklappt', () => {
     const html = renderToStaticMarkup(createElement(SpesenSaetzeBlock, { saetze, datum: '2026-11-10', onGeaendert: () => {} }))

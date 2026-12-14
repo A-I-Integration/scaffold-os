@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { EINSATZARTEN, EINSATZ_LABEL, SATZ_SCHLUESSEL, berechneSpesen, endbetrag, satzAm, type Satz } from '@/lib/spesen';
+import { EINSATZARTEN, EINSATZ_LABEL, SATZ_SCHLUESSEL, berechneSpesen, endbetrag, satzAm, type Satz, SATZ_LABEL } from '@/lib/spesen';
 
 // ============================================================
 // SCAFFOLD OS – Spesen in der Tagesansicht der Zeiterfassung
@@ -101,13 +101,7 @@ export function SpesenMonatBlock({ monat, namen }: { monat: string; namen: Recor
   );
 }
 
-const SCHLUESSEL_LABEL: Record<string, string> = {
-  verpflegung_heimfahrt: 'Verpflegungszuschuss je Tag (Heimfahrt)', verpflegung_schwelle_stunden: 'Verpflegungszuschuss ab Stunden Abwesenheit',
-  ausloesung_voll: 'Auslösung je voller Tag', ausloesung_an_abreise: 'Auslösung An-/Abreisetag',
-  pauschale_ueber_8h: 'Pauschale mehr als Schwelle', pauschale_schwelle_stunden: 'Schwelle in Stunden', pauschale_24h: 'Pauschale 24 Stunden', pauschale_an_abreise: 'Pauschale An-/Abreisetag',
-  kuerzung_fruehstueck_prozent: 'Kürzung Frühstück (%)', kuerzung_mittag_prozent: 'Kürzung Mittagessen (%)', kuerzung_abend_prozent: 'Kürzung Abendessen (%)',
-  auszahlung_monate_versatz: 'Auszahlung: Monate nach dem Arbeitsmonat',
-};
+const SCHLUESSEL_LABEL = SATZ_LABEL;
 const REGELWERK_LABEL: Record<string, string> = { tarif: 'Tarif Gerüstbauer-Handwerk', steuer: 'Steuerliche Pauschalen', betrieb: 'Betrieb' };
 
 export function SpesenSaetzeBlock({ saetze, datum, onGeaendert }: { saetze: SatzZeile[]; datum: string; onGeaendert: () => void }) {
