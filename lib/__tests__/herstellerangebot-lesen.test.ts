@@ -46,7 +46,7 @@ describe('Herstellerangebot lesen', () => {
   it('liest Position, Rabatt, Betrag, Fracht und prüft die Summen', () => {
     const e = lesen()
     expect(e.warnungen).toEqual([])
-    expect(e.positionen).toEqual([{ pos: '10', materialnr: '1043005', bezeichnung: 'LE TOPIC-STUFEN-STEHLEITER 2X5 STUFEN', menge: 1, einheit: 'Stk.', listenpreis: 273.58, rabatt: 45, betrag: 150.47, zusatz: ['EAN: 4035209906101', 'Stat. Warennummer: 76169990'] }])
+    expect(e.positionen).toEqual([{ pos: '10', materialnr: '1043005', bezeichnung: 'LE TOPIC-STUFEN-STEHLEITER 2X5 STUFEN', menge: 1, einheit: 'Stk.', listenpreis: 273.58, rabatt: 45, betrag: 150.47, zusatz: ['EAN: 4035209906101', 'Stat. Warennummer: 76169990'], unterpositionen: [] }])
     expect(e.nebenkosten).toEqual([{ bezeichnung: 'Fracht', betrag: 8.5 }])
     expect(e.nettoLaut).toBe(150.47)
     expect(e.endLaut).toBe(189.17)
@@ -110,5 +110,45 @@ describe('Herstellerangebot lesen: Umlaute als eigene Textteile', () => {
     ]
     const e = leseHerstellerangebot([zeilenAusItems(kopfSeite), zeilenAusItems(seite1), zeilenAusItems([...seite2, ...geteilt])])
     expect(e.hinweise).toEqual(['Für das Entladen ist der Warenempfänger zuständig. Ein Stapler ist zur Entladung erforderlich.'])
+  })
+})
+
+// Aufbau eines Herstellerangebots mit Hauptposition (Preis) und Unterpositionen (nur Menge), wie im echten Angebot (Layher, 2026-12)
+describe('Unterpositionen', () => {
+  const kopf = [item(60, 600, 'Pos'), item(91, 600, 'Materialnummer / Bezeichnung'), item(373, 600, 'Menge'), item(411, 600, 'Preis in EUR Betrag in EUR')]
+  const s = [
+    ...kopf,
+    item(60, 585, '10'), item(91, 585, '1621102 SOLOTOWER SAFE-PLUS 1621102'), item(383, 585, '1 ST'), item(429, 585, '1.000,00'), item(497, 585, '580,00'),
+    item(91, 573, 'SH=2M/AH=4M'),
+    item(91, 561, 'EAN: 4035209451090'), item(375, 561, 'Rabatt'), item(428, 561, '-42,00 %'),
+    item(91, 549, 'Stat. Warennummer: 76109090'),
+    item(91, 537, 'Unterposition 000020 bis 000030 gehört zu dieser Position'),
+    item(60, 525, '20'), item(91, 525, '1216113 FG'), item(383, 525, '2 ST'),
+    item(91, 513, 'SOTO-SICHERHEITS-DOPPELGELÄNDER 1.13M'),
+    item(91, 501, 'EAN: 4035209451007 Stat. Warennummer: 76109090'),
+    item(60, 489, '30'), item(91, 489, '1240113 FG SO-TO BORDBRETTEINHEIT 1130'), item(383, 489, '1 ST'),
+    item(91, 477, 'EAN: 4035209369197 Stat. Warennummer: 76109090'),
+    item(60, 465, '40'), item(91, 465, '1406310 ZIFA P2'), item(383, 465, '1 ST'), item(429, 465, '200,00'), item(497, 465, '116,00'),
+    item(91, 453, 'EAN: 4035209396735'), item(375, 453, 'Rabatt'), item(428, 453, '-42,00 %'),
+  ]
+  const fuss = [item(60, 685, 'Nettobetrag:'), item(505, 685, '696,00'), item(60, 670, 'Fracht abs.'), item(516, 670, '10,00'), item(60, 656, 'USt.'), item(367, 656, '19,00 %'), item(511, 656, '134,14'), item(60, 629, 'Endbetrag:'), item(505, 629, '840,14')]
+  const e = leseHerstellerangebot([zeilenAusItems(s), zeilenAusItems(fuss)])
+
+  it('Zeilen ohne Preis werden Unterpositionen der Hauptposition davor, keine Warnung, Summe stimmt', () => {
+    expect(e.warnungen).toEqual([])
+    expect(e.positionen.map((p) => [p.pos, p.unterpositionen.length])).toEqual([['10', 2], ['40', 0]])
+    expect(e.positionen[0]).toMatchObject({ materialnr: '1621102', bezeichnung: 'SOLOTOWER SAFE-PLUS 1621102 SH=2M/AH=4M', betrag: 580, rabatt: 42 })
+  })
+  it('Unterposition mit Nummer, Bezeichnung (mehrzeilig, Umlaute), Menge und Zusatzzeilen', () => {
+    expect(e.positionen[0].unterpositionen[0]).toEqual({ pos: '20', materialnr: '1216113', bezeichnung: 'FG SOTO-SICHERHEITS-DOPPELGELÄNDER 1.13M', menge: 2, einheit: 'Stk.', zusatz: ['EAN: 4035209451007 Stat. Warennummer: 76109090'] })
+    expect(e.positionen[0].zusatz).toEqual(['EAN: 4035209451090', 'Stat. Warennummer: 76109090'])
+  })
+  it('im Verkaufsangebot bleiben Unterpositionen an der Position und zählen nicht in die Summe', () => {
+    const pos = zuVerkaufsPositionen(e, 0, false)
+    expect(pos[0].unterpositionen).toHaveLength(2)
+    expect(pos[0].unterpositionen?.[1]).toMatchObject({ pos: '30', sku: '1240113', menge: 1 })
+    const bereinigt = bereinigeVerkaufPositionen(pos)
+    expect(bereinigt[0].unterpositionen).toHaveLength(2)
+    expect(verkaufSummen(bereinigt, 19).nettoCent).toBe(Math.round(pos[0].einzelpreis * 100) + Math.round(pos[1].einzelpreis * 100))
   })
 })

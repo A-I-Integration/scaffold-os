@@ -5,6 +5,9 @@
 // (Menge × Einzelpreis, Steuer auf den Nettobetrag); die Summen hier stimmen damit überein und werden vor dem Abrechnen gegengeprüft.
 // ============================================================
 
+/** Unterposition einer Hauptposition (z. B. Einzelteile eines Fahrgerüsts im Herstellerangebot): Menge und Bezeichnung, aber ohne eigenen Preis. */
+export interface VerkaufUnterposition { pos: string; sku: string; bezeichnung: string; einheit: string; menge: number; beschreibung?: string }
+
 export interface VerkaufPosition {
   inventory_id: string
   sku: string
@@ -21,6 +24,8 @@ export interface VerkaufPosition {
   ek_betrag?: number
   /** Alternativposition (Variante zum Vergleich): steht auf dem Angebot, zählt aber nicht in die Summe und kommt nicht auf die Rechnung. */
   alternativ?: boolean
+  /** Unterpositionen laut Herstellerangebot; stehen im Angebot unter der Position, zählen nicht in die Summe */
+  unterpositionen?: VerkaufUnterposition[]
   /** Positionsnummer laut Herstellerangebot (z. B. „10“ oder „10.1“): steht im Angebot an Stelle der laufenden Nummer, damit es dem Herstellerangebot 1:1 entspricht */
   hersteller_pos?: string
   /** Beschreibung und enthaltene Artikel der Position (mehrzeilig), erscheint unter der Position im Angebot */
@@ -55,6 +60,18 @@ export const preisMitNachlass = (listenpreis: number, nachlassProzent: number) =
 
 export const istLagerPosition = (p: Pick<VerkaufPosition, 'ohne_lager'>) => !p.ohne_lager
 
+const kurz = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, n)
+export function bereinigeUnter(roh: unknown): VerkaufUnterposition[] {
+  if (!Array.isArray(roh)) return []
+  return roh.slice(0, 300).map((u) => {
+    const o = (u && typeof u === 'object' ? u : {}) as Record<string, unknown>
+    const m = Number(typeof o.menge === 'string' ? o.menge.replace(',', '.') : o.menge)
+    const pos = kurz(o.pos, 12)
+    const bes = typeof o.beschreibung === 'string' ? o.beschreibung.replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 1000) : ''
+    return { pos: /^\d+(?:\.\d+){0,3}$/.test(pos) ? pos : '', sku: kurz(o.sku, 60), bezeichnung: kurz(o.bezeichnung, 300), einheit: kurz(o.einheit, 20) || 'Stk.', menge: Number.isFinite(m) && m >= 0 ? m : 0, ...(bes ? { beschreibung: bes } : {}) }
+  }).filter((u) => u.bezeichnung || u.sku)
+}
+
 /** Positionen aus beliebigen Eingaben bereinigen (nur bekannte Felder, gültige Werte). */
 export function bereinigeVerkaufPositionen(roh: unknown): VerkaufPosition[] {
   if (!Array.isArray(roh)) return []
@@ -77,6 +94,7 @@ export function bereinigeVerkaufPositionen(roh: unknown): VerkaufPosition[] {
       ...(nachlass !== undefined ? { nachlass } : {}),
       ...(ek !== undefined ? { ek_betrag: ek } : {}),
       ...(o.alternativ === true ? { alternativ: true } : {}),
+      ...(bereinigeUnter(o.unterpositionen).length ? { unterpositionen: bereinigeUnter(o.unterpositionen) } : {}),
       ...(typeof o.hersteller_pos === 'string' && /^\d+(?:\.\d+){0,3}$/.test(o.hersteller_pos.trim()) ? { hersteller_pos: o.hersteller_pos.trim() } : {}),
       ...(typeof o.beschreibung === 'string' && o.beschreibung.trim() ? { beschreibung: o.beschreibung.replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 3000) } : {}),
       inventory_id: ohneLager ? '' : String(o.inventory_id ?? ''),

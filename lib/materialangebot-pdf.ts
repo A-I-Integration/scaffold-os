@@ -79,13 +79,23 @@ export function erzeugeMaterialAngebotPdf(e: MaterialAngebotEingabe): jsPDF {
   autoTable(doc, {
     startY: y + 2,
     head: [mitNachlass ? ['Pos.', 'Bezeichnung', 'Menge', 'Einheit', 'Listenpreis', 'Nachlass', 'Einzelpreis', 'Gesamt'] : ['Pos.', 'Bezeichnung', 'Menge', 'Einheit', 'Einzelpreis', 'Gesamt']],
-    body: e.positions.map((p, i) => {
+    body: e.positions.flatMap((p, i) => {
       const text = `${p.alternativ ? 'Alternativ: ' : ''}${p.sku && p.ohne_lager ? p.sku + ' ' : ''}${p.bezeichnung}${p.beschreibung ? '\n' + p.beschreibung : ''}`
       const nr = nummern[i]
       const gesamtText = p.alternativ ? `(${gesamt(p)})` : gesamt(p)
-      return mitNachlass
+      const haupt = mitNachlass
         ? [nr, text, mengeText(p.menge), p.einheit, p.listenpreis !== undefined ? eur(p.listenpreis) : '', p.nachlass !== undefined ? prozent(p.nachlass) : '', eur(p.einzelpreis), gesamtText]
         : [nr, text, mengeText(p.menge), p.einheit, eur(p.einzelpreis), gesamtText]
+      // Unterpositionen wie im Herstellerangebot: Nummer, Bezeichnung, Menge, ohne eigenen Preis
+      const unter = (p.unterpositionen ?? []).map((u) => {
+        const ut = `${u.sku ? u.sku + ' ' : ''}${u.bezeichnung}${u.beschreibung ? '\n' + u.beschreibung : ''}`
+        const grau = { textColor: [71, 85, 105] as [number, number, number], fontSize: 8 }
+        const z = (c: string) => ({ content: c, styles: grau })
+        return mitNachlass
+          ? [z(u.pos), z(ut), z(mengeText(u.menge)), z(u.einheit), z(''), z(''), z(''), z('')]
+          : [z(u.pos), z(ut), z(mengeText(u.menge)), z(u.einheit), z(''), z('')]
+      })
+      return [haupt, ...unter]
     }),
     headStyles: { fillColor: [30, 58, 138] },
     styles: { fontSize: 9 },
