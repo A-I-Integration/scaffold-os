@@ -2,6 +2,7 @@ import { lvUebersicht } from '@/lib/lv-preise'
 // Rechnungspositionen für das Gerüst aus einem Aufmaß/Angebot: nach Abschnitten (Fassaden) mit m² aufgeschlüsselt statt als eine Pauschale.
 // Die Summe bleibt immer exakt der Angebotspreis (basis) – gibt es keine saubere Aufteilung, fällt es auf die eine Pauschale zurück.
 import type { StrukturPosition } from '@/lib/rechnung-position'
+import { umlageJeM2 } from '@/lib/zulagen-umlage'
 import { baueRechnungsPositionen, berechneAngebotBetraege, eingabeAusProjektData, zahlAusEingabe } from '@/lib/schlussrechnung'
 
 export interface AufmassAbschnitt { bezeichnung: string; areaM2: number }
@@ -18,11 +19,23 @@ export function geruestPositionen(p: {
   abschnitte?: AufmassAbschnitt[]
   /** Text der Sammelposition, wenn nicht aufgeschlüsselt werden kann */
   pauschaleText: string
+  /** true = überall derselbe Preis je m² (2 Nachkommastellen), z. B. wenn interne Zulagen eingerechnet sind */
+  einheitlichJeM2?: boolean
 }): StrukturPosition[] {
   const basis = cent(p.basis)
   const pauschale = (): StrukturPosition[] => [{ bezeichnung: p.pauschaleText, menge: 1, einheit: 'Pauschale', einzelpreis: basis, art: 'geruest' }]
   if (!(basis > 0)) return pauschale()
 
+  if (p.einheitlichJeM2) {
+    const um = umlageJeM2({ basis, aufschlag: 0, flaecheM2: p.flaecheM2, abschnitte: p.abschnitte })
+    if (um && Math.abs(um.summe - basis) < 0.005) {
+      return um.zeilen.map((z) => ({
+        bezeichnung: um.zeilen.length > 1 ? `Gerüst ${z.bezeichnung}`.slice(0, 500) : 'Gerüstbau gemäß Angebot',
+        menge: z.menge, einheit: 'm²', einzelpreis: z.einzelpreis, art: 'geruest' as const,
+        ...(um.zeilen.length > 1 ? { geruestId: z.bezeichnung.slice(0, 60) } : {}),
+      }))
+    }
+  }
   const preis = p.festpreisProM2 && p.festpreisProM2 > 0 ? p.festpreisProM2 : 0
   const ab = (p.abschnitte ?? []).filter((a) => a && a.areaM2 > 0)
   const gesamt = ab.reduce((s, a) => s + a.areaM2, 0)
@@ -69,6 +82,7 @@ export function angebotsRechnungPositionen(data: any, kranTagessatz: number): St
     flaecheM2: ki?.totalAreaM2 ?? 0,
     festpreisProM2: festpreis,
     abschnitte: ki?.sectionBreakdown,
+    einheitlichJeM2: b.zulagenIntern > 0,
     pauschaleText: e.preisModus === 'pauschale'
       ? 'Gerüstbau gemäß Angebot (Pauschale)'
       : e.preisModus === 'festpreis'

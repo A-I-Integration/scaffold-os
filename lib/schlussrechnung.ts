@@ -3,6 +3,7 @@ import { zahlAusEingabe } from '@/lib/zahl-eingabe';
 import { nachtragPositionen } from './nachtrag';
 import { fahrtBetrag, fahrtText, type FahrtEingabe } from '@/lib/kunden-preis';
 import { bereinigeLvPositionen, lvUebersicht, type LvPosition } from '@/lib/lv-preise';
+import { teileZulagen, umlageJeM2, type PreisZulage } from '@/lib/zulagen-umlage';
 
 // ============================================================
 // SCAFFOLD OS – Schlussrechnung aus Auftrag (reine Logik)
@@ -28,6 +29,8 @@ export interface AnpassungenLike {
   skonto?: boolean;
   /** Freie Zusatzpositionen (z. B. Schutzgitter, Material, Werkzeug, Baustellentoilette): Menge × Einzelpreis netto, je Zeile */
   zusatz?: ZusatzPosition[];
+  /** Gerüstzulagen: ohne Preis nur Mengen fürs Aufmaßblatt; mit Preis intern in den m²-Preis eingerechnet oder (zeigen) als eigene Zeile */
+  zulagen?: PreisZulage[];
 }
 
 export interface ZusatzPosition { bezeichnung: string; einheit: string; menge: string; einzelpreis: string }
@@ -46,7 +49,7 @@ export function gueltigeZusatzpositionen(z: ZusatzPosition[] | undefined): Rechn
 }
 
 export interface RechnungsEingabe {
-  kiResult: { totalAreaM2?: number; suggestedPrice?: number } | null;
+  kiResult: { totalAreaM2?: number; suggestedPrice?: number; sectionBreakdown?: { bezeichnung: string; areaM2: number }[] } | null;
   /** 'lv' = Preise aus dem Leistungsverzeichnis (siehe lib/lv-preise.ts) */
   preisModus: 'ki' | 'festpreis' | 'pauschale' | 'lv';
   /** LV-Positionen mit Preisen (nur preisModus 'lv') */
@@ -84,7 +87,16 @@ export function berechneAngebotBetraege(e: RechnungsEingabe) {
   // Fahrt nach km gibt es nur zusammen mit festem Preis (bei der Kalkulation steckt der Transport schon im Preis)
   const fahrt = e.preisModus === 'ki' ? 0 : fahrtBetrag(a.fahrt);
   const zusatzBetrag = runde(gueltigeZusatzpositionen(a.zusatz).reduce((x, p) => x + p.menge * p.einzelpreis, 0));
-  return { flaeche, basis, mieteBetrag, nachtragBetrag, statikBetrag, rabattBetrag, kranBetrag, fahrtBetrag: fahrt, zusatzBetrag };
+  // Gerüstzulagen mit Preis: interne gehen in den m²-Preis (alle Fassaden gleich), gezeigte stehen als eigene Zeile. Im LV gibt es keine m²-Umlage, dort werden alle gezeigt.
+  const zl = teileZulagen(a.zulagen, e.preisModus === 'lv');
+  const grundpreis = basis;
+  let basisMitUmlage = basis;
+  if (zl.summeIntern > 0 && e.preisModus !== 'lv') {
+    const um = umlageJeM2({ basis, aufschlag: zl.summeIntern, flaecheM2: flaeche, abschnitte: e.kiResult?.sectionBreakdown });
+    basisMitUmlage = um ? um.summe : runde(basis + zl.summeIntern);
+  }
+  const zulagenSichtbarBetrag = zl.summeSichtbar;
+  return { flaeche, basis: basisMitUmlage, grundpreis, zulagenIntern: runde(basisMitUmlage - grundpreis), zulagenSichtbarBetrag, mieteBetrag, nachtragBetrag, statikBetrag, rabattBetrag, kranBetrag, fahrtBetrag: fahrt, zusatzBetrag };
 }
 
 /**
@@ -93,7 +105,7 @@ export function berechneAngebotBetraege(e: RechnungsEingabe) {
  */
 export function berechneAngebot(e: RechnungsEingabe) {
   const b = berechneAngebotBetraege(e);
-  const endpreis = Math.max(0, b.basis + b.mieteBetrag + b.nachtragBetrag + b.statikBetrag + b.kranBetrag + b.fahrtBetrag + b.zusatzBetrag - b.rabattBetrag);
+  const endpreis = Math.max(0, b.basis + b.mieteBetrag + b.nachtragBetrag + b.statikBetrag + b.kranBetrag + b.fahrtBetrag + b.zusatzBetrag + b.zulagenSichtbarBetrag - b.rabattBetrag);
   const skontoBetrag = e.anpassungen?.skonto ? endpreis * 0.02 : 0;
   return { ...b, endpreis, skontoBetrag };
 }
@@ -152,6 +164,7 @@ export function baueRechnungsPositionen(args: {
     pos.push({ bezeichnung: a.statik.text?.trim() || 'Statik (Fremdleistung)', menge: 1, einheit: 'Pauschale', einzelpreis: b.statikBetrag });
   }
   for (const z of gueltigeZusatzpositionen(a.zusatz)) pos.push(z);
+  for (const z of teileZulagen(a.zulagen, e.preisModus === 'lv').sichtbar) pos.push({ bezeichnung: z.bezeichnung, menge: z.menge, einheit: z.einheit, einzelpreis: z.einzelpreis });
   for (const n of args.nachtraege ?? []) {
     for (const p of nachtragPositionen(n)) pos.push(p);
   }
