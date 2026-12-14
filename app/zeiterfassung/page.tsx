@@ -12,6 +12,7 @@ import ZeitUebersicht from '@/components/ZeitUebersicht';
 import { ladeExcel } from '@/lib/excel-liste';
 import { spesenJeTag, spesenCsv, type SpesenTagZeile } from '@/lib/spesen-export';
 import { endbetrag } from '@/lib/spesen';
+import { kuerzungText } from '@/lib/zeit-kuerzung';
 import {
   Clock, ChevronDown, ChevronRight, Download, Plus, Pencil, X, Check,
 } from 'lucide-react';
@@ -53,6 +54,8 @@ interface Entry {
   spesen_euro?: number | null;
   fahrzeit_minuten?: number | null;
   uebernachtung?: boolean | null;
+  kuerzung_stunden?: number | null;
+  kuerzung_grund?: string | null;
 }
 
 interface Summary { ist_hours: number; pause_minutes: number; days: number }
@@ -90,6 +93,9 @@ export default function ZeiterfassungPage() {
   const [fStunden, setFStunden] = useState('');
   const [fPause, setFPause] = useState('');
   const [fNotiz, setFNotiz] = useState('');
+  // Stundenkürzung mit internem Grund (nur Korrektur; lib/zeit-kuerzung.ts)
+  const [fKuerzung, setFKuerzung] = useState('');
+  const [fKuerzungGrund, setFKuerzungGrund] = useState('');
   const [fProjekt, setFProjekt] = useState('');
   const [projekte, setProjekte] = useState<{ id: string; name: string }[]>([]);
   const [fSpesen, setFSpesen] = useState('');
@@ -160,19 +166,21 @@ export default function ZeiterfassungPage() {
     setFStunden(e.hours !== null ? String(e.hours).replace('.', ',') : '');
     setFPause(e.break_minutes ? String(e.break_minutes) : '');
     setFNotiz(e.note || '');
+    setFKuerzung(e.kuerzung_stunden ? String(e.kuerzung_stunden).replace('.', ',') : '');
+    setFKuerzungGrund(e.kuerzung_grund || '');
     setAddFor(null);
   }
 
   function startAdd(empId: string) {
     setAddFor(empId);
     setADatum(`${month}-01`);
-    setFVon(''); setFBis(''); setFStunden(''); setFPause(''); setFNotiz(''); setFProjekt(''); setFSpesen(''); setFFahrzeit(''); setFUebernachtung(false);
+    setFVon(''); setFBis(''); setFStunden(''); setFPause(''); setFNotiz(''); setFKuerzung(''); setFKuerzungGrund(''); setFProjekt(''); setFSpesen(''); setFFahrzeit(''); setFUebernachtung(false);
     setEditId(null);
   }
 
   function resetForm() {
     setEditId(null); setAddFor(null);
-    setFVon(''); setFBis(''); setFStunden(''); setFPause(''); setFNotiz(''); setFProjekt(''); setFSpesen(''); setFFahrzeit(''); setFUebernachtung(false);
+    setFVon(''); setFBis(''); setFStunden(''); setFPause(''); setFNotiz(''); setFKuerzung(''); setFKuerzungGrund(''); setFProjekt(''); setFSpesen(''); setFFahrzeit(''); setFUebernachtung(false);
   }
 
   // Von/Bis (lokal eingegeben) → ISO für die API
@@ -186,16 +194,19 @@ export default function ZeiterfassungPage() {
     setSaving(true); setMsg('');
     try {
       const body: any = { id: e.id };
+      const nurKuerzung = !fVon && !fBis && !fStunden && (fKuerzung !== '' || (e.kuerzung_stunden ?? 0) > 0);
       if (fVon && fBis) {
         body.start_time = toISO(e.work_date, fVon);
         body.end_time = toISO(e.work_date, fBis);
       } else if (fStunden) {
+        // Eingegebene Stunden gelten vor der Kürzung; die Kürzung wird darauf angewendet
         body.hours = parseFloat(fStunden.replace(',', '.'));
         body.break_minutes = fPause ? parseInt(fPause, 10) : 0;
-      } else {
+      } else if (!nurKuerzung) {
         throw new Error('Entweder Von+Bis oder Stunden angeben.');
       }
       body.note = fNotiz || null;
+      if (fKuerzung !== '' || (e.kuerzung_stunden ?? 0) > 0) { body.kuerzung_stunden = fKuerzung === '' ? 0 : parseFloat(fKuerzung.replace(',', '.')); body.kuerzung_grund = fKuerzungGrund || null; }
 
       const res = await fetch('/api/zeiterfassung', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -359,6 +370,18 @@ export default function ZeiterfassungPage() {
           </div>
         </div>
         <input placeholder="Notiz (optional)" value={fNotiz} onChange={e => setFNotiz(e.target.value)} className={input} />
+        {editId !== null && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 border-t border-black/5 pt-2" data-testid="kuerzung-felder">
+            <div>
+              <label className="text-xs text-[#86868b]">Kürzung (h)</label>
+              <input inputMode="decimal" placeholder="z. B. 1" value={fKuerzung} onChange={e => setFKuerzung(e.target.value)} className={input} data-testid="kuerzung-stunden" />
+            </div>
+            <div className="col-span-2 sm:col-span-3">
+              <label className="text-xs text-[#86868b]">Grund der Kürzung (nur im Büro sichtbar, nicht im Steuerberater-Paket, nicht im Stundenzettel)</label>
+              <input placeholder="z. B. Leistung nicht erbracht" value={fKuerzungGrund} onChange={e => setFKuerzungGrund(e.target.value)} className={input} data-testid="kuerzung-grund" />
+            </div>
+          </div>
+        )}
         <div>
           <label className="text-xs text-[#86868b]">Projekt (optional, für Soll-Ist-Vergleich)</label>
           <select value={fProjekt} onChange={e => setFProjekt(e.target.value)} className={input}>
@@ -528,6 +551,7 @@ export default function ZeiterfassungPage() {
                         {e.break_minutes ? ` · Pause ${e.break_minutes} min` : ''}
                       </span>
                       {e.note && <span className="text-[#86868b]">· {e.note}</span>}
+                      {canEdit && kuerzungText(e) && <span className="text-amber-700" data-testid="kuerzung-hinweis">· {kuerzungText(e)}</span>}
                       {e.project?.name && <span className="text-blue-600">· 📁 {e.project.name}</span>}
                       {(() => {
                         // Spesen: je Mitarbeiter und Tag zählt ein Betrag. Mit Tagesberechnung steht er an der ersten Buchung des Tages, die alte Handeingabe zählt dann nicht.
