@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { angebotWechsel, artVon, darfAbrechnen, verkaufStatusText } from '@/lib/herstellerverkauf'
 import { ROLE_ACCESS } from '@/lib/seiten-rollen'
+import { bereinigeVerkaufPositionen } from '@/lib/materialverkauf'
 
 describe('Herstellerverkauf: Angebotsablauf', () => {
   it('Rechnung gibt es beim Herstellerverkauf erst nach der Annahme', () => {
@@ -36,5 +37,16 @@ describe('Herstellerverkauf: Angebotsablauf', () => {
   })
   it('die Seite ist nur für Admin und Disposition freigegeben', () => {
     expect(ROLE_ACCESS['/herstellerverkauf']).toEqual(['admin', 'disponent'])
+  })
+})
+
+describe('Herstellernummern im Angebot', () => {
+  it('Positionsnummern des Herstellerangebots bleiben erhalten (auch Unterpositionen), ungültige werden verworfen', () => {
+    const p = bereinigeVerkaufPositionen([
+      { inventory_id: '', ohne_lager: true, sku: '1', bezeichnung: 'A', einheit: 'Stk.', menge: 1, einzelpreis: 1, hersteller_pos: '10' },
+      { inventory_id: '', ohne_lager: true, sku: '2', bezeichnung: 'B', einheit: 'Stk.', menge: 1, einzelpreis: 1, hersteller_pos: '10.1' },
+      { inventory_id: '', ohne_lager: true, sku: '3', bezeichnung: 'C', einheit: 'Stk.', menge: 1, einzelpreis: 1, hersteller_pos: 'x<b>' },
+    ])
+    expect(p.map((x) => x.hersteller_pos)).toEqual(['10', '10.1', undefined])
   })
 })

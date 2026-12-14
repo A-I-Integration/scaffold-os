@@ -12,6 +12,8 @@ import { deZahl, type PdfZeile } from '@/lib/fremdangebot-lesen'
 import { preisMitNachlass, type VerkaufPosition } from '@/lib/materialverkauf'
 
 export interface HerstellerPosition {
+  /** Zusatzzeilen unter dem Artikel (EAN, Stat. Warennummer …) wörtlich wie im Herstellerangebot */
+  zusatz: string[]
   pos: string
   materialnr: string
   bezeichnung: string
@@ -77,13 +79,13 @@ export function leseHerstellerangebot(seiten: PdfZeile[][]): HerstellerLeseErgeb
   const posX = xv(/^Pos/), textX = xv(/^Materialnummer/), mengeX = xv(/^Menge/)
   if (posX === undefined || textX === undefined || mengeX === undefined) { e.warnungen.push('Die Spalten der Positionstabelle konnten nicht erkannt werden.'); return e }
 
-  type Offen = { pos: string; materialnr: string; teile: string[]; menge: number; einheit: string; listen: number | null; rabatt: number | null; betrag: number }
+  type Offen = { pos: string; materialnr: string; teile: string[]; menge: number; einheit: string; listen: number | null; rabatt: number | null; betrag: number; /** Zusatzzeilen unter dem Artikel (z. B. EAN, Stat. Warennummer), wie im Herstellerangebot */ zusatz: string[] }
   let cur: Offen | null = null
   let beschreibung = false
   const fertig = () => {
     if (!cur) return
     const c = cur
-    e.positionen.push({ pos: c.pos, materialnr: c.materialnr, bezeichnung: verbinde(c.teile), menge: c.menge, einheit: c.einheit, listenpreis: c.listen, rabatt: c.rabatt, betrag: c.betrag })
+    e.positionen.push({ pos: c.pos, materialnr: c.materialnr, bezeichnung: verbinde(c.teile), menge: c.menge, einheit: c.einheit, listenpreis: c.listen, rabatt: c.rabatt, betrag: c.betrag, zusatz: c.zusatz })
     cur = null
   }
   let ende = false
@@ -94,7 +96,7 @@ export function leseHerstellerangebot(seiten: PdfZeile[][]): HerstellerLeseErgeb
     // Fußbereich: Nettobetrag, Nebenkosten, Steuer, Endbetrag
     if (/^Nettobetrag/i.test(t)) { fertig(); const p = z.zellen.filter((c) => PREIS.test(c.s.trim())).pop(); e.nettoLaut = p ? deZahl(p.s.trim()) : null; ende = true; continue }
     // Zeile mit Positionsnummer und Materialnummer
-    const posZelle = z.zellen.find((c) => c.x < textX - 10 && /^\d+$/.test(c.s.trim()))
+    const posZelle = z.zellen.find((c) => c.x < textX - 10 && /^\d+(?:\.\d+){0,3}$/.test(c.s.trim()))
     const textZelle = z.zellen.find((c) => Math.abs(c.x - textX) <= 4 && /^\d{5,}\b/.test(c.s.trim()))
     if (posZelle && textZelle) {
       fertig()
@@ -106,7 +108,7 @@ export function leseHerstellerangebot(seiten: PdfZeile[][]): HerstellerLeseErgeb
       if (!mm || preise.length === 0) { e.warnungen.push(`Position ${posZelle.s.trim()} (${m[1]}): Menge oder Preis nicht lesbar, bitte von Hand eintragen.`); cur = null; beschreibung = false; continue }
       const neu: Offen = {
         pos: posZelle.s.trim(), materialnr: m[1], teile: m[2] ? [m[2]] : [], menge: deZahl(mm[1]), einheit: einheitNormal(mm[2] ?? ''),
-        listen: preise.length >= 2 ? deZahl(preise[0].s.trim()) : null, rabatt: null, betrag: deZahl(preise[preise.length - 1].s.trim()),
+        listen: preise.length >= 2 ? deZahl(preise[0].s.trim()) : null, rabatt: null, betrag: deZahl(preise[preise.length - 1].s.trim()), zusatz: [],
       }
       cur = neu
       if (preise.length === 1) e.warnungen.push(`Position ${neu.pos} (${m[1]}): Es steht nur ein Preis im Angebot, der Listenpreis fehlt. Bitte von Hand ergänzen.`)
@@ -115,6 +117,9 @@ export function leseHerstellerangebot(seiten: PdfZeile[][]): HerstellerLeseErgeb
       continue
     }
     if (!cur) continue
+    // Zusatzzeilen unter dem Artikel (EAN, Stat. Warennummer, Zolltarif …) wörtlich übernehmen; die Zelle in der Textspalte, ohne Rabatt-/Preiszellen
+    const zusatzZelle = z.zellen.find((c) => Math.abs(c.x - textX) <= 4 && /^(EAN|Stat\.\s*Warennummer|Zolltarif)\b/i.test(c.s.trim()))
+    if (zusatzZelle && !cur.zusatz.includes(zusatzZelle.s.trim())) cur.zusatz.push(zusatzZelle.s.trim())
     // Rabatt (Einkaufsrabatt), steht neben „Rabatt“ in der Zeile unter der Position
     if (z.zellen.some((c) => /^Rabatt$/i.test(c.s.trim()))) {
       const pz = z.zellen.find((c) => PROZENT.test(c.s.trim()))
@@ -172,7 +177,7 @@ export function zuVerkaufsPositionen(e: HerstellerLeseErgebnis, nachlass: number
   const pos: VerkaufPosition[] = e.positionen.map((p) => {
     const lp = p.listenpreis ?? (p.menge > 0 ? Math.round((p.betrag / p.menge) * 100) / 100 : 0)
     return {
-      inventory_id: '', ohne_lager: true, sku: p.materialnr, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: p.menge,
+      inventory_id: '', ohne_lager: true, ...(/^\d+(?:\.\d+){0,3}$/.test(p.pos) ? { hersteller_pos: p.pos } : {}), sku: p.materialnr, bezeichnung: p.bezeichnung, ...(p.zusatz.length ? { beschreibung: p.zusatz.join('\n') } : {}), einheit: p.einheit, menge: p.menge,
       listenpreis: lp, nachlass, einzelpreis: preisMitNachlass(lp, nachlass), ek_betrag: p.betrag,
     }
   })

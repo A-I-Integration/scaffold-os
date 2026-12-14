@@ -46,7 +46,7 @@ describe('Herstellerangebot lesen', () => {
   it('liest Position, Rabatt, Betrag, Fracht und prüft die Summen', () => {
     const e = lesen()
     expect(e.warnungen).toEqual([])
-    expect(e.positionen).toEqual([{ pos: '10', materialnr: '1043005', bezeichnung: 'LE TOPIC-STUFEN-STEHLEITER 2X5 STUFEN', menge: 1, einheit: 'Stk.', listenpreis: 273.58, rabatt: 45, betrag: 150.47 }])
+    expect(e.positionen).toEqual([{ pos: '10', materialnr: '1043005', bezeichnung: 'LE TOPIC-STUFEN-STEHLEITER 2X5 STUFEN', menge: 1, einheit: 'Stk.', listenpreis: 273.58, rabatt: 45, betrag: 150.47, zusatz: ['EAN: 4035209906101', 'Stat. Warennummer: 76169990'] }])
     expect(e.nebenkosten).toEqual([{ bezeichnung: 'Fracht', betrag: 8.5 }])
     expect(e.nettoLaut).toBe(150.47)
     expect(e.endLaut).toBe(189.17)
@@ -85,6 +85,8 @@ describe('Kundenpreis aus Listenpreis und Nachlass', () => {
     const pos = zuVerkaufsPositionen(lesen(), 20)
     expect(pos).toHaveLength(2)
     expect(pos[0]).toMatchObject({ ohne_lager: true, inventory_id: '', sku: '1043005', listenpreis: 273.58, nachlass: 20, einzelpreis: 218.86, ek_betrag: 150.47 })
+    expect(pos[0].beschreibung).toBe('EAN: 4035209906101\nStat. Warennummer: 76169990')
+    expect(pos[0].hersteller_pos).toBe('10')
     expect(pos[1]).toMatchObject({ bezeichnung: 'Fracht', menge: 1, einzelpreis: 8.5 })
     const s = verkaufSummen(pos, 19)
     expect(s.nettoCent).toBe(21886 + 850)

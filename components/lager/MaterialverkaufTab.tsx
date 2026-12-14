@@ -23,7 +23,7 @@ interface Verkauf {
   art?: string; angebot_status?: string | null; lieferzeit?: string | null; hinweise?: string | null
 }
 // ohneLager: Material direkt vom Hersteller, nicht im Lager. Mit Listenpreis ergibt sich der Einzelpreis aus Listenpreis und Nachlass (in %).
-interface Zeile { inventory_id: string; sku: string; bezeichnung: string; einheit: string; menge: string; preis: string; hinweis?: string; ohneLager?: boolean; liste?: string; nachlass?: string; ek?: number; alternativ?: boolean; beschreibung?: string }
+interface Zeile { inventory_id: string; sku: string; bezeichnung: string; einheit: string; menge: string; preis: string; hinweis?: string; ohneLager?: boolean; liste?: string; nachlass?: string; ek?: number; alternativ?: boolean; hpos?: string; beschreibung?: string }
 const mitListe = (z: Zeile) => !!z.ohneLager && !!z.liste && z.liste.trim() !== '' && Number.isFinite(zahl(z.liste));
 const zeilePreis = (z: Zeile): number => {
   if (mitListe(z)) { const n = zahl(z.nachlass ?? '0'); return preisMitNachlass(zahl(z.liste!), Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0); }
@@ -112,7 +112,7 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
   const oeffnen = (v: Verkauf) => {
     setId(v.id); setStatus(v.status); setAngebot((v.angebot_status ?? null) as AngebotStand); setNummer(v.nummer); setRechnungNr(v.invoice_number); setKundeId(v.customer_id ?? ''); setKundeName(v.customer_name); setKundeAdresse(v.customer_address ?? '');
     setAnsprech(v.ansprechpartner ?? ''); setVdatum(v.verkaufsdatum); setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setUst(String(Number(v.tax_rate)));
-    setBemerkung(v.bemerkung ?? ''); setZeilen(v.positions.map((p) => ({ inventory_id: p.inventory_id, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge).replace('.', ','), preis: String(p.einzelpreis).replace('.', ','), ...(p.ohne_lager ? { ohneLager: true, liste: p.listenpreis !== undefined ? String(p.listenpreis).replace('.', ',') : '', nachlass: p.nachlass !== undefined ? String(p.nachlass).replace('.', ',') : '', ek: p.ek_betrag } : {}), ...(p.alternativ ? { alternativ: true } : {}), ...(p.beschreibung ? { beschreibung: p.beschreibung } : {}) })));
+    setBemerkung(v.bemerkung ?? ''); setZeilen(v.positions.map((p) => ({ inventory_id: p.inventory_id, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge).replace('.', ','), preis: String(p.einzelpreis).replace('.', ','), ...(p.ohne_lager ? { ohneLager: true, liste: p.listenpreis !== undefined ? String(p.listenpreis).replace('.', ',') : '', nachlass: p.nachlass !== undefined ? String(p.nachlass).replace('.', ',') : '', ek: p.ek_betrag } : {}), ...(p.alternativ ? { alternativ: true } : {}), ...(p.hersteller_pos ? { hpos: p.hersteller_pos } : {}), ...(p.beschreibung ? { beschreibung: p.beschreibung } : {}) })));
     setLieferzeit(v.lieferzeit ?? ''); setHinweise(v.hinweise ?? '');
     setSuche(''); setBestaetigen(false); setNeuerKunde(false); setOffen(v.id); setMeldung(null);
   };
@@ -168,6 +168,7 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
         inventory_id: '', ohneLager: true, sku: p.sku, bezeichnung: p.bezeichnung, einheit: p.einheit, menge: String(p.menge).replace('.', ','),
         // Nebenkosten (Fracht) haben keinen Listenpreis und keinen Nachlass: Einzelpreis fest
         preis: euroText(p.einzelpreis), liste: p.listenpreis !== undefined ? euroText(p.listenpreis) : '', nachlass: p.listenpreis !== undefined ? euroText(p.nachlass) : '', ek: p.ek_betrag,
+        ...(p.hersteller_pos ? { hpos: p.hersteller_pos } : {}), ...(p.beschreibung ? { beschreibung: p.beschreibung } : {}),
       }))]);
       const ok = erg.warnungen.length === 0 && erg.nettoLaut !== null;
       setMeldung({ ok, text: `${erg.positionen.length} Position${erg.positionen.length === 1 ? '' : 'en'}${erg.nebenkosten.length ? ` und ${erg.nebenkosten.map((n) => n.bezeichnung).join(', ')}` : ''} eingelesen.${ok ? ' Die Summe stimmt mit dem Nettobetrag der PDF überein.' : ''} Der Nachlass (${nachlassZahl().toString().replace('.', ',')} %) ist angewendet.${erg.warnungen.length ? ' Bitte prüfen: ' + erg.warnungen.join(' ') : ''}` });
@@ -179,7 +180,7 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
 
   const positionen = useMemo((): VerkaufPosition[] => zeilen.map((z) => {
     const p = zeilePreis(z);
-    const basis: VerkaufPosition = { inventory_id: z.inventory_id, sku: z.sku, bezeichnung: z.bezeichnung, einheit: z.einheit, menge: zahl(z.menge), einzelpreis: Number.isFinite(p) ? p : -1, ...(z.alternativ ? { alternativ: true } : {}), ...(z.beschreibung?.trim() ? { beschreibung: z.beschreibung } : {}) };
+    const basis: VerkaufPosition = { inventory_id: z.inventory_id, sku: z.sku, bezeichnung: z.bezeichnung, einheit: z.einheit, menge: zahl(z.menge), einzelpreis: Number.isFinite(p) ? p : -1, ...(z.alternativ ? { alternativ: true } : {}), ...(z.hpos ? { hersteller_pos: z.hpos } : {}), ...(z.beschreibung?.trim() ? { beschreibung: z.beschreibung } : {}) };
     if (!z.ohneLager) return basis;
     const n = zahl(z.nachlass ?? '');
     return { ...basis, ohne_lager: true, ...(mitListe(z) ? { listenpreis: zahl(z.liste!), nachlass: Number.isFinite(n) ? n : 0 } : {}), ...(z.ek !== undefined ? { ek_betrag: z.ek } : {}) };
