@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import PlanungInhalt from '@/components/disposition/PlanungInhalt'
 import TourenInhalt from '@/components/disposition/TourenInhalt'
+import { istAnfragePhase } from '@/lib/auftragsliste'
 import { offeneEinsaetze } from '@/lib/disposition/vorschlaege'
 import { imBaustellenZeitraum, istBeendet, wirksamesEnde } from '@/lib/disposition/konflikte'
 import { PHASEN, PHASEN_LABEL, SONDERZUSTAENDE, EINSATZ_ARTEN, ART_LABEL, STATUS_LABEL } from '@/lib/disposition/konstanten'
@@ -65,7 +66,8 @@ export default function DispositionPage() {
       ])
       if (!r.success) throw new Error(r.error)
       setEinsaetze(r.einsaetze); setMa(r.mitarbeiter); setFz(r.fahrzeuge); setAbw(r.abwesenheiten); setSperren(r.sperren); setAufgaben(r.aufgaben); setKolonnen(r.kolonnen ?? [])
-      if (b.success) setBaustellen(b.baustellen); else throw new Error(b.error)
+      // Disposition plant nur feste Aufträge: Anfragen und Angebote stehen unter „Anfragen & Angebote“
+      if (b.success) setBaustellen((b.baustellen as Baustelle[]).filter((x) => !istAnfragePhase(x.dispo_phase ?? ''))); else throw new Error(b.error)
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Laden fehlgeschlagen') }
     setLaden(false)
   }, [start, ende])
@@ -203,7 +205,7 @@ function BaustellenTab({ baustellen, onChange, setFehler, onEinsatz }: { baustel
     <div data-testid="dispo-baustellen">
       <button onClick={() => setErweitert(!erweitert)} className="text-xs underline mb-2 mr-3" data-testid="dispo-baustellen-erweitert">{erweitert ? 'Einfache Ansicht' : 'Weitere Angaben und Filter'}</button>
       {erweitert && <div className="flex gap-1 flex-wrap mb-3">
-        {['alle', ...PHASEN].map((p) => <button key={p} onClick={() => setPhase(p)} className={`px-2.5 py-1 rounded-full text-xs border ${phase === p ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>{p === 'alle' ? 'Alle' : PHASEN_LABEL[p]}</button>)}
+        {['alle', ...PHASEN.filter((x) => !istAnfragePhase(x))].map((p) => <button key={p} onClick={() => setPhase(p)} className={`px-2.5 py-1 rounded-full text-xs border ${phase === p ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>{p === 'alle' ? 'Alle' : PHASEN_LABEL[p]}</button>)}
       </div>}
       {beendetAnzahl > 0 && <button onClick={() => setZeigeBeendet(!zeigeBeendet)} className="text-xs underline mb-2" data-testid="dispo-beendet-umschalten">{zeigeBeendet ? 'Beendete Baustellen ausblenden' : `${beendetAnzahl} beendete Baustelle(n) anzeigen`}</button>}
       <div className="bg-white rounded-xl border border-black/5 divide-y divide-black/5">

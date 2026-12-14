@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { naechsteNummerServer } from '@/lib/nummernkreise-server';
 import { pruefeEinsatz, hatKonflikt, wirksamesEnde, type AndererEinsatz, type RessourceZeile } from '@/lib/disposition/konflikte';
+import { planeFahrzeugAbgleich, type QuelleFahrzeug, type DispoFahrzeug } from '@/lib/disposition/fahrzeug-abgleich';
 
 // ============================================================
 // SCAFFOLD OS – Disposition: Einsätze (Datenmodell Phase 150)
@@ -89,12 +90,26 @@ async function spiegleTagesprojekt(datum: string, employeeIds: string[]) {
 }
 const mitarbeiterIds = (res: RessourceZeile[]) => res.filter((r) => r.typ === 'mitarbeiter').map((r) => r.id);
 
+// Fahrzeugverwaltung → Dispo-Fuhrpark (best effort, nie löschen); fehlt die Tabelle oder schlägt etwas fehl, läuft die Disposition wie bisher
+async function gleicheFuhrparkAb() {
+  try {
+    const q = await rest('fahrzeuge?select=id,kennzeichen,bezeichnung,art,aktiv,kategorie&limit=1000');
+    if (!q.ok) return;
+    const quelle = (await q.json()) as QuelleFahrzeug[];
+    const d = await rest('vehicles?select=id,name,license_plate,is_active&limit=2000').then((r) => r.json()) as DispoFahrzeug[];
+    const plan = planeFahrzeugAbgleich(quelle, d);
+    for (const n of plan.neu) await rest('vehicles', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(n) });
+    for (const a of plan.aendern) await rest(`vehicles?id=eq.${a.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(a.felder) });
+  } catch (e) { console.error('dispo Fuhrpark-Abgleich:', e); }
+}
+
 export async function GET(req: NextRequest) {
   const auth = await pruefeRolle(ROLLEN); if (!auth.ok) return auth.response;
   const p = new URL(req.url).searchParams;
   const start = p.get('start') || '', end = p.get('end') || '';
   if (!DATUM.test(start) || !DATUM.test(end)) return fehler('start und end (JJJJ-MM-TT) erforderlich');
   try {
+    await gleicheFuhrparkAb();
     const [einsaetze, mitarbeiter, fahrzeuge, abwesenheiten, sperren, aufgaben, kolonnen] = await Promise.all([
       rest(`dispo_einsaetze?select=*,projects(name,adresse),dispo_einsatz_ressourcen(*),dispo_materialbewegungen(id,menge,richtung,status,inventory(name))&datum=gte.${start}&datum=lte.${end}&order=datum.asc,start_zeit.asc`).then((r) => r.json()),
       rest('employees?select=id,first_name,last_name,kolonne_id,fuehrerschein_klassen&order=last_name.asc&limit=2000').then((r) => r.json()),
