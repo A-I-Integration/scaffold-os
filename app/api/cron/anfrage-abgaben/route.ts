@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeCronAufruf } from '@/lib/cron-auth';
 import { faelligeAbgabeStufe, markiereAbgabe, abgabeText } from '@/lib/abgabetermine';
 import { tageBis } from '@/lib/miete';
+import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
 
 // ============================================================
 // SCAFFOLD OS – Cron: Erinnerung an Abgabe-/Submissionstermine offener Anfragen
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
     if (faellig.length === 0 && projekte.length === 0) { ergebnis.grund = 'nichts fällig'; return NextResponse.json({ success: true, ...ergebnis }); }
 
     const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) { ergebnis.grund = 'RESEND_API_KEY nicht konfiguriert'; return NextResponse.json({ success: true, ...ergebnis }); }
+    if (!apiKey && !(await mailVersandMoeglich())) { ergebnis.grund = 'Kein E-Mail-Versand eingerichtet'; return NextResponse.json({ success: true, ...ergebnis }); }
     const cRes = await fetch(`${url}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=email`, { headers });
     const empfaenger: string | undefined = cRes.ok ? (await cRes.json())?.[0]?.email : undefined;
     if (!empfaenger || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(empfaenger)) { ergebnis.grund = 'keine Firmen-E-Mail in den Einstellungen hinterlegt'; return NextResponse.json({ success: true, ...ergebnis }); }
@@ -43,9 +44,8 @@ export async function GET(req: NextRequest) {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://scaffold-os.vercel.app';
     const zeilenProjekte = projekte.map(({ a }) => `<li><a href="${appUrl}/anfragen-angebote"><strong>${esc(a.name || 'Anfrage')}</strong></a>${a.adresse ? ` · ${esc(a.adresse)}` : ''}: Abgabe <strong>${deutsch(a.abgabedatum)}</strong>${a.abgabe_uhrzeit ? `, ${esc(a.abgabe_uhrzeit)} Uhr` : ''} (${abgabeText(tageBis(a.abgabedatum, heute), null)})</li>`).join('');
     const zeilen = zeilenProjekte + faellig.map(({ a }) => `<li><a href="${appUrl}/externe-anfragen?id=${a.id}"><strong>${esc(a.nummer || 'Anfrage')}</strong></a> · ${esc(a.absender_firma || a.absender_name)}${a.baustelle_name || a.baustelle_adresse ? ` · ${esc(a.baustelle_name || a.baustelle_adresse)}` : ''}: Abgabe <strong>${deutsch(a.abgabedatum)}</strong>${a.abgabe_uhrzeit ? `, ${esc(a.abgabe_uhrzeit)} Uhr` : ''} (${abgabeText(tageBis(a.abgabedatum, heute), null)})</li>`).join('');
-    const { Resend } = await import('resend');
-    const { error: mailFehler } = await new Resend(apiKey).emails.send({
-      from: 'SCAFFOLD OS <onboarding@resend.dev>',
+    const { error: mailFehler } = await (await mailClient(apiKey, 'sonstiges')).emails.send({
+      from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
       to: empfaenger,
       subject: `Abgabetermin: ${faellig.length + projekte.length} offene Anfrage${faellig.length + projekte.length === 1 ? '' : 'n'}`,
       html: `<p>Für folgende offene Anfragen steht ein Abgabe- bzw. Submissionstermin an:</p><ul>${zeilen}</ul><p>Alle offenen Termine sehen Sie im <a href="${appUrl}/dashboard">Dashboard</a>.</p>`,
