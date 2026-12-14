@@ -21,6 +21,14 @@ describe('Angebot aus dem gespeicherten Projekt', () => {
     expect(s.pdf.ang.kranTage).toBe(2)
     expect(s.pdf.s1.name).toBe('Merola')
   })
+  it('ohne gespeicherte Anpassungen bekommt das PDF alle Teile mit Vorgaben (sonst „reading aktiv“)', () => {
+    const a = angebotStandAusProjekt({ kiResult: ki }).pdf.anpassungen as Record<string, { aktiv?: boolean }>
+    for (const k of ['miete', 'nachtrag', 'statik', 'rabatt', 'fahrt']) expect(a[k].aktiv).toBe(false)
+    expect(a.zulagen).toEqual([]); expect(a.zusatz).toEqual([]); expect(a.skonto).toBe(false)
+    // gespeicherte Werte bleiben erhalten
+    const b = angebotStandAusProjekt({ kiResult: ki, angebotAnpassungen: { skonto: true, miete: { aktiv: true, wochen: '3' } } }).pdf.anpassungen as Record<string, unknown>
+    expect(b.skonto).toBe(true); expect(b.miete).toMatchObject({ aktiv: true, wochen: '3', preisProWoche: '' })
+  })
   it('ohne Berechnung: nicht berechnet, Wert 0, Status erstellt', () => {
     const s = angebotStandAusProjekt({ step1: { name: 'X' } })
     expect(s).toMatchObject({ berechnet: false, netto: 0, status: 'erstellt', mitMiete: false, kundenEmail: '' })
