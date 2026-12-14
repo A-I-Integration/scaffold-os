@@ -95,6 +95,26 @@ function Schritt1Content() {
     projekteGeladen.current = true;
     fetch('/api/projects', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j.success) setAlleProjekte(j.projects || []); }).catch(() => { projekteGeladen.current = false; });
   }, [projectId, adresseSchluessel]);
+  const [kopierMeldung, setKopierMeldung] = useState('');
+  const [kopiertLaeuft, setKopiertLaeuft] = useState(false);
+  async function uebernimmAngebot(quelle: ProjektKurz) {
+    setKopierMeldung('');
+    if (!form.name.trim() || !form.adresse.trim()) { setKopierMeldung('Bitte zuerst Kunde und Adresse des neuen Projekts eintragen.'); return; }
+    if (!window.confirm(`Das komplette Angebot aus „${quelle.name || 'Projekt'}“ in dieses neue Projekt kopieren? Kunde und Adresse bleiben die des neuen Projekts.`)) return;
+    setKopiertLaeuft(true);
+    try {
+      localStorage.setItem('scaffold_step1', JSON.stringify({ ...form, dauerEinheit: 'wochen' }));
+      await speichereEntwurf();
+      const neuId = leseEntwurfId();
+      if (!neuId) { setKopierMeldung('Das neue Projekt konnte nicht gespeichert werden. Bitte Verbindung prüfen und noch einmal versuchen.'); return; }
+      const res = await fetch('/api/projects/angebot-kopieren', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quelleId: quelle.id, zielId: neuId }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.success) { setKopierMeldung(j.error || 'Das Angebot konnte nicht kopiert werden.'); return; }
+      // Browser-Zwischenspeicher verwerfen, damit das Cockpit die kopierten Daten aus der Datenbank lädt
+      for (const k of ['scaffold_step2', 'scaffold_step3', 'scaffold_step4', 'scaffold_step5', 'scaffold_step6']) { try { localStorage.removeItem(k); } catch { /* ignore */ } }
+      router.push(`/aufmass/cockpit/${neuId}`);
+    } catch { setKopierMeldung('Das Angebot konnte nicht kopiert werden.'); } finally { setKopiertLaeuft(false); }
+  }
   const doppelte: DoppeltTreffer[] = !projectId && alleProjekte ? findeDoppelte({ name: form.name, adresse: form.adresse }, alleProjekte, leseEntwurfId()) : [];
   const [neuerKundeLaeuft, setNeuerKundeLaeuft] = useState(false);
 
@@ -513,9 +533,15 @@ function Schritt1Content() {
                           <a href={`/aufmass/cockpit/${d.projekt.id}`} className="font-semibold underline">{d.projekt.name || 'Ohne Namen'}</a>
                           {' – '}{d.projekt.archiviert_am ? 'archiviert' : istAnfragePhase(d.projekt.dispo_phase ?? '') ? 'Anfrage' : 'Auftrag'}
                           {d.art === 'gleicher-kunde' ? ', gleicher Kunde: vermutlich schon angelegt, bitte dort weiterarbeiten.' : ', anderer Kunde: dieselbe Anfrage ist vielleicht mehrfach eingegangen.'}
+                          {d.art === 'anderer-kunde' && (
+                            <button type="button" disabled={kopiertLaeuft} onClick={() => void uebernimmAngebot(d.projekt)} data-testid="angebot-kopieren" className="ml-2 rounded-md border border-amber-400 bg-white px-2 py-0.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50">
+                              {kopiertLaeuft ? 'Wird kopiert …' : 'Angebot kopieren'}
+                            </button>
+                          )}
                         </li>
                       ))}
                     </ul>
+                    {kopierMeldung && <p role="alert" className="mt-2 font-medium text-red-700" data-testid="kopier-meldung">{kopierMeldung}</p>}
                   </div>
                 )}
               </div>
