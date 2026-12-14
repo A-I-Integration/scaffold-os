@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { berechneSpesen, satzAm, auszahlungsMonat, endbetrag, type Satz } from '../spesen'
+import { berechneSpesen, satzAm, auszahlungsMonat, endbetrag, SATZ_SCHLUESSEL, type Satz } from '../spesen'
 
 const S = (regelwerk: string, schluessel: string, wert: number, gueltig_ab = '2021-04-01'): Satz => ({ regelwerk, schluessel, wert, gueltig_ab })
 const saetze: Satz[] = [
@@ -41,7 +41,7 @@ describe('Spesen nach Tarif Gerüstbau (§ 7 RTV) und steuerlicher Pauschale', (
     expect(berechneSpesen({ datum: '2026-11-10', einsatzart: 'x', abwesenheitStunden: 9 }, saetze).ok).toBe(false)
     expect(berechneSpesen({ datum: '2026-11-10', einsatzart: 'heimfahrt', abwesenheitStunden: 25 }, saetze).ok).toBe(false)
     const r = berechneSpesen({ datum: '2026-11-10', einsatzart: 'heimfahrt', abwesenheitStunden: 9 }, saetze.filter(s => s.schluessel !== 'ausloesung_voll'))
-    expect(r.ok).toBe(false); if (!r.ok) expect(r.fehler).toContain('ausloesung_voll')
+    expect(r.ok).toBe(false); if (!r.ok) expect(r.fehler).toContain('Auslösung je voller Tag')
   })
   it('Sätze gelten ab Datum: neue Fassung wirkt nur für spätere Tage', () => {
     const neu = [...saetze, S('tarif', 'ausloesung_voll', 26, '2027-01-01')]
@@ -53,5 +53,24 @@ describe('Spesen nach Tarif Gerüstbau (§ 7 RTV) und steuerlicher Pauschale', (
   it('Auszahlungsmonat und manueller Vorrang', () => {
     expect(auszahlungsMonat('2026-11', 1)).toBe('2026-12'); expect(auszahlungsMonat('2026-12', 1)).toBe('2027-01'); expect(auszahlungsMonat('2026-11', 0)).toBe('2026-11')
     expect(endbetrag({ vorschlag_tarif: 24, betrag_manuell: null })).toBe(24); expect(endbetrag({ vorschlag_tarif: 24, betrag_manuell: 0 })).toBe(0)
+  })
+})
+
+describe('Fehlende Spesensätze: Meldung in Klartext', () => {
+  const basis = { datum: '2026-12-11', einsatzart: 'heimfahrt', abwesenheitStunden: 9 }
+  it('ohne jeden Satz: eine Erklärung statt der Schlüsselliste', () => {
+    const r = berechneSpesen(basis, [])
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.fehler).toBe('Für den 11.12.2026 sind noch keine Spesensätze hinterlegt. Bitte unten unter „Spesensätze“ die Beträge eintragen (Tarif und steuerliche Pauschalen); solange gibt es keinen Vorschlag.')
+    expect(r.fehler).not.toMatch(/_/)
+  })
+  it('einzelne fehlende Sätze werden mit Klartextnamen genannt', () => {
+    const alle = Object.entries(SATZ_SCHLUESSEL).flatMap(([rw, ks]) => ks.map((k) => ({ regelwerk: rw, schluessel: k, wert: 1, gueltig_ab: '2026-01-01' })))
+    const ohne = alle.filter((s) => s.schluessel !== 'pauschale_24h' && s.schluessel !== 'ausloesung_voll')
+    const r = berechneSpesen(basis, ohne)
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.fehler).toBe('Für den 11.12.2026 fehlen Spesensätze: Auslösung je voller Tag, Pauschale 24 Stunden. Bitte unten unter „Spesensätze“ ergänzen.')
   })
 })
