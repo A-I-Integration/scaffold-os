@@ -4,6 +4,7 @@
 // ============================================================
 
 import { STATUS_LABEL } from '@/lib/anfragen'
+import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand'
 
 export const BUCKET = 'anfragen'
 export const MIGRATION = 'Die Datenbank-Erweiterung für externe Anfragen fehlt noch (supabase/phase-144-externe-anfragen.sql im Supabase SQL-Editor ausführen).'
@@ -61,7 +62,7 @@ export async function loescheDatei(pfad: string) {
   try { await fetch(`${sbUrl()}/storage/v1/object/${BUCKET}/${pfad}`, { method: 'DELETE', headers: sbHeaders() }) } catch { /* best effort */ }
 }
 
-// ─── Benachrichtigung ans Büro (vorhandener Mailversand über Resend) ───
+// ─── Benachrichtigung ans Büro (gemeinsamer Mailversand: Microsoft-Postfach, sonst Resend) ───
 export async function benachrichtige(anfrageId: string, ergaenzung?: { dateien: number; text: string }): Promise<{ ok: boolean; fehler?: string }> {
   let versuche = 0
   try {
@@ -70,14 +71,13 @@ export async function benachrichtige(anfrageId: string, ergaenzung?: { dateien: 
     if (!a) return { ok: false, fehler: 'Anfrage nicht gefunden.' }
     versuche = Number(a.benachrichtigung_versuche || 0) + 1
     const apiKey = process.env.RESEND_API_KEY
-    if (!apiKey) throw new Error('E-Mail-Versand ist nicht eingerichtet (RESEND_API_KEY fehlt).')
+    if (!apiKey && !(await mailVersandMoeglich())) throw new Error('E-Mail-Versand ist nicht eingerichtet (weder Microsoft-Postfach noch RESEND_API_KEY).')
     const pr = await fetch(`${sbUrl()}/rest/v1/profiles?role=in.(admin,disponent)&select=email`, { headers: sbHeaders() })
     if (!pr.ok) throw new Error('Empfänger konnten nicht geladen werden.')
     const empfaenger = ((await pr.json()) as { email?: string }[]).map((p) => p.email).filter((x): x is string => !!x)
     if (empfaenger.length === 0) throw new Error('Keine Empfänger (Admin/Disposition ohne E-Mail).')
     const link = `${process.env.NEXT_PUBLIC_APP_URL || ''}/externe-anfragen`
-    const { Resend } = await import('resend')
-    const resend = new Resend(apiKey)
+    const resend = await mailClient(apiKey, 'sonstiges')
     const { error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
       to: empfaenger,
@@ -109,12 +109,11 @@ export async function sendeBestaetigung(anfrageId: string, nachreichLink: string
     const a = ar.ok ? (await ar.json())?.[0] : null
     if (!a || !a.absender_email) return { ok: true, uebersprungen: true }
     const apiKey = process.env.RESEND_API_KEY
-    if (!apiKey) return { ok: false, fehler: 'E-Mail-Versand ist nicht eingerichtet.' }
+    if (!apiKey && !(await mailVersandMoeglich())) return { ok: false, fehler: 'E-Mail-Versand ist nicht eingerichtet.' }
     const fr = await fetch(`${sbUrl()}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=company_name,phone,email`, { headers: sbHeaders() })
     const f = fr.ok ? (await fr.json())?.[0] : null
     const firma = f?.company_name || 'Ihr Gerüstbauer'
-    const { Resend } = await import('resend')
-    const { error } = await new Resend(apiKey).emails.send({
+    const { error } = await (await mailClient(apiKey, 'sonstiges')).emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
       to: [a.absender_email],
       ...(f?.email ? { replyTo: f.email } : {}),
