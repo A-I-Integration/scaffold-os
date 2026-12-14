@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { STATUS_TEXT as FA_STATUS_TEXT } from '@/lib/freies-angebot'
 import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
+import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
 import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
 import { filtereZeilen, istAnfragePhase, loeschBestaetigung, startFilterFuer, type ListenModus, sortiereZeilen, summiereListe, zeilenAlsCsv, type AuftragsZeile, type ListenFilter, type SortSchluessel } from '@/lib/auftragsliste'
 
@@ -35,6 +36,10 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   // Reiter „Löschen“: Zeilen links ankreuzen, dann „Ausgewählte löschen“
   const [loeschModus, setLoeschModus] = useState(false)
   const [markiert, setMarkiert] = useState<Set<string>>(new Set())
+  // Abgabetermin der gewählten Anfrage bearbeiten (nur Anfragen & Angebote)
+  const [abgabeOffen, setAbgabeOffen] = useState(false)
+  const [abgDatum, setAbgDatum] = useState('')
+  const [abgUhr, setAbgUhr] = useState('')
 
   const lade = useCallback(async () => {
     setLaedt(true); setFehler('')
@@ -84,6 +89,21 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
     setSpeichert(false)
   }
+  const abgabeOeffnen = () => { if (!aktivZeile) return; setAbgDatum(aktivZeile.abgabedatum); setAbgUhr(aktivZeile.abgabeUhrzeit); setAbgabeOffen(true); setMeldung(''); setFehler('') }
+  async function abgabeSpeichern(entfernen = false) {
+    if (!aktivZeile) return
+    setSpeichert(true); setMeldung(''); setFehler('')
+    try {
+      const r = await fetch('/api/disposition/baustellen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, abgabedatum: entfernen ? '' : abgDatum, abgabe_uhrzeit: entfernen ? '' : abgUhr }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+      setMeldung(entfernen || !abgDatum ? `Abgabetermin von „${aktivZeile.name}“ entfernt.` : `Abgabetermin von „${aktivZeile.name}“ gespeichert. Die Erinnerung kommt per E-Mail 14, 7 und 3 Tage vorher sowie am Abgabetag.`)
+      setAbgabeOffen(false)
+      await lade()
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    setSpeichert(false)
+  }
+  const heute = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
   const wechsleReiter = (loeschen: boolean) => { setLoeschModus(loeschen); setMarkiert(new Set()); setMeldung(''); setFehler('') }
   const umschalten = (id: string) => setMarkiert((alt) => { const neu = new Set(alt); if (neu.has(id)) neu.delete(id); else neu.add(id); return neu })
   const alleSichtbarMarkiert = sichtbar.length > 0 && sichtbar.every((z) => markiert.has(z.id))
@@ -186,6 +206,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
         ))}
         <span className="ml-auto flex gap-2">
           <button type="button" className={KNOPF} onClick={auftragErteilt} disabled={speichert || !aktivZeile || !istAnfragePhase(aktivZeile.phase)} title="Zeile wählen: Kunde hat bestätigt" data-testid="auftrag-erteilt">{speichert ? 'Speichert …' : 'Auftrag erteilt'}</button>
+          {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={abgabeOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Abgabetermin (Submission) eintragen" data-testid="abgabe-bearbeiten">Abgabetermin</button>}
           <button type="button" className={KNOPF} onClick={archivWechsel} disabled={speichert || !aktivZeile} title="Zeile wählen: ins Archiv legen bzw. aus dem Archiv holen" data-testid="archiv-wechsel">{aktivZeile?.archiviert ? 'Wiederherstellen' : 'Archivieren'}</button>
           <button type="button" className={KNOPF} onClick={() => setFilter(startFilterFuer(modus))}>Filter zurücksetzen</button>
           <button type="button" className={KNOPF} onClick={lade}>Aktualisieren</button>
@@ -194,6 +215,17 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
       </div>
       {modus === 'projekte' && filter.phase === 'auftraege' && anfragenAnzahl > 0 && (
         <p className="text-[12.5px]" data-testid="anfragen-hinweis">{anfragenAnzahl} {anfragenAnzahl === 1 ? 'Anfrage bzw. Angebot' : 'Anfragen bzw. Angebote'} stehen unter <Link href="/anfragen-angebote" className="underline" style={{ color: '#1d4ed8' }}>Anfragen &amp; Angebote</Link>.</p>
+      )}
+      {modus === 'anfragen' && abgabeOffen && aktivZeile && (
+        <div className="flex flex-wrap items-end gap-3 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="abgabe-editor">
+          <span className="text-[12.5px] font-semibold">Abgabetermin für „{aktivZeile.name}“</span>
+          <label className="text-[12px] flex flex-col gap-0.5">Datum<input type="date" className={FELD} value={abgDatum} onChange={(e) => setAbgDatum(e.target.value)} data-testid="abgabe-datum" /></label>
+          <label className="text-[12px] flex flex-col gap-0.5">Uhrzeit (optional)<input type="time" className={FELD} value={abgUhr} onChange={(e) => setAbgUhr(e.target.value)} disabled={!abgDatum} data-testid="abgabe-uhrzeit" /></label>
+          <button type="button" className={KNOPF} onClick={() => abgabeSpeichern()} disabled={speichert} data-testid="abgabe-speichern">{speichert ? 'Speichert …' : 'Speichern'}</button>
+          {aktivZeile.abgabedatum && <button type="button" className={KNOPF} onClick={() => abgabeSpeichern(true)} disabled={speichert}>Termin entfernen</button>}
+          <button type="button" className={KNOPF} onClick={() => setAbgabeOffen(false)} disabled={speichert}>Abbrechen</button>
+          <span className="text-[12px] text-slate-600">Solange die Anfrage offen ist, kommt eine Erinnerung per E-Mail 14, 7 und 3 Tage vorher sowie am Abgabetag; sie steht auch im Dashboard.</span>
+        </div>
       )}
       {fehler && <Fehlerzeile>{fehler}</Fehlerzeile>}
       {meldung && <p className="text-[12.5px] my-1" style={{ color: '#1a7f37' }} data-testid="liste-meldung">{meldung}</p>}
@@ -209,6 +241,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
                 <th className={`${TH_L}`} style={{ width: 92 }}>Status</th>
                 <th className={`${TH_L}`} style={{ width: 92 }}>Phase</th>
                 {HAKEN.map((h) => <th key={h.key} className={`${TH_C}`} style={{ width: 52 }}>{h.label}</th>)}
+                {modus === 'anfragen' && kopf('abgabedatum', 'Abgabe', false, 150)}
                 {kopf('vhBeginn', 'VH-Beginn', false, 84)}
                 {kopf('gvhEnde', 'GVH-Ende', false, 84)}
                 <th className={`${TH_L}`} style={{ width: 84 }}>Freimeldung</th>
@@ -220,8 +253,8 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
               </tr>
             </thead>
             <tbody>
-              {laedt && <tr><td colSpan={loeschModus ? 19 : 18} className="px-3 py-6 text-center">Lade …</td></tr>}
-              {!laedt && sichtbar.length === 0 && <tr><td colSpan={loeschModus ? 19 : 18} className="px-3 py-6 text-center">{modus === 'anfragen' ? (zeilen.length === 0 ? 'Noch keine Anfragen.' : 'Keine Anfrage passt zu den Filtern.') : (zeilen.length === 0 ? 'Noch keine Projekte.' : 'Kein Projekt passt zu den Filtern.')}</td></tr>}
+              {laedt && <tr><td colSpan={(loeschModus ? 19 : 18) + (modus === 'anfragen' ? 1 : 0)} className="px-3 py-6 text-center">Lade …</td></tr>}
+              {!laedt && sichtbar.length === 0 && <tr><td colSpan={(loeschModus ? 19 : 18) + (modus === 'anfragen' ? 1 : 0)} className="px-3 py-6 text-center">{modus === 'anfragen' ? (zeilen.length === 0 ? 'Noch keine Anfragen.' : 'Keine Anfrage passt zu den Filtern.') : (zeilen.length === 0 ? 'Noch keine Projekte.' : 'Kein Projekt passt zu den Filtern.')}</td></tr>}
               {sichtbar.map((z) => (
                 <tr key={z.id} data-zeile={z.id} onClick={() => setAktiv(z.id)} onDoubleClick={() => oeffne(z.id)}
                   style={{ background: z.id === aktiv ? '#fdeee5' : z.status === 'completed' ? '#f6f6f6' : undefined, outline: z.id === aktiv ? '1.5px solid #f07832' : undefined, outlineOffset: -1.5 }}>
@@ -232,6 +265,12 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
                   <td className={TD_TEXT}>{STATUS[z.status]}</td>
                   <td className={TD_TEXT} data-testid="zeile-phase">{PHASEN_LABEL[z.phase] ?? z.phase}</td>
                   {HAKEN.map((h) => <td key={h.key} className={`${TD_TEXT} text-center`}>{z[h.key] ? '■' : ''}</td>)}
+                  {modus === 'anfragen' && (() => {
+                    if (!z.abgabedatum) return <td className={TD_TEXT} data-testid="zeile-abgabe" />
+                    const a = abgabeStatus(z.abgabedatum, heute)
+                    const farbe = a.status === 'ueberschritten' ? '#a02626' : a.status === 'heute' || a.tage <= 3 ? '#a02626' : a.status === 'bald' ? '#8a5a12' : undefined
+                    return <td className={`${TD_TEXT} tabular-nums`} style={{ color: farbe, fontWeight: farbe ? 600 : undefined }} title={abgabeText(a.tage, z.abgabeUhrzeit)} data-testid="zeile-abgabe">{dat(z.abgabedatum)}{z.abgabeUhrzeit ? ` ${z.abgabeUhrzeit}` : ''}{` · ${abgabeText(a.tage, null)}`}</td>
+                  })()}
                   <td className={`${TD_TEXT} tabular-nums`}>{dat(z.vhBeginn)}</td>
                   <td className={`${TD_TEXT} tabular-nums`}>{dat(z.gvhEnde)}</td>
                   <td className={`${TD_TEXT} tabular-nums`}>{dat(z.freimeldung)}</td>
