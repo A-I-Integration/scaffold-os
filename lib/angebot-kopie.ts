@@ -24,6 +24,10 @@ export const STEP1_EIGEN: readonly string[] = [
   'projektbeginn', 'projektende',
 ]
 
+/** Weitere Verlaufsfelder erkennt der Name: angenommen/versendet-Zeitstempel, Rechnungen, Abschläge, Mieterinnerungen. */
+const VERLAUF_MUSTER = /^(angebot(angenommen|versendet|abgelehnt|rueckmeldung)|auftragsbest|rechnung|schluss|abschlag|storno|mieterinnerung|mietErinnerung)/i
+const istVerlauf = (k: string) => NICHT_KOPIEREN.has(k) || VERLAUF_MUSTER.test(k)
+
 export interface KopieErgebnis { data: Obj; kopierteFelder: string[] }
 
 export function baueKopieData(quelle: unknown, ziel: unknown): KopieErgebnis {
@@ -32,7 +36,7 @@ export function baueKopieData(quelle: unknown, ziel: unknown): KopieErgebnis {
   const out: Obj = { ...z }
   const kopiert: string[] = []
   for (const k of Object.keys(q)) {
-    if (NICHT_KOPIEREN.has(k) || q[k] === undefined) continue
+    if (istVerlauf(k) || q[k] === undefined) continue
     out[k] = JSON.parse(JSON.stringify(q[k]))
     kopiert.push(k)
   }
