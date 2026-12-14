@@ -460,7 +460,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         <div className="mt-3 flex flex-wrap gap-3">
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leererTitel()]); setGeaendert(true) }} data-testid="fa-titel-neu">Titel hinzufügen</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leereZeile()]); setGeaendert(true) }} data-testid="fa-zeile-neu">Position hinzufügen</button>
-          <button type="button" className={knopf} onClick={() => setLvOffen(true)} data-testid="fa-lv-einlesen">LV aus PDF einlesen</button>
+          <button type="button" className="rounded-md border border-orange-600 bg-orange-500 px-3 py-2 text-sm font-semibold text-white hover:bg-orange-600" onClick={() => setLvOffen(true)} data-testid="fa-lv-einlesen">LV aus PDF einlesen</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, { text: 'Miete nach der Grundstandzeit', menge: '1,00', einheit: 'Stk/Wo.', ep: '', eventual: true }]); setGeaendert(true) }} data-testid="fa-miete-neu">Miete nach Grundstandzeit hinzufügen</button>
         </div>
         {!positionen.ok && <p className="mt-2 text-sm text-red-700">{positionen.fehler}</p>}
