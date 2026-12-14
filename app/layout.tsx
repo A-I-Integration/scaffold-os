@@ -5,6 +5,7 @@ import SidebarLayout from "@/components/SidebarLayout"
 import CookieBannerWrapper from "@/components/CookieBannerWrapper"
 import BesucherZaehler from "@/components/BesucherZaehler"
 import OfflineUnterstuetzung from "@/components/OfflineUnterstuetzung"
+import GlobalDateiDrop from "@/components/GlobalDateiDrop"
 
 
 // Google-Ads-Tag (Conversion-Tracking) – lädt NUR dort, wo die Env-Var
@@ -70,6 +71,7 @@ export default function RootLayout({
         {process.env.MASTER_INSTANCE === 'true' && <BesucherZaehler />}
         <SidebarLayout>{children}</SidebarLayout>
         <OfflineUnterstuetzung />
+        <GlobalDateiDrop />
       </body>
     </html>
   )
