@@ -11,7 +11,7 @@ import { projektAblauf, type AblaufAktion } from '@/lib/projektablauf'
 // Zeigt, wo das Projekt steht, und führt mit einem Knopf zum nächsten Schritt – ohne Suche im Menü.
 const AKZENT = '#e8590c'
 
-export default function Projektablauf({ projekt, darfBuero, onPhase, onData }: {
+export default function Projektablauf({ projekt, darfBuero, onPhase, onData, rechnungenStand = 0 }: {
   projekt: { id: string; name?: unknown; adresse?: unknown; data?: unknown; dispo_phase?: string | null; customer_id?: string | null }
   /** Büro (Chef, Disposition): darf den Auftrag erteilen und Rechnungen sehen */
   darfBuero: boolean
@@ -19,6 +19,8 @@ export default function Projektablauf({ projekt, darfBuero, onPhase, onData }: {
   onPhase: (phase: string) => void
   /** nach AB erstellt / Rücklauf eingetragen: geänderte Felder von projekt.data an die Seite melden */
   onData?: (teil: Record<string, unknown>) => void
+  /** zählt hoch, wenn im Projekt eine Rechnung angelegt wurde: die Anzahl wird dann neu geladen */
+  rechnungenStand?: number
 }) {
   const freie = useFreieAngebote(undefined, projekt.id)
   const [rechnungen, setRechnungen] = useState(0)
@@ -43,7 +45,7 @@ export default function Projektablauf({ projekt, darfBuero, onPhase, onData }: {
       .then((j) => { if (aktuell && j?.success && Array.isArray(j.invoices)) setRechnungen(j.invoices.filter((r: { status?: string }) => r.status !== 'storniert').length) })
       .catch(() => { /* ohne Rechnungen weiter */ })
     return () => { aktuell = false }
-  }, [projekt.id, darfBuero])
+  }, [projekt.id, darfBuero, rechnungenStand])
 
   const ablauf = useMemo(() => {
     const fa = freiesAngebotJeProjekt(freie.map((a) => ({ id: a.id, nummer: a.nummer, project_id: projekt.id, netto: a.netto, status: a.status, datum: a.datum }))).get(projekt.id)

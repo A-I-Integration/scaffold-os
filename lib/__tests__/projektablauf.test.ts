@@ -45,7 +45,14 @@ describe('Projektablauf: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau 
     const steht = projektAblauf({ ...basis, data: daten('2026-12-01'), customerId: 'k1', rechnungen: 1 })
     expect(steht.naechster?.nr).toBe(6)
     expect(steht.schritte[5].stand).toBe('1 Rechnung erstellt')
-    expect(steht.aktionen[0]).toMatchObject({ href: '/kunden/k1?baustelle=p1&tab=rechnungen' })
+    // Abrechnung bleibt im Projekt; die Kundenseite ist der zweite Weg
+    expect(steht.aktionen[0]).toMatchObject({ href: '#cockpit-abrechnung' })
+    expect(steht.aktionen[1]).toMatchObject({ href: '/kunden/k1?baustelle=p1&tab=rechnungen' })
+    expect(steht.links[5]).toBe('#cockpit-abrechnung')
+    // ohne Kunden führt der Schritt nie auf die Gesamtliste aller Rechnungen
+    const ohneKunde = projektAblauf({ ...basis, data: daten('2026-12-01'), rechnungen: 0 })
+    expect(ohneKunde.aktionen).toHaveLength(1)
+    expect(ohneKunde.aktionen[0]).toMatchObject({ href: '#cockpit-abrechnung' })
   })
   it('abgerechnet: alles erledigt', () => {
     const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'angenommen' }, dispoPhase: 'abgerechnet' })
