@@ -1,11 +1,14 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { centZuEuro, faelligAm, verkaufSummen, type VerkaufPosition } from '@/lib/materialverkauf'
+import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout } from '@/lib/dokument-layout-pdf'
 
 // ============================================================
 // SCAFFOLD OS – Angebots-PDF für einen Materialverkauf
 // Rein aus den übergebenen Daten. Absender ist das eigene Unternehmen (Firmenprofil), Positionen und Preise stammen aus dem Verkauf.
 // Das Angebot bucht nichts aus dem Lager und erzeugt keine Rechnung.
+// Aussehen: Ist ein Dokumenten-Layout aktiv (Einstellungen → Dokumente), gilt es wie bei den anderen Angeboten (Briefbogen mit Logo,
+// Fußzeile, AGB). Ohne aktives Layout bleibt der bisherige blaue Kopf.
 // ============================================================
 
 export interface MaterialAngebotEingabe {
@@ -20,7 +23,7 @@ export interface MaterialAngebotEingabe {
   bemerkung: string | null
   lieferzeit?: string | null
   hinweise?: string | null
-  firma: { company_name?: string | null; street?: string | null; zip?: string | null; city?: string | null } | null
+  firma: Record<string, unknown> | null
 }
 
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
@@ -37,34 +40,55 @@ export function ersparnisGegenListenpreisCent(positions: VerkaufPosition[]): num
     .reduce((a, p) => a + Math.round(p.menge * Math.round(p.listenpreis! * 100 + 1e-9)) - Math.round(p.menge * Math.round(p.einzelpreis * 100 + 1e-9)), 0)
 }
 
+/** Beginn des Inhalts auf Folgeseiten (darüber steht die Kopfzeile „N. Seite zum Angebot …“) */
+const OBEN = 28
+
 export function erzeugeMaterialAngebotPdf(e: MaterialAngebotEingabe): jsPDF {
   const doc = new jsPDF()
   const w = doc.internal.pageSize.getWidth()
-  const f = e.firma || {}
+  const cs = (e.firma || {}) as Record<string, string | null | undefined>
+  const f = cs
+  const layout = holeAktivesLayout()
+  const briefbogen = layout?.layout.kopf.variante === 'briefbogen'
   const absender = [f.company_name, [f.street, [f.zip, f.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' • ')
 
-  doc.setFillColor(30, 58, 138); doc.rect(0, 0, w, 35, 'F')
-  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(18)
-  doc.text(f.company_name || 'SCAFFOLD OS', 14, 18)
-  doc.setFontSize(22); doc.text('ANGEBOT', w - 14, 18, { align: 'right' })
-  doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.text('Materialverkauf', w - 14, 26, { align: 'right' })
-  if (absender) { doc.setTextColor(100, 116, 139); doc.setFontSize(7); doc.text(absender, 14, 40) }
+  let y = 85
+  if (briefbogen) {
+    // Briefbogen wie beim freien Angebot: Logo oben, Absenderzeile, Anschrift links, Ort/Datum rechts, dann „Angebot:“
+    zeichneKopf(doc, 'ANGEBOT', cs, 'angebot', { brief: true })
+    const adresse = (e.kundeAdresse || '').split('\n').flatMap((l) => (l.includes(',') ? l.split(/,\s*/) : [l])).map((l) => l.trim()).filter(Boolean)
+    const rechts = [
+      [f.city, tag(e.datum)].filter(Boolean).join(', '),
+      `Gültig bis: ${tag(e.gueltigBis)}`,
+      ...(e.ansprechpartner ? [`Ansprechpartner: ${e.ansprechpartner}`] : []),
+    ]
+    y = zeichneBriefkopf(doc, cs, { empfaenger: [e.kundeName, ...adresse], rechts, titel: [['Angebot:', e.nummer]] })
+    doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
+    y += 1
+  } else {
+    if (!zeichneKopf(doc, 'ANGEBOT', cs, 'angebot')) {
+      doc.setFillColor(30, 58, 138); doc.rect(0, 0, w, 35, 'F')
+      doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(18)
+      doc.text(f.company_name || 'SCAFFOLD OS', 14, 18)
+      doc.setFontSize(22); doc.text('ANGEBOT', w - 14, 18, { align: 'right' })
+      doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.text('Materialverkauf', w - 14, 26, { align: 'right' })
+    }
+    if (absender) { doc.setTextColor(100, 116, 139); doc.setFontSize(7); doc.text(absender, 14, 40) }
 
-  let y = 45
-  doc.setFillColor(248, 250, 252); doc.rect(14, y, 90, 30, 'F')
-  doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('ANGEBOT FÜR', 18, y + 6)
-  doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9)
-  doc.text(e.kundeName, 18, y + 14)
-  if (e.kundeAdresse) doc.text(doc.splitTextToSize(e.kundeAdresse, 80), 18, y + 20)
-  doc.setFillColor(248, 250, 252); doc.rect(108, y, 88, 30, 'F')
-  doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('ANGEBOTSDATEN', 112, y + 6)
-  doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9)
-  doc.text(`Angebots-Nr.: ${e.nummer}`, 112, y + 14)
-  doc.text(`Datum: ${tag(e.datum)}`, 112, y + 20)
-  doc.text(`Gültig bis: ${tag(e.gueltigBis)}`, 112, y + 26)
-
-  y = 85
-  if (e.ansprechpartner) { doc.setFontSize(9); doc.text(`Ansprechpartner: ${e.ansprechpartner}`, 14, y); y += 6 }
+    const oben = 45
+    doc.setFillColor(248, 250, 252); doc.rect(14, oben, 90, 30, 'F')
+    doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('ANGEBOT FÜR', 18, oben + 6)
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9)
+    doc.text(e.kundeName, 18, oben + 14)
+    if (e.kundeAdresse) doc.text(doc.splitTextToSize(e.kundeAdresse, 80), 18, oben + 20)
+    doc.setFillColor(248, 250, 252); doc.rect(108, oben, 88, 30, 'F')
+    doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('ANGEBOTSDATEN', 112, oben + 6)
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9)
+    doc.text(`Angebots-Nr.: ${e.nummer}`, 112, oben + 14)
+    doc.text(`Datum: ${tag(e.datum)}`, 112, oben + 20)
+    doc.text(`Gültig bis: ${tag(e.gueltigBis)}`, 112, oben + 26)
+    if (e.ansprechpartner) { doc.setFontSize(9); doc.text(`Ansprechpartner: ${e.ansprechpartner}`, 14, y); y += 6 }
+  }
 
   const s = verkaufSummen(e.positions, e.taxRate)
   // Mit Listenpreis und Nachlass, sobald mindestens eine Position beides hat (Material mit Herstellerpreisliste). Einkaufspreise erscheinen nie.
@@ -97,8 +121,10 @@ export function erzeugeMaterialAngebotPdf(e: MaterialAngebotEingabe): jsPDF {
       })
       return [haupt, ...unter]
     }),
-    headStyles: { fillColor: [30, 58, 138] },
+    headStyles: { fillColor: akzent() },
     styles: { fontSize: 9 },
+    // Mit Dokumenten-Layout: Folgeseiten beginnen unter der Kopfzeile, unten bleibt Platz für die Fußzeile
+    ...(layout ? { margin: { top: OBEN, bottom: briefbogen ? 34 : 28 } } : {}),
     // Spaltenköpfe der Zahlenspalten rechtsbündig wie die Werte darunter
     didParseCell: (d) => { if (d.section === 'head' && (mitNachlass ? [2, 4, 5, 6, 7] : [2, 4, 5]).includes(d.column.index)) d.cell.styles.halign = 'right' },
     columnStyles: mitNachlass
@@ -119,13 +145,25 @@ export function erzeugeMaterialAngebotPdf(e: MaterialAngebotEingabe): jsPDF {
   doc.setFont('helvetica', 'bold')
   doc.text('Gesamt brutto', w - 60, z); doc.text(eur(centZuEuro(s.bruttoCent)), w - 14, z, { align: 'right' }); z += 10
   doc.setFont('helvetica', 'normal')
-  if (z > 250) { doc.addPage(); z = 20 }
+  const unten = layout ? (briefbogen ? 262 : 268) : 250
+  const neueSeite = () => { doc.addPage(); z = layout ? OBEN : 20 }
+  if (z > unten) neueSeite()
   if (alt > 0) { doc.setFontSize(8); doc.setTextColor(71, 85, 105); doc.text(doc.splitTextToSize('Alternativpositionen sind Varianten zur Auswahl. Sie sind in der Summe nicht enthalten.', w - 28), 14, z); z += 8; doc.setTextColor(0, 0, 0) }
   const infos = [e.lieferzeit ? `Lieferzeit: ${e.lieferzeit}` : '', e.hinweise || ''].filter(Boolean).join('\n')
-  if (infos) { doc.setFontSize(9); const zeilenInfo = doc.splitTextToSize(infos, w - 28); if (z + zeilenInfo.length * 4.5 > 280) { doc.addPage(); z = 20 } doc.text(zeilenInfo, 14, z); z += zeilenInfo.length * 4.5 + 4 }
-  if (e.bemerkung) { doc.setFontSize(9); doc.text(doc.splitTextToSize(e.bemerkung, w - 28), 14, z); z += 10 }
+  if (infos) { doc.setFontSize(9); const zeilenInfo = doc.splitTextToSize(infos, w - 28); if (z + zeilenInfo.length * 4.5 > (layout ? unten : 280)) neueSeite(); doc.text(zeilenInfo, 14, z); z += zeilenInfo.length * 4.5 + 4 }
+  if (e.bemerkung) { doc.setFontSize(9); if (layout && z > unten - 10) neueSeite(); doc.text(doc.splitTextToSize(e.bemerkung, w - 28), 14, z); z += 10 }
+  if (layout && z > unten) neueSeite()
   doc.setFontSize(8); doc.setTextColor(100, 116, 139)
   const nurOhneLager = e.positions.length > 0 && e.positions.every((p) => p.ohne_lager)
   doc.text(nurOhneLager ? 'Ein Angebot ist keine Rechnung.' : 'Ein Angebot ist keine Rechnung. Das Material wird erst mit der Rechnung aus dem Lager ausgebucht.', 14, z)
+  if (layout) {
+    // Kopfzeile der Folgeseiten, danach Fußzeile (mit Seitenzahl) und AGB aus dem Dokumenten-Layout
+    const seiten = doc.getNumberOfPages()
+    for (let n = 2; n <= seiten; n++) {
+      doc.setPage(n); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100, 116, 139)
+      doc.text(`${n}. Seite zum Angebot ${e.nummer} vom ${tag(e.datum)}`, 14, 16); doc.setDrawColor(226, 232, 240); doc.line(14, 19, w - 14, 19)
+    }
+    schliesseDokumentAb(doc, 'angebot', cs, { folgeTitel: (n) => `${n}. Seite zum Angebot ${e.nummer} vom ${tag(e.datum)}` })
+  }
   return doc
 }

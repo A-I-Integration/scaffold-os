@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { ersparnisGegenListenpreisCent, erzeugeMaterialAngebotPdf, standardGueltigBis } from '@/lib/materialangebot-pdf'
 import { verkaufSummen } from '@/lib/materialverkauf'
 
@@ -43,5 +43,46 @@ describe('Materialangebot-PDF', () => {
     expect(a).toContain('54,72')
     const b = erzeugeMaterialAngebotPdf({ nummer: 'MV-1', datum: '2026-12-10', gueltigBis: '2026-12-24', kundeName: 'K', kundeAdresse: null, ansprechpartner: null, taxRate: 19, positions: [{ ...mit[0], listenpreis: undefined, nachlass: undefined }], bemerkung: null, firma: null }).output()
     expect(b).not.toContain('Ihre Ersparnis')
+  })
+})
+
+describe('Materialangebot-PDF mit Dokumenten-Layout', () => {
+  const firma = { company_name: 'Spanier Test GmbH', street: 'Im Paesch 17', zip: '54340', city: 'Longuich', iban: 'DE00 0000 0000 0000 0000 00' }
+  const basis = { nummer: 'MV-2026-00003', datum: '2026-12-14', gueltigBis: '2026-12-28', kundeName: 'TRI-KMS', kundeAdresse: 'Peter-Klöckner-Str. 21, 54293 Trier', ansprechpartner: null, taxRate: 19, bemerkung: null, firma }
+  const eine = [{ inventory_id: '', ohne_lager: true, sku: '1', bezeichnung: 'Solotower', einheit: 'Stk.', menge: 1, einzelpreis: 100, listenpreis: 125, nachlass: 20 }]
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+  const mitLayout = async (aenderung: (l: import('@/lib/dokument-layout').DokumentLayout) => void, logo = false) => {
+    const { STANDARD_LAYOUT } = await import('@/lib/dokument-layout')
+    const { setzeAktivesLayout } = await import('@/lib/dokument-layout-pdf')
+    const l = structuredClone(STANDARD_LAYOUT); aenderung(l)
+    setzeAktivesLayout({ layout: l, logo: logo ? { dataUrl: PNG, format: 'PNG', breite: 1, hoehe: 1 } : null, agbPdf: null })
+  }
+  afterEach(async () => { (await import('@/lib/dokument-layout-pdf')).setzeAktivesLayout(null) })
+
+  it('Briefbogen: „Angebot:“, Datum mit Ort, Fußzeile mit Seitenzahl; kein blauer ANGEBOT-Kopf mit „Materialverkauf“', async () => {
+    await mitLayout(() => {}, true)
+    const roh = erzeugeMaterialAngebotPdf({ ...basis, positions: eine }).output()
+    expect(roh).toContain('Angebot:')
+    expect(roh).toContain('MV-2026-00003')
+    expect(roh).toContain('Longuich, 14.12.2026')
+    expect(roh).toContain('Seite 1 von 1')
+    expect(roh).not.toContain('Materialverkauf')
+  })
+  it('Briefbogen mit Registerfußzeile und vielen Positionen: Folgeseiten tragen „N. Seite zum Angebot“ und „Seite 2 von …“', async () => {
+    await mitLayout((l) => { l.fuss.anordnung = 'register' })
+    const viele = Array.from({ length: 60 }, (_, i) => ({ ...eine[0], sku: String(i), bezeichnung: `Teil ${i}` }))
+    const doc = erzeugeMaterialAngebotPdf({ ...basis, positions: viele })
+    expect(doc.getNumberOfPages()).toBeGreaterThan(1)
+    const roh = doc.output()
+    expect(roh).toContain('2. Seite zum Angebot MV-2026-00003 vom 14.12.2026')
+    expect(roh).toContain(`Seite 2 von ${doc.getNumberOfPages()}`)
+  })
+  it('Kopf „Band“ aus dem Layout wird verwendet, Positionen und Alternativen bleiben unverändert', async () => {
+    await mitLayout((l) => { l.kopf.variante = 'band' })
+    const alt = [...eine, { ...eine[0], sku: '2', bezeichnung: 'Alternative', alternativ: true }]
+    const roh = erzeugeMaterialAngebotPdf({ ...basis, positions: alt }).output()
+    expect(roh).toContain('Alt. 1')
+    expect(roh).toContain('Alternativpositionen sind Varianten')
+    expect(roh).toContain('Ihre Ersparnis')
   })
 })
