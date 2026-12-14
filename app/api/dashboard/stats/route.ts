@@ -44,7 +44,8 @@ export async function GET() {
     const kranSatz = Number(firma?.[0]?.calc_crane_day) || 850;
 
     type Angereichert = Record<string, unknown> & { phase: string; status: string; istAuftrag: boolean };
-    const enrichedProjects = (allProjects as Array<Record<string, unknown>>).map((p: any): Angereichert => {
+    // Archivierte Projekte (nach Schlussrechnung) erscheinen nicht mehr im Dashboard; sie bleiben über die Projektliste (Archiv) erreichbar
+    const enrichedProjects = (allProjects as Array<Record<string, unknown>>).filter((p) => !p.archiviert_am).map((p: any): Angereichert => {
       const data = parseData(p.data);
       const step6 = data?.step6 || data?.s6 || {};
       // FIX: Die CAD-Planung speichert ihr kiResult AUF data-Ebene

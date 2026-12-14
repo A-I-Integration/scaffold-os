@@ -20,8 +20,14 @@ export async function GET() {
     if (!['admin', 'disponent'].includes(profil?.role || '')) return NextResponse.json({ success: false, error: 'Dafür hast du keine Berechtigung.' }, { status: 403 })
 
     // dispo_phase (SQL phase-150) fehlt es noch: ohne Phase laden, die Liste funktioniert weiter
-    let rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,customer_id,dispo_phase,data,created_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
-    if (!rp.ok) rp = await fetch(`${url}/rest/v1/projects?select=id,name,adresse,status,customer_id,data,created_at&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
+    // Spalten, die ältere Datenbanken noch nicht haben (dispo_phase: phase-150, archiviert_am: phase-205), werden der Reihe nach weggelassen
+    const grund = 'id,name,adresse,status,customer_id'
+    const versuche = [`${grund},dispo_phase,archiviert_am,data,created_at`, `${grund},dispo_phase,data,created_at`, `${grund},data,created_at`]
+    let rp: Response = new Response(null, { status: 500 })
+    for (const sp of versuche) {
+      rp = await fetch(`${url}/rest/v1/projects?select=${sp}&order=created_at.desc&limit=3000`, { headers, cache: 'no-store' })
+      if (rp.ok) break
+    }
     if (!rp.ok) throw new Error(await rp.text())
     const projekte = await rp.json()
 

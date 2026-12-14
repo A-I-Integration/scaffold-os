@@ -188,10 +188,12 @@ export async function PATCH(req: NextRequest) {
     // ihr Aufmaß weiter bearbeiten/speichern (data/name/adresse), aber
     // NICHT den Projekt-Status ändern (abschließen/wieder öffnen bleibt
     // eine Admin/Dispo-Entscheidung, da das u.a. Lager-Buchungen auslöst).
-    const erlaubteRollen = status ? WRITE_ROLES : AUFMASS_ROLES;
+    // Archivieren/Wiederherstellen (nach Schlussrechnung) ist ebenfalls Büro-Sache.
+    const archivWunsch = autosave ? undefined : (typeof body.archiviert === 'boolean' ? body.archiviert : undefined);
+    const erlaubteRollen = (status || archivWunsch !== undefined) ? WRITE_ROLES : AUFMASS_ROLES;
     if (!erlaubteRollen.includes(role)) {
       return NextResponse.json(
-        { success: false, error: status ? 'Nur Admin und Disposition dürfen den Status ändern.' : 'Keine Berechtigung, dieses Aufmaß zu ändern.' },
+        { success: false, error: (status || archivWunsch !== undefined) ? 'Nur Admin und Disposition dürfen den Status ändern oder archivieren.' : 'Keine Berechtigung, dieses Aufmaß zu ändern.' },
         { status: 403 }
       );
     }
@@ -212,6 +214,7 @@ export async function PATCH(req: NextRequest) {
     if (adresse !== undefined) patch.adresse = adresse;
     if (customer_id !== undefined) patch.customer_id = customer_id;
     if (bestellnummer !== undefined) patch.bestellnummer = bestellnummer || null;
+    if (archivWunsch !== undefined) patch.archiviert_am = archivWunsch ? new Date().toISOString() : null;
 
     // NEU (Prio-2-Sprint): data-Merge – z. B. KI-Ergebnis/Angebotsstatus nachträglich sichern.
     // Bestehende Projektdaten werden gelesen und mit den neuen Feldern gemergt (nichts geht verloren).
@@ -388,7 +391,13 @@ export async function PATCH(req: NextRequest) {
         body: JSON.stringify(patch),
       });
     }
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) {
+      const t = await res.text();
+      if (archivWunsch !== undefined && /archiviert_am|column/i.test(t)) {
+        return NextResponse.json({ success: false, code: 'ARCHIV_SPALTE_FEHLT', error: 'Archivieren ist noch nicht vorbereitet: Die Datenbank-Änderung phase-205-projekt-archiv.sql fehlt.' }, { status: 503 });
+      }
+      throw new Error(t);
+    }
 
     const rows = await res.json();
     if (!rows?.length && bedingung) {

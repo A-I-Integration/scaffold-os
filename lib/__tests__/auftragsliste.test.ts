@@ -112,3 +112,20 @@ describe('Auftragsliste: Angebote aus Nachunternehmer-Angeboten', () => {
     expect(baueAuftragsZeilen([projekt], [], 850, [], [{ ...fremd, netto: 0 }])[0].angebot).toBe(false)
   })
 })
+
+describe('Archiv (nach Schlussrechnung)', () => {
+  const z = baueAuftragsZeilen([
+    { id: 'a', name: 'Laufend', status: 'active' },
+    { id: 'b', name: 'Fertig', status: 'completed', archiviert_am: '2026-12-14T10:00:00Z' },
+  ] as never, [])
+  it('markiert archivierte Projekte', () => {
+    expect(z.map((x) => x.archiviert)).toEqual([false, true])
+  })
+  it('blendet das Archiv standardmäßig aus', () => {
+    expect(filtereZeilen(z, LEERER_FILTER).map((x) => x.id)).toEqual(['a'])
+  })
+  it('zeigt nur das Archiv bzw. alles', () => {
+    expect(filtereZeilen(z, { ...LEERER_FILTER, archiv: 'nur' }).map((x) => x.id)).toEqual(['b'])
+    expect(filtereZeilen(z, { ...LEERER_FILTER, archiv: 'alle' }).map((x) => x.id)).toEqual(['a', 'b'])
+  })
+})
