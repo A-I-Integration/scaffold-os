@@ -12,7 +12,7 @@ import MonatsabrechnungCard from "@/components/dashboard/MonatsabrechnungCard";
 import GeruestStatusCard from "@/components/dashboard/GeruestStatusCard";
 import {
   RefreshCw, Plus, AlertTriangle, CalendarDays, Euro, Users, Warehouse,
-  CheckCircle2, RotateCcw, Trash2,
+  CheckCircle2, RotateCcw, Trash2, Inbox,
 } from "lucide-react";
 
 // ============================================================
@@ -52,6 +52,9 @@ interface Alert {
 interface Stats {
   activeProjectsCount: number;
   completedProjectsCount: number;
+  anfragenOffenCount?: number;
+  vorlaufCount?: number;
+  geruestStehtCount?: number;
   totalProjects: number;
   avgMargin: number;
   totalRevenue: number;
@@ -92,6 +95,8 @@ interface MonthProject {
   id: string; name: string; customer: string; status: string;
   value: number; margin: number; profit: number; created_at: string;
   art?: string;
+  gruppe?: string;
+  phaseLabel?: string;
   kostenBekannt?: boolean;
   daysSinceUpdate: number;
 }
@@ -246,6 +251,96 @@ export default function DashboardPage() {
   // diesem Monat noch kein Projekt angelegt wurde (dann leere Liste statt
   // fehlender Dropdown-Option).
   const letzteProjekteListe = projectsByMonth[letzteProjekteMonat] || [];
+  // Anfragen sind keine Projekte: eigene Tabelle unter den Aufträgen
+  const auftraegeImMonat = letzteProjekteListe.filter((p) => p.art !== "Anfrage");
+  const anfragenImMonat = letzteProjekteListe.filter((p) => p.art === "Anfrage");
+  // Tabelle für Aufträge und Anfragen (gleiche Spalten, gleiche Aktionen)
+  const projektTabelle = (liste: MonthProject[]) => (
+            <div className="bg-white border border-[var(--os-linie)] rounded-md overflow-x-auto">
+              <table className="w-full text-left min-w-[720px]">
+                <thead className="bg-[#f5f5f7] text-[#86868b] text-xs uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Projekt</th>
+                    <th className="px-4 py-3">Kunde</th>
+                    <th className="px-4 py-3">Wert</th>
+                    <th className="px-4 py-3">Marge</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Update</th>
+                    <th className="px-4 py-3 text-right">Aktionen</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/5">
+                  {liste.map((p) => (
+                    <tr key={p.id} className="hover:bg-[#f5f5f7] transition-colors cursor-pointer"
+                      onClick={() => router.push(`/aufmass/cockpit/${p.id}`)}>
+                      <td className="px-4 py-3 font-medium text-[#1d1d1f]">{p.name}</td>
+                      <td className="px-4 py-3 text-[#86868b]">{p.customer}</td>
+                      <td className="px-4 py-3 text-emerald-600">
+                        {p.value > 0 ? `${p.value.toLocaleString("de-DE")} €` : "–"}
+                      </td>
+                      <td className="px-4 py-3">
+                        {p.margin > 0 ? (
+                          <span className={`px-2 py-0.5 rounded text-xs font-medium ${
+                            p.margin >= 25 ? "bg-emerald-50 text-emerald-700" :
+                            p.margin >= 15 ? "bg-amber-50 text-amber-700" :
+                            "bg-red-50 text-red-600"
+                          }`}>
+                            {p.margin}%
+                          </span>
+                        ) : (
+                          <span className="text-[#86868b]">–</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`px-2 py-0.5 rounded text-xs ${
+                          p.status === "active" ? "bg-orange-50 text-[#e8590c]" :
+                          p.status === "completed" ? "bg-emerald-50 text-emerald-700" :
+                          "bg-[#f5f5f7] text-[#86868b]"
+                        }`}>
+                          {p.status === "entwurf" ? "Entwurf" : p.status === "active" ? "Aktiv" : p.status === "completed" ? "Abgeschlossen" : p.status}
+                        </span>
+                        {p.art === "Anfrage" && <span className="ml-1 px-2 py-0.5 rounded text-xs bg-blue-50 text-blue-700" data-testid="projekt-art-anfrage">Anfrage</span>}
+                        {p.art !== "Anfrage" && p.phaseLabel && p.status !== "completed" && (
+                          <span className={`ml-1 px-2 py-0.5 rounded text-xs ${p.gruppe === "geruest_steht" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`} data-testid="projekt-phase">{p.phaseLabel}</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-[#86868b] text-sm">
+                        {p.daysSinceUpdate === 0 ? "Heute" : `vor ${p.daysSinceUpdate} Tagen`}
+                      </td>
+                      <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex gap-2">
+                          {p.status === "active" ? (
+                            <button
+                              disabled={busyId === p.id}
+                              onClick={() => setProjectStatus(p, 'completed')}
+                              title="Projekt abschließen"
+                              className="inline-flex items-center gap-1 text-xs border border-[var(--os-linie)] hover:border-emerald-500 text-[#424245] hover:text-emerald-600 px-2.5 py-1.5 rounded transition-colors disabled:opacity-40">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Abschließen
+                            </button>
+                          ) : p.status === "entwurf" ? null : (
+                            <button
+                              disabled={busyId === p.id}
+                              onClick={() => setProjectStatus(p, 'active')}
+                              title="Projekt wieder öffnen"
+                              className="inline-flex items-center gap-1 text-xs border border-[var(--os-linie)] hover:border-[#e8590c] text-[#424245] hover:text-[#e8590c] px-2.5 py-1.5 rounded transition-colors disabled:opacity-40">
+                              <RotateCcw className="w-3.5 h-3.5" /> Öffnen
+                            </button>
+                          )}
+                          <button
+                            disabled={busyId === p.id}
+                            onClick={() => deleteProject(p)}
+                            title="Projekt löschen"
+                            className="inline-flex items-center gap-1 text-xs border border-[var(--os-linie)] hover:border-red-500 text-[#424245] hover:text-red-600 px-2.5 py-1.5 rounded transition-colors disabled:opacity-40">
+                            <Trash2 className="w-3.5 h-3.5" /> Löschen
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+  );
   const letzteProjekteMonate = Array.from(
     new Set([...Object.keys(projectsByMonth), aktuellerMonatKey()])
   ).sort().reverse();
@@ -367,8 +462,10 @@ export default function DashboardPage() {
         {/* ═══ 3) FINANZEN ═══ */}
         {stats && (
           <Section icon={<Euro className="w-5 h-5 text-emerald-500" />} title="Finanzen">
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-              <KpiCard label="Aktive Projekte" value={stats.activeProjectsCount} color="text-[#e8590c]" href="#projekte" />
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              <KpiCard label="Anfragen" value={stats.anfragenOffenCount ?? 0} color="text-blue-600" href="#anfragen" />
+              <KpiCard label="Projekte im Vorlauf" value={stats.vorlaufCount ?? 0} color="text-[#e8590c]" href="#projekte" />
+              <KpiCard label="Gerüst steht" value={stats.geruestStehtCount ?? 0} color="text-emerald-600" href="#projekte" />
               <KpiCard label="Abgeschlossen" value={stats.completedProjectsCount} color="text-[#86868b]" href="#projekte" />
               {!zahlenGesperrt && <>
               <KpiCard label="Umsatz (bezahlt)" value={formatCurrency(stats.totalRevenue)} color="text-emerald-600" href="#projekte" />
@@ -520,7 +617,7 @@ export default function DashboardPage() {
         {/* ═══ 6) PROJEKTE – mit Abschließen / Löschen ═══ */}
         <div id="projekte">
           <h2 className="text-[13px] font-semibold uppercase tracking-wider text-[var(--os-text-leise)] mb-3 flex items-center gap-2 border-b border-[var(--os-linie)] pb-2">
-            <Warehouse className="w-5 h-5 text-[#e8590c]" /> Letzte Projekte {letzteProjekteListe.length > 0 && `(${letzteProjekteListe.length})`}
+            <Warehouse className="w-5 h-5 text-[#e8590c]" /> Letzte Projekte {auftraegeImMonat.length > 0 && `(${auftraegeImMonat.length})`}
           </h2>
 
           {(stats?.totalProjects ?? 0) === 0 ? (
@@ -531,92 +628,23 @@ export default function DashboardPage() {
                 Erstes Aufmaß anlegen
               </button>
             </div>
-          ) : letzteProjekteListe.length === 0 ? (
-            <div className="bg-white border border-[var(--os-linie)] rounded-md p-8 text-center">
-              <p className="text-[#86868b]">Keine Projekte im gewählten Monat ({formatMonthLong(letzteProjekteMonat)}).</p>
+          ) : auftraegeImMonat.length === 0 ? (
+            <div className="bg-white border border-[var(--os-linie)] rounded-md p-8 text-center" data-testid="dashboard-keine-auftraege">
+              <p className="text-[#86868b]">Keine beauftragten Projekte im gewählten Monat ({formatMonthLong(letzteProjekteMonat)}).</p>
             </div>
           ) : (
-            <div className="bg-white border border-[var(--os-linie)] rounded-md overflow-x-auto">
-              <table className="w-full text-left min-w-[720px]">
-                <thead className="bg-[#f5f5f7] text-[#86868b] text-xs uppercase">
-                  <tr>
-                    <th className="px-4 py-3">Projekt</th>
-                    <th className="px-4 py-3">Kunde</th>
-                    <th className="px-4 py-3">Wert</th>
-                    <th className="px-4 py-3">Marge</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Update</th>
-                    <th className="px-4 py-3 text-right">Aktionen</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-black/5">
-                  {letzteProjekteListe.map((p) => (
-                    <tr key={p.id} className="hover:bg-[#f5f5f7] transition-colors cursor-pointer"
-                      onClick={() => router.push(`/aufmass/cockpit/${p.id}`)}>
-                      <td className="px-4 py-3 font-medium text-[#1d1d1f]">{p.name}</td>
-                      <td className="px-4 py-3 text-[#86868b]">{p.customer}</td>
-                      <td className="px-4 py-3 text-emerald-600">
-                        {p.value > 0 ? `${p.value.toLocaleString("de-DE")} €` : "–"}
-                      </td>
-                      <td className="px-4 py-3">
-                        {p.margin > 0 ? (
-                          <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                            p.margin >= 25 ? "bg-emerald-50 text-emerald-700" :
-                            p.margin >= 15 ? "bg-amber-50 text-amber-700" :
-                            "bg-red-50 text-red-600"
-                          }`}>
-                            {p.margin}%
-                          </span>
-                        ) : (
-                          <span className="text-[#86868b]">–</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded text-xs ${
-                          p.status === "active" ? "bg-orange-50 text-[#e8590c]" :
-                          p.status === "completed" ? "bg-emerald-50 text-emerald-700" :
-                          "bg-[#f5f5f7] text-[#86868b]"
-                        }`}>
-                          {p.status === "entwurf" ? "Entwurf" : p.status === "active" ? "Aktiv" : p.status === "completed" ? "Abgeschlossen" : p.status}
-                        </span>
-                        {p.art === "Anfrage" && <span className="ml-1 px-2 py-0.5 rounded text-xs bg-blue-50 text-blue-700" data-testid="projekt-art-anfrage">Anfrage</span>}
-                      </td>
-                      <td className="px-4 py-3 text-[#86868b] text-sm">
-                        {p.daysSinceUpdate === 0 ? "Heute" : `vor ${p.daysSinceUpdate} Tagen`}
-                      </td>
-                      <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="inline-flex gap-2">
-                          {p.status === "active" ? (
-                            <button
-                              disabled={busyId === p.id}
-                              onClick={() => setProjectStatus(p, 'completed')}
-                              title="Projekt abschließen"
-                              className="inline-flex items-center gap-1 text-xs border border-[var(--os-linie)] hover:border-emerald-500 text-[#424245] hover:text-emerald-600 px-2.5 py-1.5 rounded transition-colors disabled:opacity-40">
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Abschließen
-                            </button>
-                          ) : p.status === "entwurf" ? null : (
-                            <button
-                              disabled={busyId === p.id}
-                              onClick={() => setProjectStatus(p, 'active')}
-                              title="Projekt wieder öffnen"
-                              className="inline-flex items-center gap-1 text-xs border border-[var(--os-linie)] hover:border-[#e8590c] text-[#424245] hover:text-[#e8590c] px-2.5 py-1.5 rounded transition-colors disabled:opacity-40">
-                              <RotateCcw className="w-3.5 h-3.5" /> Öffnen
-                            </button>
-                          )}
-                          <button
-                            disabled={busyId === p.id}
-                            onClick={() => deleteProject(p)}
-                            title="Projekt löschen"
-                            className="inline-flex items-center gap-1 text-xs border border-[var(--os-linie)] hover:border-red-500 text-[#424245] hover:text-red-600 px-2.5 py-1.5 rounded transition-colors disabled:opacity-40">
-                            <Trash2 className="w-3.5 h-3.5" /> Löschen
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            projektTabelle(auftraegeImMonat)
+          )}
+
+          <h2 id="anfragen" className="text-[13px] font-semibold uppercase tracking-wider text-[var(--os-text-leise)] mt-8 mb-3 flex items-center gap-2 border-b border-[var(--os-linie)] pb-2">
+            <Inbox className="w-5 h-5 text-blue-600" /> Anfragen {anfragenImMonat.length > 0 && `(${anfragenImMonat.length})`}
+          </h2>
+          {anfragenImMonat.length === 0 ? (
+            <div className="bg-white border border-[var(--os-linie)] rounded-md p-6 text-center" data-testid="dashboard-keine-anfragen">
+              <p className="text-[#86868b]">Keine offenen Anfragen im gewählten Monat ({formatMonthLong(letzteProjekteMonat)}).</p>
             </div>
+          ) : (
+            projektTabelle(anfragenImMonat)
           )}
 
           {/* NEU: Monatsauswahl für "Letzte Projekte" – Default aktueller Monat,

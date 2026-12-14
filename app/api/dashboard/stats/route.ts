@@ -5,6 +5,7 @@ import { ladeCockpitFreigaben } from '@/lib/cockpit-zugriff-server';
 import { ROLLEN } from '@/lib/rollen';
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand';
 import { istAnfragePhase } from '@/lib/auftragsliste';
+import { projektGruppe, phaseLabel } from '@/lib/projekt-phasen';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -42,7 +43,8 @@ export async function GET() {
     const firma = await safeFetch('company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=calc_crane_day');
     const kranSatz = Number(firma?.[0]?.calc_crane_day) || 850;
 
-    const enrichedProjects = allProjects.map((p: any) => {
+    type Angereichert = Record<string, unknown> & { phase: string; status: string; istAuftrag: boolean };
+    const enrichedProjects = (allProjects as Array<Record<string, unknown>>).map((p: any): Angereichert => {
       const data = parseData(p.data);
       const step6 = data?.step6 || data?.s6 || {};
       // FIX: Die CAD-Planung speichert ihr kiResult AUF data-Ebene
@@ -83,8 +85,14 @@ export async function GET() {
         // Auftrag = Phase über „Angebot“ hinaus, ODER Angebot als angenommen markiert, ODER es gibt eine Rechnung.
         // Die Phase steht von Anfang an auf „Anfrage“ und wird nicht überall weitergestellt, deshalb reicht sie allein nicht.
         istAuftrag: !istAnfragePhase(String(p.dispo_phase ?? '')) || data?.angebotsStatus === 'angenommen' || rechnungsProjekte.has(String(p.id)),
+        phase: String(p.dispo_phase ?? ''),
       };
-    });
+    }).map((p) => ({
+      ...p,
+      // Gruppe nach lib/projekt-phasen.ts: Anfrage / Im Vorlauf / Gerüst steht / Beendet
+      gruppe: projektGruppe({ phase: p.phase, status: p.status, istAuftrag: p.istAuftrag }),
+      phaseLabel: phaseLabel(p.phase),
+    }));
     // Umsatz, Kosten, Gewinn und Marge zählen nur bestätigte Aufträge, nicht Anfragen und Angebote
     const auftraege = enrichedProjects.filter((p: any) => p.istAuftrag);
     // Kosten und Gewinn nur dort, wo Kosten bekannt sind (Marge oder Kalkulation). Ohne Kosten wäre der „Gewinn“ sonst der ganze Umsatz.
@@ -94,6 +102,10 @@ export async function GET() {
 
     const activeProjects = enrichedProjects.filter((p: any) => p.status !== 'completed');
     const completedProjects = enrichedProjects.filter((p: any) => p.status === 'completed');
+    // Dashboard-Karten: Anfragen sind keine Projekte; Projekte werden nach „Gerüst steht“ unterschieden
+    const anfragen = enrichedProjects.filter((p: { gruppe: string }) => p.gruppe === 'anfrage');
+    const imVorlauf = enrichedProjects.filter((p: { gruppe: string }) => p.gruppe === 'vorlauf');
+    const geruestSteht = enrichedProjects.filter((p: { gruppe: string }) => p.gruppe === 'geruest_steht');
 
     // ─── CHART: Umsatz pro Monat ───
     // Zählt nur vollständig bezahlte Rechnungen (netto, ohne Gutschriften), nach Rechnungsmonat. Projekte ohne bezahlte Rechnung stehen hier nicht.
@@ -134,6 +146,9 @@ export async function GET() {
         kostenBekannt: p.estimated_costs > 0,
         created_at: p.created_at,
         art: p.istAuftrag ? 'Auftrag' : 'Anfrage',
+        gruppe: p.gruppe,
+        phase: p.phase,
+        phaseLabel: p.phaseLabel,
         // NEU (Dashboard "Letzte Projekte" jetzt monatsgefiltert statt
         // fest auf 10 Einträge begrenzt): daysSinceUpdate wird hier
         // genauso berechnet wie unten bei recentProjects, damit die
@@ -236,6 +251,9 @@ export async function GET() {
       stats: {
         activeProjectsCount: activeProjects.length,
         completedProjectsCount: completedProjects.length,
+        anfragenOffenCount: anfragen.length,
+        vorlaufCount: imVorlauf.length,
+        geruestStehtCount: geruestSteht.length,
         totalProjects: enrichedProjects.length,
         avgMargin: Math.round(avgMargin * 10) / 10,
         totalRevenue,
@@ -288,6 +306,9 @@ export async function GET() {
         value: p.total_value,
         status: p.status,
         art: p.istAuftrag ? 'Auftrag' : 'Anfrage',
+        gruppe: p.gruppe,
+        phase: p.phase,
+        phaseLabel: p.phaseLabel,
         daysSinceUpdate: Math.floor((now.getTime() - new Date(p.updated_at).getTime()) / (1000 * 60 * 60 * 24)),
       })),
     };
