@@ -40,6 +40,10 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   const [abgabeOffen, setAbgabeOffen] = useState(false)
   const [abgDatum, setAbgDatum] = useState('')
   const [abgUhr, setAbgUhr] = useState('')
+  // Anlage zum Angebot (eine PDF je Anfrage, wird beim Versand des Angebots mitgeschickt)
+  const [anlageOffen, setAnlageOffen] = useState(false)
+  const [anlageName, setAnlageName] = useState<string | null>(null)
+  const [anlageLaedt, setAnlageLaedt] = useState(false)
 
   const lade = useCallback(async () => {
     setLaedt(true); setFehler('')
@@ -89,7 +93,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
     setSpeichert(false)
   }
-  const abgabeOeffnen = () => { if (!aktivZeile) return; setAbgDatum(aktivZeile.abgabedatum); setAbgUhr(aktivZeile.abgabeUhrzeit); setAbgabeOffen(true); setMeldung(''); setFehler('') }
+  const abgabeOeffnen = () => { if (!aktivZeile) return; setAbgDatum(aktivZeile.abgabedatum); setAbgUhr(aktivZeile.abgabeUhrzeit); setAnlageOffen(false); setAbgabeOffen(true); setMeldung(''); setFehler('') }
   async function abgabeSpeichern(entfernen = false) {
     if (!aktivZeile) return
     setSpeichert(true); setMeldung(''); setFehler('')
@@ -102,6 +106,41 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
       await lade()
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
     setSpeichert(false)
+  }
+  async function anlageOeffnen() {
+    if (!aktivZeile) return
+    setAbgabeOffen(false); setAnlageOffen(true); setAnlageName(null); setMeldung(''); setFehler(''); setAnlageLaedt(true)
+    try {
+      const j = await fetch(`/api/projekt-anlage?id=${aktivZeile.id}`, { cache: 'no-store' }).then((r) => r.json())
+      if (!j.success) throw new Error(j.error || 'Die Anlage konnte nicht geladen werden.')
+      setAnlageName(j.anlage_name ?? null)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Anlage konnte nicht geladen werden.') }
+    setAnlageLaedt(false)
+  }
+  async function anlageHochladen(datei: File | undefined) {
+    if (!aktivZeile || !datei) return
+    if (datei.size > 3 * 1024 * 1024) { setFehler('Die Anlage ist zu groß (höchstens 3 MB).'); return }
+    setAnlageLaedt(true); setMeldung(''); setFehler('')
+    try {
+      const pdfBase64 = await new Promise<string>((ok, nein) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => nein(new Error('Die Datei konnte nicht gelesen werden.')); fr.readAsDataURL(datei) })
+      const r = await fetch('/api/projekt-anlage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, name: datei.name, pdfBase64 }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+      setAnlageName(j.anlage_name)
+      setMeldung(`Anlage zu „${aktivZeile.name}“ abgelegt. Sie wird beim E-Mail-Versand des Angebots mitgeschickt.`)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Anlage konnte nicht abgelegt werden.') }
+    setAnlageLaedt(false)
+  }
+  async function anlageEntfernen() {
+    if (!aktivZeile) return
+    setAnlageLaedt(true); setMeldung(''); setFehler('')
+    try {
+      const j = await fetch(`/api/projekt-anlage?id=${aktivZeile.id}`, { method: 'DELETE' }).then((r) => r.json()).catch(() => null)
+      if (!j?.success) throw new Error(j?.error || 'Die Anlage konnte nicht entfernt werden.')
+      setAnlageName(null)
+      setMeldung(`Anlage zu „${aktivZeile.name}“ entfernt.`)
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Anlage konnte nicht entfernt werden.') }
+    setAnlageLaedt(false)
   }
   const heute = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
   const wechsleReiter = (loeschen: boolean) => { setLoeschModus(loeschen); setMarkiert(new Set()); setMeldung(''); setFehler('') }
@@ -206,6 +245,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
         ))}
         <span className="ml-auto flex gap-2">
           <button type="button" className={KNOPF} onClick={auftragErteilt} disabled={speichert || !aktivZeile || !istAnfragePhase(aktivZeile.phase)} title="Zeile wählen: Kunde hat bestätigt" data-testid="auftrag-erteilt">{speichert ? 'Speichert …' : 'Auftrag erteilt'}</button>
+          {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={anlageOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: eine PDF (z. B. Fremdangebot) als Anlage zum Angebot ablegen" data-testid="anlage-bearbeiten">Anlage</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={abgabeOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Abgabetermin (Submission) eintragen" data-testid="abgabe-bearbeiten">Abgabetermin</button>}
           <button type="button" className={KNOPF} onClick={archivWechsel} disabled={speichert || !aktivZeile} title="Zeile wählen: ins Archiv legen bzw. aus dem Archiv holen" data-testid="archiv-wechsel">{aktivZeile?.archiviert ? 'Wiederherstellen' : 'Archivieren'}</button>
           <button type="button" className={KNOPF} onClick={() => setFilter(startFilterFuer(modus))}>Filter zurücksetzen</button>
@@ -215,6 +255,22 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
       </div>
       {modus === 'projekte' && filter.phase === 'auftraege' && anfragenAnzahl > 0 && (
         <p className="text-[12.5px]" data-testid="anfragen-hinweis">{anfragenAnzahl} {anfragenAnzahl === 1 ? 'Anfrage bzw. Angebot' : 'Anfragen bzw. Angebote'} stehen unter <Link href="/anfragen-angebote" className="underline" style={{ color: '#1d4ed8' }}>Anfragen &amp; Angebote</Link>.</p>
+      )}
+      {modus === 'anfragen' && anlageOffen && aktivZeile && (
+        <div className="flex flex-wrap items-center gap-3 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="anlage-editor">
+          <span className="text-[12.5px] font-semibold">Anlage zum Angebot „{aktivZeile.name}“</span>
+          {anlageLaedt ? <span className="text-[12px]">Einen Moment …</span> : anlageName ? (
+            <>
+              <span className="text-[12.5px]" data-testid="anlage-name">{anlageName}</span>
+              <label className={`${KNOPF} cursor-pointer`}>Ersetzen<input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { void anlageHochladen(e.target.files?.[0]); e.target.value = '' }} /></label>
+              <button type="button" className={KNOPF} onClick={() => void anlageEntfernen()} data-testid="anlage-entfernen">Entfernen</button>
+            </>
+          ) : (
+            <label className={`${KNOPF} cursor-pointer`}>PDF auswählen<input type="file" accept="application/pdf,.pdf" className="hidden" data-testid="anlage-datei" onChange={(e) => { void anlageHochladen(e.target.files?.[0]); e.target.value = '' }} /></label>
+          )}
+          <button type="button" className={KNOPF} onClick={() => setAnlageOffen(false)}>Schließen</button>
+          <span className="text-[12px] text-slate-600">Eine PDF je Anfrage, höchstens 3 MB, zum Beispiel das Angebot eines Partners. Sie wird beim E-Mail-Versand des Angebots als zweiter Anhang mitgeschickt und hat keinen Einfluss auf Positionen oder Abrechnung.</span>
+        </div>
       )}
       {modus === 'anfragen' && abgabeOffen && aktivZeile && (
         <div className="flex flex-wrap items-end gap-3 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="abgabe-editor">

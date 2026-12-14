@@ -5,6 +5,7 @@ import { sichereAngebotToken } from '@/lib/angebot-link';
 import { protokolliereVersand, type VersandProtokollEingabe } from '@/lib/versand-protokoll';
 import { sperreFuerExterneVerwendung, markiereVersandFehler, pruefeProjektnummerImDokument, projektIdZuRechnung, FEHLVERSAND_NICHT_PROTOKOLLIERT, SperreFehler } from '@/lib/cad/projektnummer-sperre';
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
+import { ladeProjektAnlage } from '@/lib/projekt-anlage';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 
@@ -44,6 +45,14 @@ export async function POST(req: Request) {
     if (typeof vorabFehler === 'string' && vorabFehler && protokollKontext) {
       await protokolliereVersand({ ...protokollKontext, status: 'fehlgeschlagen', error: vorabFehler });
       return NextResponse.json({ success: false, error: vorabFehler }, { status: 422 });
+    }
+
+    // Anlage zum Angebot (z. B. Fremdangebot): vor der Sperre lesen, damit eine unlesbare Anlage keine Projektnummer verbraucht
+    let anlage: { filename: string; content: string } | null = null;
+    if (mailType === 'angebot' && projectId) {
+      const geladen = await ladeProjektAnlage(String(projectId));
+      if (!geladen.ok) return NextResponse.json({ success: false, error: geladen.fehler }, { status: 502 });
+      anlage = geladen.anlage;
     }
 
     // Projektnummer sperren, BEVOR etwas das Haus verlässt – aber nur, wenn sie im Dokument steht (`projektnummer` = die gedruckte Nummer).
@@ -93,6 +102,7 @@ export async function POST(req: Request) {
         attachments.push({ filename: fname, content: base64Data });
       }
     }
+    if (anlage) attachments.push(anlage);
 
     // NEU (Prio-2-Sprint): Inhalte je Typ
     const fmtEur = (n: number) => Number(n).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -105,7 +115,7 @@ export async function POST(req: Request) {
             ${nummerImDokument ? `<p style="margin: 8px 0 0;"><strong>Projektnummer:</strong> ${esc(nummerImDokument)}</p>` : ''}
             <p style="margin: 8px 0 0;"><strong>Projekt-ID:</strong> ${projectId}</p>
           </div>
-          <p>Das Angebot finden Sie im Anhang dieser E-Mail. Sie können es auch online einsehen:</p>
+          <p>Das Angebot finden Sie im Anhang dieser E-Mail${anlage ? ', ebenso eine weitere Anlage dazu' : ''}. Sie können es auch online einsehen:</p>
           <a href="${projectUrl}" style="display: inline-block; background: #f59e0b; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; margin: 10px 0;">Angebot online ansehen</a>`;
 
     if (mailType === 'rechnung') {
