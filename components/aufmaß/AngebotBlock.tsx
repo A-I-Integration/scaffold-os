@@ -130,7 +130,8 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
 
       {vorschau && (
         <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4' role='dialog' aria-label='Angebot ansehen'>
-          <div className='flex h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white'>
+          {/* Höhe am Overlay statt an vh: die Oberfläche läuft mit zoom 1.15, 90vh wären dann höher als das Fenster; max-w-4xl ist in .os-ui aufgehoben */}
+          <div className='flex h-full max-h-full w-full max-w-[1000px] flex-col overflow-hidden rounded-xl bg-white'>
             <div className='flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-2'>
               <span className='text-sm font-semibold text-slate-900'>Angebot – Vorschau</span>
               <button type='button' onClick={() => { URL.revokeObjectURL(vorschau); setVorschau(null) }} className='rounded p-1 hover:bg-slate-100' aria-label='Schließen'><X className='h-5 w-5' /></button>
