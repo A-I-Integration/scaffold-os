@@ -27,6 +27,8 @@ import { CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { holeStempel } from '@/lib/cad/arbeitsstand'
 import { erkenneGrundriss, FORM_NAME } from '@/lib/cad/grundriss-erkennung'
 import { portalAlsTuer } from '@/lib/cad/portal-erkennung'
+import type { AbwicklungErgebnis } from '@/lib/cad/abwicklung'
+import { summiereAbwicklung } from '@/lib/cad/abwicklung'
 import { analysiereDreiecke, schaetzeEinheit, spannweiten, nullpunktUeberTiefstem, abschnitteAusTeilen, abschnitteAusTeileListe, vorgabeAchseEinheit, type GebaeudeTeil } from '@/lib/cad/modell-analyse'
 import { planLesen } from '@/lib/cad/plan-import'
 import { bauwerkAusPdfs } from '@/lib/cad/bauwerk-lesen'
@@ -103,6 +105,9 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   const [kirche, setKirche] = useState<KircheMasse>(KIRCHE_STANDARD)
   // 3D-Modell (OBJ/STL, z. B. aus SketchUp): Außenmaße im Browser lesen, Einheit/„oben“ wählt die Person
   const [modellImport, setModellImport] = useState<{ name: string; format: 'obj' | 'stl'; quader: Quader; dreiecke: Float32Array; einheit: Einheit; oben: Achse; einheitGeschaetzt: boolean; quelle?: 'nwd' | 'scan'; obenAusKopf?: boolean } | null>(null)
+  // Abwicklung aus dem Scan (Wände, Länge, Höhe): wird nach dem Lesen der Scan-Datei berechnet, nicht gespeichert
+  const [abwicklung, setAbwicklung] = useState<{ status: 'rechnet' } | { status: 'fertig'; ergebnis: AbwicklungErgebnis; gewaehlt: number[] } | { status: 'fehler'; meldung: string } | null>(null)
+  const [geruestAbstand, setGeruestAbstand] = useState('1')
   // Das hochgeladene Modell überlebt Neuladen und Programmwechsel (IndexedDB im Browser). Weg ist es nur nach
   // „Verwerfen“, „Neu starten“, Kunden-Zuordnung oder einem neuen Upload.
   useEffect(() => {
@@ -227,6 +232,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     setPlanFassadenKonturen([])
     setAnalyseHinweis(null);
     setModellImport(null);
+    setAbwicklung(null);
     void vergissModell(); // neuer Upload ersetzt das gemerkte Modell
     const ext = '.' + (file.name.split('.').pop() || '').toLowerCase();
     setLetzterPlan(['.pdf', '.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? file : null);
@@ -241,6 +247,16 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
         setModellImport({ name: file.name, format: 'obj', quader: r.quader, dreiecke: r.dreiecke, einheit: 'm', oben: 'y', einheitGeschaetzt: false, quelle: 'scan' })
         onAussehen?.(r.aussehen, r.hinweis)
         setAnalyseHinweis(r.hinweis)
+        // Abwicklung nach dem Anzeigen rechnen (dauert einige Sekunden), damit zuerst das Modell erscheint
+        setAbwicklung({ status: 'rechnet' })
+        const roh = r.rohPunkte
+        setTimeout(() => {
+          import('@/lib/cad/abwicklung').then(({ abwicklungAusPunkten }) => {
+            const a = abwicklungAusPunkten(roh)
+            if ('fehler' in a) setAbwicklung({ status: 'fehler', meldung: a.fehler })
+            else setAbwicklung({ status: 'fertig', ergebnis: a, gewaehlt: a.seiten.filter((s) => s.hauptbau).map((s) => s.nr) })
+          }).catch((e) => setAbwicklung({ status: 'fehler', meldung: (e as Error)?.message || 'Fehler' }))
+        }, 50)
       } catch (err) {
         setAnalyseHinweis('❌ Scan konnte nicht gelesen werden: ' + ((err as Error)?.message || 'Fehler'))
       } finally { setAnalyseLaeuft(false) }
@@ -894,8 +910,46 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                           setTimeout(() => URL.revokeObjectURL(a.href), 10000)
                         }}>Modell als OBJ speichern</button>
                     )}
-                    <button type='button' className='rounded-lg bg-black/10 px-3 py-1' onClick={() => { setModellImport(null); void vergissModell() }}>Verwerfen</button>
+                    <button type='button' className='rounded-lg bg-black/10 px-3 py-1' onClick={() => { setModellImport(null); setAbwicklung(null); void vergissModell() }}>Verwerfen</button>
                   </div>
+                </div>
+              )
+            })()}
+            {abwicklung && (() => {
+              const fmt = (v: number, d = 2) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d })
+              if (abwicklung.status === 'rechnet') return <div className='rounded-lg border border-black/10 bg-white p-2 text-[11px] text-[#424245]' data-testid='abwicklung'>Abwicklung wird aus dem Scan berechnet …</div>
+              if (abwicklung.status === 'fehler') return <div className='rounded-lg border border-amber-300 bg-amber-50 p-2 text-[11px] text-[#424245]' data-testid='abwicklung'>Abwicklung aus dem Scan nicht möglich: {abwicklung.meldung}</div>
+              const { ergebnis, gewaehlt } = abwicklung
+              const sel = new Set(gewaehlt)
+              const sum = summiereAbwicklung(ergebnis.seiten, sel)
+              const abst = Math.max(0, parseFloat(geruestAbstand.replace(',', '.')) || 0)
+              const umlauf = sum.anzahl === 4
+              return (
+                <div className='rounded-lg border border-black/10 bg-white p-2 space-y-2 text-[11px] text-[#424245]' data-testid='abwicklung'>
+                  <p className='font-semibold'>Abwicklung aus dem Scan</p>
+                  <p>Einheit der Datei: {{ m: 'Meter', cm: 'Zentimeter', mm: 'Millimeter', inch: 'Zoll' }[ergebnis.einheit]} ({ergebnis.einheitSicher ? 'eindeutig erkannt' : 'geschätzt – bitte prüfen'}). Alle Maße sind in Metern. Gebäude gegenüber den Achsen um {fmt(ergebnis.drehungGrad, 1)}° gedreht; die Wände sind entlang der Gebäudeachsen gemessen.</p>
+                  <div className='overflow-x-auto'>
+                    <table className='w-full text-left'>
+                      <thead><tr className='text-[#86868b]'><th></th><th>Wand</th><th className='text-right'>Länge m</th><th className='text-right'>Höhe max m</th><th className='text-right'>Fläche m²</th><th className='text-right'>Scan</th></tr></thead>
+                      <tbody>
+                        {ergebnis.seiten.map((w) => (
+                          <tr key={w.nr} className={w.hauptbau ? '' : 'text-[#86868b]'}>
+                            <td><input type='checkbox' checked={sel.has(w.nr)} onChange={(e) => setAbwicklung({ status: 'fertig', ergebnis, gewaehlt: e.target.checked ? [...gewaehlt, w.nr] : gewaehlt.filter((x) => x !== w.nr) })} /></td>
+                            <td>{w.hauptbau ? `Wand ${w.nr}` : `Weitere Wand ${w.nr}`}</td>
+                            <td className='text-right'>{fmt(w.laengeM)}</td><td className='text-right'>{fmt(w.hoeheMaxM)}</td><td className='text-right'>{fmt(w.flaecheM2, 1)}</td><td className='text-right'>{w.abdeckungProzent} %</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p><b>Abwicklung der gewählten Wände ({sum.anzahl}):</b> Länge {fmt(sum.laengeM)} m · größte Höhe {fmt(sum.hoeheMaxM)} m · Wandfläche {fmt(sum.flaecheM2, 1)} m²</p>
+                  {umlauf && (
+                    <p>Gerüst-Abwicklung bei geschlossenem Umlauf: {fmt(sum.laengeM + 2 * abst * sum.anzahl)} m
+                      <span className='text-[#86868b]'> (Wandlänge + 2 × Abstand je Ecke; Abstand Gerüstaußenkante zur Wand: </span>
+                      <input className='w-12 rounded border border-black/10 px-1 text-right' value={geruestAbstand} onChange={(e) => setGeruestAbstand(e.target.value)} inputMode='decimal' aria-label='Abstand Gerüstaußenkante zur Wand in Metern' />
+                      <span className='text-[#86868b]'> m, von dir einzutragen)</span></p>
+                  )}
+                  <p className='text-[#86868b]'>Höhe = Wandfuß bis Oberkante im Scan (bei Giebelwänden bis zum First). „Scan“ = Anteil der Wand, den der Scan wirklich getroffen hat; der Rest ist verdeckt und aus den Nachbarbereichen überbrückt. Wände in grau gehören nicht zum Hauptgebäude (Anbauten, Mauern, Bewuchs): bei Bedarf anhaken. {ergebnis.hinweise.join(' ')}</p>
                 </div>
               )
             })()}

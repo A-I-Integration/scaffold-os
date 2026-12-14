@@ -13,7 +13,7 @@ import { netzAusPunktwolke, type Netz } from '@/lib/cad/netz'
 import type { Quader } from '@/lib/cad/modell-import'
 
 export type ScanModellErgebnis =
-  | { ok: true; dreiecke: Float32Array; quader: Quader; aussehen: Aussehen; punkte: number; hinweis: string }
+  | { ok: true; dreiecke: Float32Array; quader: Quader; aussehen: Aussehen; punkte: number; hinweis: string; /** alle gelesenen Punkte (x y z, Z oben, Einheit der Datei) für die Abwicklung */ rohPunkte: ArrayLike<number> }
   | { ok: false; meldung: string }
 
 /** Netz (Eckpunkte + Indizes) in flache Dreiecke (x y z je Eckpunkt) wie dreieckeAusObj. */
@@ -85,5 +85,5 @@ export function modellAusScan(daten: ArrayBuffer, name: string, opt: { rasterM?:
   const aussehen: Aussehen = { art: 'punkte', name, positionen: zObenNachYOben(positionen), farben }
   const ausgeduennt = roh.length / 3 > anzahl
   const hinweis = `Scan gelesen: ${(roh.length / 3).toLocaleString('de-DE')} Punkte${ausgeduennt ? ' (Anzeige ausgedünnt)' : ''}, Gebäudehülle aus ${netz.zellen.toLocaleString('de-DE')} Rasterzellen (Raster ${rasterM.toLocaleString('de-DE')} m). Einheit (Meter) und Maße bitte prüfen, dann „Übernehmen“.${netz.hinweise.length ? ' ' + netz.hinweise.join(' ') : ''}`
-  return { ok: true, dreiecke, quader, aussehen, punkte: roh.length / 3, hinweis }
+  return { ok: true, dreiecke, quader, aussehen, punkte: roh.length / 3, hinweis, rohPunkte: roh }
 }
