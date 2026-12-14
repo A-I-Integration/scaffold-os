@@ -62,7 +62,7 @@ export async function loescheDatei(pfad: string) {
 }
 
 // ─── Benachrichtigung ans Büro (vorhandener Mailversand über Resend) ───
-export async function benachrichtige(anfrageId: string): Promise<{ ok: boolean; fehler?: string }> {
+export async function benachrichtige(anfrageId: string, ergaenzung?: { dateien: number; text: string }): Promise<{ ok: boolean; fehler?: string }> {
   let versuche = 0
   try {
     const ar = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${anfrageId}&select=*`, { headers: sbHeaders() })
@@ -81,13 +81,13 @@ export async function benachrichtige(anfrageId: string): Promise<{ ok: boolean; 
     const { error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
       to: empfaenger,
-      subject: `[SCAFFOLD OS] Neue Kundenanfrage ${a.nummer || ''}: ${a.absender_firma || a.absender_name}`,
+      subject: `[SCAFFOLD OS] ${ergaenzung ? 'Ergänzung zur Kundenanfrage' : 'Neue Kundenanfrage'} ${a.nummer || ''}: ${a.absender_firma || a.absender_name}`,
       html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">
-        <h2 style="color:#f59e0b;margin-bottom:4px">SCAFFOLD OS</h2><h3 style="margin-top:0">Neue Kundenanfrage ${esc(a.nummer || '')}</h3>
+        <h2 style="color:#f59e0b;margin-bottom:4px">SCAFFOLD OS</h2><h3 style="margin-top:0">${ergaenzung ? 'Ergänzung zur Kundenanfrage' : 'Neue Kundenanfrage'} ${esc(a.nummer || '')}</h3>
         <div style="background:#f8fafc;padding:16px 20px;border-radius:8px">
           <p style="margin:0 0 8px"><strong>Von:</strong> ${esc(a.absender_name)}${a.absender_firma ? ` (${esc(a.absender_firma)})` : ''}</p>
           ${a.baustelle_adresse ? `<p style="margin:0 0 8px"><strong>Baustelle:</strong> ${esc(a.baustelle_adresse)}</p>` : ''}
-          ${a.beschreibung ? `<p style="margin:0 0 8px;white-space:pre-wrap">${esc(String(a.beschreibung).slice(0, 600))}</p>` : ''}
+          ${ergaenzung ? `<p style="margin:0 0 8px"><strong>Nachgereicht:</strong> ${ergaenzung.dateien ? `${ergaenzung.dateien} Datei${ergaenzung.dateien === 1 ? '' : 'en'}` : 'kein Anhang'}</p>${ergaenzung.text ? `<p style="margin:0 0 8px;white-space:pre-wrap">${esc(ergaenzung.text.slice(0, 600))}</p>` : ''}` : a.beschreibung ? `<p style="margin:0 0 8px;white-space:pre-wrap">${esc(String(a.beschreibung).slice(0, 600))}</p>` : ''}
           <p style="margin:16px 0 0"><a href="${link}" style="background:#f59e0b;color:#0f172a;padding:10px 20px;text-decoration:none;border-radius:6px;font-weight:bold">Anfrage öffnen</a></p>
         </div></div>`,
     })

@@ -148,6 +148,54 @@ describe('Einreichen', () => {
   })
 })
 
+describe('Nachreichen', () => {
+  /** Eingereichte Anfrage samt Code aus der Antwort des Abschlusses. */
+  async function eingereicht() { const e = await einreichen(); const j = await (await e.abschliessen()).json(); return { id: e.j1.anfrage_id as string, code: j.code as string, nummer: j.nummer as string } }
+  const nachreichen = async (id: string, code: string, dateien: { name: string; type: string; bytes: Uint8Array }[], zusatz = '') => {
+    const r1 = await pub({ aktion: 'nachreichen_start', anfrage_id: id, code, dateien: dateien.map((d) => ({ name: d.name, type: d.type, size: d.bytes.length })) })
+    if (r1.status !== 200) return r1
+    const j1 = await r1.json()
+    for (const up of (j1.uploads || []) as { index: number; url: string }[]) speicher.set(new URL(up.url).pathname.replace('/storage/v1/object/upload/sign/anfragen/', ''), dateien[up.index].bytes)
+    return pub({ aktion: 'nachreichen_abschliessen', anfrage_id: id, code, zusatz })
+  }
+  it('der Abschluss liefert einen geheimen Code; der Kunde kann Datei und Hinweis nachreichen, Büro wird erneut benachrichtigt', async () => {
+    const a = await eingereicht()
+    expect(a.code).toMatch(/^[a-f0-9]{32}$/)
+    const r = await nachreichen(a.id, a.code, [{ name: 'lv.pdf', type: 'application/pdf', bytes: PDF }], 'Link: https://example.org/plan')
+    expect(r.status).toBe(200)
+    expect(db.externe_anfragen_dateien).toHaveLength(2)
+    expect(db.externe_anfragen_dateien.every((d) => d.geprueft)).toBe(true)
+    expect(String(db.externe_anfragen[0].beschreibung)).toContain('— Ergänzung vom')
+    expect(String(db.externe_anfragen[0].beschreibung)).toContain('https://example.org/plan')
+    expect(db.externe_anfragen_protokoll.some((p) => p.aktion === 'nachgereicht')).toBe(true)
+    expect(ctx.mails).toHaveLength(2)
+    expect(ctx.mails[1].subject).toContain('Ergänzung')
+  })
+  it('falscher Code, fremde Anfrage oder bereits bearbeitete Anfrage werden abgelehnt', async () => {
+    const a = await eingereicht()
+    expect((await nachreichen(a.id, 'b'.repeat(32), [], 'x')).status).toBe(404)
+    expect((await nachreichen(a.id, 'zz', [], 'x')).status).toBe(404)
+    db.externe_anfragen[0].status = 'uebernommen'
+    expect((await nachreichen(a.id, a.code, [], 'x')).status).toBe(404)
+    expect(db.externe_anfragen_dateien).toHaveLength(1)
+  })
+  it('weist Nachreichen ohne Datei und ohne Hinweis ab, unzulässige Nachreich-Dateien werden gelöscht', async () => {
+    const a = await eingereicht()
+    expect((await nachreichen(a.id, a.code, [], '  ')).status).toBe(400)
+    const r = await nachreichen(a.id, a.code, [{ name: 'plan2.pdf', type: 'application/pdf', bytes: EXE }])
+    expect(r.status).toBe(422)
+    expect(db.externe_anfragen_dateien).toHaveLength(1)
+  })
+  it('GET zeigt für Code und Anfrage die Referenz, für falschen Code keine', async () => {
+    const a = await eingereicht()
+    const { GET } = await import('@/app/api/public/anfrage/route')
+    const ok = await (await GET(get(`token=${TOKEN}&nachreichen=${a.id}.${a.code}`))).json()
+    expect(ok.nachreichen).toEqual({ nummer: a.nummer, offen: true })
+    const falsch = await (await GET(get(`token=${TOKEN}&nachreichen=${a.id}.${'c'.repeat(32)}`))).json()
+    expect(falsch.nachreichen).toEqual({ nummer: null, offen: false })
+  })
+})
+
 describe('Interne Verwaltung', () => {
   it('nur Admin und Disposition', async () => {
     const { GET } = await import('@/app/api/anfragen/route')

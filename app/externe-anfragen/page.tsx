@@ -4,7 +4,7 @@ import NachweiseSendenDialog from '@/components/NachweiseSendenDialog'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { STATUS, STATUS_LABEL, OFFEN } from '@/lib/anfragen'
+import { STATUS, STATUS_LABEL, OFFEN, teileMitLinks } from '@/lib/anfragen'
 import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
 import NeueAnfrageDialog from '@/components/NeueAnfrageDialog'
 
@@ -134,7 +134,7 @@ function Detail({ id, onAenderung, onMeldung }: { id: string; onAenderung: () =>
         <dt className="text-slate-500">Wunschtermin</dt><dd>{a.wunschtermin || '–'}</dd>
         {d.kunde && <><dt className="text-slate-500">Kunde (Link)</dt><dd>{d.kunde.name}</dd></>}
       </dl>
-      {a.beschreibung && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm">{a.beschreibung}</p>}
+      {a.beschreibung && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm" data-testid="anfrage-beschreibung">{teileMitLinks(a.beschreibung).map((t, i) => ('url' in t ? <a key={i} href={t.url} target="_blank" rel="noopener noreferrer" className="break-all text-sky-700 underline">{t.url}</a> : <span key={i}>{t.text}</span>))}</p>}
 
       <div><Link className={knopf} href={`/aufgaben?bezug_art=anfrage&bezug_id=${a.id}&bezug_label=${encodeURIComponent([a.nummer, a.absender_firma || a.absender_name].filter(Boolean).join(' · ').slice(0, 120))}`} data-testid="aufgabe-zur-anfrage">+ Aufgabe zu dieser Anfrage</Link></div>
 
