@@ -27,6 +27,14 @@ describe('Angebot im Projekt', () => {
     expect(html).toContain('data-testid="angebot-mail"')
     expect(html).toContain('Preise und Angebot anpassen')
   })
+  it('„Kunde hat angenommen“ nur solange das Angebot nicht angenommen ist; danach das Lager-Ergebnis', () => {
+    const offen = render({ kiResult: { totalAreaM2: 10, suggestedPrice: 100 }, angebotsStatus: 'versendet' })
+    expect(offen).toContain('data-testid="angebot-annehmen"')
+    const zu = render({ kiResult: { totalAreaM2: 10, suggestedPrice: 100 }, angebotsStatus: 'angenommen', lagerAutomatikErgebnis: { reserviert: [{ name: 'Rahmen', menge: 10, einheit: 'Stk' }], transportAngelegt: [], nichtGefunden: [], nichtGenugBestand: [], einheitenKonflikt: [] } })
+    expect(zu).not.toContain('data-testid="angebot-annehmen"')
+    expect(zu).toContain('Angebot angenommen')
+    expect(zu).toContain('Lager und Fahrt nach Angebots-Annahme')
+  })
   it('ohne Büro-Rolle: ansehen und PDF ja, Versand nein', () => {
     const html = render({ kiResult: { totalAreaM2: 10, suggestedPrice: 100 } }, false)
     expect(html).toContain('data-testid="angebot-pdf"')
