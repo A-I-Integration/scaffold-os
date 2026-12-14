@@ -180,6 +180,10 @@ export interface ListenFilter {
 }
 export const LEERER_FILTER: ListenFilter = { suche: '', status: 'alle', phase: 'alle', hakenAn: [], hakenAus: [] }
 
+/** projekte = bestätigte Aufträge (Standard der Projektliste), anfragen = Anfragen & Angebote (eigene Seite, Phase fest) */
+export type ListenModus = 'projekte' | 'anfragen'
+export const startFilterFuer = (modus: ListenModus): ListenFilter => ({ ...LEERER_FILTER, phase: modus === 'anfragen' ? 'anfragen' : 'auftraege' })
+
 /** Noch nicht vom Kunden bestätigt: Phase Anfrage oder Angebot. Ohne Phasenangabe gilt die Zeile wie bisher als Auftrag. */
 export const istAnfragePhase = (phase: string): boolean => phase === 'anfrage' || phase === 'angebot'
 
