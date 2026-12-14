@@ -40,13 +40,15 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   const [meldung, setMeldung] = useState<{ art: 'ok' | 'fehler'; text: string } | null>(null)
   const empfaenger = empfaengerEingabe ?? (stand.kundenEmail || (kundeEmail || '').trim())
 
+  // Kunde wie in Schritt 6: aus Schritt 1 (customerId), sonst aus dem Projekt
+  const kundeId = (typeof stand.pdf.s1.customerId === 'string' && stand.pdf.s1.customerId) || projekt.customer_id || null
   // PDF aus dem gespeicherten Stand: Projektnummer, Kundennummer und CAD-Ansicht wie in Schritt 6 dazuladen
   const erzeugePdf = async (): Promise<string> => {
     const [{ erzeugeAngebotPdf }, { dataUriMitAgb }, { stelleLayoutSicher }] = await Promise.all([import('@/lib/angebot-pdf'), import('@/lib/dokument-layout-pdf'), import('@/lib/dokument-layout-client')])
     await stelleLayoutSicher()
     const [projektnummer, kundennummer, cadAnsicht] = await Promise.all([
       fetch(`/api/cad/projektnummer?project_id=${projektId}`).then((r) => r.json()).then((j) => (j?.success && typeof j.projektnummer === 'string' ? j.projektnummer : null)).catch(() => null),
-      projekt.customer_id ? fetch(`/api/kunden?id=${encodeURIComponent(projekt.customer_id)}`).then((r) => r.json()).then((j) => (j?.success ? (j.kunden?.[0]?.kundennummer ?? null) : null)).catch(() => null) : Promise.resolve(null),
+      kundeId ? fetch(`/api/kunden?id=${encodeURIComponent(kundeId)}`).then((r) => r.json()).then((j) => (j?.success ? (j.kunden?.[0]?.kundennummer ?? null) : null)).catch(() => null) : Promise.resolve(null),
       (async () => {
         try {
           const [{ getProjectMediaClient }, { waehleCadAnsicht, ladeBild }] = await Promise.all([import('@/lib/media-client'), import('@/lib/angebot-3d-ansicht')])
@@ -129,11 +131,11 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
       {vorschau && (
         <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4' role='dialog' aria-label='Angebot ansehen'>
           <div className='flex h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white'>
-            <div className='flex items-center justify-between border-b border-slate-200 px-4 py-2'>
+            <div className='flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-2'>
               <span className='text-sm font-semibold text-slate-900'>Angebot – Vorschau</span>
               <button type='button' onClick={() => { URL.revokeObjectURL(vorschau); setVorschau(null) }} className='rounded p-1 hover:bg-slate-100' aria-label='Schließen'><X className='h-5 w-5' /></button>
             </div>
-            <iframe src={vorschau} title='Angebot' className='h-full w-full' />
+            <iframe src={vorschau} title='Angebot' className='min-h-0 w-full flex-1' />
           </div>
         </div>
       )}
