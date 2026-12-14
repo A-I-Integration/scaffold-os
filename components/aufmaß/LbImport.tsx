@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import DateiDrop from '@/components/DateiDrop';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { LV_DIREKT_AB_BYTES, LV_MAX_BYTES } from '@/lib/lv-upload';
@@ -36,6 +37,9 @@ export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k
     const datei = e.target.files?.[0];
     e.target.value = '';
     if (!datei) return;
+    await lvLesen(datei);
+  }
+  async function lvLesen(datei: File) {
     setLaedt(true); setFehler(null); setErg(null); setHinweis(null);
     try {
       let res: Response;
@@ -138,7 +142,9 @@ export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k
         PDF (Text oder Scan), GAEB (X83/X84/XML) oder Excel hochladen. Übernommen wird nur, was im LV ausdrücklich steht – mit Fundstelle.
         Was fehlt (z. B. Gebäudetiefe), bleibt leer und wird nicht geraten.
       </p>
-      <input type="file" accept=".pdf,.x83,.x84,.x81,.d83,.d84,.xml,.xlsx,.xls,.xlsm" onChange={hochladen} disabled={laedt} className="text-sm" />
+      <DateiDrop accept=".pdf,.x83,.x84,.x81,.d83,.d84,.xml,.xlsx,.xls,.xlsm" mehrere={false} disabled={laedt} testId="lv-drop" onFiles={(f) => { if (f[0]) void lvLesen(f[0]) }} className="bg-white">
+        <input type="file" accept=".pdf,.x83,.x84,.x81,.d83,.d84,.xml,.xlsx,.xls,.xlsm" onChange={hochladen} disabled={laedt} className="text-sm" />
+      </DateiDrop>
       {laedt && <p className="text-sm mt-3">LV wird gelesen …</p>}
       {fehler && <p className="text-sm mt-3 text-red-600">{fehler}</p>}
 

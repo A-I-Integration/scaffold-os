@@ -8,6 +8,7 @@ import { erzeugeFremdAngebotPdf } from '@/lib/fremdangebot-pdf'
 import { speichereDokument } from '@/lib/dokument-layout-pdf'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import AbsenderWahl from '@/components/AbsenderWahl'
+import DateiDrop from '@/components/DateiDrop'
 import { absenderFeld } from '@/lib/mail-absender-wahl'
 import { mailEntwurf, naechsterStatus, STATUS_TEXT, type FremdStatus, type StatusAktion } from '@/lib/fremdangebot-status'
 
@@ -157,12 +158,14 @@ export default function FremdAngebotBlock({ projectId, kundeName, kundeAdresse, 
       <div className="rounded-lg border border-slate-200 bg-white p-4">
         <h2 className="text-base font-semibold text-[#1d1d1f]">Angebote von Nachunternehmern</h2>
         <p className="mt-1 text-xs text-[#86868b]">PDF des Nachunternehmers einlesen, Aufschlag wählen, Texte prüfen und das Angebot auf deinem Papier ausgeben. Name, Nummern und Kopfdaten des Nachunternehmers kommen nicht aufs Angebot.</p>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <label className={`${knopf} cursor-pointer`}>
-            {busy && !e ? 'Liest …' : 'PDF einlesen'}
-            <input ref={dateiRef} type="file" accept="application/pdf" className="hidden" data-testid="fremd-datei" onChange={(ev) => { const f = ev.target.files?.[0]; if (f) void einlesen(f) }} />
-          </label>
-        </div>
+        <DateiDrop accept="application/pdf,.pdf" mehrere={false} disabled={busy} testId="fremd-drop" className="mt-3" onFiles={(f) => { if (f[0]) void einlesen(f[0]) }}>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className={`${knopf} cursor-pointer`}>
+              {busy && !e ? 'Liest …' : 'PDF einlesen'}
+              <input ref={dateiRef} type="file" accept="application/pdf" className="hidden" data-testid="fremd-datei" onChange={(ev) => { const f = ev.target.files?.[0]; if (f) void einlesen(f) }} />
+            </label>
+          </div>
+        </DateiDrop>
         {ladefehler && <p className="mt-2 rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-800" data-testid="fremd-ladefehler">{ladefehler}</p>}
         {meldung && <p role="status" className={`mt-2 rounded-lg border p-2 text-sm ${meldung.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-800'}`} data-testid="fremd-meldung">{meldung.text}</p>}
         {liste.length > 0 && (
