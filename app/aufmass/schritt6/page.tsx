@@ -11,6 +11,7 @@ import { merkeBefehl } from '@/lib/offline/nachsenden';
 import type { AngebotStatus } from '@/lib/angebot-rueckmeldung';
 import { normalisiereKatalog, type LeistungKatalogEintrag } from '@/lib/leistungskatalog';
 import AngebotRueckmeldungHinweis from '@/components/AngebotRueckmeldungHinweis';
+import { teileZulagen, bepreisteZulagen } from '@/lib/zulagen-umlage';
 import { geruestZeilen, kundenAufstellung, angebotAnsicht, ANSICHT_NAME, type AngebotAnsicht } from '@/lib/aufmass-kundenaufstellung';
 import type { StrukturPosition } from '@/lib/rechnung-position';
 import { useState, useEffect, useRef, Suspense } from 'react';
@@ -153,7 +154,8 @@ function Schritt6Content() {
     // Fahrt nach Kilometern (nur zusammen mit festem Preis): km gesamt (Hin- und Rückfahrt) × Satz
     fahrt: { aktiv: false, km: '', satzProKm: '' },
     // Gerüstergänzungen fürs Aufmaßblatt (Stück/lfm) – fließen NICHT in den Angebotspreis
-    zulagen: [] as { bezeichnung: string; einheit: 'Stk' | 'lfm'; menge: string }[],
+    // Mit Preis: intern in den m²-Preis eingerechnet (Kunde sieht nur m²), mit „zeigen“ als eigene Zeile im Angebot/auf der Rechnung
+    zulagen: [] as { bezeichnung: string; einheit: 'Stk' | 'lfm'; menge: string; einzelpreis?: string; zeigen?: boolean }[],
     // Freie Zusatzpositionen (Schutzgitter, Material, Werkzeug, Baustellentoilette …): gehen in den Angebotspreis, ins PDF und in die Rechnung
     zusatz: [] as ZusatzPosition[],
   });
@@ -225,7 +227,7 @@ function Schritt6Content() {
       kiResult: kiResult ?? null, preisModus, festpreisProM2, pauschale, lvPositionen, anpassungen: anpassungen as any,
       kranAktiv, kranTage, kranTagessatz,
     });
-    return { basis: r.basis, mieteBetrag: r.mieteBetrag, nachtragBetrag: r.nachtragBetrag, statikBetrag: r.statikBetrag, kranBetrag: r.kranBetrag, kranTage, kranTagessatz, kranAktiv, fahrtBetrag: r.fahrtBetrag, rabattBetrag: r.rabattBetrag, zusatzBetrag: r.zusatzBetrag, endpreis: r.endpreis, skontoBetrag: r.skontoBetrag };
+    return { basis: r.basis, mieteBetrag: r.mieteBetrag, nachtragBetrag: r.nachtragBetrag, statikBetrag: r.statikBetrag, kranBetrag: r.kranBetrag, kranTage, kranTagessatz, kranAktiv, fahrtBetrag: r.fahrtBetrag, rabattBetrag: r.rabattBetrag, zusatzBetrag: r.zusatzBetrag, grundpreis: r.grundpreis, zulagenIntern: r.zulagenIntern, zulagenSichtbarBetrag: r.zulagenSichtbarBetrag, endpreis: r.endpreis, skontoBetrag: r.skontoBetrag };
   }
   // Mietregel: ändert sich die Gerüstfläche (neue Berechnung), rechnet sich der Preis je Woche neu
   const mietFlaeche = Number((kiResult as { totalAreaM2?: number } | null)?.totalAreaM2) || 0;
@@ -909,7 +911,7 @@ function Schritt6Content() {
     const ang = calcAngebot();
     const flaeche = kiResult.totalAreaM2;
     // Gerüst nach Abschnitten/m² aufgeschlüsselt (Summe = Angebotspreis); ohne Aufteilung eine Sammelposition
-    const positions: StrukturPosition[] = geruestZeilen({ basis: ang.basis, flaecheM2: flaeche, preisModus, festpreisProM2, abschnitte: kiResult.sectionBreakdown });
+    const positions: StrukturPosition[] = geruestZeilen({ basis: ang.basis, flaecheM2: flaeche, preisModus, festpreisProM2, abschnitte: kiResult.sectionBreakdown, einheitlichJeM2: ang.zulagenIntern > 0 });
 
     if (ang.kranBetrag > 0) {
       positions.push({ bezeichnung: `Kran (${ang.kranTage} Tage à ${ang.kranTagessatz} €)`, menge: 1, einheit: 'Pauschale', einzelpreis: ang.kranBetrag });
@@ -927,6 +929,7 @@ function Schritt6Content() {
       positions.push({ bezeichnung: anpassungen.statik.text?.trim() || 'Statik (Fremdleistung)', menge: 1, einheit: 'Pauschale', einzelpreis: ang.statikBetrag });
     }
     for (const z of gueltigeZusatzpositionen(anpassungen.zusatz)) positions.push(z);
+    for (const z of teileZulagen(anpassungen.zulagen, preisModus === 'lv').sichtbar) positions.push({ bezeichnung: z.bezeichnung, menge: z.menge, einheit: z.einheit, einzelpreis: z.einzelpreis });
     if (anpassungen.rabatt.aktiv && ang.rabattBetrag > 0) {
       positions.push({ bezeichnung: 'Sonderrabatt', menge: 1, einheit: 'Pauschale', einzelpreis: -ang.rabattBetrag });
     }
@@ -1376,7 +1379,7 @@ function Schritt6Content() {
               {kiResult && abschnitteAusSchritt2(s2).length > 0 && (
                 <div className="mt-3 rounded-lg border border-black/10 p-3">
                   <p className="text-xs font-semibold text-[#1d1d1f]">Gerüstergänzungen fürs Aufmaß</p>
-                  <p className="mb-2 text-[11px] text-[#86868b]">Eigene Positionen (Konsolen, Treppentürme, Netze …), nicht in der Fläche enthalten. Wirkt nur auf das Aufmaßblatt, nicht auf den Angebotspreis.</p>
+                  <p className="mb-2 text-[11px] text-[#86868b]">Eigene Positionen (Konsolen, Treppentürme, Netze …), nicht in der Fläche enthalten. Ohne Preis wirkt die Zeile nur aufs Aufmaßblatt. Mit Preis (€ je Einheit) wird sie intern auf alle Fassaden-m² umgelegt; der Kunde sieht nur m²-Zeilen. Mit „im Angebot zeigen“ steht sie als eigene Zeile im Angebot und auf der Rechnung.</p>
                   <datalist id="zulagen-vorschlaege">
                     <option value="Konsole (Verbreiterung)" /><option value="Treppenturm" /><option value="Netz" /><option value="Schutzdach" /><option value="Überbrückung" />
                   </datalist>
@@ -1393,6 +1396,14 @@ function Schritt6Content() {
                         className="rounded-md border border-black/10 bg-white px-1.5 py-1.5 text-xs">
                         <option value="Stk">Stk</option><option value="lfm">lfm</option>
                       </select>
+                      <input type="number" min="0" step="0.01" value={z.einzelpreis ?? ''} placeholder="€ je Einheit" data-testid="zulage-preis"
+                        onChange={(e) => setAnpassungen((p) => ({ ...p, zulagen: (p.zulagen ?? []).map((x, j) => j === i ? { ...x, einzelpreis: e.target.value } : x) }))}
+                        className="w-24 rounded-md border border-black/10 bg-white px-2 py-1.5 text-xs" />
+                      <label className="flex items-center gap-1 text-[11px] text-[#86868b]" title="Aus: nur intern, der Betrag steckt im m²-Preis. An: eigene Zeile im Angebot und auf der Rechnung.">
+                        <input type="checkbox" checked={z.zeigen === true} data-testid="zulage-zeigen"
+                          onChange={(e) => setAnpassungen((p) => ({ ...p, zulagen: (p.zulagen ?? []).map((x, j) => j === i ? { ...x, zeigen: e.target.checked } : x) }))} />
+                        im Angebot zeigen
+                      </label>
                       <button type="button" aria-label="Position entfernen"
                         onClick={() => setAnpassungen((p) => ({ ...p, zulagen: (p.zulagen ?? []).filter((_, j) => j !== i) }))}
                         className="px-1.5 text-sm text-[#86868b] hover:text-red-600">✕</button>
@@ -1401,6 +1412,16 @@ function Schritt6Content() {
                   <button type="button"
                     onClick={() => setAnpassungen((p) => ({ ...p, zulagen: [...(p.zulagen ?? []), { bezeichnung: '', einheit: 'Stk' as const, menge: '' }] }))}
                     className="text-xs font-semibold text-[#e8590c] hover:underline">+ Position hinzufügen</button>
+                  {(() => {
+                    const a = calcAngebot(); const qm = Number(kiResult.totalAreaM2) || 0;
+                    if (!(a.zulagenIntern > 0) || !(qm > 0)) return null;
+                    const je = (n: number) => (n / qm).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    return (
+                      <p className="mt-2 rounded-md bg-black/5 p-2 text-[11px] text-[#1d1d1f]" data-testid="zulagen-intern">
+                        Nur intern: Grundpreis {eur(a.grundpreis)} + Zulagen {eur(a.zulagenIntern)} = {eur(a.basis)} auf {qm.toLocaleString('de-DE')} m² → {je(a.basis)} €/m² (alle Fassaden gleich). Der Kunde sieht nur die m²-Zeilen.
+                      </p>
+                    );
+                  })()}
                 </div>
               )}
               {kiResult && abschnitteAusSchritt2(s2).length > 0 && (
@@ -1602,7 +1623,7 @@ function Schritt6Content() {
                   )}
                   {preisModus !== 'lv' && (() => {
                     const ansicht = angebotAnsicht(anpassungen);
-                    const auf = kundenAufstellung({ basis: a.basis, flaecheM2: kiResult.totalAreaM2, preisModus, festpreisProM2, abschnitte: kiResult.sectionBreakdown });
+                    const auf = kundenAufstellung({ basis: a.basis, flaecheM2: kiResult.totalAreaM2, preisModus, festpreisProM2, abschnitte: kiResult.sectionBreakdown, einheitlichJeM2: a.zulagenIntern > 0 });
                     return (
                       <div className="bg-black/10/40 rounded-xl p-3 mb-3" data-testid="angebot-ansicht">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1812,6 +1833,7 @@ function Schritt6Content() {
                     {a.mieteBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>+ Mietverlängerung</span><span className="text-[#1d1d1f]">{eur(a.mieteBetrag)}</span></div>}
                     {a.nachtragBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>+ Nachtrag</span><span className="text-[#1d1d1f]">{eur(a.nachtragBetrag)}</span></div>}
                     {a.statikBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>+ Statik (Fremdleistung)</span><span className="text-[#1d1d1f]">{eur(a.statikBetrag)}</span></div>}
+                    {bepreisteZulagen(anpassungen.zulagen).filter((z) => z.zeigen || preisModus === 'lv').map((z, i) => <div key={'zl' + i} className="flex justify-between text-[#86868b]"><span>+ {z.bezeichnung} ({z.menge.toLocaleString('de-DE')} {z.einheit})</span><span className="text-[#1d1d1f]">{eur(z.betrag)}</span></div>)}
                     {gueltigeZusatzpositionen(anpassungen.zusatz).map((z, i) => <div key={'zs' + i} className="flex justify-between text-[#86868b]"><span>+ {z.bezeichnung} ({z.menge.toLocaleString('de-DE')} {z.einheit})</span><span className="text-[#1d1d1f]">{eur(z.menge * z.einzelpreis)}</span></div>)}
                     {a.rabattBetrag > 0 && <div className="flex justify-between text-[#86868b]"><span>− Sonderrabatt</span><span className="text-red-600">−{eur(a.rabattBetrag)}</span></div>}
                     <div className="border-t border-black/10 pt-2 flex justify-between font-bold text-base">

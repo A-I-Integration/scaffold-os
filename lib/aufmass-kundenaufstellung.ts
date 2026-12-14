@@ -38,6 +38,8 @@ export interface GeruestEingabe {
   /** Eingabefeld „Festpreis je m²“ (Text, Komma oder Punkt) */
   festpreisProM2: string
   abschnitte?: AufmassAbschnitt[]
+  /** interne Zulagen sind im Gerüstpreis eingerechnet: überall gleicher Preis je m² */
+  einheitlichJeM2?: boolean
 }
 /** Gerüstpositionen für Angebot und Rechnung: je Fassade eine Zeile, sonst eine Sammelposition. */
 export function geruestZeilen(e: GeruestEingabe): StrukturPosition[] {
@@ -46,6 +48,7 @@ export function geruestZeilen(e: GeruestEingabe): StrukturPosition[] {
     flaecheM2: e.flaecheM2 ?? 0,
     festpreisProM2: e.preisModus === 'festpreis' ? zahl(e.festpreisProM2) || undefined : undefined,
     abschnitte: e.abschnitte,
+    einheitlichJeM2: e.einheitlichJeM2,
     pauschaleText: sammelText(e.preisModus, e.flaecheM2, e.festpreisProM2),
   })
 }
@@ -56,5 +59,5 @@ export interface Aufstellung { zeilen: AufstellungZeile[]; summe: number; /** tr
 export function kundenAufstellung(e: GeruestEingabe): Aufstellung {
   const pos = geruestZeilen(e)
   const zeilen = pos.map((p, i) => ({ pos: i + 1, leistung: p.bezeichnung, menge: p.menge, einheit: p.einheit, einzelpreis: p.einzelpreis, gesamt: cent(p.menge * p.einzelpreis) }))
-  return { zeilen, summe: cent(zeilen.reduce((s, z) => s + z.gesamt, 0)), aufgeteilt: zeilen.length > 1 }
+  return { zeilen, summe: cent(pos.reduce((s, p) => s + p.menge * p.einzelpreis, 0)), aufgeteilt: zeilen.length > 1 }
 }

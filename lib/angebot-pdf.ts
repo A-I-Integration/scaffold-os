@@ -1,4 +1,5 @@
 import { hatMietregel, mietAbWoche, mietBedingung } from '@/lib/mietregel'
+import { teileZulagen } from '@/lib/zulagen-umlage'
 import { angebotAnsicht, kundenAufstellung } from '@/lib/aufmass-kundenaufstellung'
 import { lvUebersicht, type LvPosition } from '@/lib/lv-preise';
 import { steuerZeile, bank2Zeile } from '@/lib/firma-zusatz';
@@ -101,10 +102,10 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   y = 95; doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); 
   // Für den Kunden: Gerüstleistung nach Fassaden (Vorgabe) statt jedes einzelnen Bauteils; die Materialliste ist wählbar
   const nachFassaden = !lvUeb && angebotAnsicht(anpassungen) === 'fassaden';
-  const aufstellung = nachFassaden ? kundenAufstellung({ basis: Number(ang?.basis) || 0, flaecheM2: kiResult.totalAreaM2, preisModus, festpreisProM2: e.festpreisProM2 ?? '', abschnitte: kiResult.sectionBreakdown }) : null;
+  const aufstellung = nachFassaden ? kundenAufstellung({ basis: Number(ang?.basis) || 0, flaecheM2: kiResult.totalAreaM2, preisModus, festpreisProM2: e.festpreisProM2 ?? '', abschnitte: kiResult.sectionBreakdown, einheitlichJeM2: (ang?.zulagenIntern ?? 0) > 0 }) : null;
   doc.text(lvUeb ? 'Leistungsverzeichnis' : aufstellung ? (aufstellung.aufgeteilt ? 'Gerüstleistung nach Fassaden' : 'Gerüstleistung') : 'Materialliste (KI-berechnet)', 14, y);
   // Bei Festpreis oder Pauschale stehen die Kalkulationspreise je Artikel nicht im Angebot (die Summe passt nicht zum Angebotspreis)
-  const mitArtikelpreisen = preisModus === 'ki';
+  const mitArtikelpreisen = preisModus === 'ki' && !((ang?.zulagenIntern ?? 0) > 0);
   const fmtEuro = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
   const lvBody = lvUeb ? lvUeb.zeilen.map((z, i) => { const p = (e.lvPositionen ?? [])[i]; return [p?.nr || String(i + 1), p?.text ?? '', (p?.menge ?? 0).toLocaleString('de-DE'), p?.einheit ?? '', z.ep != null ? fmtEuro(z.ep) : 'nach Aufwand', z.quelle === 'offen' ? '–' : fmtEuro(z.gesamt)]; }) : [];
   if (lvUeb) {
@@ -126,7 +127,7 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   // Kunden-PDF – sie bleibt auf dem Bildschirm. Im PDF gilt nur der Angebotspreis laut gewählter Preisbasis.
   let cy = finalY - 14;
   // NEU: Angebot-Anpassungen (Skonto, Mietverlängerung, Nachtrag, Sonderrabatt)
-    const hatAnpassungen = anpassungen.skonto || anpassungen.miete.aktiv || anpassungen.nachtrag.aktiv || anpassungen.statik?.aktiv || anpassungen.rabatt.aktiv || ang.fahrtBetrag > 0 || (ang.zusatzBetrag ?? 0) !== 0 || preisModus !== 'ki';
+    const hatAnpassungen = anpassungen.skonto || anpassungen.miete.aktiv || anpassungen.nachtrag.aktiv || anpassungen.statik?.aktiv || anpassungen.rabatt.aktiv || ang.fahrtBetrag > 0 || (ang.zusatzBetrag ?? 0) !== 0 || (ang.zulagenSichtbarBetrag ?? 0) > 0 || preisModus !== 'ki';
   {
     cy += 22;
     if (cy > 235) { doc.addPage(); cy = 30; } // Platz-Sicherung bei langen Materiallisten
@@ -163,6 +164,11 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
       if (cy > 270) { doc.addPage(); cy = 30; doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105); }
       doc.text(`${z.bezeichnung} (${z.menge.toLocaleString('de-DE')} ${z.einheit})`.slice(0, 40), 116, cy);
       doc.text('+' + (Math.round(z.menge * z.einzelpreis * 100) / 100).toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
+    }
+    for (const z of teileZulagen(anpassungen.zulagen, preisModus === 'lv').sichtbar) {
+      if (cy > 270) { doc.addPage(); cy = 30; doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105); }
+      doc.text(`${z.bezeichnung} (${z.menge.toLocaleString('de-DE')} ${z.einheit})`.slice(0, 40), 116, cy);
+      doc.text('+' + z.betrag.toFixed(2) + ' €', 190, cy, { align: 'right' }); cy += 9;
     }
     if (anpassungen.rabatt.aktiv && ang.rabattBetrag > 0) {
       doc.text('Sonderrabatt', 116, cy);
