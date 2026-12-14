@@ -27,6 +27,11 @@ describe('Angebot kopieren', () => {
     for (const k of ['angebotsStatus', 'angebotNr', 'zwischenaufmasse', 'nachtraege', 'vorhaltung']) expect(data[k]).toBeUndefined()
     expect(data.entwurf).toBe(true)
   })
+  it('Zeitstempel und Erinnerungen des Verlaufs werden nicht kopiert', () => {
+    const { data } = baueKopieData({ ...quelle, angebotAngenommenAm: '2026-01-01', mietErinnerungen: [1], rechnungen: [2], pauschale: 5 }, ziel)
+    expect(data.angebotAngenommenAm).toBeUndefined(); expect(data.mietErinnerungen).toBeUndefined(); expect(data.rechnungen).toBeUndefined()
+    expect(data.pauschale).toBe(5)
+  })
   it('Kopie ist unabhängig vom Original', () => {
     const { data } = baueKopieData(quelle, ziel)
     ;(data.kiResult as { totalAreaM2: number }).totalAreaM2 = 1
