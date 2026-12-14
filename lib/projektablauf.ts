@@ -110,9 +110,9 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const zumAngebot: AblaufAktion = zuNachunternehmer ?? (fa && !status
     ? { art: 'link', text: `Angebot ${fa.nummer || ''} öffnen`.replace(/\s+/g, ' '), href: `/freies-angebot/${fa.id}` }
     : { art: 'link', text: 'Zum Angebot', href: `/aufmass/schritt6?id=${id}` })
-  const faktura: AblaufAktion = e.customerId
-    ? { art: 'link', text: 'Rechnung schreiben (Abschlag oder Schluss)', href: `/kunden/${e.customerId}?baustelle=${id}&tab=rechnungen` }
-    : { art: 'link', text: 'Rechnungen', href: '/rechnungen' }
+  // Abrechnung im Projekt (Block „Abrechnung“ im Cockpit); die Kundenseite bleibt als zweiter Weg
+  const faktura: AblaufAktion = { art: 'link', text: 'Rechnung schreiben (Abschlag oder Schluss)', href: '#cockpit-abrechnung' }
+  const fakturaKunde: AblaufAktion | null = e.customerId ? { art: 'link', text: 'Faktura beim Kunden öffnen', href: `/kunden/${e.customerId}?baustelle=${id}&tab=rechnungen` } : null
   let aktionen: AblaufAktion[] = []
   switch (naechster?.nr) {
     case 1: aktionen = [{ art: 'link', text: 'Kunde und Baustelle eintragen', href: `/aufmass/schritt1?id=${id}` }]; break
@@ -127,14 +127,14 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
       hatMaterial ? { art: 'link', text: 'Materialliste für das Lager (Verladeliste)', href: `/materialmanager?projekt=${id}` } : { art: 'link', text: 'Ladeliste für das Lager schreiben', href: '#cockpit-ladeliste' },
       { art: 'link', text: 'Aufbau einplanen (Disposition)', href: '/disposition?bereich=baustellen' },
     ]; break
-    case 6: aktionen = [faktura]; break
-    default: aktionen = [faktura]
+    case 6: aktionen = fakturaKunde ? [faktura, fakturaKunde] : [faktura]; break
+    default: aktionen = fakturaKunde ? [faktura, fakturaKunde] : [faktura]
   }
   // Rücklauf der Auftragsbestätigung gilt unabhängig vom nächsten Schritt, solange die unterschriebene AB nicht zurück ist
   if (status === 'angenommen' && abStand && abStand.stand !== 'unterschrieben') {
     if (abStand.stand === 'erstellt') aktionen = [...aktionen, { art: 'abRuecklauf', stand: 'versendet', text: 'Auftragsbestätigung ist beim Kunden: als versendet eintragen' }]
     aktionen = [...aktionen, { art: 'abRuecklauf', stand: 'unterschrieben', text: 'Unterschriebene Auftragsbestätigung ist zurück' }]
   }
-  const links = [`/aufmass/schritt1?id=${id}`, '#cockpit-aufmass', zumAngebot.art === 'link' ? zumAngebot.href : '', zumAngebot.art === 'link' ? zumAngebot.href : '', '/disposition?bereich=baustellen', faktura.art === 'link' ? faktura.href : '']
+  const links = [`/aufmass/schritt1?id=${id}`, '#cockpit-aufmass', zumAngebot.art === 'link' ? zumAngebot.href : '', zumAngebot.art === 'link' ? zumAngebot.href : '', '/disposition?bereich=baustellen', faktura.href]
   return { schritte, links, naechster, aktionen }
 }
