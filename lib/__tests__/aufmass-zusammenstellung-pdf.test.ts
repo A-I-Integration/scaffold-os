@@ -44,12 +44,12 @@ describe('Zusammenstellung: Positionen', () => {
     expect(mass('G0430')).toMatchObject({ hoehe: '2,65+2,5+2,65', menge: '253,500 m²', ende: { kuerzel: 'S' } })
   })
   it('Mietzeile: Beginn nach der Grundvorhaltezeit, Ende, Mietzeit, Basismenge, Menge in m²Wo', () => {
-    expect(miete('G0010M')).toMatchObject({ beginn: { kuerzel: 'E', symbol: 'miete', kw: '47.KW-Fr-25' }, ende: { kuerzel: '3', symbol: 'ab', kw: '18.KW-Di-26' }, vorlaeufig: false, mietzeit: '23,000 Wo', basismenge: '121,500', menge: '2.794,500 m²Wo' })
+    expect(miete('G0010M')).toMatchObject({ beginn: { kuerzel: 'E', symbol: 'miete', kw: '47.KW-Sa-25' }, ende: { kuerzel: '3', symbol: 'ab', kw: '18.KW-Di-26' }, vorlaeufig: false, mietzeit: '23,000 Wo', basismenge: '121,500', menge: '2.794,500 m²Wo' })
     expect(miete('G2400M')).toMatchObject({ mietzeit: '2,000 Wo', menge: '30,000 mWo' })
   })
   it('vorläufig: als Ende steht der letzte Tag der letzten vollen Mietwoche', () => {
     // 21.11.25 + 62 Wochen − 1 Tag = 28.01.27
-    expect(miete('G0020M')).toMatchObject({ vorlaeufig: true, ende: { kuerzel: 'A', symbol: 'ende', kw: '04.KW-Do-27' }, mietzeit: '62,000 Wo', menge: '59.761,800 m²Wo' })
+    expect(miete('G0020M')).toMatchObject({ vorlaeufig: true, ende: { kuerzel: 'A', symbol: 'ende', kw: '04.KW-Fr-27' }, mietzeit: '62,000 Wo', menge: '59.761,800 m²Wo' })
   })
   it('Titel werden gedruckt, Positionen ohne Zeile zum Stichtag nicht, eine einzelne Zeile bekommt keine Summe', () => {
     expect(von('titel')).toEqual([{ art: 'titel', oz: '1', text: 'Allgemeines' }])
