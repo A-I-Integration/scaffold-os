@@ -5,6 +5,8 @@ import WizardKopf from '@/components/aufmaß/WizardKopf';
 import { ArrowRight, ClipboardList } from 'lucide-react';
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { ansprechpartnerAusKunde } from '@/lib/kunde-vorbelegung';
+import { findeDoppelte, strasseSchluessel, type ProjektKurz, type DoppeltTreffer } from '@/lib/projekt-doppelt';
+import { istAnfragePhase } from '@/lib/auftragsliste';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { vorschlagLastklasse, LASTKLASSEN, BREITENKLASSEN, breitenklasseText } from '@/lib/geruestklassen';
 import { setzeMarkierung, leseSchrittGeladenesProjekt, setzeSchrittGeladenesProjekt, WIZARD_KEYS, gewerkeVonStep1 } from '@/lib/aufmass-projekt-session';
@@ -83,6 +85,17 @@ function Schritt1Content() {
   // NEU (Phase 34): echte Kunden-Verknüpfung statt reinem Namensvergleich.
   const [kundenListe, setKundenListe] = useState<{ id: string; name: string; street?: string; zip?: string; city?: string; contact_person?: string | null; phone?: string | null; email?: string | null; land?: string | null }[]>([]);
   const [zeigeKundenDropdown, setZeigeKundenDropdown] = useState(false);
+
+  // Doppelte vermeiden: bei einem neuen Aufmaß bestehende Projekte mit gleicher Baustellenadresse als Hinweis zeigen (keine Sperre)
+  const [alleProjekte, setAlleProjekte] = useState<ProjektKurz[] | null>(null);
+  const projekteGeladen = useRef(false);
+  const adresseSchluessel = strasseSchluessel(form.adresse);
+  useEffect(() => {
+    if (projectId || !adresseSchluessel || projekteGeladen.current) return;
+    projekteGeladen.current = true;
+    fetch('/api/projects', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j.success) setAlleProjekte(j.projects || []); }).catch(() => { projekteGeladen.current = false; });
+  }, [projectId, adresseSchluessel]);
+  const doppelte: DoppeltTreffer[] = !projectId && alleProjekte ? findeDoppelte({ name: form.name, adresse: form.adresse }, alleProjekte, leseEntwurfId()) : [];
   const [neuerKundeLaeuft, setNeuerKundeLaeuft] = useState(false);
 
   useEffect(() => {
@@ -491,6 +504,20 @@ function Schritt1Content() {
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-[#1d1d1f] placeholder-[#86868b] focus:outline-none focus:border-slate-500 transition"
                   placeholder={form.projektart === 'bruecke' ? 'z.B. A1, Rheinbrücke Musterhausen' : 'z.B. Musterstraße 1, 12345 Berlin'}
                 />
+                {doppelte.length > 0 && (
+                  <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status" data-testid="doppelt-hinweis">
+                    <p className="font-medium">Zu dieser Adresse gibt es schon {doppelte.length === 1 ? 'ein Projekt' : `${doppelte.length} Projekte`}.</p>
+                    <ul className="mt-1 space-y-1">
+                      {doppelte.map((d) => (
+                        <li key={d.projekt.id}>
+                          <a href={`/aufmass/cockpit/${d.projekt.id}`} className="font-semibold underline">{d.projekt.name || 'Ohne Namen'}</a>
+                          {' – '}{d.projekt.archiviert_am ? 'archiviert' : istAnfragePhase(d.projekt.dispo_phase ?? '') ? 'Anfrage' : 'Auftrag'}
+                          {d.art === 'gleicher-kunde' ? ', gleicher Kunde: vermutlich schon angelegt, bitte dort weiterarbeiten.' : ', anderer Kunde: dieselbe Anfrage ist vielleicht mehrfach eingegangen.'}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium mb-2 text-[#424245]">Land der Baustelle</label>
