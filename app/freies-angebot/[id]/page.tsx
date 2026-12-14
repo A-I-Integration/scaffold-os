@@ -17,6 +17,7 @@ import {
   EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
   type AngebotStatus, type FreiePosition,
 } from '@/lib/freies-angebot'
+import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
 
 // ============================================================
 // SCAFFOLD OS – Freies Angebot bearbeiten: Kunde (vorhanden oder neu), Baustelle zuordnen, Positionen frei schreiben,
@@ -46,6 +47,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [ladeFehler, setLadeFehler] = useState('')
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [arbeit, setArbeit] = useState('')
+  const [lvOffen, setLvOffen] = useState(false)
   const [firma, setFirma] = useState<Record<string, unknown> | null>(null)
   const [kunden, setKunden] = useState<Kunde[]>([])
   const [projektStand, setProjektStand] = useState<{ kundeId: string; liste: Projekt[] }>({ kundeId: '', liste: [] })
@@ -437,10 +439,28 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             )
           })}
         </div>
+        {lvOffen && (
+          <LvEinlesenDialog
+            onSchliessen={() => setLvOffen(false)}
+            onUebernehmen={(neu) => {
+              setZeilen((l) => {
+                const belegt = l.filter((z) => z.text.trim() || z.ep.trim() || z.titel)
+                // Gibt es schon Positionen ohne Titel davor, würden Titel danach den Angebotsaufbau stören: dann nur die Positionen übernehmen
+                const ersteBelegte = belegt[0]
+                const ohneTitel = belegt.length > 0 && !ersteBelegte?.titel
+                const zeilenNeu = ohneTitel ? neu.filter((z) => !z.titel) : neu
+                return [...belegt, ...zeilenNeu]
+              })
+              setGeaendert(true); setLvOffen(false)
+              setMeldung({ ok: true, text: `${neu.filter((z) => !z.titel).length} Positionen aus dem Leistungsverzeichnis übernommen. Bitte Mengen prüfen und die Einzelpreise eintragen.` })
+            }}
+          />
+        )}
         <datalist id="fa-einheiten">{['Stk', 'psch', 'm²', 'm', 'lfm', 'Std', 'Wo.', 'Stk/Wo.', 'm²/Wo.', 'Tag', 't'].map((e) => <option key={e} value={e} />)}</datalist>
         <div className="mt-3 flex flex-wrap gap-3">
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leererTitel()]); setGeaendert(true) }} data-testid="fa-titel-neu">Titel hinzufügen</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leereZeile()]); setGeaendert(true) }} data-testid="fa-zeile-neu">Position hinzufügen</button>
+          <button type="button" className={knopf} onClick={() => setLvOffen(true)} data-testid="fa-lv-einlesen">LV aus PDF einlesen</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, { text: 'Miete nach der Grundstandzeit', menge: '1,00', einheit: 'Stk/Wo.', ep: '', eventual: true }]); setGeaendert(true) }} data-testid="fa-miete-neu">Miete nach Grundstandzeit hinzufügen</button>
         </div>
         {!positionen.ok && <p className="mt-2 text-sm text-red-700">{positionen.fehler}</p>}
