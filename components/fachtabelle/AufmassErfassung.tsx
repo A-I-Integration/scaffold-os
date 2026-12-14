@@ -157,6 +157,8 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
       sessionStorage.setItem('scaffold_invoice_draft', JSON.stringify({
         customer_name: kunde?.name || '', customer_address: zeileText([kunde?.street, zeileText([kunde?.zip, kunde?.city]).replace(' · ', ' ')]).replace(' · ', ', '),
         notes: notiz, positions: r.positionen, project_id: projectId,
+        // Nach dem Anlegen hält das Rechnungsformular den Abrechnungsstand mit der Rechnungsnummer fest (Anlage „Zusammenstellung“)
+        aufmass_stand: true,
       }))
     } catch { setFehler('Der Rechnungsentwurf konnte nicht zwischengespeichert werden.'); return }
     router.push('/rechnungen?neu=1')
