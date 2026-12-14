@@ -46,6 +46,7 @@ describe('Projektgruppen für das Dashboard', () => {
     expect(route).toContain("from '@/lib/projekt-phasen'");
     expect(route).toContain('vorlaufCount');
     expect(route).toContain('geruestStehtCount');
+    expect(route).toMatch(/istAuftrag && istAnfragePhase\(p\.phase\) \? GRUPPE_LABEL\.vorlauf/);
     const seite = readFileSync(join(process.cwd(), 'app/dashboard/page.tsx'), 'utf8');
     expect(seite).toContain('label="Anfragen"');
     expect(seite).toContain('label="Projekte im Vorlauf"');

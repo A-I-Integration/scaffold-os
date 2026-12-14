@@ -5,7 +5,7 @@ import { ladeCockpitFreigaben } from '@/lib/cockpit-zugriff-server';
 import { ROLLEN } from '@/lib/rollen';
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand';
 import { istAnfragePhase } from '@/lib/auftragsliste';
-import { projektGruppe, phaseLabel } from '@/lib/projekt-phasen';
+import { projektGruppe, phaseLabel, GRUPPE_LABEL } from '@/lib/projekt-phasen';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -91,7 +91,8 @@ export async function GET() {
       ...p,
       // Gruppe nach lib/projekt-phasen.ts: Anfrage / Im Vorlauf / Gerüst steht / Beendet
       gruppe: projektGruppe({ phase: p.phase, status: p.status, istAuftrag: p.istAuftrag }),
-      phaseLabel: phaseLabel(p.phase),
+      // Auftrag, dessen Phase nie über „Anfrage/Angebot“ hinaus gestellt wurde: als „Im Vorlauf“ zeigen, nicht als „Anfrage“
+      phaseLabel: p.istAuftrag && istAnfragePhase(p.phase) ? GRUPPE_LABEL.vorlauf : phaseLabel(p.phase),
     }));
     // Umsatz, Kosten, Gewinn und Marge zählen nur bestätigte Aufträge, nicht Anfragen und Angebote
     const auftraege = enrichedProjects.filter((p: any) => p.istAuftrag);
