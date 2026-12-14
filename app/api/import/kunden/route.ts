@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
     } catch { /* ohne Prüfung */ }
   }
   // Geplante Umnummerierungen: Kundennummer der Altsoftware → bisheriger Halter (App-Kunde), Index des importierten Eintrags
-  const umnummern: { nr: string; halter: { id: string; name: string }; eintrag: number; kunde: string; zeile: number }[] = [];
+  const umnummern: { nr: string; halter: { id: string; name: string }; eintrag: number; kunde: string; zeile: number; neu?: string }[] = [];
 
   const fehler: { zeile: number; grund: string }[] = [];
   const hinweise: { zeile: number; text: string }[] = [];
@@ -199,6 +199,7 @@ export async function POST(req: NextRequest) {
         ok = res.ok;
       } catch { ok = false; }
       if (ok) {
+        u.neu = neu;
         vergebeneNummern.add(neu);
         hinweise.push({ zeile: u.zeile, text: `Kundennummer ${u.nr} bleibt bei „${u.kunde}“ (Altsoftware). Der Kunde „${u.halter.name}“ in SCAFFOLD OS hat dafür die neue Nummer ${neu} bekommen.` });
       } else {
@@ -211,9 +212,14 @@ export async function POST(req: NextRequest) {
 
   // Trockenlauf: nur zählen und melden, nichts schreiben
   let importiert = 0;
+  const fehlgeschlagen = new Set<number>();
   if (!gelesen.trockenlauf) {
-    for (let von = 0; von < eintraege.length; von += 100) {
-      const block = eintraege.slice(von, von + 100);
+    // Sammel-Einfügen verlangt in PostgREST für alle Zeilen dieselben Felder (PGRST102) → fehlende Felder mit null auffüllen
+    const alleFelder = new Set<string>();
+    eintraege.forEach((e) => Object.keys(e).forEach((k) => alleFelder.add(k)));
+    const gleichfoermig = eintraege.map((e) => Object.fromEntries([...alleFelder].map((k) => [k, e[k] ?? null])));
+    for (let von = 0; von < gleichfoermig.length; von += 100) {
+      const block = gleichfoermig.slice(von, von + 100);
       try {
         const res = await fetch(`${url}/rest/v1/customers`, {
           method: 'POST',
@@ -223,14 +229,28 @@ export async function POST(req: NextRequest) {
         if (!res.ok) {
           const text = await res.text();
           console.error('customers-Import Blockfehler:', res.status, text);
-          block.forEach((_, j) => fehler.push({ zeile: zeilenNr[von + j], grund: 'Datenbank-Fehler beim Einfügen' }));
+          let grund = 'Datenbank-Fehler beim Einfügen';
+          try {
+            const msg = String((JSON.parse(text) as { message?: unknown }).message ?? '').slice(0, 120);
+            if (msg) grund += `: ${msg}`;
+          } catch { /* Antwort ohne JSON */ }
+          block.forEach((_, j) => { fehler.push({ zeile: zeilenNr[von + j], grund }); fehlgeschlagen.add(von + j); });
         } else {
           importiert += block.length;
         }
       } catch (e) {
         console.error('customers-Import Fehler:', e);
-        block.forEach((_, j) => fehler.push({ zeile: zeilenNr[von + j], grund: 'Verbindungsfehler' }));
+        block.forEach((_, j) => { fehler.push({ zeile: zeilenNr[von + j], grund: 'Verbindungsfehler' }); fehlgeschlagen.add(von + j); });
       }
+    }
+    // Wurde der Kunde mit der Altsoftware-Nummer nicht angelegt, bekommt der App-Kunde seine alte Nummer zurück
+    for (const u of umnummern) {
+      if (!u.neu || !fehlgeschlagen.has(u.eintrag)) continue;
+      try {
+        const res = await fetch(`${url}/rest/v1/customers?id=eq.${u.halter.id}&kundennummer=eq.${encodeURIComponent(u.neu)}`, { method: 'PATCH', headers: { ...adminHeaders, Prefer: 'return=minimal' }, body: JSON.stringify({ kundennummer: u.nr }) });
+        const i = hinweise.findIndex((h) => h.zeile === u.zeile && h.text.includes('neue Nummer'));
+        if (res.ok && i >= 0) hinweise[i] = { zeile: u.zeile, text: `Kundennummer ${u.nr}: „${u.kunde}“ wurde nicht angelegt, „${u.halter.name}“ behält die Nummer ${u.nr}.` };
+      } catch { /* Hinweis bleibt stehen */ }
     }
   }
 
