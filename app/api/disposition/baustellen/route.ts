@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { PHASEN, SONDERZUSTAENDE } from '@/lib/disposition/konstanten';
+import { pruefeAbgabe } from '@/lib/abgabetermine';
 
 // ============================================================
 // SCAFFOLD OS – Disposition: Baustellen (schlank, ohne Projektdaten/Preise)
@@ -55,10 +56,16 @@ export async function PATCH(req: NextRequest) {
     else if (typeof b.bauleiter_id === 'string' && UUID.test(b.bauleiter_id)) felder.bauleiter_id = b.bauleiter_id;
     else return fehler('Ungültiger Bauleiter.');
   }
+  if (b.abgabedatum !== undefined || b.abgabe_uhrzeit !== undefined) {
+    // Abgabetermin: neues Datum startet die Erinnerungen von vorn
+    const ab = pruefeAbgabe(b);
+    if (!ab.ok) return fehler(ab.fehler);
+    felder.abgabedatum = ab.datum; felder.abgabe_uhrzeit = ab.uhrzeit; felder.abgabe_erinnerungen = {};
+  }
   if (Object.keys(felder).length === 0) return fehler('Nichts zu ändern.');
   try {
     const r = await fetch(`${url}/rest/v1/projects?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(felder) });
-    if (!r.ok) throw new Error(await r.text());
+    if (!r.ok) { const t = await r.text(); if (felder.abgabedatum !== undefined && /abgabe|column/i.test(t)) return fehler('Die Datenbank kennt den Abgabetermin noch nicht (SQL phase-projekt-abgabe fehlt).', 503); throw new Error(t); }
     if (felder.dispo_phase !== undefined || felder.dispo_sonderzustand !== undefined) {
       await fetch(`${url}/rest/v1/dispo_aenderungen`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ project_id: id, aktion: 'baustelle_geaendert', neu: felder, user_id: auth.userId }) }).catch(() => {});
     }

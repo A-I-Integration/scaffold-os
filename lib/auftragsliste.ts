@@ -26,6 +26,9 @@ export interface ListenProjekt {
   archiviert_am?: string | null
   /** Phase aus der Disposition (anfrage, angebot, beauftragt …); leer, wenn die Spalte in der Datenbank fehlt */
   dispo_phase?: string | null
+  /** Abgabe-/Submissionstermin (nur Anfragen & Angebote); leer, wenn die Spalte in der Datenbank fehlt */
+  abgabedatum?: string | null
+  abgabe_uhrzeit?: string | null
   data?: unknown
   created_at?: string | null
   updated_at?: string | null
@@ -91,6 +94,9 @@ export interface AuftragsZeile {
   gvhEnde: string
   freimeldung: string
   abbauDatum: string
+  /** Abgabetermin der Anfrage (ISO, '' = keiner) und Uhrzeit */
+  abgabedatum: string
+  abgabeUhrzeit: string
   angebotNetto: number
   /** freies Angebot (ohne Aufmaß) an diesem Projekt, falls vorhanden */
   freiesAngebot?: { id: string; nummer: string; status: string }
@@ -160,6 +166,8 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       gvhEnde: ab ? plusTage(ab, -1) : '',
       freimeldung: v && istIso(v.abbauFreigabe) ? v.abbauFreigabe : '',
       abbauDatum: v && istIso(v.abbauDatum) ? v.abbauDatum : '',
+      abgabedatum: istIso(text(p.abgabedatum)) ? text(p.abgabedatum) : '',
+      abgabeUhrzeit: text(p.abgabe_uhrzeit),
       angebotNetto,
       ...(fa ? { freiesAngebot: { id: fa.id, nummer: text(fa.nummer), status: text(fa.status) } } : {}),
       ...(fr ? { fremdAngebot: { id: fr.id, bezeichnung: text(fr.bezeichnung), nummer: text(fr.angebotsnummer), anzahl: fr.anzahl, kundeId: text(p.customer_id) } } : {}),
@@ -207,7 +215,7 @@ export function filtereZeilen(z: AuftragsZeile[], f: ListenFilter): AuftragsZeil
   })
 }
 
-export type SortSchluessel = keyof Pick<AuftragsZeile, 'name' | 'kunde' | 'einsatzort' | 'vhBeginn' | 'gvhEnde' | 'angebotNetto' | 'fakturiert' | 'offen' | 'angelegt' | 'geaendert'>
+export type SortSchluessel = keyof Pick<AuftragsZeile, 'name' | 'kunde' | 'einsatzort' | 'abgabedatum' | 'vhBeginn' | 'gvhEnde' | 'angebotNetto' | 'fakturiert' | 'offen' | 'angelegt' | 'geaendert'>
 
 /** Sortiert stabil; leere Werte stehen immer am Ende, egal in welcher Richtung. */
 export function sortiereZeilen(z: AuftragsZeile[], key: SortSchluessel, aufsteigend: boolean): AuftragsZeile[] {
