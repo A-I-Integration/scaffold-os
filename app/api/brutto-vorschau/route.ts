@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { leseAlleZeilen } from '@/lib/zeit-validierung';
 import { monatsGrenzen, type ZeitBuchung } from '@/lib/stundenzettel';
-import type { Stundenlohn } from '@/lib/stundenlohn';
+import { wirksameLoehne, type Stundenlohn, type LohnEintrag } from '@/lib/stundenlohn';
 import { verteileSpesen } from '@/lib/spesen-zentral';
 import { ladeSpesenTage } from '@/lib/spesen-server';
 import { SONDERZAHLUNG_LABEL } from '@/lib/konditionen';
@@ -37,8 +37,8 @@ export async function GET(req: NextRequest) {
     catch { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours'), headers); }
 
     const [emp, wages, sonderRoh, sachRoh, abw] = await Promise.all([
-      lies('employees?select=id,first_name,last_name&order=last_name.asc,first_name.asc'),
-      lies('employee_wages?select=employee_id,stundenlohn,gueltig_ab'),
+      lies('employees?select=id,first_name,last_name,weekly_hours&order=last_name.asc,first_name.asc'),
+      (async () => (await lies('employee_wages?select=employee_id,lohnart,stundenlohn,monatsgehalt,gueltig_ab', false)) ?? lies('employee_wages?select=employee_id,stundenlohn,gueltig_ab'))(), // ältere Datenbank ohne Gehaltsspalten
       lies(`employee_sonderzahlungen?monat=eq.${monat}&select=employee_id,art,bezeichnung,betrag`, false),
       lies('employee_sachbezuege?select=employee_id,bezeichnung,betrag,ab_monat,bis_monat', false),
       lies(`absences?end_date=gte.${g.von}&start_date=lte.${g.bis}&select=employee_id,start_date,end_date,type,status`, false),
@@ -46,7 +46,11 @@ export async function GET(req: NextRequest) {
     const fahrt = await fahrtgeldFuerMonat({ url, headers, monat, buchungen: buchungen as any });
     const sonder = [...((sonderRoh || []) as any[]), ...sachbezuegeImMonat(sachRoh as any, monat), ...fahrt.zeilen];
     const loehne: Record<string, Pick<Stundenlohn, 'stundenlohn' | 'gueltig_ab'>[]> = {};
-    for (const l of wages as any[]) (loehne[l.employee_id] ??= []).push({ stundenlohn: Number(l.stundenlohn), gueltig_ab: l.gueltig_ab });
+    const wochen: Record<string, unknown> = {};
+    for (const m of emp as { id: string; weekly_hours?: unknown }[]) wochen[m.id] = m.weekly_hours;
+    const rohLoehne: Record<string, LohnEintrag[]> = {};
+    for (const l of wages as any[]) (rohLoehne[l.employee_id] ??= []).push(l);
+    for (const [id, eintraege] of Object.entries(rohLoehne)) loehne[id] = wirksameLoehne(eintraege, wochen[id]);
 
     const { tage: spesenTage } = await ladeSpesenTage(g.von, g.bis);
     const sv = verteileSpesen(buchungen, spesenTage);

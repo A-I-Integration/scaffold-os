@@ -69,3 +69,23 @@ describe('Route Lohnkosten', () => {
     expect(j.spesenOhneZuordnung).toMatchObject([{ work_date: '2026-11-12', betrag: 3.5 }])
   })
 })
+
+describe('Route Lohnkosten mit Gehalt', () => {
+  const E3 = '33333333-3333-4333-8333-333333333333', E4 = '44444444-4444-4444-8444-444444444444'
+  it('bewertet Stunden eines Gehaltsempfängers mit dem Stundenwert aus den Wochenstunden; ohne Wochenstunden erscheinen sie unter „ohne Lohn“', async () => {
+    db.employees.push({ id: E3, first_name: 'Petra', last_name: 'Gehalt', weekly_hours: 40 }, { id: E4, first_name: 'Hans', last_name: 'Ohnestunden', weekly_hours: null })
+    db.employee_wages.push({ employee_id: E3, lohnart: 'gehalt', monatsgehalt: 3500, stundenlohn: null, gueltig_ab: '2026-01-01' }, { employee_id: E4, lohnart: 'gehalt', monatsgehalt: 3000, stundenlohn: null, gueltig_ab: '2026-01-01' })
+    db.time_entries.push({ id: 't4', employee_id: E3, project_id: P1, work_date: '2026-11-12', hours: 8 }, { id: 't5', employee_id: E4, project_id: P1, work_date: '2026-11-12', hours: 4 })
+    const j = await (await get('?monat=2026-11')).json()
+    const ma = j.baustellen[0].mitarbeiter.find((m: { employeeId: string }) => m.employeeId === E3)
+    expect(ma).toMatchObject({ stunden: 8, kosten: 161.54 })
+    expect(j.ohneLohn.mitarbeiter.map((m: { name: string }) => m.name)).toEqual(expect.arrayContaining(['Eva Ohnelohn', 'Hans Ohnestunden']))
+  })
+  it('ältere Datenbank ohne Gehaltsspalten rechnet weiter mit dem Stundenlohn', async () => {
+    const fake = baueFakeRest(db)
+    vi.stubGlobal('fetch', async (u: string, init?: RequestInit) => (String(u).includes('employee_wages') && String(u).includes('lohnart') ? new Response('column does not exist', { status: 400 }) : fake(u, init)))
+    const j = await (await get('?monat=2026-11')).json()
+    expect(j.baustellen[0]).toMatchObject({ stunden: 8, kosten: 160 })
+  })
+})
+
