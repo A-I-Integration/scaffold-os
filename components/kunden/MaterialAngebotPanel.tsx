@@ -8,7 +8,7 @@ import { erzeugeMaterialAngebotPdf, standardGueltigBis } from '@/lib/materialang
 import type { VerkaufPosition } from '@/lib/materialverkauf'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { felderNachWechsel, type PanelQuelle } from '@/lib/angebot-panel-felder'
-import { dataUriMitAgb, speichereDokument } from '@/lib/dokument-layout-pdf'
+import { dataUriMitAgb, dokumentBlob, speichereDokument } from '@/lib/dokument-layout-pdf'
 
 export interface AngebotVerkauf {
   nummer: string
@@ -123,6 +123,21 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
     } finally { setSendet(false) }
   }
 
+  // Vorschau: dasselbe PDF, das auch gesendet oder heruntergeladen wird, in einem Fenster ansehen
+  const [vorschau, setVorschau] = useState<string | null>(null)
+  const [vorschauLaedt, setVorschauLaedt] = useState(false)
+  const schliesseVorschau = () => setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt); return null })
+  const ansehen = async () => {
+    setFehler(null); setVorschauLaedt(true)
+    try {
+      await stelleLayoutSicher()
+      const blob = await dokumentBlob(baue(), 'angebot')
+      setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt); return URL.createObjectURL(blob) })
+    } catch (e) {
+      setFehler(e instanceof Error ? e.message : 'Die Vorschau konnte nicht erstellt werden.')
+    } finally { setVorschauLaedt(false) }
+  }
+
   const laden = async () => {
     setFehler(null)
     try {
@@ -145,7 +160,10 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
         <input type="date" value={gueltigBis} onChange={(e) => setGueltigBis(e.target.value)} className="block mt-1 border border-[#b8b8b8] px-2 py-1 text-sm" />
       </label>
       {fehler && <p className="text-sm text-red-700">{fehler}</p>}
-      <button type="button" onClick={laden} disabled={positionen.length === 0 || !gueltigBis} className="px-3 py-1.5 text-sm text-white bg-[#e8590c] disabled:opacity-50" data-testid="mv-angebot-pdf">Angebot als PDF herunterladen</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={ansehen} disabled={positionen.length === 0 || !gueltigBis || vorschauLaedt} className="px-3 py-1.5 text-sm border border-[#b8b8b8] bg-white disabled:opacity-50" data-testid="mv-angebot-vorschau">{vorschauLaedt ? 'Vorschau wird erstellt …' : 'Angebot ansehen (Vorschau)'}</button>
+        <button type="button" onClick={laden} disabled={positionen.length === 0 || !gueltigBis} className="px-3 py-1.5 text-sm text-white bg-[#e8590c] disabled:opacity-50" data-testid="mv-angebot-pdf">Angebot als PDF herunterladen</button>
+      </div>
 
       <div className="border-t border-black/10 pt-3 space-y-2">
         <h4 className="text-sm font-semibold text-[#1d1d1f]">Per E-Mail senden</h4>
@@ -179,7 +197,19 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
         <AbsenderWahl zweck="angebot" className="max-w-sm" />
         {meldung && <p role="status" className={`text-sm ${meldung.ok ? 'text-green-800' : 'text-red-700'}`}>{meldung.text}</p>}
         <button type="button" onClick={senden} disabled={sendet || positionen.length === 0 || !gueltigBis || !betreff.trim() || !text.trim()} className="px-3 py-1.5 text-sm text-white bg-slate-800 disabled:opacity-50" data-testid="mv-angebot-mail">{sendet ? 'Sendet …' : 'Angebot per E-Mail senden'}</button>
+        <button type="button" onClick={ansehen} disabled={positionen.length === 0 || !gueltigBis || vorschauLaedt} className="ml-2 px-3 py-1.5 text-sm border border-[#b8b8b8] bg-white disabled:opacity-50" data-testid="mv-angebot-vorschau-mail">Vorschau vor dem Senden</button>
       </div>
+      {vorschau && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-label="Angebot ansehen" data-testid="mv-angebot-vorschau-fenster">
+          <div className="flex h-full max-h-full w-full max-w-[1000px] flex-col overflow-hidden rounded-xl bg-white">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-2">
+              <span className="text-sm font-semibold text-slate-900">Angebot {verkauf.nummer} – Vorschau</span>
+              <button type="button" onClick={schliesseVorschau} className="rounded px-2 py-1 text-sm hover:bg-slate-100" aria-label="Schließen" data-testid="mv-angebot-vorschau-schliessen">Schließen ✕</button>
+            </div>
+            <iframe src={vorschau} title="Angebot" className="min-h-0 w-full flex-1" />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
