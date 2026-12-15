@@ -1,6 +1,7 @@
 'use client';
 
 import BruttoVorschau from './BruttoVorschau';
+import DarlehenBlock from '@/components/personal/DarlehenBlock';
 import { useCallback, useEffect, useState } from 'react';
 import StundenlohnBlock from '@/components/StundenlohnBlock';
 import UrlaubskontoKarte from '@/components/UrlaubskontoKarte';
@@ -176,6 +177,7 @@ export default function PersonalKonditionen({ employees }: { employees: Ma[] }) 
               </table>
             ) : <p className="text-sm text-[#86868b]">Noch keine Sonderzahlungen eingetragen.</p>}
           </section>
+          <DarlehenBlock key={empId} employeeId={empId} />
           {tabellenFehlen && <p className="text-sm text-red-600" data-testid="lohn-sql-fehlt">Die Tabellen für Pfändung und Kilometersatz fehlen noch. Bitte phase-140-lohn-zulagen.sql in Supabase ausführen.</p>}
           <PfaendungBlock pfaendungen={pf} monate={pfm} grenzen={grenzen} laeuft={laeuft} senden={senden} loeschen={loeschen} />
         </>
