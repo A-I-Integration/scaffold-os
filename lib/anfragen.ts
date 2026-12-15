@@ -149,6 +149,34 @@ export function aehnlicheKunden(neu: { name: string; email?: string | null }, be
   return bestand.filter((k) => (n(neu.name) && n(k.name) === n(neu.name)) || (n(neu.email) && n(k.email) === n(neu.email)))
 }
 
+// Rechtsformen und Füllwörter, die beim Namensvergleich keine Rolle spielen
+const NAMENS_FUELLER = new Set(['gmbh', 'mbh', 'ug', 'kg', 'ag', 'ohg', 'gbr', 'ek', 'e', 'k', 'kfm', 'co', 'cokg', 'und', 'haftungsbeschraenkt', 'sarl', 'sa', 'bv', 'ltd', 'inc'])
+/** Name für den Vergleich: ohne Groß/Klein, Umlaute, Satzzeichen und Rechtsform */
+export function vergleichsName(s?: string | null): string {
+  return (s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' und ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter((t) => t && !NAMENS_FUELLER.has(t)).join(' ')
+}
+export interface KundenTreffer { id: string; name: string; grund: 'E-Mail' | 'Name' | 'ähnlicher Name' }
+/**
+ * Erkennt den Kunden zu einer Anfrage im Bestand: gleiche E-Mail, gleicher Name (ohne Rechtsform) oder ein Name,
+ * der im anderen enthalten ist (mind. 6 Zeichen). Es zählt die stärkste Stufe mit Treffern; `eindeutig` ist gesetzt,
+ * wenn diese Stufe genau einen Kunden hat, sonst stehen bis zu fünf Kandidaten in `kandidaten`.
+ */
+export function erkenneKunde(a: { absender_firma?: string | null; absender_name?: string | null; absender_email?: string | null }, bestand: { id: string; name?: string | null; email?: string | null }[]): { eindeutig: KundenTreffer | null; kandidaten: KundenTreffer[] } {
+  const mail = (a.absender_email || '').trim().toLowerCase()
+  const namen = [a.absender_firma, a.absender_name].map(vergleichsName).filter(Boolean)
+  const stufen: KundenTreffer[][] = [[], [], []]
+  for (const k of bestand) {
+    const kn = vergleichsName(k.name)
+    const t = (grund: KundenTreffer['grund']): KundenTreffer => ({ id: k.id, name: k.name || '', grund })
+    if (mail && (k.email || '').trim().toLowerCase() === mail) stufen[0].push(t('E-Mail'))
+    else if (kn && namen.includes(kn)) stufen[1].push(t('Name'))
+    else if (kn && namen.some((n) => { const [kurz, lang] = n.length <= kn.length ? [n, kn] : [kn, n]; return kurz.length >= 6 && (` ${lang} `).includes(` ${kurz} `) })) stufen[2].push(t('ähnlicher Name'))
+  }
+  const treffer = stufen.find((x) => x.length) || []
+  return { eindeutig: treffer.length === 1 ? treffer[0] : null, kandidaten: treffer.slice(0, 5) }
+}
+
 /** Baustellen-Datensatz in der Form, die der Aufmaß-Ablauf erwartet (Schritt 1). */
 export function projektAusAnfrage(a: { id: string; nummer?: string | null; baustelle_name?: string | null; baustelle_adresse?: string | null; land?: string | null; absender_name: string; beschreibung?: string | null }, kunde: { id: string; name: string }, ueberschreibung?: { name?: string; adresse?: string; land?: string | null }) {
   const adresse = (ueberschreibung?.adresse ?? a.baustelle_adresse ?? '').trim()
