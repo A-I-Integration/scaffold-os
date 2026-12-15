@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Check, Download, Eye, FileText, Mail, Pencil, X } from 'lucide-react'
 import AbsenderWahl from '@/components/AbsenderWahl'
+import AbMailFormular from '@/components/aufmaß/AbMailFormular'
 import LagerAutomatikHinweis from '@/components/LagerAutomatikHinweis'
 import { absenderFeld } from '@/lib/mail-absender-wahl'
 import { angebotStandAusProjekt, angebotDateiname, angebotVorschau, mitVorgaben, ANGEBOT_STATUS_TEXT, PREISBASIS_TEXT, type AngebotStatus } from '@/lib/angebot-aus-projekt'
@@ -46,6 +47,8 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   const [empfaengerEingabe, setEmpfaenger] = useState<string | null>(null)
   const [laeuft, setLaeuft] = useState<'' | 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis' | 'versand'>('')
   const [annahmeOffen, setAnnahmeOffen] = useState(false)
+  // Auftragsbestätigung per Mail: geht nach der Annahme von selbst auf
+  const [abMailOffen, setAbMailOffen] = useState(false)
   // Versand von Hand eintragen (Kundenportal, Post, persönlich): Datum und Weg; die lokale Kopie zeigt den Eintrag sofort
   const [versandOffen, setVersandOffen] = useState(false)
   const [versandAm, setVersandAm] = useState(() => lokalesDatumIso())
@@ -111,6 +114,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     const j = await r.json().catch(() => ({}))
     if (!r.ok || !j.success) throw new Error(j.error || 'Die Annahme konnte nicht gespeichert werden.')
     setAnnahmeOffen(false)
+    setAbMailOffen(true)
     onStatus?.('angenommen')
     setMeldung({ art: 'ok', text: 'Auftrag erteilt. Material und Fahrt werden jetzt im Hintergrund reserviert und angelegt.' })
     // das Ergebnis der Lager-Automatik schreibt der Server nach dem Speichern; kurz warten, dann neu laden
@@ -182,9 +186,23 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
         {stand.berechnet && darfBuero && !mailOffen && <button type='button' onClick={() => setMailOffen(true)} disabled={laeuft !== ''} className='inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='angebot-mail'><Mail className='h-4 w-4' aria-hidden='true' />Per E-Mail senden</button>}
         {stand.berechnet && darfBuero && (status === 'erstellt' || status === 'versendet') && !versandOffen && <button type='button' onClick={() => { setVersandOffen(true); setMailOffen(false); setAnnahmeOffen(false) }} disabled={laeuft !== ''} className={knopf} data-testid='angebot-versand-eintragen'><Check className='h-4 w-4' aria-hidden='true' />{status === 'versendet' ? 'Versand ändern' : 'Als versendet eintragen'}</button>}
         {stand.berechnet && darfBuero && status !== 'angenommen' && !annahmeOffen && <button type='button' onClick={() => { setAnnahmeOffen(true); setMailOffen(false); setVersandOffen(false) }} disabled={laeuft !== ''} className={knopf} data-testid='angebot-annehmen'><Check className='h-4 w-4' aria-hidden='true' />Kunde hat angenommen</button>}
+        {status === 'angenommen' && darfBuero && !abMailOffen && <button type='button' onClick={() => { setAbMailOffen(true); setMailOffen(false); setVersandOffen(false); setAnnahmeOffen(false) }} disabled={laeuft !== ''} className={knopf} data-testid='angebot-ab-mail'><Mail className='h-4 w-4' aria-hidden='true' />Auftragsbestätigung per E-Mail senden</button>}
         {stand.berechnet && darfBuero && !preisOffen && <button type='button' onClick={preisOeffnen} disabled={laeuft !== ''} className={knopf} data-testid='angebot-preise'><Pencil className='h-4 w-4' aria-hidden='true' />Preis und Miete ändern</button>}
         <Link href={`/aufmass/schritt6?id=${projektId}`} className={knopf} data-testid='angebot-bearbeiten'><FileText className='h-4 w-4' aria-hidden='true' />{stand.berechnet ? 'Zusatzpositionen und Berechnung (Schritt 6)' : 'Angebot berechnen'}</Link>
       </div>
+
+      {abMailOffen && darfBuero && (
+        <AbMailFormular
+          projektId={projektId}
+          kundeEmail={stand.kundenEmail || (kundeEmail || '').trim()}
+          onAbbrechen={() => setAbMailOffen(false)}
+          onFertig={(e) => {
+            setAbMailOffen(false)
+            onData?.({ abErstelltAm: e.abErstelltAm, ...(e.abRuecklauf ? { abRuecklauf: e.abRuecklauf } : {}) })
+            setMeldung({ art: 'ok', text: `Auftragsbestätigung an ${e.an} versendet.` })
+          }}
+        />
+      )}
 
       {mailOffen && (
         <form className='mt-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3' onSubmit={(e) => { e.preventDefault(); void senden() }} data-testid='angebot-mail-formular'>
