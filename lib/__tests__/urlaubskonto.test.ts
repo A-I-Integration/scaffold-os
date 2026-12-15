@@ -131,3 +131,28 @@ describe('Betriebsferien und freie Tage', () => {
   })
 })
 
+
+describe('Resturlaub (Übertrag) und ganze Tage', () => {
+  const k = { anspruch: A30, eintritt: '2020-01-01' }
+  it('ganze Tage nach unten: 30 Tage → 2, 5, 7, 10 … 30', () => {
+    const g = { ...k, rundung: 'ganz' as const }
+    expect([1, 2, 3, 4, 12].map(m => anspruchBisMonat(g, 2027, m))).toEqual([2, 5, 7, 10, 30])
+  })
+  it('halbe Tage bleiben Standard', () => {
+    expect(anspruchBisMonat(k, 2027, 1)).toBe(2.5)
+  })
+  it('Resturlaub zählt ab Januar voll dazu, nur im eigenen Jahr', () => {
+    const u = { ...k, rundung: 'ganz' as const, uebertrag: [{ jahr: 2027, tage: 7.5 }] }
+    expect(anspruchBisMonat(u, 2027, 1)).toBe(9.5)
+    expect(anspruchBisMonat(u, 2027, 12)).toBe(37.5)
+    expect(anspruchBisMonat(u, 2026, 12)).toBe(30)
+  })
+  it('Konto: Rest bis heute enthält den Resturlaub, ohne 30 Tage im Januar', () => {
+    const u = { ...k, rundung: 'ganz' as const, uebertrag: [{ jahr: 2027, tage: 4 }] }
+    const konto = urlaubskonto(u, [], '2027-01-15')
+    expect(konto.anspruchBisHeute).toBe(6)
+    expect(konto.restBisHeute).toBe(6)
+    expect(konto.uebertrag).toBe(4)
+    expect(konto.anspruchJahr).toBe(34)
+  })
+})

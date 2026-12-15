@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import StundenlohnBlock from '@/components/StundenlohnBlock';
 import UrlaubskontoKarte from '@/components/UrlaubskontoKarte';
 import BetriebskalenderBlock from '@/components/BetriebskalenderBlock';
+import UrlaubUebertragBlock from '@/components/personal/UrlaubUebertragBlock';
 import { SONDERZAHLUNG_ARTEN, SONDERZAHLUNG_LABEL, urlaubsanspruchAm, lohnHinweise } from '@/lib/konditionen';
 import { PfaendungBlock, KmSatzBlock, LohnMonatsUebersicht, type PfaendungDaten, type PfaendungMonatDaten } from '@/components/LohnZulagenBloecke';
 import type { Grenze } from '@/lib/pfaendung';
@@ -134,6 +135,7 @@ export default function PersonalKonditionen({ employees }: { employees: Ma[] }) 
                 {urlaub.map(u => <li key={u.id} className="flex justify-between border-t border-black/5 pt-1"><span>ab {de(u.gueltig_ab)}: {zahlDe(Number(u.tage_pro_jahr))} Tage pro Jahr</span><button type="button" onClick={() => loeschen('urlaub', u.id)} className="text-xs text-red-600 hover:underline">löschen</button></li>)}
               </ul>
             )}
+            <UrlaubUebertragBlock employeeId={empId} onGeaendert={() => setStand(x => x + 1)} />
           </section>
 
           <section className={kasten} data-testid="konditionen-sonder">

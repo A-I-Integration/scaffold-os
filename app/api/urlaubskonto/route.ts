@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, requireOwnEmployeeOrAdmin, forbiddenResponse, serverErrorResponse } from '@/lib/auth';
+import { URLAUB_RUNDUNG_SCHLUESSEL } from '@/lib/urlaub-uebertrag';
 import { urlaubskonto, urlaubsVorschau, type KontoEingabe, type UrlaubAbwesenheit } from '@/lib/urlaubskonto';
 
 // ============================================================
@@ -25,6 +26,15 @@ async function lies(pfad: string) {
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
+// Resturlaub und Rundung sind optional (SQL Phase 212): fehlt die Tabelle noch, läuft das Konto wie bisher
+async function uebertragUndRundung(employeeId?: string) {
+  const f = async (pfad: string) => { try { const r = await fetch(`${url}/rest/v1/${pfad}`, { headers }); return r.ok ? await r.json() : []; } catch { return []; } };
+  const [uebertrag, satz] = await Promise.all([
+    f(`employee_urlaubsuebertrag?${employeeId ? `employee_id=eq.${employeeId}&` : ''}select=employee_id,jahr,tage`),
+    f(`lohn_saetze?schluessel=eq.${URLAUB_RUNDUNG_SCHLUESSEL}&select=wert&order=gueltig_ab.desc&limit=1`),
+  ]);
+  return { uebertrag: uebertrag as { employee_id: string; jahr: number; tage: number }[], rundung: (Number(satz[0]?.wert ?? 0) === 1 ? 'ganz' : 'halb') as 'ganz' | 'halb' };
+}
 const urlaubsabwesenheiten = (zeilen: any[]): UrlaubAbwesenheit[] =>
   zeilen.filter((a) => a.type === 'vacation' && (a.status === 'approved' || a.status === 'pending'))
     .map((a) => ({ id: a.id, start_date: a.start_date, end_date: a.end_date, status: a.status }));
@@ -36,6 +46,7 @@ export async function GET(req: NextRequest) {
       const rolle = await pruefeRolle(['admin', 'disponent']);
       if (!rolle.ok) return rolle.response;
       const heute = heuteBerlin(), jahr = heute.slice(0, 4);
+      const zusatz = await uebertragUndRundung();
       const [ma, pers, anspruch, abw, kalender] = await Promise.all([
         lies('employees?status=eq.active&select=id,first_name,last_name&order=last_name.asc'),
         lies('employee_personal?select=employee_id,eintrittsdatum,austrittsdatum'),
@@ -45,7 +56,7 @@ export async function GET(req: NextRequest) {
       ]);
       const konten = ma.map((m: any) => {
         const p = pers.find((x: any) => x.employee_id === m.id);
-        const k: KontoEingabe = { anspruch: anspruch.filter((a: any) => a.employee_id === m.id), eintritt: p?.eintrittsdatum, austritt: p?.austrittsdatum, kalender };
+        const k: KontoEingabe = { anspruch: anspruch.filter((a: any) => a.employee_id === m.id), eintritt: p?.eintrittsdatum, austritt: p?.austrittsdatum, kalender, rundung: zusatz.rundung, uebertrag: zusatz.uebertrag.filter(u => u.employee_id === m.id) };
         return { employee_id: m.id, name: `${m.first_name} ${m.last_name}`, konto: urlaubskonto(k, urlaubsabwesenheiten(abw.filter((a: any) => a.employee_id === m.id)), heute) };
       });
       return NextResponse.json({ success: true, konten });
@@ -55,13 +66,14 @@ export async function GET(req: NextRequest) {
     if (!UUID.test(id)) return fehler('employee_id erforderlich');
     const auth = await requireOwnEmployeeOrAdmin(id);
     if (!auth.allowed) return forbiddenResponse(auth.error);
+    const zusatz = await uebertragUndRundung(id);
     const [pers, anspruch, abw, kalender] = await Promise.all([
       lies(`employee_personal?employee_id=eq.${id}&select=eintrittsdatum,austrittsdatum`),
       lies(`employee_urlaubsanspruch?employee_id=eq.${id}&select=tage_pro_jahr,gueltig_ab`),
       lies(`absences?employee_id=eq.${id}&type=eq.vacation&select=id,start_date,end_date,type,status`),
       lies('betriebskalender?select=id,art,von,bis').catch(() => []), // fehlt die Tabelle noch (SQL Phase 136), läuft das Konto ohne Betriebskalender weiter
     ]);
-    const k: KontoEingabe = { anspruch, eintritt: pers[0]?.eintrittsdatum, austritt: pers[0]?.austrittsdatum, kalender };
+    const k: KontoEingabe = { anspruch, eintritt: pers[0]?.eintrittsdatum, austritt: pers[0]?.austrittsdatum, kalender, rundung: zusatz.rundung, uebertrag: zusatz.uebertrag };
     const urlaube = urlaubsabwesenheiten(abw), heute = heuteBerlin();
     const von = q.get('von'), bis = q.get('bis');
     let vorschau;

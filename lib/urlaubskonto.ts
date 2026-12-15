@@ -5,7 +5,9 @@
 //  • Anspruch: Tage pro Jahr aus dem Verlauf „Urlaubsanspruch“ (Stand am Ende des jeweiligen Monats).
 //  • Anteilig: je Monat ein Zwölftel. Ein Monat zählt, wenn der Mitarbeiter ihn von Anfang bis Ende beschäftigt ist
 //    (Eintritt am 1., kein Austritt vor Monatsende). Es wird bis einschließlich zum betrachteten Monat gezählt.
-//    Ohne erfassten Eintritt gilt das volle Jahr. Gerundet wird auf halbe Tage. Wartezeit und Übertrag ins Folgejahr sind nicht abgebildet.
+//    Ohne erfassten Eintritt gilt das volle Jahr. Gerundet wird auf halbe Tage, oder (Einstellung des Betriebs) auf ganze Tage nach unten:
+//    bei 30 Tagen stehen dann Ende Januar 2, Ende Februar 5, Ende März 7 Tage zu usw. Wartezeit ist nicht abgebildet.
+//  • Resturlaub aus dem Vorjahr (Übertrag) steht ab dem 1. Januar des Jahres voll zur Verfügung und wird zum anteiligen Anspruch addiert.
 //  • Urlaubstage = Arbeitstage Montag bis Freitag ohne gesetzliche Feiertage in NRW.
 //  • Reihenfolge: Urlaubstage werden nach Datum aufgebraucht. Ein Tag ist bezahlt, wenn der bis zu diesem Tag (Monat) zustehende
 //    Anspruch noch reicht, sonst unbezahlt. Genehmigte und beantragte Urlaube zählen; abgelehnte nicht.
@@ -65,8 +67,14 @@ function anspruchAm(historie: AnspruchEintrag[], tag: Tag): number | null {
 /** Betriebskalender: 'feiertag' = zusätzlicher freier Tag (kein Urlaubsabzug), 'betriebsferien' = wird bei allen vom Urlaub abgezogen. */
 export interface KalenderEintrag { id?: string; art: string; von: Tag; bis: Tag }
 
+export type UrlaubRundung = 'halb' | 'ganz'
+export interface UebertragEintrag { jahr: number; tage: number | string }
 export interface KontoEingabe {
   anspruch: AnspruchEintrag[]
+  /** Rundung des anteiligen Anspruchs: halbe Tage (Standard) oder ganze Tage nach unten. */
+  rundung?: UrlaubRundung
+  /** Resturlaub aus dem Vorjahr je Jahr */
+  uebertrag?: UebertragEintrag[]
   eintritt?: Tag | null
   austritt?: Tag | null
   kalender?: KalenderEintrag[]
@@ -95,7 +103,12 @@ export function kalenderTage(k: KontoEingabe): { frei: Set<Tag>; betrieb: Set<Ta
   return { frei, betrieb }
 }
 
-/** Anteiliger Anspruch eines Jahres bis einschließlich Monat 1–12 (halbe Tage). */
+/** Resturlaub aus dem Vorjahr, der im Jahr zur Verfügung steht. */
+export function uebertragImJahr(k: KontoEingabe, jahr: number): number {
+  return (k.uebertrag ?? []).filter(u => Number(u.jahr) === jahr).reduce((s, u) => s + (Number(u.tage) || 0), 0)
+}
+
+/** Anteiliger Anspruch eines Jahres bis einschließlich Monat 1–12 (halbe Tage oder ganze Tage nach unten) plus Übertrag aus dem Vorjahr. */
 export function anspruchBisMonat(k: KontoEingabe, jahr: number, bisMonat: number): number {
   let summe = 0
   for (let m = 1; m <= Math.min(12, Math.max(0, bisMonat)); m++) {
@@ -105,7 +118,8 @@ export function anspruchBisMonat(k: KontoEingabe, jahr: number, bisMonat: number
     const tage = anspruchAm(k.anspruch, monatsende)
     if (tage !== null) summe += tage / 12
   }
-  return halbeTage(summe)
+  const anteilig = k.rundung === 'ganz' ? Math.floor(summe + 1e-6) : halbeTage(summe)
+  return anteilig + (bisMonat >= 1 ? uebertragImJahr(k, jahr) : 0)
 }
 
 export interface UrlaubAbwesenheit { id: string; start_date: Tag; end_date: Tag; status: string }
@@ -116,6 +130,7 @@ export interface Urlaubskonto {
   jahr: number
   anspruchJahr: number
   anspruchBisHeute: number
+  uebertrag: number            // Resturlaub aus dem Vorjahr (in Anspruch und Rest schon enthalten)
   genommenBezahlt: number      // genehmigt
   beantragtBezahlt: number     // noch offen
   unbezahlt: number            // genehmigt, beantragt und Betriebsferien zusammen
@@ -177,7 +192,7 @@ export function urlaubskonto(k: KontoEingabe, urlaube: UrlaubAbwesenheit[], heut
   if (!k.anspruch.length) hinweise.push('Es ist noch kein Urlaubsanspruch hinterlegt.')
   if (!k.eintritt) hinweise.push('Der erste Arbeitstag fehlt: es wird das volle Jahr angenommen.')
   return {
-    jahr, anspruchJahr, anspruchBisHeute, genommenBezahlt: genehmigt, beantragtBezahlt: beantragt, unbezahlt, betriebsferien: betriebsferienGanz,
+    jahr, anspruchJahr, anspruchBisHeute, uebertrag: uebertragImJahr(k, jahr), genommenBezahlt: genehmigt, beantragtBezahlt: beantragt, unbezahlt, betriebsferien: betriebsferienGanz,
     restBisHeute: anspruchBisHeute - genehmigt - beantragt - betriebsferienBisHeute, restJahresende: anspruchJahr - genehmigt - beantragt - betriebsferienGanz, zeilen, hinweise,
   }
 }
