@@ -28,4 +28,13 @@ describe('Aufgaben bei Anfrage und Projekt', () => {
     const html = renderToStaticMarkup(createElement(NeueAnfrageDialog, { onZu: () => {} } as never))
     expect(html).toContain('Aufgaben (optional)')
   })
+  it('Dialog Neue Anfrage: erst Kunde / Firma, darunter der Ansprechpartner (Hauptkontakt)', () => {
+    const html = renderToStaticMarkup(createElement(NeueAnfrageDialog, { onZu: () => {} } as never))
+    expect(html).toContain('Kunde / Firma')
+    expect(html).toContain('Telefon der Firma')
+    expect(html).toContain('E-Mail der Firma')
+    expect(html).toContain('data-testid="anfrage-ansprechpartner"')
+    expect(html).toContain('als Hauptkontakt angelegt')
+    expect(html.indexOf('Kunde / Firma')).toBeLessThan(html.indexOf('data-testid="anfrage-ansprechpartner"'))
+  })
 })

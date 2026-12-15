@@ -7,6 +7,8 @@ import { useRouter } from 'next/navigation'
 import AnfrageBaustelleFelder from '@/components/AnfrageBaustelleFelder'
 import { ANFRAGE_DATEI_ENDUNGEN, LEERE_BAUSTELLE, haengeAnfrageDateienAn, legeAnfrageBaustelleAn } from '@/lib/anfrage-neu'
 import { dateienAnhaengen, dateienAusDrop } from '@/lib/datei-ablage'
+import { LEERER_KONTAKT, type KontaktEntwurf } from '@/lib/kunden-kontakte'
+import { neuerKundeDaten } from '@/lib/anfrage-kunde'
 
 interface KundeKurz { id: string; name: string }
 const inputCls = 'w-full px-3 py-2 bg-white border border-black/10 rounded-lg text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]'
@@ -17,7 +19,8 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
   const [art, setArt] = useState<'neu' | 'bestehend'>('neu')
   const [kunden, setKunden] = useState<KundeKurz[]>([])
   const [kundeId, setKundeId] = useState('')
-  const [k, setK] = useState({ name: '', contact_person: '', email: '', phone: '' })
+  const [k, setK] = useState({ name: '', email: '', phone: '' })
+  const [ap, setAp] = useState<KontaktEntwurf>(LEERER_KONTAKT())
   const [b, setB] = useState(LEERE_BAUSTELLE())
   const [dateien, setDateien] = useState<File[]>([])
   const [aufgaben, setAufgaben] = useState<AufgabeEntwurf[]>([])
@@ -32,20 +35,26 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
   async function anlegen() {
     setFehler(null)
     if (art === 'bestehend' && !kundeId) { setFehler('Bitte einen Kunden auswählen.'); return }
-    if (art === 'neu' && !k.name.trim()) { setFehler('Bitte Name oder Firma des Kunden eintragen.'); return }
+    const neuerKunde = art === 'neu' ? neuerKundeDaten(k, ap) : null
+    if (neuerKunde && 'fehler' in neuerKunde) { setFehler(neuerKunde.fehler); return }
     if (!b.name.trim() && !b.adresse.trim()) { setFehler('Bitte Bezeichnung oder Adresse der Baustelle eintragen.'); return }
     setBusy(true)
     try {
       let kunde = { id: kundeId, name: kunden.find(x => x.id === kundeId)?.name || '' }
-      if (art === 'neu') {
-        const r = await fetch('/api/kunden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: k.name.trim(), contact_person: k.contact_person.trim() || null, email: k.email.trim() || null, phone: k.phone.trim() || null }) })
+      const probleme: string[] = []
+      if (art === 'neu' && neuerKunde && 'kunde' in neuerKunde) {
+        const r = await fetch('/api/kunden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(neuerKunde.kunde) })
         const j = await r.json().catch(() => null)
         if (!j?.success || !j.kunde?.id) throw new Error(j?.error || 'Der Kunde konnte nicht angelegt werden.')
         kunde = { id: j.kunde.id, name: j.kunde.name || k.name.trim() }
+        // Ansprechpartner als Hauptkontakt beim Kunden anlegen; ein Fehler hier macht die Anfrage nicht rückgängig
+        if (neuerKunde.kontakt) {
+          const kr = await fetch('/api/kunden-kontakte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customer_id: kunde.id, ...neuerKunde.kontakt, is_primary: true }) }).then(x => x.json()).catch(() => null)
+          if (!kr?.success) probleme.push(`Der Ansprechpartner ${neuerKunde.kontakt.name} wurde nicht angelegt (${kr?.error || 'Fehler'}). Bitte im Kunden unter „Ansprechpartner“ nachtragen.`)
+        }
       }
       const projektId = await legeAnfrageBaustelleAn(b, kunde)
       const ziel = `/kunden/${kunde.id}?baustelle=${projektId}${dateien.length ? '&tab=dokumente' : ''}`
-      const probleme: string[] = []
       if (dateien.length) {
         const r = await haengeAnfrageDateienAn(projektId, dateien)
         if (r.fehlgeschlagen.length) probleme.push(`Nicht hochgeladen: ${r.fehlgeschlagen.map(x => `${x.name} (${x.grund})`).join('; ')}. Bitte in der Baustelle im Reiter „Dokumente“ nachladen.`)
@@ -75,10 +84,21 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
         </div>
         {art === 'neu' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <h3 className="md:col-span-2 text-sm font-semibold text-[#424245]">Kunde / Firma</h3>
             <input value={k.name} onChange={e => setK({ ...k, name: e.target.value })} placeholder="Name / Firma *" className={inputCls + ' md:col-span-2'} data-testid="anfrage-kunde-name" />
-            <input value={k.contact_person} onChange={e => setK({ ...k, contact_person: e.target.value })} placeholder="Ansprechpartner" className={inputCls} />
-            <input value={k.phone} onChange={e => setK({ ...k, phone: e.target.value })} placeholder="Telefon" className={inputCls} />
-            <input value={k.email} onChange={e => setK({ ...k, email: e.target.value })} placeholder="E-Mail" className={inputCls + ' md:col-span-2'} />
+            <input value={k.phone} onChange={e => setK({ ...k, phone: e.target.value })} placeholder="Telefon der Firma" className={inputCls} />
+            <input value={k.email} onChange={e => setK({ ...k, email: e.target.value })} placeholder="E-Mail der Firma" className={inputCls} />
+            <h3 className="md:col-span-2 mt-2 text-sm font-semibold text-[#424245]">Ansprechpartner <span className="font-normal text-[#86868b]">(wird beim Kunden als Hauptkontakt angelegt)</span></h3>
+            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-2 rounded-xl bg-[#f5f5f7] p-3" data-testid="anfrage-ansprechpartner">
+              <div className="grid grid-cols-[7rem_1fr] gap-2">
+                <select value={ap.anrede} onChange={e => setAp({ ...ap, anrede: e.target.value })} className={inputCls} aria-label="Anrede"><option value="">Anrede</option><option value="Herr">Herr</option><option value="Frau">Frau</option></select>
+                <input value={ap.name} onChange={e => setAp({ ...ap, name: e.target.value })} placeholder="Name" className={inputCls} data-testid="anfrage-ap-name" />
+              </div>
+              <input value={ap.bezeichnung} onChange={e => setAp({ ...ap, bezeichnung: e.target.value })} placeholder="Funktion, z. B. Bauleiter" className={inputCls} />
+              <input value={ap.email} onChange={e => setAp({ ...ap, email: e.target.value })} placeholder="E-Mail" className={inputCls} data-testid="anfrage-ap-email" />
+              <input value={ap.phone} onChange={e => setAp({ ...ap, phone: e.target.value })} placeholder="Telefon" className={inputCls} />
+              <input value={ap.mobil} onChange={e => setAp({ ...ap, mobil: e.target.value })} placeholder="Mobil" className={inputCls + ' md:col-span-2'} />
+            </div>
             <p className="md:col-span-2 text-xs text-[#86868b]">Weitere Ansprechpartner und alle übrigen Kundendaten lassen sich danach im Kunden ergänzen.</p>
           </div>
         ) : (
