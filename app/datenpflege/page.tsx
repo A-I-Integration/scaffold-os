@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { erforderlicheKlasse } from '@/lib/touren/fuehrerschein';
 import LvStandardpreiseEditor from '@/components/datenpflege/LvStandardpreiseEditor';
 import LeistungskatalogEditor from '@/components/datenpflege/LeistungskatalogEditor';
+import TextbausteineEditor from '@/components/datenpflege/TextbausteineEditor';
 
 // ============================================================
 // SCAFFOLD OS – Datenpflege (nur CEO/Admin)
@@ -181,6 +182,7 @@ export default function DatenpflegePage() {
   // Sonder-Bereich ohne Tabelle: Standardpreise fürs Leistungsverzeichnis
   const [lvOffen, setLvOffen] = useState(false);
   const [katalogOffen, setKatalogOffen] = useState(false);
+  const [textOffen, setTextOffen] = useState(false);
 
   // Inline-Bearbeitung
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -309,27 +311,40 @@ export default function DatenpflegePage() {
           {SECTIONS.map(s => (
             <button
               key={s.key}
-              onClick={() => { setLvOffen(false); setKatalogOffen(false); setSection(s); setEditingId(null); setMsg(''); setShowCreate(false); setCreateValues({}); }}
+              onClick={() => { setLvOffen(false); setKatalogOffen(false); setTextOffen(false); setSection(s); setEditingId(null); setMsg(''); setShowCreate(false); setCreateValues({}); }}
               className={`rounded-xl px-4 py-2 text-sm font-medium transition ${
-                !lvOffen && !katalogOffen && section.key === s.key ? 'bg-amber-600 text-[#1d1d1f]' : 'bg-[#f5f5f7] text-[#424245] hover:bg-black/10'
+                !lvOffen && !katalogOffen && !textOffen && section.key === s.key ? 'bg-amber-600 text-[#1d1d1f]' : 'bg-[#f5f5f7] text-[#424245] hover:bg-black/10'
               }`}
             >
               {s.icon} {s.title} ({(data[s.key] || []).length})
             </button>
           ))}
           <button
-            onClick={() => { setLvOffen(true); setKatalogOffen(false); setEditingId(null); setMsg(''); setShowCreate(false); }}
+            onClick={() => { setLvOffen(true); setKatalogOffen(false); setTextOffen(false); setEditingId(null); setMsg(''); setShowCreate(false); }}
             className={`rounded-xl px-4 py-2 text-sm font-medium transition ${lvOffen ? 'bg-amber-600 text-[#1d1d1f]' : 'bg-[#f5f5f7] text-[#424245] hover:bg-black/10'}`}
           >
             📋 LV-Standardpreise
           </button>
           <button
-            onClick={() => { setKatalogOffen(true); setLvOffen(false); setEditingId(null); setMsg(''); setShowCreate(false); }}
+            onClick={() => { setKatalogOffen(true); setLvOffen(false); setTextOffen(false); setEditingId(null); setMsg(''); setShowCreate(false); }}
             className={`rounded-xl px-4 py-2 text-sm font-medium transition ${katalogOffen ? 'bg-amber-600 text-[#1d1d1f]' : 'bg-[#f5f5f7] text-[#424245] hover:bg-black/10'}`}
           >
             🧾 Leistungskatalog
           </button>
+          <button
+            onClick={() => { setTextOffen(true); setKatalogOffen(false); setLvOffen(false); setEditingId(null); setMsg(''); setShowCreate(false); }}
+            className={`rounded-xl px-4 py-2 text-sm font-medium transition ${textOffen ? 'bg-amber-600 text-[#1d1d1f]' : 'bg-[#f5f5f7] text-[#424245] hover:bg-black/10'}`}
+            data-testid="tab-textbausteine"
+          >
+            📝 Textbausteine
+          </button>
         </div>
+
+        {textOffen && (
+          <section className="bg-white border border-black/5 rounded-2xl p-5 overflow-x-auto">
+            <TextbausteineEditor />
+          </section>
+        )}
 
         {katalogOffen && (
           <section className="bg-white border border-black/5 rounded-2xl p-5 overflow-x-auto">
@@ -343,10 +358,10 @@ export default function DatenpflegePage() {
           </section>
         )}
 
-        {!lvOffen && !katalogOffen && error && <div className="bg-red-900/40 border border-red-200 rounded-xl p-4 text-red-700">{error}</div>}
-        {!lvOffen && !katalogOffen && msg && <div className={`rounded-xl p-3 text-sm ${msg.startsWith('✅') ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-red-50 border border-red-200 text-red-700'}`}>{msg}</div>}
+        {!lvOffen && !katalogOffen && !textOffen && error && <div className="bg-red-900/40 border border-red-200 rounded-xl p-4 text-red-700">{error}</div>}
+        {!lvOffen && !katalogOffen && !textOffen && msg && <div className={`rounded-xl p-3 text-sm ${msg.startsWith('✅') ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-red-50 border border-red-200 text-red-700'}`}>{msg}</div>}
 
-        {!lvOffen && !katalogOffen && section.createEndpoint && (
+        {!lvOffen && !katalogOffen && !textOffen && section.createEndpoint && (
           <div className="bg-white border border-black/5 rounded-2xl p-5">
             {!showCreate ? (
               <button
@@ -385,7 +400,7 @@ export default function DatenpflegePage() {
           </div>
         )}
 
-        {!lvOffen && !katalogOffen && <section className="bg-white border border-black/5 rounded-2xl p-5 overflow-x-auto">
+        {!lvOffen && !katalogOffen && !textOffen && <section className="bg-white border border-black/5 rounded-2xl p-5 overflow-x-auto">
           {loading ? (
             <p className="text-[#86868b]">Lade…</p>
           ) : rows.length === 0 ? (

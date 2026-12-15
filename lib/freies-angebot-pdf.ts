@@ -1,3 +1,4 @@
+import { umbrechen, zeichneZeile } from '@/lib/rich-text'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { EVENTUAL_TEXT, eur, rechne, type FreiePosition } from '@/lib/freies-angebot'
@@ -53,7 +54,7 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
     if (e.objekt) titel.push(['Objekt:', e.objekt])
     y = zeichneBriefkopf(doc, cs, { empfaenger: [e.kundeName, ...e.kundeAnschrift], rechts: rechtsZeilen, titel })
     doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5)
-    if (e.einleitung) { const z = doc.splitTextToSize(e.einleitung, B - 28) as string[]; doc.text(z, 14, y); y += z.length * 4.6 }
+    if (e.einleitung) { const z = umbrechen(doc, e.einleitung, B - 28); z.forEach((zeile, k) => zeichneZeile(doc, zeile, 14, y + k * 4.6)); y += z.length * 4.6 }
   } else {
   if (!zeichneKopf(doc, 'ANGEBOT', cs, 'angebot')) {
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, B, 35, 'F')
@@ -88,7 +89,7 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
   doc.setFontSize(9.5)
   if (e.objekt) { const z = doc.splitTextToSize(`Objekt: ${e.objekt}`, B - 28) as string[]; doc.text(z, 14, y); y += z.length * 4.6 + 2 }
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5)
-  if (e.einleitung) { const z = doc.splitTextToSize(e.einleitung, B - 28) as string[]; y += 2; doc.text(z, 14, y); y += z.length * 4.6 }
+  if (e.einleitung) { const z = umbrechen(doc, e.einleitung, B - 28); y += 2; z.forEach((zeile, k) => zeichneZeile(doc, zeile, 14, y + k * 4.6)); y += z.length * 4.6 }
   }
 
   const s = rechne(e.positionen, e.ustSatz)
@@ -147,12 +148,13 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
   doc.setTextColor(15, 23, 42); doc.setFontSize(9.5)
   for (const text of [e.zahlungsbedingung, e.schlusstext]) {
     if (!text?.trim()) continue
-    for (const absatz of text.trim().split(/\n{2,}/)) {
-      const zeilen = doc.splitTextToSize(absatz, B - 28) as string[]
-      // lange Texte (AGB) laufen zeilenweise über die Seiten
-      for (const zeile of zeilen) { platz(5); doc.text(zeile, 14, z); z += 4.6 }
-      z += 2.5
+    // Markierungen ([b], [i], [u], Farben) können über Absätze gehen: erst umbrechen, dann Absätze (Leerzeilen) als Abstand setzen
+    // lange Texte (AGB) laufen zeilenweise über die Seiten
+    for (const zeile of umbrechen(doc, text.trim(), B - 28)) {
+      if (!zeile.length) { z += 2.5; continue }
+      platz(5); zeichneZeile(doc, zeile, 14, z); z += 4.6
     }
+    z += 2.5
   }
   // Kopfzeile der Folgeseiten und Seitenzahl. Druckt das Dokumenten-Layout die Seitenzahl selbst (unten rechts), steht sie nur dort.
   const seiten = doc.getNumberOfPages()
