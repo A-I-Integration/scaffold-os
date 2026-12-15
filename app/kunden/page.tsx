@@ -246,6 +246,25 @@ export default function KundenPage() {
     }
   }
 
+  /** Kundentyp direkt in der Liste ändern (zum Beispiel Privatkunden nach einem Import). */
+  async function setzeKundentyp(k: Kunde, typ: 'gewerblich' | 'privat') {
+    if (typ === (k.kundentyp === 'privat' ? 'privat' : 'gewerblich')) return;
+    const vorher = k.kundentyp;
+    setKunden((l) => l.map((x) => (x.id === k.id ? { ...x, kundentyp: typ } : x)));
+    try {
+      const res = await fetch('/api/kunden', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: k.id, updates: { kundentyp: typ } }),
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Speichern fehlgeschlagen');
+    } catch (err) {
+      setKunden((l) => l.map((x) => (x.id === k.id ? { ...x, kundentyp: vorher } : x)));
+      alert('Der Kundentyp konnte nicht geändert werden: ' + (err instanceof Error ? err.message : 'Fehler'));
+    }
+  }
+
   async function toggleAktiv(k: Kunde) {
     try {
       const res = await fetch('/api/kunden', {
@@ -499,7 +518,12 @@ export default function KundenPage() {
                       <td className={TD_TEXT} style={{ maxWidth: 130 }} data-testid="kunde-liste-mobil">{k.mobil || ''}</td>
                       <td className={TD_TEXT} style={{ maxWidth: 140 }} title={k.webseite || ''} data-testid="kunde-liste-branche">{k.branche || ''}</td>
                       <td className={TD_TEXT} style={{ maxWidth: 200 }} title={k.email || ''}>{k.email || ''}</td>
-                      <td className={TD_TEXT}>{k.kundentyp === 'privat' ? 'Privat' : 'Gewerblich'}</td>
+                      <td className={TD_TEXT} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+                        <select aria-label={`Kundentyp von ${k.name}`} value={k.kundentyp === 'privat' ? 'privat' : 'gewerblich'} onChange={(e) => setzeKundentyp(k, e.target.value as 'gewerblich' | 'privat')} className="w-full cursor-pointer rounded border border-transparent bg-transparent px-0.5 py-0 text-inherit hover:border-slate-300 focus:border-[#f07832] focus:outline-none" data-testid="kunde-liste-typ">
+                          <option value="gewerblich">Gewerblich</option>
+                          <option value="privat">Privat</option>
+                        </select>
+                      </td>
                       <td className={`${TD_TEXT} text-right tabular-nums`}>{rechnungenVon(k).length || ''}</td>
                       <td className={`${TD_TEXT} text-right tabular-nums`} data-testid={rechnungenLadung !== 'ok' ? 'forderung-ladezustand' : undefined}>
                         {offen == null ? (rechnungenLadung === 'laed' ? '…' : 'n. v.') : offen > 0 ? fmtEur(offen) : ''}
