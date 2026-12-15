@@ -15,3 +15,13 @@ describe('Aufgabe erledigt: Fenster mit Notiz', () => {
     expect(renderToStaticMarkup(createElement(AufgabenCard))).toBe('')
   })
 })
+
+describe('Aufgabe erledigt: Termin am Fahrzeug erfassen', () => {
+  it('ohne mitTermin keine Terminfelder, mit mitTermin Datum, Uhrzeit, Werkstatt/Prüfstelle', () => {
+    const ohne = renderToStaticMarkup(createElement(AufgabeErledigtDialog, { titel: 'Genehmigung anfragen', onBestaetigen: async () => null, onAbbrechen: () => {} }))
+    expect(ohne).not.toContain('aufgabe-erledigt-termin')
+    const mit = renderToStaticMarkup(createElement(AufgabeErledigtDialog, { titel: 'Termin vereinbaren: SP', mitTermin: true, onBestaetigen: async () => null, onAbbrechen: () => {} }))
+    for (const t of ['aufgabe-erledigt-termin', 'aufgabe-termin-datum', 'aufgabe-termin-uhrzeit', 'aufgabe-termin-ort', 'Wann und wo ist der Termin?']) expect(mit).toContain(t)
+    expect(mit).toContain('aufgabe-erledigt-notiz')
+  })
+})

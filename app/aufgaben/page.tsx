@@ -2,7 +2,8 @@
 
 import { useRef, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import AufgabeErledigtDialog from '@/components/AufgabeErledigtDialog'
+import AufgabeErledigtDialog, { type TerminAngabe } from '@/components/AufgabeErledigtDialog'
+import { istTerminAufgabe } from '@/lib/fahrzeug-termine'
 import { useSearchParams } from 'next/navigation'
 import { abrechnungLink, abrechnungsAufgaben, type AbrechnungsAufgabe, leseErwaehnung, BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
 
@@ -107,9 +108,9 @@ function AufgabenInhalt() {
     const j = await (await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, aktion: 'wieder_offen' }) })).json()
     if (!j.success) setFehler(j.error || 'Änderung fehlgeschlagen.'); else laden()
   }
-  async function erledigen(notiz: string): Promise<string | null> {
+  async function erledigen(notiz: string, termin?: TerminAngabe): Promise<string | null> {
     if (!frage) return null
-    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: frage.id, aktion: 'erledigt', notiz }) }).then((r) => r.json()).catch(() => null)
+    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: frage.id, aktion: 'erledigt', notiz, ...(termin ? { termin } : {}) }) }).then((r) => r.json()).catch(() => null)
     if (!j?.success) return j?.error || 'Änderung fehlgeschlagen.'
     setFrage(null); laden()
     return null
@@ -228,7 +229,7 @@ function AufgabenInhalt() {
           </ul>
         </section>
       )}
-      {frage && <AufgabeErledigtDialog titel={frage.titel} onBestaetigen={erledigen} onAbbrechen={() => setFrage(null)} />}
+      {frage && <AufgabeErledigtDialog titel={frage.titel} mitTermin={istTerminAufgabe(frage.titel, frage.bezug_id)} onBestaetigen={erledigen} onAbbrechen={() => setFrage(null)} />}
     </main>
   )
 }

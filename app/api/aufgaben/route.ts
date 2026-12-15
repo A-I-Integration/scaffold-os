@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { bereinigeErledigtNotiz, pruefeAufgabe, aufgabeStatus, sortiereAufgaben, bezugLink, sollBenachrichtigen, zuweisungsMail } from '@/lib/aufgaben';
+import { istTerminAufgabe, pruefeTermin } from '@/lib/fahrzeug-termine';
+import { speichereTermin } from '@/lib/fahrzeug-termine-server';
 import { mailClient } from '@/lib/mail-versand';
 
 // ============================================================
@@ -135,7 +137,7 @@ export async function PATCH(req: NextRequest) {
     const id = String(body?.id || '');
     if (!UUID.test(id)) return nein('id fehlt oder ist ungültig.');
     const verantwortlich = VERANTWORTLICH.includes(u.rolle);
-    const gr = await fetch(`${url}/rest/v1/aufgaben?id=eq.${id}&select=id,zugewiesen_an`, { headers });
+    const gr = await fetch(`${url}/rest/v1/aufgaben?id=eq.${id}&select=id,zugewiesen_an,titel,bezug_id`, { headers });
     if (!gr.ok) { const t = await gr.text(); if (tabelleFehlt(t)) return nein(MIGRATION, 503); throw new Error(t); }
     const alt = ((await gr.json()) as any[])[0];
     if (!alt) return nein('Aufgabe nicht gefunden.', 404);
@@ -146,6 +148,15 @@ export async function PATCH(req: NextRequest) {
       patch = { erledigt: fertig, erledigt_am: fertig ? new Date().toISOString() : null, erledigt_von: fertig ? u.userId : null };
       const notiz = fertig ? bereinigeErledigtNotiz(body.notiz) : null;
       if (notiz) patch.erledigt_notiz = notiz; // ohne Eingabe bleibt eine frühere Notiz stehen
+      // „Termin vereinbaren“ (Prüfung am Fahrzeug): Wann und wo beim Erledigen mitgeben, dann steht es an der Prüfung am Fahrzeug
+      if (fertig && body.termin && istTerminAufgabe(alt.titel, alt.bezug_id)) {
+        if (!['admin', 'disponent'].includes(u.rolle)) return nein('Den Termin am Fahrzeug tragen nur CEO und Disposition ein.', 403);
+        const t = pruefeTermin(body.termin as Record<string, unknown>, heuteIso());
+        if ('fehler' in t) return nein(t.fehler);
+        let erg;
+        try { erg = await speichereTermin(String(alt.bezug_id), t.wert); } catch (e) { console.error('aufgaben PATCH Termin:', e); return nein('Der Termin konnte nicht am Fahrzeug gespeichert werden. Die Aufgabe bleibt offen.', 500); }
+        if (!erg.ok) return nein(erg.fehler, erg.status);
+      }
     } else {
       if (!verantwortlich) return nein('Keine Berechtigung.', 403);
       const e = pruefeAufgabe(body || {});

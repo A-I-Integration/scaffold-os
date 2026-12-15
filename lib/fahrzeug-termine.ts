@@ -53,8 +53,14 @@ export function aufgabeFaellig(faelligAm: string, heute: string): string {
   return ziel < heute ? heute : ziel
 }
 
+/** Anfang des Titels der automatischen Aufgabe „Termin vereinbaren“ (bezug_id = Frist). */
+export const TERMIN_AUFGABE_PRAEFIX = 'Termin vereinbaren:'
 export function aufgabeTitel(artLabel: string, kennzeichen: string, faelligAm: string): string {
-  return `Termin vereinbaren: ${artLabel} ${kennzeichen} (fällig ${deutsch(faelligAm)})`
+  return `${TERMIN_AUFGABE_PRAEFIX} ${artLabel} ${kennzeichen} (fällig ${deutsch(faelligAm)})`
+}
+/** Gehört die Aufgabe zu einer Prüfung am Fahrzeug, bei der beim Erledigen der Termin (wann und wo) erfasst werden kann? */
+export function istTerminAufgabe(titel: string | null | undefined, bezugId: string | null | undefined): boolean {
+  return !!bezugId && UUID.test(bezugId) && (titel || '').startsWith(TERMIN_AUFGABE_PRAEFIX)
 }
 
 /**
