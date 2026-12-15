@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import AufgabeErledigtDialog from '@/components/AufgabeErledigtDialog'
+import AufgabeErledigtDialog, { type TerminAngabe } from '@/components/AufgabeErledigtDialog'
+import { istTerminAufgabe } from '@/lib/fahrzeug-termine'
 
 // ============================================================
 // SCAFFOLD OS – Dashboard: meine offenen Aufgaben, die heute oder in den nächsten 3 Tagen fällig oder überfällig sind.
 // Blendet sich aus, wenn nichts ansteht. Hier lässt sich direkt abhaken.
 // ============================================================
 
-interface Eintrag { id: string; titel: string; faellig: string | null; status: string; bezug_label: string | null }
+interface Eintrag { id: string; titel: string; faellig: string | null; status: string; bezug_label: string | null; bezug_id?: string | null }
 const de = (d: string) => d.split('-').reverse().join('.')
 
 export default function AufgabenCard() {
@@ -17,9 +18,9 @@ export default function AufgabenCard() {
   const laden = () => fetch('/api/aufgaben?faellig=1', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j.success) setListe(j.aufgaben || []) }).catch(() => {})
   useEffect(() => { laden() }, [])
   const [frage, setFrage] = useState<Eintrag | null>(null)
-  async function erledigen(notiz: string): Promise<string | null> {
+  async function erledigen(notiz: string, termin?: TerminAngabe): Promise<string | null> {
     if (!frage) return null
-    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: frage.id, aktion: 'erledigt', notiz }) }).then((r) => r.json()).catch(() => null)
+    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: frage.id, aktion: 'erledigt', notiz, ...(termin ? { termin } : {}) }) }).then((r) => r.json()).catch(() => null)
     if (!j?.success) return j?.error || 'Das hat nicht geklappt.'
     setFrage(null); laden()
     return null
@@ -37,7 +38,7 @@ export default function AufgabenCard() {
           </li>
         ))}
       </ul>
-      {frage && <AufgabeErledigtDialog titel={frage.titel} onBestaetigen={erledigen} onAbbrechen={() => setFrage(null)} />}
+      {frage && <AufgabeErledigtDialog titel={frage.titel} mitTermin={istTerminAufgabe(frage.titel, frage.bezug_id)} onBestaetigen={erledigen} onAbbrechen={() => setFrage(null)} />}
     </section>
   )
 }

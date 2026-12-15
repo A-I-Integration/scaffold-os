@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pruefeTermin, kennzeichenNorm, findeDispoFahrzeug, fehlendeTerminAufgaben, aufgabeFaellig, aufgabeTitel, terminZeile } from '../fahrzeug-termine'
+import { pruefeTermin, kennzeichenNorm, findeDispoFahrzeug, fehlendeTerminAufgaben, aufgabeFaellig, aufgabeTitel, terminZeile, istTerminAufgabe as istTerminAufgabeTest } from '../fahrzeug-termine'
 
 const HEUTE = '2026-12-10'
 const label = (art: string) => (art === 'hu' ? 'Hauptuntersuchung (TÜV)' : art)
@@ -73,5 +73,16 @@ describe('Hilfen', () => {
   it('terminZeile', () => {
     expect(terminZeile({})).toBeNull()
     expect(terminZeile({ termin_datum: '2027-01-12', termin_uhrzeit: '09:30', termin_ort: 'TÜV Borken' })).toBe('12.01.2027, 09:30 Uhr · TÜV Borken')
+  })
+})
+
+describe('istTerminAufgabe', () => {
+  const id = 'f1f1f1f1-f1f1-41f1-81f1-f1f1f1f1f1f1'
+  it('nur „Termin vereinbaren:“ mit Bezug auf eine Prüfung', () => {
+    expect(istTerminAufgabeTest('Termin vereinbaren: Sicherheitsprüfung (SP) BOR-AB 123 (fällig 10.01.2027)', id)).toBe(true)
+    expect(istTerminAufgabeTest('Termin vereinbaren: SP', null)).toBe(false)
+    expect(istTerminAufgabeTest('Termin vereinbaren: SP', 'kein-uuid')).toBe(false)
+    expect(istTerminAufgabeTest('Fahrzeug BOR-AB 123 bringen: SP bei TÜV', id)).toBe(false)
+    expect(istTerminAufgabeTest(null, id)).toBe(false)
   })
 })
