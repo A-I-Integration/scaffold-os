@@ -62,6 +62,17 @@ describe('Route Urlaubskonto', () => {
     expect(j.vorschau.unbezahlt).toBe(5)
     expect(j.vorschau.hinweis).toContain('unbezahlter Urlaub')
   })
+  it('Resturlaub und ganze Tage aus der Datenbank fließen ins Konto ein', async () => {
+    db.employee_personal[0] = { employee_id: E1, eintrittsdatum: `${jahr - 1}-01-01` }
+    db.employee_urlaubsuebertrag = [{ employee_id: E1, jahr, tage: 4 }, { employee_id: E2, jahr, tage: 9 }]
+    db.lohn_saetze = [{ schluessel: 'urlaub_rundung_ganz', wert: 1, gueltig_ab: '2000-01-01' }]
+    const j = await (await get('?employee_id=' + E1)).json()
+    expect(j.konto.uebertrag).toBe(4)
+    expect(j.konto.anspruchJahr).toBe(34)
+    rolle = 'admin'
+    const a = await (await get('?alle=1')).json()
+    expect(a.konten.find((x: { employee_id: string }) => x.employee_id === E2).konto.uebertrag).toBe(9)
+  })
   it('prüft die Eingaben', async () => {
     expect((await get('?employee_id=kaputt')).status).toBe(400)
     expect((await get(`?employee_id=${E1}&von=2026-01-05`)).status).toBe(400)
