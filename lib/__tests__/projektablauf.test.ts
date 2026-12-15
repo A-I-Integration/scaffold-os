@@ -27,6 +27,14 @@ describe('Projektablauf: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau 
     expect(a.naechster?.nr).toBe(4)
     expect(a.schritte[3].stand).toBe('Wartet auf die Zusage des Kunden')
   })
+  it('Angebot von Hand als versendet eingetragen: Schritt 3 nennt das Datum', () => {
+    const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'versendet', angebotVersand: { am: '2026-12-10', weg: 'Kundenportal' } } })
+    expect(a.schritte[2].stand).toBe('Angebot versendet am 10.12.2026')
+  })
+  it('Angebot erstellt und berechnet: der Ablauf bietet „als versendet eintragen“ im Angebotsblock an', () => {
+    const a = projektAblauf({ ...basis, data: { ...mitMassen, kiResult: { totalAreaM2: 10, suggestedPrice: 100 }, angebotsStatus: 'erstellt' } })
+    expect(a.aktionen.some((x) => x.art === 'link' && x.href === '#cockpit-angebot' && /versendet eintragen/.test(x.text))).toBe(true)
+  })
   it('ein versendetes freies Angebot ersetzt Aufmaß und Angebot (Pauschalauftrag)', () => {
     const a = projektAblauf({ ...basis, data: mitKunde, freiesAngebot: { id: 'a1', nummer: '2026-12-001', status: 'versendet' } })
     expect(a.schritte.slice(0, 3).every((s) => s.fertig)).toBe(true)

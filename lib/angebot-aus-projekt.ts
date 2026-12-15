@@ -8,6 +8,7 @@
 // ============================================================
 import { berechneAngebot, eingabeAusProjektData } from '@/lib/schlussrechnung'
 import { leiteStepsAusKiResultAb } from '@/lib/aufmass-projekt-session'
+import { wendeMietregelAn, type MieteFelder } from '@/lib/mietregel'
 
 export type AngebotStatus = 'erstellt' | 'versendet' | 'gelesen' | 'angenommen' | 'korrektur' | 'abgelehnt'
 export const ANGEBOT_STATUS_TEXT: Record<AngebotStatus, string> = {
@@ -59,11 +60,14 @@ export function angebotStandAusProjekt(data: unknown, kranTagessatz = 850): Ange
   // Fehlende Gebäude-/Gerüstangaben aus der Berechnung ableiten (ältere CAD-Projekte), wie in Schritt 6
   const ki = d.kiResult && typeof d.kiResult === 'object' ? (d.kiResult as Record<string, unknown>) : null
   Object.assign(steps, leiteStepsAusKiResultAb(steps, ki as { building?: unknown; systemId?: string } | null))
-  const eingabe = eingabeAusProjektData({ ...d, ...steps }, kranTagessatz)
+  const anpassungen = mitVorgaben(d.angebotAnpassungen)
+  // Mietregel wie in Schritt 6 anwenden: aus Satz, enthaltenen Wochen und Standzeit entstehen wochen und preisProWoche
+  const flaeche = Number((ki as { totalAreaM2?: unknown } | null)?.totalAreaM2) || 0
+  anpassungen.miete = wendeMietregelAn(obj(anpassungen.miete) as unknown as MieteFelder, flaeche)
+  const miete = obj(anpassungen.miete)
+  const eingabe = eingabeAusProjektData({ ...d, ...steps, angebotAnpassungen: anpassungen }, kranTagessatz)
   const ang = berechneAngebot(eingabe)
   const status = STATUS.includes(String(d.angebotsStatus)) ? (d.angebotsStatus as AngebotStatus) : 'erstellt'
-  const anpassungen = mitVorgaben(d.angebotAnpassungen)
-  const miete = obj(anpassungen.miete)
   // Schritt 1 speichert die Mail des Ansprechpartners (ansprechpartnerEmail); ältere Projekte: email
   const roh = [steps.step1.ansprechpartnerEmail, steps.step1.email].find((v) => typeof v === 'string' && v.trim())
   const email = typeof roh === 'string' ? roh.trim() : ''
@@ -77,6 +81,17 @@ export function angebotStandAusProjekt(data: unknown, kranTagessatz = 850): Ange
     kundenEmail: email,
     pdf: { kiResult: ki, s1: steps.step1, s2: steps.step2, s3: steps.step3, preisModus: eingabe.preisModus, festpreisProM2: eingabe.festpreisProM2, lvPositionen: eingabe.lvPositionen, anpassungen, ang: { ...ang, kranTage: eingabe.kranTage, kranTagessatz: eingabe.kranTagessatz, kranAktiv: eingabe.kranAktiv } },
   }
+}
+
+/** Vorschau: Endpreis netto mit geänderter Preisbasis und Mietregel (dieselbe Rechnung wie Schritt 6, ohne zu speichern) */
+export function angebotVorschau(data: unknown, aenderung: { preisModus?: 'ki' | 'festpreis' | 'pauschale' | 'lv'; festpreisProM2?: string; pauschale?: string; miete?: Record<string, unknown> }, kranTagessatz = 850): { netto: number; mieteBetrag: number; mieteWochen: number; mietePreisProWoche: string } {
+  const d = obj(data)
+  const alt = mitVorgaben(d.angebotAnpassungen)
+  const anpassungen = { ...alt, miete: { ...obj(alt.miete), ...(aenderung.miete ?? {}) } }
+  const neu = { ...d, ...(aenderung.preisModus ? { preisModus: aenderung.preisModus } : {}), ...(aenderung.festpreisProM2 !== undefined ? { festpreisProM2: aenderung.festpreisProM2 } : {}), ...(aenderung.pauschale !== undefined ? { pauschale: aenderung.pauschale } : {}), angebotAnpassungen: anpassungen }
+  const s = angebotStandAusProjekt(neu, kranTagessatz)
+  const m = obj(s.pdf.anpassungen.miete)
+  return { netto: s.netto, mieteBetrag: Math.round((s.pdf.ang.mieteBetrag || 0) * 100) / 100, mieteWochen: Number(m.wochen) || 0, mietePreisProWoche: String(m.preisProWoche ?? '') }
 }
 
 /** Dateiname für den Download, wie in Schritt 6 */
