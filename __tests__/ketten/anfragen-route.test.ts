@@ -361,9 +361,22 @@ describe('Löschen und Zusammenlegen', () => {
     expect(String(db.externe_anfragen[0].beschreibung)).toContain('Zweite Nachricht')
     expect(db.externe_anfragen_protokoll.some((p) => p.aktion === 'zusammengelegt' && p.anfrage_id === a && String(p.text).includes('Baustellen-Dokumenten'))).toBe(true)
   })
-  it('Eine übernommene Anfrage kann nicht aufgenommen werden, und zwei übernommene lassen sich nicht verbinden', async () => {
+  it('Zwei schon übernommene Anfragen lassen sich zusammenlegen; die Baustelle der aufgenommenen bleibt bestehen', async () => {
     const a = await eingegangen()
     expect((await uebernahme({ id: a, art: 'neu_kunde', kunde: { name: 'Doppel GmbH' } })).status).toBe(200)
+    const e2 = await einreichen([{ name: 'zweite.pdf', type: 'application/pdf', bytes: PDF }]); await e2.abschliessen()
+    const b = e2.j1.anfrage_id as string
+    expect((await uebernahme({ id: b, art: 'neu_kunde', kunde: { name: 'Andere GmbH' }, trotzdem_neu: true })).status).toBe(200)
+    const projekteVorher = db.projects.length
+    const r = await patch({ id: a, aktion: 'zusammenlegen', quelle_id: b })
+    expect(r.status).toBe(200)
+    expect(db.externe_anfragen.map((x) => x.id)).toEqual([a])
+    expect(db.externe_anfragen_dateien.every((d) => d.anfrage_id === a)).toBe(true)
+    expect(db.projects.length).toBe(projekteVorher)
+    expect(db.project_media.some((m) => m.file_name === 'zweite.pdf' && m.project_id === db.projects.find((p) => (p.data as { anfrage?: { id?: string } })?.anfrage?.id === a)?.id)).toBe(true)
+  })
+  it('Eine übernommene Anfrage kann nicht in eine noch offene aufgenommen werden', async () => {
+    const a = await eingegangen()
     const e2 = await einreichen(); await e2.abschliessen()
     const b = e2.j1.anfrage_id as string
     expect((await uebernahme({ id: b, art: 'neu_kunde', kunde: { name: 'Andere GmbH' }, trotzdem_neu: true })).status).toBe(200)
