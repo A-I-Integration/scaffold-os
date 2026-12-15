@@ -5,6 +5,7 @@ import { holePdfZeilen } from '@/lib/fremdangebot-pdftext'
 import { leseTeileliste } from '@/lib/teileliste-lesen'
 import { lieferscheinAusVermietung, positionAusKatalog, katalogGewichtKg, katalogGewichtFuerArtikelnr, teilelisteAusVermietung } from '@/lib/vermietung-lieferschein'
 import { generateLieferscheinPDF } from '@/lib/lieferschein-pdf'
+import MietPreislistePicker from '@/components/kunden/MietPreislistePicker'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { bereinigePositionen, centZuEuro, mietTage, PREISMODELL_LABEL, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
 
@@ -97,6 +98,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
 
   // Herstellerkatalog (Layher, MJ …): Artikel suchen und als Position übernehmen – mit Art.-Nr. und Gewicht aus der Preisliste
   const [katalogOffen, setKatalogOffen] = useState(false)
+  const [preislisteOffen, setPreislisteOffen] = useState(false)
   const [katalogSuche, setKatalogSuche] = useState('')
   const [katalogTreffer, setKatalogTreffer] = useState<{ nr: string; liste: string; untertitel: string; gruppe: string; attribute: Record<string, string | number> }[]>([])
   async function katalogSuchen(text: string) {
@@ -227,8 +229,9 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold text-slate-900">Positionen</p>
-              {bearbeitbar && <div className="flex gap-2"><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('lager')} data-testid="vermietung-pos-lager">+ Aus Lager</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('fremd')} data-testid="vermietung-pos-fremd">+ Fremdmaterial</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => setKatalogOffen((o) => !o)} data-testid="vermietung-katalog">+ Aus Herstellerkatalog</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => dateiRef.current?.click()} data-testid="vermietung-teileliste">Teileliste (PDF) einlesen</button><input ref={dateiRef} type="file" accept="application/pdf" className="hidden" data-testid="vermietung-teileliste-datei" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void teilelisteEinlesen(f) }} /></div>}
+              {bearbeitbar && <div className="flex gap-2"><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('lager')} data-testid="vermietung-pos-lager">+ Aus Lager</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => setPreislisteOffen((x) => !x)} data-testid="vermietung-pos-preisliste">+ Aus Mietpreisliste</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('fremd')} data-testid="vermietung-pos-fremd">+ Fremdmaterial</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => setKatalogOffen((o) => !o)} data-testid="vermietung-katalog">+ Aus Herstellerkatalog</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => dateiRef.current?.click()} data-testid="vermietung-teileliste">Teileliste (PDF) einlesen</button><input ref={dateiRef} type="file" accept="application/pdf" className="hidden" data-testid="vermietung-teileliste-datei" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void teilelisteEinlesen(f) }} /></div>}
             </div>
+            {bearbeitbar && preislisteOffen && <MietPreislistePicker tage={tage} onUebernehmen={(p) => setZeilen((z) => [...z, { ...p, preisText: String(p.einzelpreis).replace('.', ','), mengeText: '1' }])} />}
             {bearbeitbar && katalogOffen && (
               <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2" data-testid="vermietung-katalog-panel">
                 <input className={feld + ' w-full'} placeholder="Artikelnummer oder Bezeichnung suchen, z. B. Lenkrolle" value={katalogSuche} onChange={(e) => void katalogSuchen(e.target.value)} data-testid="vermietung-katalog-suche" />
