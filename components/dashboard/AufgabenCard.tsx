@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import AufgabeErledigtDialog from '@/components/AufgabeErledigtDialog'
 
 // ============================================================
 // SCAFFOLD OS – Dashboard: meine offenen Aufgaben, die heute oder in den nächsten 3 Tagen fällig oder überfällig sind.
@@ -15,9 +16,13 @@ export default function AufgabenCard() {
   const [liste, setListe] = useState<Eintrag[]>([])
   const laden = () => fetch('/api/aufgaben?faellig=1', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j.success) setListe(j.aufgaben || []) }).catch(() => {})
   useEffect(() => { laden() }, [])
-  async function haken(id: string) {
-    await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, aktion: 'erledigt' }) }).catch(() => {})
-    laden()
+  const [frage, setFrage] = useState<Eintrag | null>(null)
+  async function erledigen(notiz: string): Promise<string | null> {
+    if (!frage) return null
+    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: frage.id, aktion: 'erledigt', notiz }) }).then((r) => r.json()).catch(() => null)
+    if (!j?.success) return j?.error || 'Das hat nicht geklappt.'
+    setFrage(null); laden()
+    return null
   }
   if (liste.length === 0) return null
   return (
@@ -26,12 +31,13 @@ export default function AufgabenCard() {
       <ul className="space-y-1.5">
         {liste.map((a) => (
           <li key={a.id} className="flex items-center gap-3 text-sm">
-            <input type="checkbox" className="h-5 w-5" onChange={() => haken(a.id)} aria-label={`${a.titel} erledigt`} />
+            <input type="checkbox" className="h-5 w-5" checked={false} onChange={() => setFrage(a)} aria-label={`${a.titel} erledigt`} />
             <span className="flex-1">{a.titel}{a.bezug_label ? ` · ${a.bezug_label}` : ''}</span>
             {a.faellig && <span className={a.status === 'ueberfaellig' ? 'font-semibold text-red-700' : 'text-slate-600'}>{de(a.faellig)}</span>}
           </li>
         ))}
       </ul>
+      {frage && <AufgabeErledigtDialog titel={frage.titel} onBestaetigen={erledigen} onAbbrechen={() => setFrage(null)} />}
     </section>
   )
 }

@@ -2,6 +2,7 @@
 
 import { useRef, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import AufgabeErledigtDialog from '@/components/AufgabeErledigtDialog'
 import { useSearchParams } from 'next/navigation'
 import { abrechnungLink, abrechnungsAufgaben, type AbrechnungsAufgabe, leseErwaehnung, BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
 
@@ -11,7 +12,7 @@ import { abrechnungLink, abrechnungsAufgaben, type AbrechnungsAufgabe, leseErwae
 // Vorbelegung über ?titel=&bezug_art=&bezug_id=&bezug_label= (für Verknüpfungen von anderen Seiten).
 // ============================================================
 
-interface Aufgabe { id: string; titel: string; beschreibung: string | null; zugewiesen_an: string | null; zugewiesen_name: string | null; faellig: string | null; bezug_art: string; bezug_id: string | null; bezug_label: string | null; bezug_link?: string | null; erledigt: boolean; status: AufgabeStatus }
+interface Aufgabe { id: string; titel: string; beschreibung: string | null; zugewiesen_an: string | null; zugewiesen_name: string | null; faellig: string | null; bezug_art: string; bezug_id: string | null; bezug_label: string | null; bezug_link?: string | null; erledigt: boolean; erledigt_notiz?: string | null; status: AufgabeStatus }
 interface Person { id: string; name: string }
 
 const knopf = 'rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50'
@@ -100,9 +101,18 @@ function AufgabenInhalt() {
       setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); setBezugId(''); setSuche(''); await laden(); ladeAbrechnung()
     } finally { setSendet(false) }
   }
+  const [frage, setFrage] = useState<Aufgabe | null>(null)
   async function haken(a: Aufgabe) {
-    const j = await (await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, aktion: a.erledigt ? 'wieder_offen' : 'erledigt' }) })).json()
+    if (!a.erledigt) { setFrage(a); return }
+    const j = await (await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, aktion: 'wieder_offen' }) })).json()
     if (!j.success) setFehler(j.error || 'Änderung fehlgeschlagen.'); else laden()
+  }
+  async function erledigen(notiz: string): Promise<string | null> {
+    if (!frage) return null
+    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: frage.id, aktion: 'erledigt', notiz }) }).then((r) => r.json()).catch(() => null)
+    if (!j?.success) return j?.error || 'Änderung fehlgeschlagen.'
+    setFrage(null); laden()
+    return null
   }
   async function loeschen(a: Aufgabe) {
     if (!window.confirm('Aufgabe wirklich löschen?')) return
@@ -170,6 +180,7 @@ function AufgabenInhalt() {
                 <div className="min-w-0 flex-1">
                   <div className={a.erledigt ? 'text-slate-400 line-through' : 'font-medium'}>{a.titel}</div>
                   {a.beschreibung && <div className="text-sm text-slate-600">{a.beschreibung}</div>}
+                  {a.erledigt && a.erledigt_notiz && <div className="mt-1 whitespace-pre-line rounded-md bg-slate-50 px-2 py-1 text-sm text-slate-700" data-testid="aufgabe-erledigt-notiz-anzeige">Notiz: {a.erledigt_notiz}</div>}
                   <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-600">
                     {a.faellig && <span className={marke[a.status]}>{a.status === 'ueberfaellig' ? 'Überfällig seit ' : 'Fällig '}{de(a.faellig)}</span>}
                     {scope === 'alle' && <span>Zuständig: {a.zugewiesen_an === ich ? 'ich' : a.zugewiesen_name || 'niemand'}</span>}
@@ -217,6 +228,7 @@ function AufgabenInhalt() {
           </ul>
         </section>
       )}
+      {frage && <AufgabeErledigtDialog titel={frage.titel} onBestaetigen={erledigen} onAbbrechen={() => setFrage(null)} />}
     </main>
   )
 }

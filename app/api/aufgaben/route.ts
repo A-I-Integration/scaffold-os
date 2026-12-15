@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
-import { pruefeAufgabe, aufgabeStatus, sortiereAufgaben, bezugLink, sollBenachrichtigen, zuweisungsMail } from '@/lib/aufgaben';
+import { bereinigeErledigtNotiz, pruefeAufgabe, aufgabeStatus, sortiereAufgaben, bezugLink, sollBenachrichtigen, zuweisungsMail } from '@/lib/aufgaben';
 import { mailClient } from '@/lib/mail-versand';
 
 // ============================================================
@@ -14,6 +14,7 @@ import { mailClient } from '@/lib/mail-versand';
 // POST   {titel, beschreibung?, zugewiesen_an?, faellig?, bezug_art?, bezug_id?, bezug_label?}
 //        Mitarbeiter und Lager dürfen nur Aufgaben für sich selbst anlegen; zugewiesen werden kann ihnen jede Aufgabe.
 // PATCH  {id, aktion:'erledigt'|'wieder_offen'}  – die zugewiesene Person oder Verantwortliche
+//        erledigt darf { notiz } mitschicken (optional, wird an der Aufgabe angezeigt)
 //        {id, …Felder}                           – nur Verantwortliche (Admin/Disposition/Bauleitung)
 // DELETE ?id=…                                   – nur Verantwortliche
 // ============================================================
@@ -23,7 +24,9 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` };
 const VERANTWORTLICH = ['admin', 'disponent', 'bauleiter'];
 const ALLE_ROLLEN = [...VERANTWORTLICH, 'mitarbeiter', 'lager'];
-const FELDER = 'id,titel,beschreibung,zugewiesen_an,faellig,bezug_art,bezug_id,bezug_label,erledigt,erledigt_am,erledigt_von,created_by,created_at';
+const FELDER_ALT = 'id,titel,beschreibung,zugewiesen_an,faellig,bezug_art,bezug_id,bezug_label,erledigt,erledigt_am,erledigt_von,created_by,created_at';
+const FELDER = FELDER_ALT + ',erledigt_notiz';
+const NOTIZ_MIGRATION = 'Die Notiz kann erst gespeichert werden, wenn die Datenbank-Erweiterung (SQL phase-207) ausgeführt ist. Die Aufgabe wurde nicht abgehakt.';
 const MIGRATION = 'Die Tabelle für Aufgaben fehlt: bitte phase-aufgaben.sql in Supabase ausführen.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -69,7 +72,9 @@ export async function GET(req: NextRequest) {
         if (bart) { if (!/^[a-z]+$/.test(bart)) return nein('Die Bezugsart ist ungültig.'); filter += `&bezug_art=eq.${bart}`; }
       }
     }
-    const r = await fetch(`${url}/rest/v1/aufgaben?select=${FELDER}${filter}&order=faellig.asc.nullslast&limit=1000`, { headers });
+    const abfrage = (felder: string) => fetch(`${url}/rest/v1/aufgaben?select=${felder}${filter}&order=faellig.asc.nullslast&limit=1000`, { headers });
+    let r = await abfrage(FELDER);
+    if (!r.ok && /erledigt_notiz/.test(await r.clone().text())) r = await abfrage(FELDER_ALT); // Datenbank ohne SQL phase-207: Liste läuft ohne Notizen weiter
     if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return NextResponse.json({ success: true, aufgaben: [], personen: [], tabelleFehlt: true, warnung: MIGRATION }); throw new Error(t); }
     const leute = await personen();
     const namen = new Map(leute.map((x) => [x.id, x.name]));
@@ -139,6 +144,8 @@ export async function PATCH(req: NextRequest) {
       if (!verantwortlich && alt.zugewiesen_an !== u.userId) return nein('Keine Berechtigung.', 403);
       const fertig = body.aktion === 'erledigt';
       patch = { erledigt: fertig, erledigt_am: fertig ? new Date().toISOString() : null, erledigt_von: fertig ? u.userId : null };
+      const notiz = fertig ? bereinigeErledigtNotiz(body.notiz) : null;
+      if (notiz) patch.erledigt_notiz = notiz; // ohne Eingabe bleibt eine frühere Notiz stehen
     } else {
       if (!verantwortlich) return nein('Keine Berechtigung.', 403);
       const e = pruefeAufgabe(body || {});
@@ -146,7 +153,7 @@ export async function PATCH(req: NextRequest) {
       patch = { ...e.wert };
     }
     const r = await fetch(`${url}/rest/v1/aufgaben?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(patch) });
-    if (!r.ok) throw new Error(await r.text());
+    if (!r.ok) { const t = await r.text(); if (/erledigt_notiz/.test(t)) return nein(NOTIZ_MIGRATION, 409); throw new Error(t); }
     const aufgabe = ((await r.json()) as any[])[0];
     // Wird die Aufgabe einer anderen Person übergeben, bekommt diese die Mail
     const mail = aufgabe && 'zugewiesen_an' in patch && sollBenachrichtigen({ neuZu: aufgabe.zugewiesen_an, altZu: alt.zugewiesen_an, akteur: u.userId, erledigt: aufgabe.erledigt }) ? await benachrichtige(aufgabe, u.userId, appBasis(req)) : null;

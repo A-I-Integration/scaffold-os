@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CheckSquare } from 'lucide-react'
 import AufgabenEntwurf from '@/components/AufgabenEntwurf'
+import AufgabeErledigtDialog from '@/components/AufgabeErledigtDialog'
 import { entwurfZuAufgabe, gefuellteEntwuerfe, projektBezugLabel, type AufgabeEntwurf } from '@/lib/aufgaben-projekt'
 import { aufgabeStatus } from '@/lib/aufgaben'
 
 // Aufgaben zum Projekt: offene und erledigte sehen, neue an Personen verteilen, abhaken. Die Aufgaben selbst liegen
 // wie bisher in „Meine Aufgaben“ (/api/aufgaben, mit Erinnerungs-Mail an die zuständige Person); hier hängen sie am Projekt.
-interface Zeile { id: string; titel: string; faellig: string | null; erledigt: boolean; zugewiesen_an: string | null; zugewiesen_name: string | null }
+interface Zeile { id: string; titel: string; faellig: string | null; erledigt: boolean; erledigt_notiz?: string | null; zugewiesen_an: string | null; zugewiesen_name: string | null }
 const de = (d: string) => d.split('-').reverse().join('.')
 const heuteIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
 const knopf = 'inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50'
@@ -53,13 +54,22 @@ export default function ProjektAufgaben({ projektId, projekt }: { projektId: str
     else { setEntwurf([]); setMeldung({ art: 'ok', text: liste.length === 1 ? 'Aufgabe angelegt.' : `${liste.length} Aufgaben angelegt.` + (mails.length ? ` Hinweis: ${mails[0]}` : '') }) }
     laden()
   }
+  const [frage, setFrage] = useState<Zeile | null>(null)
   async function abhaken(z: Zeile) {
     if (busy) return
+    if (!z.erledigt) { setFrage(z); return }
     setBusy(true)
-    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: z.id, aktion: z.erledigt ? 'wieder_offen' : 'erledigt' }) }).then((r) => r.json()).catch(() => null)
+    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: z.id, aktion: 'wieder_offen' }) }).then((r) => r.json()).catch(() => null)
     setBusy(false)
     if (!j?.success) setMeldung({ art: 'fehler', text: j?.error || 'Das hat nicht geklappt.' })
     laden()
+  }
+  async function erledigen(notiz: string): Promise<string | null> {
+    if (!frage) return null
+    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: frage.id, aktion: 'erledigt', notiz }) }).then((r) => r.json()).catch(() => null)
+    if (!j?.success) return j?.error || 'Das hat nicht geklappt.'
+    setFrage(null); laden()
+    return null
   }
 
   const heute = heuteIso()
@@ -80,6 +90,7 @@ export default function ProjektAufgaben({ projektId, projekt }: { projektId: str
                 <span className={'min-w-[10rem] flex-1 ' + farbe[st]}>{z.titel}</span>
                 <span className="text-slate-600">{z.zugewiesen_name || '–'}</span>
                 <span className={z.erledigt ? 'text-slate-400' : st === 'ueberfaellig' ? 'font-semibold text-red-700' : 'text-slate-600'}>{z.faellig ? `fällig ${de(z.faellig)}` : 'ohne Datum'}</span>
+                {z.erledigt && z.erledigt_notiz && <span className="basis-full whitespace-pre-line pl-7 text-slate-600" data-testid="aufgabe-erledigt-notiz-anzeige">Notiz: {z.erledigt_notiz}</span>}
               </li>
             )
           })}
@@ -89,6 +100,7 @@ export default function ProjektAufgaben({ projektId, projekt }: { projektId: str
       {gefuellteEntwuerfe(entwurf).length > 0 && <button type="button" onClick={speichern} disabled={busy} className={knopf} data-testid="aufgaben-speichern">{busy ? 'Speichert …' : 'Aufgaben anlegen'}</button>}
       {personen.length > 0 && <p className="text-xs text-slate-500">Die zuständige Person bekommt eine E-Mail. Jede Person sieht ihre Aufgaben auch unter „Meine Aufgaben“.</p>}
       {meldung && <p role="alert" className={'rounded-lg border p-2 text-sm ' + (meldung.art === 'ok' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-red-300 bg-red-50 text-red-800')}>{meldung.text}</p>}
+      {frage && <AufgabeErledigtDialog titel={frage.titel} onBestaetigen={erledigen} onAbbrechen={() => setFrage(null)} />}
     </section>
   )
 }
