@@ -5,6 +5,7 @@ import DateiAblage from '@/components/DateiAblage'
 import { dateiErlaubt } from '@/lib/datei-ablage'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { angebotWege } from '@/lib/angebot-wege'
 import { STATUS_TEXT as FA_STATUS_TEXT } from '@/lib/freies-angebot'
 import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
 import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
@@ -44,6 +45,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   const [abgUhr, setAbgUhr] = useState('')
   // Anlagen zum Angebot (mehrere PDFs je Anfrage, werden beim Versand des Angebots mitgeschickt)
   const [anlageOffen, setAnlageOffen] = useState(false)
+  const [angebotWahlOffen, setAngebotWahlOffen] = useState(false)
   const [anlagen, setAnlagen] = useState<{ id: string; name: string; groesse: number }[]>([])
   const [anlageLaedt, setAnlageLaedt] = useState(false)
 
@@ -254,6 +256,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
         ))}
         <span className="ml-auto flex gap-2">
           <button type="button" className={KNOPF} onClick={auftragErteilt} disabled={speichert || !aktivZeile || !istAnfragePhase(aktivZeile.phase)} title="Zeile wählen: Kunde hat bestätigt" data-testid="auftrag-erteilt">{speichert ? 'Speichert …' : 'Auftrag erteilt'}</button>
+          {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={() => setAngebotWahlOffen((o) => !o)} disabled={speichert || !aktivZeile} title="Zeile wählen: Freies Angebot, Angebot mit Aufmaß oder KI-Angebot erstellen" data-testid="angebot-erstellen">Angebot erstellen</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={anlageOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: PDFs (z. B. Fremdangebote) als Anlagen zum Angebot ablegen" data-testid="anlage-bearbeiten">Anlagen</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={abgabeOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Abgabetermin (Submission) eintragen" data-testid="abgabe-bearbeiten">Abgabetermin</button>}
           <button type="button" className={KNOPF} onClick={archivWechsel} disabled={speichert || !aktivZeile} title="Zeile wählen: ins Archiv legen bzw. aus dem Archiv holen" data-testid="archiv-wechsel">{aktivZeile?.archiviert ? 'Wiederherstellen' : 'Archivieren'}</button>
@@ -264,6 +267,20 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
       </div>
       {modus === 'projekte' && filter.phase === 'auftraege' && anfragenAnzahl > 0 && (
         <p className="text-[12.5px]" data-testid="anfragen-hinweis">{anfragenAnzahl} {anfragenAnzahl === 1 ? 'Anfrage bzw. Angebot' : 'Anfragen bzw. Angebote'} stehen unter <Link href="/anfragen-angebote" className="underline" style={{ color: '#1d4ed8' }}>Anfragen &amp; Angebote</Link>.</p>
+      )}
+      {modus === 'anfragen' && angebotWahlOffen && aktivZeile && (
+        <div className="flex flex-col gap-2 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="angebot-wahl">
+          <span className="text-[12px] font-semibold">Angebot zu „{aktivZeile.name}“ erstellen als:</span>
+          <div className="flex flex-wrap gap-2">
+            {angebotWege(aktivZeile).map((w) => (
+              <Link key={w.art} href={w.href} className="flex w-64 flex-col gap-0.5 border bg-white px-3 py-2 hover:bg-slate-50" style={{ borderColor: '#c9d9ea' }} data-testid={`angebot-wahl-${w.art}`}>
+                <span className="text-[13px] font-semibold text-slate-900">{w.titel}</span>
+                <span className="text-[11.5px] text-slate-600">{w.text}</span>
+              </Link>
+            ))}
+            <button type="button" className={KNOPF + ' self-start'} onClick={() => setAngebotWahlOffen(false)}>Schließen</button>
+          </div>
+        </div>
       )}
       {modus === 'anfragen' && anlageOffen && aktivZeile && (
         <div className="flex flex-col gap-2 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="anlage-editor">

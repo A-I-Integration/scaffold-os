@@ -98,6 +98,8 @@ export interface AuftragsZeile {
   abgabedatum: string
   abgabeUhrzeit: string
   angebotNetto: number
+  /** Kunde der Anfrage (für die Vorbelegung eines neuen Angebots) */
+  kundeId?: string
   /** freies Angebot (ohne Aufmaß) an diesem Projekt, falls vorhanden */
   freiesAngebot?: { id: string; nummer: string; status: string }
   /** Angebot aus einem Nachunternehmer-Angebot an diesem Projekt; `kundeId` für den Sprung in die Kundenakte */
@@ -169,6 +171,7 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       abgabedatum: istIso(text(p.abgabedatum)) ? text(p.abgabedatum) : '',
       abgabeUhrzeit: text(p.abgabe_uhrzeit),
       angebotNetto,
+      kundeId: text(p.customer_id),
       ...(fa ? { freiesAngebot: { id: fa.id, nummer: text(fa.nummer), status: text(fa.status) } } : {}),
       ...(fr ? { fremdAngebot: { id: fr.id, bezeichnung: text(fr.bezeichnung), nummer: text(fr.angebotsnummer), anzahl: fr.anzahl, kundeId: text(p.customer_id) } } : {}),
       fakturiert: runde(summen.fakt),
