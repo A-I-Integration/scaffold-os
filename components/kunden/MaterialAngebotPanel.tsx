@@ -7,6 +7,7 @@ import { absenderFeld } from '@/lib/mail-absender-wahl';
 import { erzeugeMaterialAngebotPdf, standardGueltigBis } from '@/lib/materialangebot-pdf'
 import type { VerkaufPosition } from '@/lib/materialverkauf'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
+import { felderNachWechsel, type PanelQuelle } from '@/lib/angebot-panel-felder'
 import { dataUriMitAgb, speichereDokument } from '@/lib/dokument-layout-pdf'
 
 export interface AngebotVerkauf {
@@ -85,6 +86,12 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
   }
   const [sendet, setSendet] = useState(false)
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+
+  // Kunde oder Verkauf gewechselt: Empfänger und Betreff folgen (sonst bliebe die Adresse des vorigen Kunden stehen)
+  const quelle: PanelQuelle = { kundeId: kunde.id, kundeEmail: kunde.email, nummer: verkauf.nummer }
+  const [vorherQuelle, setVorherQuelle] = useState<PanelQuelle>(quelle)
+  const neu = felderNachWechsel(vorherQuelle, quelle, { empfaenger, betreff })
+  if (neu) { setVorherQuelle(quelle); setEmpfaenger(neu.empfaenger); setBetreff(neu.betreff); setMeldung(null) }
 
   useEffect(() => {
     fetch('/api/company').then((r) => r.json()).then((j) => setFirma(j.company ?? null)).catch(() => setFirma(null))
