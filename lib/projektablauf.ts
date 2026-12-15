@@ -101,7 +101,8 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const naechster = schritte.find((s) => !s.fertig) ?? null
   // Stückliste aus der Materialberechnung (dieselben Stellen wie im Materialmanager)
   const ki = (o: unknown) => { const l = obj(obj(o).kiResult).materialList ?? obj(obj(o).ki_result).materialList; return Array.isArray(l) && l.length > 0 }
-  const hatMaterial = ki(d.step4) || ki(d) || leseLadeliste(d.ladeliste).length > 0
+  const hatBerechnung = ki(d.step4) || ki(d)
+  const hatMaterial = hatBerechnung || leseLadeliste(d.ladeliste).length > 0
   // Angebot aus dem Aufmaß liegt berechnet vor (projects.data.kiResult)
   const hatAngebot = !!d.kiResult && typeof d.kiResult === 'object'
 
@@ -127,7 +128,8 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
       ...(fa && fa.status === 'angenommen' && !fa.abErstellt ? [{ art: 'link', text: 'Auftragsbestätigung erstellen', href: `/freies-angebot/${fa.id}` } as AblaufAktion] : []),
       // Angebot aus dem Aufmaß angenommen: die Auftragsbestätigung entsteht hier im Projekt, nicht auf der Kundenseite
       ...(status === 'angenommen' && !abErstellt ? [{ art: 'ab', text: 'Auftragsbestätigung erstellen' } as AblaufAktion] : []),
-      hatMaterial ? { art: 'link', text: 'Materialliste für das Lager (Verladeliste)', href: `/materialmanager?projekt=${id}` } : { art: 'link', text: 'Ladeliste für das Lager schreiben', href: '#cockpit-ladeliste' },
+      // Material bleibt im Projekt: berechnete Stückliste im Block „Material für das Lager“, sonst die Ladeliste von Hand
+      hatBerechnung ? { art: 'link', text: 'Materialliste für das Lager (Verladeliste)', href: '#cockpit-material' } : hatMaterial ? { art: 'link', text: 'Ladeliste für das Lager (Verladeliste)', href: '#cockpit-ladeliste' } : { art: 'link', text: 'Ladeliste für das Lager schreiben', href: '#cockpit-ladeliste' },
       { art: 'link', text: 'Aufbau einplanen (Disposition)', href: '/disposition?bereich=baustellen' },
     ]; break
     case 6: aktionen = fakturaKunde ? [faktura, fakturaKunde] : [faktura]; break

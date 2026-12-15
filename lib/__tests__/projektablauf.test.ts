@@ -110,7 +110,7 @@ describe('Projektablauf: Auftrag, Auftragsbestätigung und Materialliste', () =>
   })
   it('Auftragsbestätigung erstellt und Material berechnet: die Verladeliste öffnet mit dieser Baustelle', () => {
     const a = projektAblauf({ ...b, data: { ...kunde, kiResult: { materialList: [{ name: 'Rahmen', menge: 10 }] } }, freiesAngebot: { id: 'a1', status: 'angenommen', abErstellt: true } })
-    expect(a.aktionen[0]).toMatchObject({ text: 'Materialliste für das Lager (Verladeliste)', href: '/materialmanager?projekt=p1' })
+    expect(a.aktionen[0]).toMatchObject({ text: 'Materialliste für das Lager (Verladeliste)', href: '#cockpit-material' })
   })
 })
 

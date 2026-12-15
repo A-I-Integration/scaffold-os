@@ -33,6 +33,7 @@ describe('Ladeliste im Projekt', () => {
   })
   it('eine Ladeliste gilt im Projektablauf als Materialliste fürs Lager', () => {
     const a = projektAblauf({ projektId: 'p1', heute: '2026-12-11', data: { step1: { name: 'K', adresse: 'W 1' }, ladeliste: { positionen: [{ name: 'Rahmen', quantity: 10 }] } }, freiesAngebot: { id: 'a1', status: 'angenommen', abErstellt: true } })
-    expect(a.aktionen[0]).toMatchObject({ href: '/materialmanager?projekt=p1' })
+    // die Ladeliste von Hand bleibt im Projekt (Block „Ladeliste für das Lager“)
+    expect(a.aktionen[0]).toMatchObject({ text: 'Ladeliste für das Lager (Verladeliste)', href: '#cockpit-ladeliste' })
   })
 })
