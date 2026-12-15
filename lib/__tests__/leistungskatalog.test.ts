@@ -81,3 +81,12 @@ describe('Freitext beim Einfügen', () => {
     }
   })
 })
+
+describe('Leistungs-Nr. als Artikelnummer', () => {
+  const kopf = ['Suchbegriff', 'Leistungs-Nr.', 'Kurztext', 'Einheit']
+  it('liest „Leistungs-Nr.“ als Artikelnummer, ignoriert Herkunftsvermerke und Leerwerte', () => {
+    const r = katalogAusTabelle([kopf, ['a', '00450', 'Bauzaun', 'LFM'], ['b', 'Optimus', 'Arbeitsbühne', 'Stk'], ['c', '', 'Planen', 'm²'], ['d', 21054766, 'Absperrung', 'Meter']])
+    expect(r.eintraege.map((e) => e.artikelnummer)).toEqual(['00450', undefined, undefined, '21054766'])
+  })
+})
+

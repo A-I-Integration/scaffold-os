@@ -38,6 +38,10 @@ export const KATALOG_VORLAGE: LeistungKatalogEintrag[] = [
 const norm = (s: unknown) => String(s ?? '').trim()
 const key = (s: string) => s.toLowerCase().replace(/[^a-zäöüß0-9]/g, '')
 
+/** Manche Warenwirtschaften tragen in der Nummernspalte den Herkunftsvermerk statt einer Nummer ein (z. B. „Optimus“): das ist keine Artikelnummer. */
+const KEINE_NUMMER = new Set(['optimus', 'cppro', 'winworker', 'sorba'])
+const nummerAus = (v: unknown) => { const t = norm(v); return t && !KEINE_NUMMER.has(key(t)) ? t : '' }
+
 /** „8,50“, „1.234,50 €“, „8.5“ → Zahl; leer/„nach Aufwand“/„auf Anfrage“ → null */
 export function parsePreis(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : null
@@ -53,7 +57,7 @@ const SPALTEN: Record<'bezeichnung' | 'einheit' | 'preis' | 'kategorie' | 'besch
   preis: ['preis', 'ep', 'einzelpreis', 'einheitspreis', 'preiseuro', 'preisnetto', 'nettopreis', 'eurom2'],
   kategorie: ['kategorie', 'gruppe', 'titel', 'bereich', 'rubrik'],
   beschreibung: ['beschreibung', 'langtext', 'hinweis', 'bemerkung'],
-  artikelnummer: ['artikelnummer', 'artikelnr', 'artnr', 'artnummer', 'artikelnum'],
+  artikelnummer: ['artikelnummer', 'artikelnr', 'artnr', 'artnummer', 'artikelnum', 'leistungsnr', 'leistungsnummer'],
 }
 
 /** Einheiten mit nur anderer Schreibweise vereinheitlichen (Stck/STK/Stück → Stk., qm/m2 → m², Std/h → Std. …). Anderes bleibt unverändert. */
@@ -114,7 +118,7 @@ export function katalogAusTabelle(zeilen: unknown[][]): KatalogImport {
     if (iK >= 0 && norm(z[iK])) kategorie = norm(z[iK])
     const einheit = (iE >= 0 && normalisiereEinheit(z[iE])) || ''
     if (!einheit) ohneEinheit++
-    const e: LeistungKatalogEintrag = { kategorie: iK >= 0 ? kategorie : schlageKategorieVor(bez), bezeichnung: bez.slice(0, 200), einheit: einheit || 'Stk.', preis: iP >= 0 ? parsePreis(z[iP]) : null, ...(beschr ? { beschreibung: beschr.slice(0, 1000) } : {}), ...(iA >= 0 && norm(z[iA]) ? { artikelnummer: norm(z[iA]).slice(0, 40) } : {}), sortierung: i + 1 }
+    const e: LeistungKatalogEintrag = { kategorie: iK >= 0 ? kategorie : schlageKategorieVor(bez), bezeichnung: bez.slice(0, 200), einheit: einheit || 'Stk.', preis: iP >= 0 ? parsePreis(z[iP]) : null, ...(beschr ? { beschreibung: beschr.slice(0, 1000) } : {}), ...(iA >= 0 && nummerAus(z[iA]) ? { artikelnummer: nummerAus(z[iA]).slice(0, 40) } : {}), sortierung: i + 1 }
     const k = key(e.bezeichnung) + '|' + key(e.einheit)
     if (gesehen.has(k)) { uebersprungen++; return }
     gesehen.add(k)
