@@ -19,6 +19,7 @@ import {
 } from '@/lib/freies-angebot'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
 import { ZEILE_KFM, ZEILE_PL, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
+import FormatTextarea, { type Baustein } from '@/components/freies-angebot/FormatTextarea'
 
 // ============================================================
 // SCAFFOLD OS – Freies Angebot bearbeiten: Kunde (vorhanden oder neu), Baustelle zuordnen, Positionen frei schreiben,
@@ -49,6 +50,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [arbeit, setArbeit] = useState('')
   const [lvOffen, setLvOffen] = useState(false)
+  const [bausteine, setBausteine] = useState<Baustein[]>([])
   // Anlage aus den Dokumenten der Baustelle wählen: null = Liste nicht geladen/zu
   const [baustellenDocs, setBaustellenDocs] = useState<{ liste: { id: string; name: string; bezeichnung: string }[]; ohneBaustelle: boolean } | null>(null)
   // Büro-Logins für die Auswahl Sachbearbeiter / Projektleiter
@@ -102,6 +104,13 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     return { einleitung: ein(v.einleitung) || ersetzeStandardAnrede(STANDARD_EINLEITUNG, briefanrede({ anrede: k?.anrede, ansprechpartner: k?.contact_person, name: k?.name, kundentyp: k?.kundentyp })), schlusstext: schluss || STANDARD_SCHLUSS, sachbearbeiter: ein(v.sachbearbeiter) }
   }
   const zahlungFuer = (k: Kunde | null, liste = bedingungen) => { const b = waehleBedingung(liste, k?.zahlungsbedingung_id); return b ? satzAus(b) : 'Zahlbar innerhalb von 14 Tagen ohne Abzug.' }
+
+  // Textbausteine für die Auswahl über Einleitung und Schlusstext (ohne die Tabelle bleibt die Liste leer)
+  useEffect(() => {
+    let aktuell = true
+    fetch('/api/textbausteine', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (aktuell && j?.success) setBausteine(j.bausteine) }).catch(() => {})
+    return () => { aktuell = false }
+  }, [])
 
   useEffect(() => {
     let aktuell = true
@@ -419,7 +428,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
 
       <section className="mb-4 rounded-lg border border-slate-200 bg-white p-4" data-testid="fa-positionen">
         <h2 className="mb-2 text-base font-semibold">3. Text und Positionen</h2>
-        <label className="mb-3 block text-sm">Einleitung<textarea rows={3} className={feld} maxLength={6000} value={kopf.einleitung} onChange={(e) => setze({ einleitung: e.target.value })} /></label>
+        <div className="mb-3 text-sm"><span className="block">Einleitung</span><FormatTextarea testId="fa-einleitung" rows={3} className={feld} maxLength={6000} value={kopf.einleitung} onChange={(t) => setze({ einleitung: t })} bausteine={bausteine} /></div>
         <div className="space-y-3">
           {zeilen.map((z, i) => {
             const menge = leseZahl(z.menge), ep = leseZahl(z.ep)
@@ -543,7 +552,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           </label>
         )}
         <label className="mb-3 block text-sm">Zahlungsbedingung (Text im Angebot)<textarea rows={2} className={feld} maxLength={1000} value={kopf.zahlungsbedingung} onChange={(e) => setze({ zahlungsbedingung: e.target.value })} /></label>
-        <label className="block text-sm">Schlusstext (Hinweise, Bedingungen, Gruß)<textarea rows={6} className={feld} maxLength={20000} value={kopf.schlusstext} onChange={(e) => setze({ schlusstext: e.target.value })} /></label>
+        <div className="text-sm"><span className="block">Schlusstext (Hinweise, Bedingungen, Gruß)</span><FormatTextarea testId="fa-schlusstext" rows={6} className={feld} maxLength={20000} value={kopf.schlusstext} onChange={(t) => setze({ schlusstext: t })} bausteine={bausteine} /></div>
         <button type="button" className="mt-2 text-xs text-blue-700 underline" onClick={() => setze(vorlagenTexte(kunde, firma, kopf.nummer, kopf.objekt))}>Einleitung, Schlusstext und Sachbearbeiter neu aus der Belegvorlage übernehmen</button>
       </section>
 

@@ -1,6 +1,7 @@
 'use client'
 
 import { use, useEffect, useState } from 'react'
+import RichText from '@/components/RichText'
 
 // ============================================================
 // SCAFFOLD OS – Freies Angebot online ansehen, annehmen oder ablehnen. Öffentlich, kein Login: Zugriff nur über den Token im Link.
@@ -58,7 +59,7 @@ export default function FreiesAngebotOeffentlich({ params }: { params: Promise<{
         <h1 className="text-xl font-bold" data-testid="fa-oeffentlich-titel">Angebot {a.nummer}</h1>
         <p className="mb-4 text-sm text-slate-600">vom {tag(a.datum)}{a.gueltigBis ? ` · gültig bis ${tag(a.gueltigBis)}` : ''}{a.kunde ? ` · für ${a.kunde}` : ''}</p>
         {a.objekt && <p className="mb-3 text-sm"><strong>Objekt:</strong> {a.objekt}</p>}
-        {a.einleitung && <p className="mb-4 whitespace-pre-wrap text-sm">{a.einleitung}</p>}
+        {a.einleitung && <p className="mb-4 whitespace-pre-wrap text-sm"><RichText text={a.einleitung} /></p>}
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -92,7 +93,7 @@ export default function FreiesAngebotOeffentlich({ params }: { params: Promise<{
           <div className="flex justify-between border-t border-slate-300 pt-1 font-bold"><span>Bruttosumme</span><span>{eur(a.bruttoCent)}</span></div>
         </div>
         {a.zahlungsbedingung && <p className="mt-4 whitespace-pre-wrap text-sm">{a.zahlungsbedingung}</p>}
-        {a.schlusstext && <details className="mt-3 text-sm"><summary className="cursor-pointer text-blue-700">Bedingungen und Hinweise anzeigen</summary><p className="mt-2 whitespace-pre-wrap text-slate-700">{a.schlusstext}</p></details>}
+        {a.schlusstext && <details className="mt-3 text-sm"><summary className="cursor-pointer text-blue-700">Bedingungen und Hinweise anzeigen</summary><p className="mt-2 whitespace-pre-wrap text-slate-700"><RichText text={a.schlusstext} /></p></details>}
         <p className="mt-3 text-xs text-slate-500">Das vollständige Angebot liegt als PDF im Anhang der E-Mail.</p>
 
         <div className="mt-6 border-t border-slate-200 pt-4" data-testid="fa-oeffentlich-antwort">
