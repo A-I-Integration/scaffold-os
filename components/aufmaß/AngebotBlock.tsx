@@ -9,6 +9,8 @@ import { absenderFeld } from '@/lib/mail-absender-wahl'
 import { angebotStandAusProjekt, angebotDateiname, angebotVorschau, mitVorgaben, ANGEBOT_STATUS_TEXT, PREISBASIS_TEXT, type AngebotStatus } from '@/lib/angebot-aus-projekt'
 import { hatLvPreise } from '@/lib/lv-preise'
 import { istGueltigeEmail } from '@/lib/email-verlauf'
+import { leseAngebotVersand, pruefeVersand, versandText, VERSAND_WEGE, type AngebotVersand } from '@/lib/angebot-versand'
+import { lokalesDatumIso } from '@/lib/datum'
 
 // Angebot im Projekt: Wert, Stand, Vorschau, PDF und Versand direkt im Cockpit, ohne Wechsel auf die Seite „Schritt 6“.
 // Das PDF entsteht aus dem gespeicherten Stand mit denselben Bausteinen wie in Schritt 6 (lib/angebot-pdf, lib/dokument-layout-pdf).
@@ -42,8 +44,14 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   const [mailOffen, setMailOffen] = useState(false)
   // Empfänger: eigene Eingabe, sonst Vorbelegung aus Schritt 1 bzw. Kundenstamm
   const [empfaengerEingabe, setEmpfaenger] = useState<string | null>(null)
-  const [laeuft, setLaeuft] = useState<'' | 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis'>('')
+  const [laeuft, setLaeuft] = useState<'' | 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis' | 'versand'>('')
   const [annahmeOffen, setAnnahmeOffen] = useState(false)
+  // Versand von Hand eintragen (Kundenportal, Post, persönlich): Datum und Weg; die lokale Kopie zeigt den Eintrag sofort
+  const [versandOffen, setVersandOffen] = useState(false)
+  const [versandAm, setVersandAm] = useState(() => lokalesDatumIso())
+  const [versandWeg, setVersandWeg] = useState<string>(VERSAND_WEGE[0])
+  const [versandLokal, setVersandLokal] = useState<AngebotVersand | null>(null)
+  const versand = versandLokal ?? leseAngebotVersand(projekt.data)
   const [meldung, setMeldung] = useState<{ art: 'ok' | 'fehler'; text: string } | null>(null)
   const empfaenger = empfaengerEingabe ?? (stand.kundenEmail || (kundeEmail || '').trim())
 
@@ -68,7 +76,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     if (!roh) throw new Error('Das Angebot hat noch keine Berechnung.')
     return dataUriMitAgb(roh, 'angebot')
   }
-  const lauf = async (was: 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis', f: () => Promise<void>) => {
+  const lauf = async (was: 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis' | 'versand', f: () => Promise<void>) => {
     setLaeuft(was); setMeldung(null)
     try { await f() } catch (e) { setMeldung({ art: 'fehler', text: e instanceof Error ? e.message : 'Das hat nicht geklappt.' }) } finally { setLaeuft('') }
   }
@@ -89,7 +97,8 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     const j = await r.json().catch(() => ({}))
     if (!r.ok || !j.success) throw new Error(j.error || 'Der Versand ist fehlgeschlagen.')
     // Stand im Projekt festhalten, wie Schritt 6 es tut
-    await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet' } }) }).catch(() => undefined)
+    await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: { am: lokalesDatumIso(), weg: 'E-Mail' } } }) }).catch(() => undefined)
+    setVersandLokal({ am: lokalesDatumIso(), weg: 'E-Mail' })
     onStatus?.('versendet')
     setMailOffen(false)
     setMeldung({ art: 'ok', text: `Angebot an ${to} versendet.` })
@@ -106,6 +115,18 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     setMeldung({ art: 'ok', text: 'Auftrag erteilt. Material und Fahrt werden jetzt im Hintergrund reserviert und angelegt.' })
     // das Ergebnis der Lager-Automatik schreibt der Server nach dem Speichern; kurz warten, dann neu laden
     window.setTimeout(() => onNeuLaden?.(), 4000)
+  })
+  // Versand von Hand eintragen: das Angebot ging auf anderem Weg zum Kunden (z. B. über ein Kundenportal)
+  const versandEintragen = () => lauf('versand', async () => {
+    const p = pruefeVersand(versandAm, versandWeg, lokalesDatumIso())
+    if ('fehler' in p) throw new Error(p.fehler)
+    const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: p.wert } }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) throw new Error(j.error || 'Der Versand konnte nicht gespeichert werden.')
+    setVersandLokal(p.wert)
+    setVersandOffen(false)
+    onStatus?.('versendet')
+    setMeldung({ art: 'ok', text: `Als ${versandText(p.wert)} eingetragen.` })
   })
   const lagerErgebnis = projekt.data?.lagerAutomatikErgebnis
 
@@ -153,11 +174,14 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
         <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[12px] font-medium ${statusFarbe}`} data-testid='angebot-status'>{ANGEBOT_STATUS_TEXT[status]}</span>
       </div>
 
+      {status === 'versendet' && versand && <p className='mt-2 text-[12.5px] text-slate-700' data-testid='angebot-versand-stand'>Angebot {versandText(versand)}</p>}
+
       <div className='mt-3 flex flex-wrap gap-2'>
         {stand.berechnet && <button type='button' onClick={ansehen} disabled={laeuft !== ''} className={knopf} data-testid='angebot-ansehen'><Eye className='h-4 w-4' aria-hidden='true' />{laeuft === 'vorschau' ? 'Erstelle …' : 'Ansehen'}</button>}
         {stand.berechnet && <button type='button' onClick={herunterladen} disabled={laeuft !== ''} className={knopf} data-testid='angebot-pdf'><Download className='h-4 w-4' aria-hidden='true' />{laeuft === 'pdf' ? 'Erstelle …' : 'PDF herunterladen'}</button>}
         {stand.berechnet && darfBuero && !mailOffen && <button type='button' onClick={() => setMailOffen(true)} disabled={laeuft !== ''} className='inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='angebot-mail'><Mail className='h-4 w-4' aria-hidden='true' />Per E-Mail senden</button>}
-        {stand.berechnet && darfBuero && status !== 'angenommen' && !annahmeOffen && <button type='button' onClick={() => { setAnnahmeOffen(true); setMailOffen(false) }} disabled={laeuft !== ''} className={knopf} data-testid='angebot-annehmen'><Check className='h-4 w-4' aria-hidden='true' />Kunde hat angenommen</button>}
+        {stand.berechnet && darfBuero && (status === 'erstellt' || status === 'versendet') && !versandOffen && <button type='button' onClick={() => { setVersandOffen(true); setMailOffen(false); setAnnahmeOffen(false) }} disabled={laeuft !== ''} className={knopf} data-testid='angebot-versand-eintragen'><Check className='h-4 w-4' aria-hidden='true' />{status === 'versendet' ? 'Versand ändern' : 'Als versendet eintragen'}</button>}
+        {stand.berechnet && darfBuero && status !== 'angenommen' && !annahmeOffen && <button type='button' onClick={() => { setAnnahmeOffen(true); setMailOffen(false); setVersandOffen(false) }} disabled={laeuft !== ''} className={knopf} data-testid='angebot-annehmen'><Check className='h-4 w-4' aria-hidden='true' />Kunde hat angenommen</button>}
         {stand.berechnet && darfBuero && !preisOffen && <button type='button' onClick={preisOeffnen} disabled={laeuft !== ''} className={knopf} data-testid='angebot-preise'><Pencil className='h-4 w-4' aria-hidden='true' />Preis und Miete ändern</button>}
         <Link href={`/aufmass/schritt6?id=${projektId}`} className={knopf} data-testid='angebot-bearbeiten'><FileText className='h-4 w-4' aria-hidden='true' />{stand.berechnet ? 'Zusatzpositionen und Berechnung (Schritt 6)' : 'Angebot berechnen'}</Link>
       </div>
@@ -206,6 +230,19 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
         </form>
       )}
 
+      {versandOffen && (
+        <form className='mt-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3' onSubmit={(e) => { e.preventDefault(); void versandEintragen() }} data-testid='angebot-versand-formular'>
+          <p className='text-sm text-slate-800'>Das Angebot ging auf anderem Weg zum Kunden, zum Beispiel über ein Kundenportal? Dann hier eintragen, wann und wie. Es wird nichts versendet.</p>
+          <div className='flex flex-wrap items-end gap-3'>
+            <label className='text-xs text-slate-600'>Versendet am<input type='date' value={versandAm} onChange={(e) => setVersandAm(e.target.value)} className='mt-1 block h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm' data-testid='angebot-versand-datum' /></label>
+            <label className='text-xs text-slate-600'>Weg zum Kunden<select value={versandWeg} onChange={(e) => setVersandWeg(e.target.value)} className='mt-1 block h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm' data-testid='angebot-versand-weg'>{VERSAND_WEGE.map((w) => <option key={w} value={w}>{w}</option>)}</select></label>
+          </div>
+          <div className='flex gap-2'>
+            <button type='submit' disabled={laeuft !== ''} className='inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='angebot-versand-speichern'>{laeuft === 'versand' ? 'Speichert …' : 'Eintragen'}</button>
+            <button type='button' onClick={() => setVersandOffen(false)} className={knopf}>Abbrechen</button>
+          </div>
+        </form>
+      )}
       {annahmeOffen && (
         <div className='mt-3 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3' data-testid='angebot-annahme-frage'>
           <p className='text-sm text-slate-800'>Auftrag erteilen? Das Angebot wird auf „angenommen“ gesetzt, das Projekt auf „Beauftragt“. Material aus der Berechnung wird im Lager reserviert und die Fahrt angelegt, sobald der Projektbeginn eingetragen ist. Das lässt sich nicht automatisch zurücknehmen.</p>

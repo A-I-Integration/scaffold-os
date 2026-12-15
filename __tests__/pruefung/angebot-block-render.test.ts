@@ -35,6 +35,15 @@ describe('Angebot im Projekt', () => {
     expect(zu).toContain('Angebot angenommen')
     expect(zu).toContain('Lager und Fahrt nach Angebots-Annahme')
   })
+  it('„Als versendet eintragen“ nur bei erstelltem Angebot mit Büro-Rolle; bei Versand mit Eintrag steht das Datum da', () => {
+    const roh = { kiResult: { totalAreaM2: 10, suggestedPrice: 100 } }
+    expect(render({ ...roh, angebotsStatus: 'erstellt' })).toContain('Als versendet eintragen')
+    expect(render({ ...roh, angebotsStatus: 'erstellt' }, false)).not.toContain('data-testid="angebot-versand-eintragen"')
+    expect(render({ ...roh, angebotsStatus: 'angenommen' })).not.toContain('data-testid="angebot-versand-eintragen"')
+    const v = render({ ...roh, angebotsStatus: 'versendet', angebotVersand: { am: '2026-12-10', weg: 'Kundenportal' } })
+    expect(v).toContain('versendet am 10.12.2026 · Kundenportal')
+    expect(v).toContain('Versand ändern')
+  })
   it('„Preis und Miete ändern“ nur mit Büro-Rolle und Berechnung', () => {
     expect(render({ kiResult: { totalAreaM2: 10, suggestedPrice: 100 } })).toContain('data-testid="angebot-preise"')
     expect(render({ kiResult: { totalAreaM2: 10, suggestedPrice: 100 } }, false)).not.toContain('data-testid="angebot-preise"')

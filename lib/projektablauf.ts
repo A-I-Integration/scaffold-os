@@ -9,6 +9,7 @@ import { PHASEN } from '@/lib/disposition/konstanten'
 import { leseZeilen, pruefeZeilen } from '@/lib/schnellaufmass'
 import { leseLadeliste } from '@/lib/ladeliste'
 import { leseAbRuecklauf, AB_STAND_TEXT, type AbStand } from '@/lib/ab-ruecklauf'
+import { leseAngebotVersand } from '@/lib/angebot-versand'
 
 export { AB_STAND_TEXT }
 export const ABLAUF_SCHRITTE = ['Anfrage', 'Aufmaß', 'Angebot', 'Auftrag', 'Aufbau', 'Abrechnung'] as const
@@ -89,11 +90,12 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   const aufgebaut = steht || phaseAb(e.dispoPhase, 'standzeit')
   const abgerechnet = e.dispoPhase === 'abgerechnet'
 
+  const angebotVersand = leseAngebotVersand(d)
   const schritt = (nr: number, fertig: boolean, stand: string): AblaufSchritt => ({ nr, name: ABLAUF_SCHRITTE[nr - 1], fertig, stand })
   const schritte: AblaufSchritt[] = [
     schritt(1, anfrage, c.schritte[0].stand),
     schritt(2, aufmass, masseErfasst ? c.schritte[1].stand : listeFertig ? `${liste.length} ${liste.length === 1 ? 'Position' : 'Positionen'} erfasst` : fa ? 'Ohne Aufmaß: freies Angebot' : fr ? 'Ohne Aufmaß: Angebot aus Nachunternehmer-Angebot' : liste.length ? 'Positionsliste unvollständig' : c.schritte[1].stand),
-    schritt(3, angebotRaus, angebotRaus ? (fa && !status ? `Angebot ${fa.nummer || ''} ${fa.status}`.replace(/\s+/g, ' ').trim() : `Angebot ${status || 'versendet'}`) : status === 'erstellt' || fa ? 'Angebot erstellt, noch nicht versendet' : fr ? 'Angebot erstellt, Versand nicht erfasst' : 'Noch kein Angebot'),
+    schritt(3, angebotRaus, angebotRaus ? (fa && !status ? `Angebot ${fa.nummer || ''} ${fa.status}`.replace(/\s+/g, ' ').trim() : (status === 'versendet' && angebotVersand ? `Angebot versendet am ${datumDe(angebotVersand.am)}` : `Angebot ${status || 'versendet'}`)) : status === 'erstellt' || fa ? 'Angebot erstellt, noch nicht versendet' : fr ? 'Angebot erstellt, Versand nicht erfasst' : 'Noch kein Angebot'),
     schritt(4, beauftragt, beauftragt ? (abStand?.stand === 'unterschrieben' ? `Auftrag erteilt, AB zurück ${datumDe(abStand.unterschriebenAm)}` : abStand?.stand === 'versendet' ? 'Auftrag erteilt, AB beim Kunden' : abStand ? 'Auftrag erteilt, AB erstellt' : 'Auftrag erteilt') : 'Wartet auf die Zusage des Kunden'),
     schritt(5, aufgebaut, aufgebaut ? (steht && v ? `Gerüst steht seit ${v.beginn.slice(8, 10)}.${v.beginn.slice(5, 7)}.${v.beginn.slice(0, 4)}` : 'Gerüst steht') : 'Noch nicht aufgebaut'),
     schritt(6, abgerechnet, abgerechnet ? 'Abgerechnet' : rechnungen > 0 ? `${rechnungen} ${rechnungen === 1 ? 'Rechnung' : 'Rechnungen'} erstellt` : 'Noch keine Rechnung'),
@@ -121,7 +123,7 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
   switch (naechster?.nr) {
     case 1: aktionen = [{ art: 'link', text: 'Kunde und Baustelle eintragen', href: `/aufmass/schritt1?id=${id}` }]; break
     case 2: aktionen = [{ art: 'link', text: 'Aufmaß erfassen', href: '#cockpit-aufmass' }, { art: 'link', text: 'Ohne Aufmaß: Angebot frei schreiben (z. B. 1 psch.)', href: freiesAngebotNeu }]; break
-    case 3: aktionen = zuNachunternehmer ? [zuNachunternehmer, { art: 'phase', phase: 'angebot', text: 'Angebot ist beim Kunden: als versendet eintragen' }] : listeFertig && !fa && !status ? [{ art: 'link', text: 'Angebot aus der Positionsliste erstellen', href: '#cockpit-aufmass' }, zumAngebot] : [zumAngebot]; break
+    case 3: aktionen = zuNachunternehmer ? [zuNachunternehmer, { art: 'phase', phase: 'angebot', text: 'Angebot ist beim Kunden: als versendet eintragen' }] : listeFertig && !fa && !status ? [{ art: 'link', text: 'Angebot aus der Positionsliste erstellen', href: '#cockpit-aufmass' }, zumAngebot] : [zumAngebot, ...(hatAngebot && status === 'erstellt' ? [{ art: 'link', text: 'Angebot ist schon beim Kunden: als versendet eintragen', href: '#cockpit-angebot' } as AblaufAktion] : [])]; break
     // Angebot aus dem Aufmaß: die Annahme wird im Block „Angebot“ gesetzt; der Server löst Lager-Reservierung und Transport aus
     case 4: aktionen = (fa || fr) && !status ? [{ art: 'beauftragen', text: 'Kunde hat angenommen: Auftrag erteilen' }, zumAngebot] : [{ art: 'link', text: 'Kunde hat angenommen: Auftrag im Angebot erteilen', href: hatAngebot ? '#cockpit-angebot' : `/aufmass/schritt6?id=${id}` }]; break
     case 5: aktionen = [
