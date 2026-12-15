@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { angebotStandAusProjekt, angebotDateiname } from '@/lib/angebot-aus-projekt'
+import { angebotStandAusProjekt, angebotDateiname, angebotVorschau } from '@/lib/angebot-aus-projekt'
 import { berechneAngebot, eingabeAusProjektData } from '@/lib/schlussrechnung'
 
 // Der Angebotsstand im Projekt-Cockpit rechnet mit derselben Rechnung wie Schritt 6, Rechnung und Auftragsstand.
@@ -41,6 +41,21 @@ describe('Angebot aus dem gespeicherten Projekt', () => {
     expect(angebotStandAusProjekt({ kiResult: ki, angebotsStatus: 'irgendwas' }).status).toBe('erstellt')
     expect(angebotStandAusProjekt('kaputt').berechnet).toBe(false)
     expect(angebotStandAusProjekt(null).netto).toBe(0)
+  })
+  it('Mietregel wird wie in Schritt 6 angewendet: Wochen und Preis je Woche aus Satz, enthaltener und geplanter Standzeit', () => {
+    const s = angebotStandAusProjekt({ kiResult: ki, angebotAnpassungen: { miete: { aktiv: true, inklWochen: '4', satz: '0,5', basis: 'm2woche', standzeit: '10' } } })
+    const m = s.pdf.anpassungen.miete as Record<string, unknown>
+    expect(m.wochen).toBe('6')
+    expect(m.preisProWoche).toBe('60') // 0,5 € × 120 m²
+    expect(s.netto).toBe(18076 + 6 * 60)
+    expect(s.mitMiete).toBe(true)
+  })
+  it('Vorschau rechnet mit geänderter Preisbasis und Mietregel, ohne die Daten zu ändern', () => {
+    const daten = { kiResult: ki, preisModus: 'ki' }
+    const v = angebotVorschau(daten, { preisModus: 'festpreis', festpreisProM2: '10', miete: { aktiv: true, inklWochen: '2', satz: '100', basis: 'woche', standzeit: '5' } })
+    expect(v).toEqual({ netto: 1200 + 300, mieteBetrag: 300, mieteWochen: 3, mietePreisProWoche: '100' })
+    expect(daten).toEqual({ kiResult: ki, preisModus: 'ki' })
+    expect(angebotVorschau(daten, { preisModus: 'pauschale', pauschale: '999' }).netto).toBe(999)
   })
   it('Dateiname wie in Schritt 6', () => {
     expect(angebotDateiname('Müller Bau GmbH', new Date('2026-12-14T12:00:00Z'))).toBe('Angebot_Müller_Bau_GmbH_2026-12-14.pdf')

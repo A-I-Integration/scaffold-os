@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Check, Download, Eye, FileText, Mail, X } from 'lucide-react'
+import { Check, Download, Eye, FileText, Mail, Pencil, X } from 'lucide-react'
 import AbsenderWahl from '@/components/AbsenderWahl'
 import LagerAutomatikHinweis from '@/components/LagerAutomatikHinweis'
 import { absenderFeld } from '@/lib/mail-absender-wahl'
-import { angebotStandAusProjekt, angebotDateiname, ANGEBOT_STATUS_TEXT, PREISBASIS_TEXT, type AngebotStatus } from '@/lib/angebot-aus-projekt'
+import { angebotStandAusProjekt, angebotDateiname, angebotVorschau, mitVorgaben, ANGEBOT_STATUS_TEXT, PREISBASIS_TEXT, type AngebotStatus } from '@/lib/angebot-aus-projekt'
+import { hatLvPreise } from '@/lib/lv-preise'
 import { istGueltigeEmail } from '@/lib/email-verlauf'
 
 // Angebot im Projekt: Wert, Stand, Vorschau, PDF und Versand direkt im Cockpit, ohne Wechsel auf die Seite „Schritt 6“.
@@ -15,7 +16,7 @@ import { istGueltigeEmail } from '@/lib/email-verlauf'
 const AKZENT = '#e8590c'
 const eur = (n: number) => (Number(n) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
 
-export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail, onStatus, onNeuLaden }: {
+export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail, onStatus, onNeuLaden, onData }: {
   projektId: string
   projekt: { name?: unknown; data?: Record<string, unknown> | null; customer_id?: string | null }
   /** Büro (Chef, Disposition): darf das Angebot versenden */
@@ -26,6 +27,8 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   onStatus?: (status: AngebotStatus) => void
   /** nach der Annahme: das Projekt neu laden (Lager-Ergebnis, Phase und AB-Nummer entstehen auf dem Server) */
   onNeuLaden?: () => void
+  /** nach dem Speichern von Preisbasis oder Mietregel: die geänderten Projektdaten */
+  onData?: (teil: Record<string, unknown>) => void
 }) {
   const [firma, setFirma] = useState<Record<string, unknown> | null>(null)
   useEffect(() => {
@@ -39,7 +42,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   const [mailOffen, setMailOffen] = useState(false)
   // Empfänger: eigene Eingabe, sonst Vorbelegung aus Schritt 1 bzw. Kundenstamm
   const [empfaengerEingabe, setEmpfaenger] = useState<string | null>(null)
-  const [laeuft, setLaeuft] = useState<'' | 'pdf' | 'vorschau' | 'mail' | 'annahme'>('')
+  const [laeuft, setLaeuft] = useState<'' | 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis'>('')
   const [annahmeOffen, setAnnahmeOffen] = useState(false)
   const [meldung, setMeldung] = useState<{ art: 'ok' | 'fehler'; text: string } | null>(null)
   const empfaenger = empfaengerEingabe ?? (stand.kundenEmail || (kundeEmail || '').trim())
@@ -65,7 +68,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     if (!roh) throw new Error('Das Angebot hat noch keine Berechnung.')
     return dataUriMitAgb(roh, 'angebot')
   }
-  const lauf = async (was: 'pdf' | 'vorschau' | 'mail' | 'annahme', f: () => Promise<void>) => {
+  const lauf = async (was: 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis', f: () => Promise<void>) => {
     setLaeuft(was); setMeldung(null)
     try { await f() } catch (e) { setMeldung({ art: 'fehler', text: e instanceof Error ? e.message : 'Das hat nicht geklappt.' }) } finally { setLaeuft('') }
   }
@@ -106,6 +109,31 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   })
   const lagerErgebnis = projekt.data?.lagerAutomatikErgebnis
 
+  // Preisbasis und Mietregel im Projekt ändern: dieselben Felder und dieselbe Speicherung wie Schritt 6
+  // (preisModus, festpreisProM2, pauschale, angebotAnpassungen.miete). Vorschau rechnet live, gespeichert wird erst mit „Speichern“.
+  const [preisOffen, setPreisOffen] = useState(false)
+  const [preisForm, setPreisForm] = useState<{ preisModus: 'ki' | 'festpreis' | 'pauschale' | 'lv'; festpreisProM2: string; pauschale: string; miete: { aktiv: boolean; inklWochen: string; satz: string; basis: 'woche' | 'm2woche'; standzeit: string } } | null>(null)
+  const kranSatz = Number(firma?.calc_crane_day) || 850
+  const preisOeffnen = () => {
+    const m = (stand.pdf.anpassungen.miete ?? {}) as Record<string, unknown>
+    setPreisForm({ preisModus: stand.preisModus, festpreisProM2: stand.pdf.festpreisProM2 || '', pauschale: String(projekt.data?.pauschale ?? ''), miete: { aktiv: m.aktiv === true, inklWochen: String(m.inklWochen ?? ''), satz: String(m.satz ?? ''), basis: m.basis === 'm2woche' ? 'm2woche' : 'woche', standzeit: String(m.standzeit ?? '') } })
+    setPreisOffen(true); setMailOffen(false); setAnnahmeOffen(false)
+  }
+  const vorschau2 = preisForm ? angebotVorschau(projekt.data, preisForm, kranSatz) : null
+  const lvMoeglich = hatLvPreise(stand.pdf.lvPositionen)
+  const preisSpeichern = () => lauf('preis', async () => {
+    if (!preisForm) return
+    const alt = mitVorgaben(projekt.data?.angebotAnpassungen)
+    const anpassungen = { ...alt, miete: { ...(alt.miete as Record<string, unknown>), ...preisForm.miete } }
+    const daten = { preisModus: preisForm.preisModus, festpreisProM2: preisForm.festpreisProM2, pauschale: preisForm.pauschale, angebotAnpassungen: anpassungen }
+    const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: daten }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) throw new Error(j.error || 'Die Preise konnten nicht gespeichert werden.')
+    onData?.(daten)
+    setPreisOffen(false)
+    setMeldung({ art: 'ok', text: 'Preisbasis und Mietregel gespeichert. PDF und Versand nutzen jetzt den neuen Stand.' })
+  })
+
   const knopf = 'inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50'
   const status = stand.status
   const statusFarbe = status === 'angenommen' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : status === 'abgelehnt' ? 'bg-red-50 text-red-800 border-red-200' : status === 'korrektur' ? 'bg-amber-50 text-amber-900 border-amber-200' : 'bg-slate-50 text-slate-700 border-slate-200'
@@ -130,7 +158,8 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
         {stand.berechnet && <button type='button' onClick={herunterladen} disabled={laeuft !== ''} className={knopf} data-testid='angebot-pdf'><Download className='h-4 w-4' aria-hidden='true' />{laeuft === 'pdf' ? 'Erstelle …' : 'PDF herunterladen'}</button>}
         {stand.berechnet && darfBuero && !mailOffen && <button type='button' onClick={() => setMailOffen(true)} disabled={laeuft !== ''} className='inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='angebot-mail'><Mail className='h-4 w-4' aria-hidden='true' />Per E-Mail senden</button>}
         {stand.berechnet && darfBuero && status !== 'angenommen' && !annahmeOffen && <button type='button' onClick={() => { setAnnahmeOffen(true); setMailOffen(false) }} disabled={laeuft !== ''} className={knopf} data-testid='angebot-annehmen'><Check className='h-4 w-4' aria-hidden='true' />Kunde hat angenommen</button>}
-        <Link href={`/aufmass/schritt6?id=${projektId}`} className={knopf} data-testid='angebot-bearbeiten'><FileText className='h-4 w-4' aria-hidden='true' />{stand.berechnet ? 'Preise und Angebot anpassen' : 'Angebot berechnen'}</Link>
+        {stand.berechnet && darfBuero && !preisOffen && <button type='button' onClick={preisOeffnen} disabled={laeuft !== ''} className={knopf} data-testid='angebot-preise'><Pencil className='h-4 w-4' aria-hidden='true' />Preis und Miete ändern</button>}
+        <Link href={`/aufmass/schritt6?id=${projektId}`} className={knopf} data-testid='angebot-bearbeiten'><FileText className='h-4 w-4' aria-hidden='true' />{stand.berechnet ? 'Zusatzpositionen und Berechnung (Schritt 6)' : 'Angebot berechnen'}</Link>
       </div>
 
       {mailOffen && (
@@ -145,6 +174,38 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
           </div>
         </form>
       )}
+      {preisOffen && preisForm && vorschau2 && (
+        <form className='mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3' onSubmit={(e) => { e.preventDefault(); void preisSpeichern() }} data-testid='angebot-preis-formular'>
+          <div>
+            <p className='text-xs font-semibold uppercase tracking-wide text-slate-500'>Preisbasis</p>
+            <div className='mt-1 flex flex-wrap gap-2'>
+              {([['ki', 'Kalkulation'], ['festpreis', 'Festpreis je m²'], ['pauschale', 'Pauschale'], ...(lvMoeglich ? [['lv', 'LV-Preise']] : [])] as [typeof preisForm.preisModus, string][]).map(([wert, text]) => (
+                <button key={wert} type='button' onClick={() => setPreisForm({ ...preisForm, preisModus: wert })} className={`h-9 rounded-lg border px-3 text-sm font-medium ${preisForm.preisModus === wert ? 'border-[#e8590c] bg-[#e8590c]/10 text-[#e8590c]' : 'border-slate-300 bg-white text-slate-700'}`} data-testid={`preis-${wert}`}>{text}</button>
+              ))}
+            </div>
+            {preisForm.preisModus === 'festpreis' && <label className='mt-2 block text-sm text-slate-700'>Preis je m² Gerüstfläche (€)<input inputMode='decimal' value={preisForm.festpreisProM2} onChange={(e) => setPreisForm({ ...preisForm, festpreisProM2: e.target.value })} placeholder='z. B. 8,50' className='ml-2 h-9 w-32 rounded-lg border border-slate-300 bg-white px-2 text-sm' data-testid='preis-festpreis-wert' /></label>}
+            {preisForm.preisModus === 'pauschale' && <label className='mt-2 block text-sm text-slate-700'>Pauschale netto (€)<input inputMode='decimal' value={preisForm.pauschale} onChange={(e) => setPreisForm({ ...preisForm, pauschale: e.target.value })} placeholder='z. B. 2.500,00' className='ml-2 h-9 w-36 rounded-lg border border-slate-300 bg-white px-2 text-sm' data-testid='preis-pauschale-wert' /></label>}
+          </div>
+          <div>
+            <label className='flex items-center gap-2 text-sm font-semibold text-slate-800'><input type='checkbox' checked={preisForm.miete.aktiv} onChange={(e) => setPreisForm({ ...preisForm, miete: { ...preisForm.miete, aktiv: e.target.checked } })} data-testid='preis-miete-aktiv' />Miete nach der enthaltenen Standzeit</label>
+            {preisForm.miete.aktiv && (
+              <div className='mt-2 grid gap-2 sm:grid-cols-4'>
+                <label className='text-xs text-slate-600'>Im Preis enthalten (Wochen)<input inputMode='numeric' value={preisForm.miete.inklWochen} onChange={(e) => setPreisForm({ ...preisForm, miete: { ...preisForm.miete, inklWochen: e.target.value } })} placeholder='z. B. 4' className='mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900' data-testid='preis-miete-inkl' /></label>
+                <label className='text-xs text-slate-600'>Mietsatz danach (€)<input inputMode='decimal' value={preisForm.miete.satz} onChange={(e) => setPreisForm({ ...preisForm, miete: { ...preisForm.miete, satz: e.target.value } })} placeholder='z. B. 0,12' className='mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900' data-testid='preis-miete-satz' /></label>
+                <label className='text-xs text-slate-600'>gerechnet<select value={preisForm.miete.basis} onChange={(e) => setPreisForm({ ...preisForm, miete: { ...preisForm.miete, basis: e.target.value === 'm2woche' ? 'm2woche' : 'woche' } })} className='mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900' data-testid='preis-miete-basis'><option value='woche'>je Woche</option><option value='m2woche'>je m² und Woche</option></select></label>
+                <label className='text-xs text-slate-600'>Geplante Standzeit (Wochen)<input inputMode='numeric' value={preisForm.miete.standzeit} onChange={(e) => setPreisForm({ ...preisForm, miete: { ...preisForm.miete, standzeit: e.target.value } })} placeholder='z. B. 10' className='mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900' data-testid='preis-miete-standzeit' /></label>
+                <p className='text-[12px] text-slate-600 sm:col-span-4' data-testid='preis-miete-vorschau'>{vorschau2.mieteWochen > 0 && vorschau2.mietePreisProWoche ? `Im Angebot: ${vorschau2.mieteWochen} Mietwochen × ${vorschau2.mietePreisProWoche} € = ${eur(vorschau2.mieteBetrag)}` : 'Ohne Satz und Standzeit über die enthaltenen Wochen hinaus steht keine Miete im Angebot.'}</p>
+              </div>
+            )}
+          </div>
+          <p className='text-sm text-slate-800' data-testid='preis-vorschau'>Endpreis netto mit diesen Werten: <b>{eur(vorschau2.netto)}</b>{status === 'angenommen' ? ' · Das Angebot ist angenommen, die Änderung wird im Verlauf der Baustelle vermerkt.' : ''}</p>
+          <div className='flex gap-2'>
+            <button type='submit' disabled={laeuft !== ''} className='inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='preis-speichern'>{laeuft === 'preis' ? 'Speichert …' : 'Speichern'}</button>
+            <button type='button' onClick={() => setPreisOffen(false)} className={knopf}>Abbrechen</button>
+          </div>
+        </form>
+      )}
+
       {annahmeOffen && (
         <div className='mt-3 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3' data-testid='angebot-annahme-frage'>
           <p className='text-sm text-slate-800'>Auftrag erteilen? Das Angebot wird auf „angenommen“ gesetzt, das Projekt auf „Beauftragt“. Material aus der Berechnung wird im Lager reserviert und die Fahrt angelegt, sobald der Projektbeginn eingetragen ist. Das lässt sich nicht automatisch zurücknehmen.</p>
