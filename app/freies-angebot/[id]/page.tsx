@@ -48,6 +48,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [arbeit, setArbeit] = useState('')
   const [lvOffen, setLvOffen] = useState(false)
+  // Anlage aus den Dokumenten der Baustelle wählen: null = Liste nicht geladen/zu
+  const [baustellenDocs, setBaustellenDocs] = useState<{ liste: { id: string; name: string; bezeichnung: string }[]; ohneBaustelle: boolean } | null>(null)
   const [firma, setFirma] = useState<Record<string, unknown> | null>(null)
   const [kunden, setKunden] = useState<Kunde[]>([])
   const [projektStand, setProjektStand] = useState<{ kundeId: string; liste: Projekt[] }>({ kundeId: '', liste: [] })
@@ -249,6 +251,28 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       if (!r.ok || !j.success) throw new Error(j.error || 'Die Anlage konnte nicht abgelegt werden.')
       setGespeichert({ ...gespeichert, anlage_name: j.anlage_name })
       setMeldung({ ok: true, text: 'Anlage abgelegt. Sie wird beim Versand des Angebots mitgeschickt.' })
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
+  }
+  /** Zeigt die PDFs aus den Dokumenten der Baustelle zur Auswahl. */
+  async function zeigeBaustellenDokumente() {
+    if (!gespeichert) return
+    setArbeit('Dokumente werden geladen …'); setMeldung(null)
+    try {
+      const j = await fetch(`/api/freie-angebote/anlage?id=${gespeichert.id}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null)
+      if (!j?.success) throw new Error(j?.error || 'Die Dokumente konnten nicht geladen werden.')
+      setBaustellenDocs({ liste: j.dokumente, ohneBaustelle: !!j.ohneBaustelle })
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
+  }
+  async function nimmAnlageAusDokument(mediaId: string) {
+    if (!gespeichert) return
+    setArbeit('Anlage wird übernommen …'); setMeldung(null)
+    try {
+      const r = await fetch('/api/freie-angebote/anlage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: gespeichert.id, mediaId }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Die Anlage konnte nicht übernommen werden.')
+      setGespeichert({ ...gespeichert, anlage_name: j.anlage_name })
+      setBaustellenDocs(null)
+      setMeldung({ ok: true, text: 'Anlage übernommen. Sie wird beim Versand des Angebots mitgeschickt.' })
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
   }
   async function entferneAnlage() {
@@ -528,15 +552,29 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
 
       <section className="mb-4 rounded-lg border border-slate-200 bg-white p-4" data-testid="fa-anlage">
         <h2 className="mb-1 text-base font-semibold">Anlage zum Angebot</h2>
-        <p className="mb-2 text-xs text-slate-500">Optional eine PDF ablegen, z. B. ein Angebot eines Partners. Sie wird beim Versand per E-Mail als zweiter Anhang mitgeschickt und hat keine Wirkung auf Positionen, Summen oder Abrechnung.</p>
+        <p className="mb-2 text-xs text-slate-500">Optional eine PDF ablegen, z. B. ein Angebot eines Partners oder das LV – hochladen oder aus den Dokumenten der Baustelle wählen. Sie wird beim Versand per E-Mail als zweiter Anhang mitgeschickt und hat keine Wirkung auf Positionen, Summen oder Abrechnung.</p>
         {!gespeichert ? <p className="text-sm text-slate-600">Bitte das Angebot zuerst speichern, dann kann eine Anlage abgelegt werden.</p>
           : gespeichert.anlage_name ? (
             <p className="flex flex-wrap items-center gap-3 text-sm"><span data-testid="fa-anlage-name">{gespeichert.anlage_name}</span>
               <label className={knopf + ' cursor-pointer'}>Ersetzen<input type="file" accept="application/pdf,.pdf" className="hidden" disabled={!!arbeit} onChange={(e) => { void ladeAnlageHoch(e.target.files?.[0]); e.target.value = '' }} /></label>
+              <button type="button" disabled={!!arbeit} onClick={() => void zeigeBaustellenDokumente()} className={knopf} data-testid="fa-anlage-aus-baustelle">Aus Baustellen-Dokumenten</button>
               <button type="button" disabled={!!arbeit} onClick={() => void entferneAnlage()} className="text-sm text-red-600 underline" data-testid="fa-anlage-entfernen">Entfernen</button></p>
           ) : (
             <label className={knopf + ' inline-block cursor-pointer'}>PDF auswählen<input type="file" accept="application/pdf,.pdf" className="hidden" disabled={!!arbeit} data-testid="fa-anlage-datei" onChange={(e) => { void ladeAnlageHoch(e.target.files?.[0]); e.target.value = '' }} /></label>
           )}
+        {gespeichert && !gespeichert.anlage_name && (
+          <button type="button" disabled={!!arbeit} onClick={() => void zeigeBaustellenDokumente()} className={knopf + ' ml-2'} data-testid="fa-anlage-aus-baustelle">Aus Baustellen-Dokumenten</button>
+        )}
+        {gespeichert && baustellenDocs && (
+          <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3" data-testid="fa-anlage-dokumente">
+            {baustellenDocs.ohneBaustelle ? <p className="text-sm text-slate-600">Dem Angebot ist keine Baustelle zugeordnet. Bitte oben die Baustelle wählen und das Angebot speichern.</p>
+              : baustellenDocs.liste.length === 0 ? <p className="text-sm text-slate-600">In den Dokumenten der Baustelle liegt keine PDF.</p>
+              : <ul className="divide-y divide-slate-200 text-sm">{baustellenDocs.liste.map((d) => (
+                <li key={d.id} className="flex items-center justify-between gap-3 py-1.5"><span>{d.bezeichnung ? `${d.bezeichnung} – ` : ''}{d.name}</span>
+                  <button type="button" disabled={!!arbeit} onClick={() => void nimmAnlageAusDokument(d.id)} className={knopf} data-testid="fa-anlage-waehlen">Übernehmen</button></li>))}</ul>}
+            <button type="button" onClick={() => setBaustellenDocs(null)} className="mt-2 text-xs text-slate-500 underline">Schließen</button>
+          </div>
+        )}
       </section>
 
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-slate-200 bg-white px-4 py-3">

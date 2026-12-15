@@ -27,6 +27,30 @@ export function sauberDateiname(roh: unknown): string {
   return `${basis || 'Anlage'}.pdf`
 }
 
+const istPdfName = (n: string, typ: string) => /\.pdf$/i.test(n) || /pdf/i.test(typ)
+
+/** PDFs aus den Dokumenten der Baustelle des Angebots (zum Auswählen als Anlage). Nur Dokumente dieser Baustelle, keine Vorlagen. */
+export async function GET(req: NextRequest) {
+  const rolle = await pruefeRolle(['admin', 'disponent'])
+  if (!rolle.ok) return rolle.response
+  const id = new URL(req.url).searchParams.get('id') || ''
+  if (!UUID.test(id)) return fehler('Angebot ungültig.')
+  try {
+    const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id,project_id`, { headers, cache: 'no-store' })
+    if (!g.ok) throw new Error(await g.text())
+    const ang = (await g.json())[0]
+    if (!ang) return fehler('Angebot nicht gefunden.', 404)
+    if (!ang.project_id) return NextResponse.json({ success: true, dokumente: [], ohneBaustelle: true })
+    const m = await fetch(`${url}/rest/v1/project_media?project_id=eq.${ang.project_id}&select=id,file_name,file_type,created_at,metadata&order=created_at.desc&limit=500`, { headers, cache: 'no-store' })
+    if (!m.ok) throw new Error(await m.text())
+    const zeilen = (await m.json()) as { id: string; file_name: string; file_type: string; created_at: string; metadata: Record<string, unknown> | null }[]
+    const dokumente = zeilen
+      .filter((z) => istPdfName(String(z.file_name || ''), String(z.file_type || '')) && !z.metadata?.vorlage)
+      .map((z) => ({ id: z.id, name: String(z.file_name), bezeichnung: typeof z.metadata?.bezeichnung === 'string' ? z.metadata.bezeichnung : '', am: z.created_at }))
+    return NextResponse.json({ success: true, dokumente, ohneBaustelle: false })
+  } catch (err) { return serverErrorResponse(err, 'freie-angebote/anlage GET') }
+}
+
 export async function POST(req: NextRequest) {
   const rolle = await pruefeRolle(['admin', 'disponent'])
   if (!rolle.ok) return rolle.response
@@ -34,6 +58,7 @@ export async function POST(req: NextRequest) {
   try { b = await req.json() } catch { return fehler('Ungültige Anfrage') }
   const id = String(b?.id || '')
   if (!UUID.test(id)) return fehler('Angebot ungültig.')
+  if (b.mediaId !== undefined) return uebernehmeAusBaustelle(id, String(b.mediaId))
   const roh = String(b.pdfBase64 ?? '')
   const b64 = (roh.includes(',') ? roh.slice(roh.indexOf(',') + 1) : roh).replace(/\s/g, '')
   if (!b64 || !/^[A-Za-z0-9+/=]+$/.test(b64)) return fehler('Die Datei fehlt oder ist keine PDF.')
@@ -52,6 +77,36 @@ export async function POST(req: NextRequest) {
     if (!p.ok) { const t = await p.text(); if (spalteFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
     return NextResponse.json({ success: true, anlage_name: name })
   } catch (err) { return serverErrorResponse(err, 'freie-angebote/anlage') }
+}
+
+/** Anlage aus einem Baustellen-Dokument übernehmen (Kopie; das Original bleibt unverändert bei der Baustelle). */
+async function uebernehmeAusBaustelle(id: string, mediaId: string) {
+  if (!UUID.test(mediaId)) return fehler('Dokument ungültig.')
+  try {
+    const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id,project_id`, { headers, cache: 'no-store' })
+    if (!g.ok) throw new Error(await g.text())
+    const ang = (await g.json())[0]
+    if (!ang) return fehler('Angebot nicht gefunden.', 404)
+    if (!ang.project_id) return fehler('Das Angebot hat keine Baustelle. Bitte zuerst die Baustelle wählen und speichern.')
+    const m = await fetch(`${url}/rest/v1/project_media?id=eq.${mediaId}&select=id,project_id,file_name,file_type,storage_path`, { headers, cache: 'no-store' })
+    if (!m.ok) throw new Error(await m.text())
+    const doc = (await m.json())[0]
+    // Nur Dokumente genau dieser Baustelle
+    if (!doc || String(doc.project_id) !== String(ang.project_id)) return fehler('Dokument nicht gefunden.', 404)
+    if (!istPdfName(String(doc.file_name), String(doc.file_type)) || String(doc.storage_path).includes('..')) return fehler('Als Anlage ist nur eine PDF möglich.')
+    const dl = await fetch(`${url}/storage/v1/object/project-media/${doc.storage_path}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' })
+    if (!dl.ok) return fehler('Das Dokument konnte nicht gelesen werden.', 502)
+    const daten = Buffer.from(await dl.arrayBuffer())
+    if (daten.length > MAX_ANLAGE_BYTE) return fehler('Das Dokument ist zu groß (höchstens 3 MB als Anlage). Bitte eine verkleinerte PDF von Hand hochladen.')
+    if (daten.subarray(0, 5).toString('latin1') !== '%PDF-') return fehler('Die Datei ist keine PDF.')
+    const name = sauberDateiname(doc.file_name)
+    const pfad = pfadVon(id)
+    const up = await fetch(`${url}/storage/v1/object/project-media/${pfad}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/pdf', 'x-upsert': 'true' }, body: daten })
+    if (!up.ok) throw new Error(`Speichern der Anlage fehlgeschlagen: ${await up.text()}`)
+    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ anlage_pfad: pfad, anlage_name: name }) })
+    if (!p.ok) { const t = await p.text(); if (spalteFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
+    return NextResponse.json({ success: true, anlage_name: name })
+  } catch (err) { return serverErrorResponse(err, 'freie-angebote/anlage Baustelle') }
 }
 
 export async function DELETE(req: NextRequest) {
