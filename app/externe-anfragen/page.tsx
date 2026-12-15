@@ -4,7 +4,7 @@ import NachweiseSendenDialog from '@/components/NachweiseSendenDialog'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { STATUS, STATUS_LABEL, OFFEN, teileMitLinks } from '@/lib/anfragen'
+import { STATUS, STATUS_LABEL, OFFEN, teileMitLinks, erkenneKunde } from '@/lib/anfragen'
 import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
 import NeueAnfrageDialog from '@/components/NeueAnfrageDialog'
 
@@ -237,9 +237,13 @@ function Detail({ id, kandidaten, onAenderung, onGeloescht, onMeldung }: { id: s
 }
 
 function UebernahmeDialog({ anfrage: a, onZu, onFertig, onFehler }: { anfrage: any; onZu: () => void; onFertig: (t: string) => void; onFehler: (t: string) => void }) {
-  const [art, setArt] = useState<'neu_kunde' | 'bestehender_kunde'>(a.customer_id ? 'bestehender_kunde' : 'neu_kunde')
+  // Kunde wird automatisch erkannt (E-Mail, Name); eine eigene Wahl der Person hat immer Vorrang
+  const [artWahl, setArtWahl] = useState<'neu_kunde' | 'bestehender_kunde' | null>(a.customer_id ? 'bestehender_kunde' : null)
   const [kunden, setKunden] = useState<Kunde[]>([])
-  const [kundeId, setKundeId] = useState<string>(a.customer_id || '')
+  const [kundeWahl, setKundeWahl] = useState<string>(a.customer_id || '')
+  const erkannt = useMemo(() => (a.customer_id ? null : erkenneKunde(a, kunden)), [a, kunden])
+  const art = artWahl ?? (erkannt?.eindeutig ? 'bestehender_kunde' : 'neu_kunde')
+  const kundeId = kundeWahl || (art === 'bestehender_kunde' && erkannt?.eindeutig ? erkannt.eindeutig.id : '')
   const [kSuche, setKSuche] = useState('')
   const [k, setK] = useState({ name: a.absender_firma || a.absender_name || '', email: a.absender_email || '', phone: a.absender_telefon || '', contact_person: a.absender_firma ? a.absender_name : '', street: '', zip: '', city: '' })
   const [bs, setBs] = useState({ name: a.baustelle_name || '', adresse: a.baustelle_adresse || '', land: a.land || '' })
@@ -247,7 +251,12 @@ function UebernahmeDialog({ anfrage: a, onZu, onFertig, onFehler }: { anfrage: a
   const [aehnlich, setAehnlich] = useState<Kunde[] | null>(null)
 
   useEffect(() => { fetch('/api/kunden').then((r) => r.json()).then((j) => setKunden((j.kunden || j.customers || []).map((x: any) => ({ id: x.id, name: x.name, email: x.email })))).catch(() => {}) }, [])
-  const gefiltert = useMemo(() => kunden.filter((x) => x.name?.toLowerCase().includes(kSuche.toLowerCase())).slice(0, 50), [kunden, kSuche])
+  // Der gewählte (erkannte) Kunde steht immer in der Liste, auch wenn er nach der Auswahl der ersten 50 nicht dabei wäre
+  const gefiltert = useMemo(() => {
+    const liste = kunden.filter((x) => x.name?.toLowerCase().includes(kSuche.toLowerCase())).slice(0, 50)
+    const gewaehlt = kunden.find((x) => x.id === kundeId)
+    return gewaehlt && !liste.some((x) => x.id === gewaehlt.id) ? [gewaehlt, ...liste] : liste
+  }, [kunden, kSuche, kundeId])
 
   async function senden(trotzdemNeu = false) {
     if (busy) return // Doppelklick
@@ -265,8 +274,8 @@ function UebernahmeDialog({ anfrage: a, onZu, onFertig, onFehler }: { anfrage: a
       <div className="max-h-[90vh] w-full max-w-xl space-y-3 overflow-y-auto rounded-xl bg-white p-5">
         <h3 className="text-lg font-semibold">Anfrage {a.nummer} übernehmen</h3>
         <div className="flex gap-2">
-          <button className={`${knopf} ${art === 'neu_kunde' ? 'border-amber-500 font-semibold' : ''}`} onClick={() => { setArt('neu_kunde'); setAehnlich(null) }}>A · Neuer Kunde + Baustelle</button>
-          <button className={`${knopf} ${art === 'bestehender_kunde' ? 'border-amber-500 font-semibold' : ''}`} onClick={() => setArt('bestehender_kunde')}>B · Bestehender Kunde + neue Baustelle</button>
+          <button className={`${knopf} ${art === 'neu_kunde' ? 'border-amber-500 font-semibold' : ''}`} onClick={() => { setArtWahl('neu_kunde'); setAehnlich(null) }}>A · Neuer Kunde + Baustelle</button>
+          <button className={`${knopf} ${art === 'bestehender_kunde' ? 'border-amber-500 font-semibold' : ''}`} onClick={() => setArtWahl('bestehender_kunde')}>B · Bestehender Kunde + neue Baustelle</button>
         </div>
         {art === 'neu_kunde' ? (
           <div className="grid gap-2 sm:grid-cols-2">
@@ -281,7 +290,11 @@ function UebernahmeDialog({ anfrage: a, onZu, onFertig, onFehler }: { anfrage: a
         ) : (
           <div>
             <input className={feld} placeholder="Kunde suchen …" value={kSuche} onChange={(e) => setKSuche(e.target.value)} />
-            <select className={feld + ' mt-1'} size={6} value={kundeId} onChange={(e) => setKundeId(e.target.value)}>{gefiltert.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+            <select className={feld + ' mt-1'} size={6} value={kundeId} onChange={(e) => setKundeWahl(e.target.value)}>{gefiltert.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+            {erkannt?.eindeutig && kundeId === erkannt.eindeutig.id && <p className="mt-1 text-sm text-emerald-800" data-testid="kunde-erkannt">Kunde erkannt ({erkannt.eindeutig.grund}): {erkannt.eindeutig.name}. Bitte kurz prüfen.</p>}
+            {erkannt && !erkannt.eindeutig && erkannt.kandidaten.length > 0 && !kundeId && (
+              <div className="mt-1 text-sm text-slate-700" data-testid="kunde-kandidaten">Mögliche Kunden: {erkannt.kandidaten.map((x) => <button key={x.id} type="button" className="mr-1 rounded-full border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-50" onClick={() => setKundeWahl(x.id)}>{x.name}</button>)}</div>
+            )}
             <p className="mt-1 text-xs text-slate-500">Es wird kein neuer Kunde angelegt.</p>
           </div>
         )}
@@ -291,7 +304,7 @@ function UebernahmeDialog({ anfrage: a, onZu, onFertig, onFehler }: { anfrage: a
           <label className="text-sm sm:col-span-2">Adresse<input className={feld} value={bs.adresse} onChange={(e) => setBs({ ...bs, adresse: e.target.value })} /></label>
         </fieldset>
         {aehnlich && <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">Ähnlicher Kunde vorhanden: {aehnlich.map((x) => x.name).join(', ')}.
-          <div className="mt-2 flex gap-2"><button className={knopf} onClick={() => { setArt('bestehender_kunde'); setKundeId(aehnlich[0].id); setAehnlich(null) }}>Diesen verwenden (B)</button><button className={knopf} disabled={busy} onClick={() => senden(true)}>Trotzdem neu anlegen</button></div></div>}
+          <div className="mt-2 flex gap-2"><button className={knopf} onClick={() => { setArtWahl('bestehender_kunde'); setKundeWahl(aehnlich[0].id); setAehnlich(null) }}>Diesen verwenden (B)</button><button className={knopf} disabled={busy} onClick={() => senden(true)}>Trotzdem neu anlegen</button></div></div>}
         <div className="flex justify-end gap-2"><button className={knopf} onClick={onZu}>Abbrechen</button><button className={primaer} disabled={busy || (art === 'bestehender_kunde' && !kundeId)} onClick={() => senden(false)}>{busy ? 'Wird übernommen …' : 'Übernehmen'}</button></div>
       </div>
     </div>
