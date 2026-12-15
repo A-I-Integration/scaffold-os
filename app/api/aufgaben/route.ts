@@ -9,6 +9,8 @@ import { mailClient } from '@/lib/mail-versand';
 // GET    ?scope=meine (Standard) | alle (nur Admin/Disposition/Bauleitung) | &offen=1 nur offene
 //        ?faellig=1 → meine offenen Aufgaben, die heute/in den nächsten 3 Tagen fällig oder überfällig sind (Dashboard)
 //        liefert für Verantwortliche außerdem die Personenliste zum Zuweisen
+//        ?personen=1 → nur die Personenliste zum Zuweisen (ohne Aufgaben)
+//        ?bezug_art=projekt&bezug_id=<uuid> → nur Aufgaben zu diesem Bezug (mit scope=alle für alle Personen)
 // POST   {titel, beschreibung?, zugewiesen_an?, faellig?, bezug_art?, bezug_id?, bezug_label?}
 //        Mitarbeiter und Lager dürfen nur Aufgaben für sich selbst anlegen; zugewiesen werden kann ihnen jede Aufgabe.
 // PATCH  {id, aktion:'erledigt'|'wieder_offen'}  – die zugewiesene Person oder Verantwortliche
@@ -51,6 +53,7 @@ export async function GET(req: NextRequest) {
     const p = req.nextUrl.searchParams;
     const verantwortlich = VERANTWORTLICH.includes(u.rolle);
     const heute = heuteIso();
+    if (p.get('personen') === '1') return NextResponse.json({ success: true, personen: verantwortlich ? await personen() : [], ich: u.userId, verantwortlich });
     let filter = '';
     if (p.get('faellig') === '1') {
       const grenze = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
@@ -58,6 +61,13 @@ export async function GET(req: NextRequest) {
     } else {
       if (!(p.get('scope') === 'alle' && verantwortlich)) filter = `&zugewiesen_an=eq.${u.userId}`;
       if (p.get('offen') === '1') filter += '&erledigt=eq.false';
+      const bid = p.get('bezug_id') || '';
+      if (bid) {
+        if (!UUID.test(bid)) return nein('Der Bezug ist ungültig.');
+        filter += `&bezug_id=eq.${bid}`;
+        const bart = p.get('bezug_art') || '';
+        if (bart) { if (!/^[a-z]+$/.test(bart)) return nein('Die Bezugsart ist ungültig.'); filter += `&bezug_art=eq.${bart}`; }
+      }
     }
     const r = await fetch(`${url}/rest/v1/aufgaben?select=${FELDER}${filter}&order=faellig.asc.nullslast&limit=1000`, { headers });
     if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return NextResponse.json({ success: true, aufgaben: [], personen: [], tabelleFehlt: true, warnung: MIGRATION }); throw new Error(t); }

@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import AufgabenEntwurf from '@/components/AufgabenEntwurf'
+import { entwurfZuAufgabe, gefuellteEntwuerfe, projektBezugLabel, type AufgabeEntwurf } from '@/lib/aufgaben-projekt'
 import { useRouter } from 'next/navigation'
 import AnfrageBaustelleFelder from '@/components/AnfrageBaustelleFelder'
 import { ANFRAGE_DATEI_ENDUNGEN, LEERE_BAUSTELLE, haengeAnfrageDateienAn, legeAnfrageBaustelleAn } from '@/lib/anfrage-neu'
@@ -18,10 +20,13 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
   const [k, setK] = useState({ name: '', contact_person: '', email: '', phone: '' })
   const [b, setB] = useState(LEERE_BAUSTELLE())
   const [dateien, setDateien] = useState<File[]>([])
+  const [aufgaben, setAufgaben] = useState<AufgabeEntwurf[]>([])
+  const [personen, setPersonen] = useState<{ id: string; name: string }[]>([])
   const [weiter, setWeiter] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [fehler, setFehler] = useState<string | null>(null)
 
+  useEffect(() => { fetch('/api/aufgaben?personen=1').then(r => r.json()).then(j => setPersonen(j?.personen || [])).catch(() => {}) }, [])
   useEffect(() => { fetch('/api/kunden').then(r => r.json()).then(j => setKunden((j.kunden || j.customers || []).filter((x: { is_active?: boolean }) => x.is_active !== false).map((x: KundeKurz) => ({ id: x.id, name: x.name })))).catch(() => {}) }, [])
 
   async function anlegen() {
@@ -40,13 +45,21 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
       }
       const projektId = await legeAnfrageBaustelleAn(b, kunde)
       const ziel = `/kunden/${kunde.id}?baustelle=${projektId}${dateien.length ? '&tab=dokumente' : ''}`
+      const probleme: string[] = []
       if (dateien.length) {
         const r = await haengeAnfrageDateienAn(projektId, dateien)
-        if (r.fehlgeschlagen.length) {
-          setFehler(`Die Anfrage ist angelegt. Nicht hochgeladen: ${r.fehlgeschlagen.map(x => `${x.name} (${x.grund})`).join('; ')}. Bitte in der Baustelle im Reiter „Dokumente“ nachladen.`)
-          setWeiter(ziel); setBusy(false); return
-        }
+        if (r.fehlgeschlagen.length) probleme.push(`Nicht hochgeladen: ${r.fehlgeschlagen.map(x => `${x.name} (${x.grund})`).join('; ')}. Bitte in der Baustelle im Reiter „Dokumente“ nachladen.`)
       }
+      // Aufgaben hängen am neuen Projekt; ein Fehler hier macht die angelegte Anfrage nicht rückgängig
+      const bezug = projektBezugLabel({ name: b.name, adresse: b.adresse })
+      const nichtAngelegt: string[] = []
+      for (const e of gefuellteEntwuerfe(aufgaben)) {
+        const a = entwurfZuAufgabe(e, projektId, bezug)
+        const j = 'wert' in a ? await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a.wert) }).then(r => r.json()).catch(() => null) : { success: false, error: a.fehler }
+        if (!j?.success) nichtAngelegt.push(`${e.titel.trim()} (${j?.error || 'Fehler'})`)
+      }
+      if (nichtAngelegt.length) probleme.push(`Aufgaben nicht angelegt: ${nichtAngelegt.join('; ')}. Bitte im Projekt unter „Aufgaben zum Projekt“ nachtragen.`)
+      if (probleme.length) { setFehler(`Die Anfrage ist angelegt. ${probleme.join(' ')}`); setWeiter(ziel); setBusy(false); return }
       router.push(ziel)
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Fehler beim Anlegen.'); setBusy(false) }
   }
@@ -74,6 +87,11 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-[#424245]">Baustelle / Anfrage</h3>
           <AnfrageBaustelleFelder wert={b} onChange={setB} dateien={dateien} onDateien={setDateien} />
+        </div>
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-[#424245]">Aufgaben (optional)</h3>
+          <p className="text-xs text-[#86868b]">Zum Beispiel eine Genehmigung einholen. Die zuständige Person bekommt eine E-Mail; die Aufgaben stehen danach im Projekt.</p>
+          <AufgabenEntwurf liste={aufgaben} onChange={setAufgaben} personen={personen} deaktiviert={busy} />
         </div>
         {fehler && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-800">{fehler}</p>}
         <div className="flex justify-end gap-2">
