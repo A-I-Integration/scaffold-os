@@ -261,13 +261,21 @@ export function loeschenErlaubt(status: string): { ok: true } | { ok: false; feh
   if (status === 'uebernommen') return { ok: false, fehler: 'Die Anfrage ist schon in ein Projekt übernommen und kann nicht gelöscht werden.' }
   return { ok: true }
 }
-/** Zusammenlegen: beide offen (oder abgelehnt/neu), verschieden, keine übernommene. */
+/**
+ * Zusammenlegen: Die aufgenommene Anfrage (Quelle) muss offen sein. Die Ziel-Anfrage darf offen
+ * oder schon übernommen sein; dann wandern die Dateien auch in die Baustellen-Dokumente.
+ */
 export function zusammenlegenErlaubt(ziel: { id: string; status: string }, quelle: { id: string; status: string }): { ok: true } | { ok: false; fehler: string } {
   if (ziel.id === quelle.id) return { ok: false, fehler: 'Bitte eine andere Anfrage wählen.' }
-  for (const a of [ziel, quelle]) {
-    if (!OFFEN.includes(a.status)) return { ok: false, fehler: 'Zusammenlegen geht nur mit offenen Anfragen (nicht übernommen, nicht abgelehnt).' }
-  }
+  if (!OFFEN.includes(quelle.status)) return { ok: false, fehler: 'Aufgenommen werden kann nur eine offene Anfrage (nicht übernommen, nicht abgelehnt).' }
+  if (ziel.status !== 'uebernommen' && !OFFEN.includes(ziel.status)) return { ok: false, fehler: 'Zusammenlegen geht nur in eine offene oder schon übernommene Anfrage (nicht abgelehnt).' }
   return { ok: true }
+}
+/** Hinweis im Block „Aufräumen“, wenn es nichts zum Zusammenlegen gibt (sonst null). */
+export function zusammenlegenHinweis(zielStatus: string, anzahlKandidaten: number): string | null {
+  if (zielStatus !== 'uebernommen' && !OFFEN.includes(zielStatus)) return 'Eine abgelehnte Anfrage lässt sich nicht zusammenlegen. Öffne sie zuerst wieder.'
+  if (anzahlKandidaten === 0) return 'Keine andere offene Anfrage zum Zusammenlegen vorhanden. Aufgenommen werden können nur Anfragen, die noch nicht übernommen sind.'
+  return null
 }
 /** Beschreibung nach dem Zusammenlegen: die Ziel-Anfrage bleibt, der Text der anderen steht mit Nummer darunter. */
 export function haengeZusammenlegung(zielBeschreibung: string | null | undefined, quelleNummer: string | null | undefined, quelleBeschreibung: string | null | undefined): string {
