@@ -11,6 +11,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, max) : '')
 const gueltigesDatum = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s
 
+/** Höchstlänge der Notiz beim Erledigen */
+export const NOTIZ_MAX = 1000
+/** Notiz beim Erledigen bereinigen: Steuerzeichen raus, gekürzt, leer = null (Zeilenumbrüche bleiben). */
+export function bereinigeErledigtNotiz(v: unknown): string | null {
+  return text(v, NOTIZ_MAX) || null
+}
+
 export interface AufgabeEingabe { titel: string; beschreibung: string | null; zugewiesen_an: string | null; faellig: string | null; bezug_art: BezugArt; bezug_id: string | null; bezug_label: string | null }
 
 /** Prüft und bereinigt die Eingabe; liefert Fehlertext oder die saubere Aufgabe. */

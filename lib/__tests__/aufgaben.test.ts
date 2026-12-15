@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pruefeAufgabe, aufgabeStatus, bezugLink, sortiereAufgaben } from '../aufgaben'
+import { pruefeAufgabe, aufgabeStatus, bezugLink, sortiereAufgaben, bereinigeErledigtNotiz, NOTIZ_MAX } from '../aufgaben'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 describe('Aufgaben', () => {
@@ -162,3 +162,15 @@ describe('Abrechnungspunkt ist anklickbar', () => {
     expect(abrechnungsAufgaben([{ projectId: 'p1', name: 'Halle', kunde: 'Musterbau', fehlt: [], beginn: '2026-11-02', customerId: 'k1' }], [])[0]).toMatchObject({ beginn: '2026-11-02', customerId: 'k1' })
   })
 })
+
+describe('Notiz beim Erledigen', () => {
+  it('trimmt, lässt Zeilenumbrüche stehen, entfernt Steuerzeichen, kürzt und macht leer zu null', () => {
+    expect(bereinigeErledigtNotiz('  Zeile 1\nZeile 2  ')).toBe('Zeile 1\nZeile 2')
+    expect(bereinigeErledigtNotiz('a\u0000b')).toBe('ab')
+    expect(bereinigeErledigtNotiz('   ')).toBeNull()
+    expect(bereinigeErledigtNotiz(undefined)).toBeNull()
+    expect(bereinigeErledigtNotiz(42)).toBeNull()
+    expect(bereinigeErledigtNotiz('x'.repeat(NOTIZ_MAX + 50))).toHaveLength(NOTIZ_MAX)
+  })
+})
+
