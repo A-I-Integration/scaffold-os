@@ -316,14 +316,15 @@ function Links({ onMeldung }: { onMeldung: (m: { art: 'ok' | 'fehler'; text: str
   const [kunden, setKunden] = useState<Kunde[]>([])
   const [kundeId, setKundeId] = useState('')
   const [bez, setBez] = useState('')
+  const [ap, setAp] = useState({ name: '', email: '', telefon: '' })
   const [busy, setBusy] = useState(false)
   const laden = useCallback(async () => { const j = await fetch('/api/anfragen?zugaenge=1').then((r) => r.json()).catch(() => null); if (j?.success) setZugaenge(j.zugaenge || []) }, [])
   useEffect(() => { laden(); fetch('/api/kunden').then((r) => r.json()).then((j) => setKunden((j.kunden || j.customers || []).map((x: any) => ({ id: x.id, name: x.name })))).catch(() => {}) }, [laden])
   const url = (t: string) => `${window.location.origin}/portal/${t}`
   async function neu() {
     if (busy) return; setBusy(true)
-    const j = await fetch('/api/anfragen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'zugang', customer_id: kundeId || null, bezeichnung: bez }) }).then((r) => r.json()).catch(() => null)
-    setBusy(false); onMeldung(j?.success ? { art: 'ok', text: 'Zugangslink angelegt.' } : { art: 'fehler', text: j?.error || 'Link konnte nicht angelegt werden.' }); if (j?.success) { setBez(''); laden() }
+    const j = await fetch('/api/anfragen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'zugang', customer_id: kundeId || null, bezeichnung: bez, ansprechpartner: ap.name, ansprechpartner_email: ap.email, ansprechpartner_telefon: ap.telefon }) }).then((r) => r.json()).catch(() => null)
+    setBusy(false); onMeldung(j?.success ? { art: 'ok', text: 'Zugangslink angelegt.' } : { art: 'fehler', text: j?.error || 'Link konnte nicht angelegt werden.' }); if (j?.success) { setBez(''); setAp({ name: '', email: '', telefon: '' }); laden() }
   }
   async function widerrufen(id: string) {
     if (!window.confirm('Link widerrufen? Er funktioniert danach nicht mehr.')) return
@@ -339,10 +340,17 @@ function Links({ onMeldung }: { onMeldung: (m: { art: 'ok' | 'fehler'; text: str
           <input className={feld} placeholder="Bezeichnung (optional)" value={bez} onChange={(e) => setBez(e.target.value)} maxLength={120} />
           <button className={primaer} disabled={busy} onClick={neu}>Link erstellen</button>
         </div>
+        <p className="mb-1 mt-3 text-sm font-medium text-slate-700">Eigener Ansprechpartner für diesen Link (optional)</p>
+        <p className="mb-2 text-sm text-slate-600">Zum Beispiel ein Link je Bauleiter des Kunden: Name, E-Mail und Telefon vom Link ersetzen im Formular die Angaben aus den Kundendaten. Die Bestätigung mit der Referenznummer geht an diese E-Mail-Adresse.</p>
+        <div className="grid gap-2 sm:grid-cols-3" data-testid="link-ansprechpartner">
+          <input className={feld} placeholder="Name des Ansprechpartners" value={ap.name} onChange={(e) => setAp({ ...ap, name: e.target.value })} maxLength={100} aria-label="Name des Ansprechpartners" />
+          <input className={feld} type="email" placeholder="E-Mail" value={ap.email} onChange={(e) => setAp({ ...ap, email: e.target.value })} maxLength={150} aria-label="E-Mail des Ansprechpartners" />
+          <input className={feld} placeholder="Telefon" value={ap.telefon} onChange={(e) => setAp({ ...ap, telefon: e.target.value })} maxLength={50} aria-label="Telefon des Ansprechpartners" />
+        </div>
       </div>
       <ul className="space-y-2">{zugaenge.map((z) => (
         <li key={z.id} className="rounded-lg border border-slate-200 bg-white p-3 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{z.kunde || 'Allgemein'}{z.bezeichnung ? ` · ${z.bezeichnung}` : ''}</span><span className={z.status === 'aktiv' ? 'text-emerald-700' : 'text-slate-500'}>{z.status}{z.expires_at ? ` · bis ${dt(z.expires_at)}` : ''}</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{z.kunde || 'Allgemein'}{z.bezeichnung ? ` · ${z.bezeichnung}` : ''}{z.ansprechpartner ? ` · Ansprechpartner: ${z.ansprechpartner}${z.ansprechpartner_email ? ` (${z.ansprechpartner_email})` : ''}` : ''}</span><span className={z.status === 'aktiv' ? 'text-emerald-700' : 'text-slate-500'}>{z.status}{z.expires_at ? ` · bis ${dt(z.expires_at)}` : ''}</span></div>
           {z.status === 'aktiv' && <div className="mt-2 flex gap-2"><input readOnly className={feld} value={url(z.token)} onFocus={(e) => e.target.select()} />
             <button className={knopf} onClick={() => navigator.clipboard?.writeText(url(z.token)).then(() => onMeldung({ art: 'ok', text: 'Link kopiert.' }))}>Kopieren</button>
             <button className={knopf + ' text-red-700'} onClick={() => widerrufen(z.id)}>Widerrufen</button></div>}

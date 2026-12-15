@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { randomBytes } from 'crypto'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
-import { UUID_MUSTER, STATUS, statusWechselErlaubt, zugangStatus, loeschenErlaubt, zusammenlegenErlaubt, haengeZusammenlegung } from '@/lib/anfragen'
+import { pruefeLinkAnsprechpartner, UUID_MUSTER, STATUS, statusWechselErlaubt, zugangStatus, loeschenErlaubt, zusammenlegenErlaubt, haengeZusammenlegung } from '@/lib/anfragen'
 import { pruefeAbgabe, abgabeStatus, ABGABE_VORLAUF } from '@/lib/abgabetermine'
 import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, benutzerName, signierteDownloadUrl, benachrichtige, loescheDatei } from '@/lib/anfragen-server'
 
@@ -12,7 +12,7 @@ import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, benutzerN
 //   GET  ?anzahl=1              → Zähler für das Menü (neue Anfragen, fehlgeschlagene Benachrichtigungen)
 //   GET  ?id=…                  → Detail mit Dateien (kurzlebige Links), Verlauf, Kunde; „Neu“ wird dabei „Gelesen“
 //   GET  ?zugaenge=1            → Zugangslinks
-//   POST {aktion:'zugang', customer_id?, bezeichnung?, tage?}  → neuen Zugangslink anlegen
+//   POST {aktion:'zugang', customer_id?, bezeichnung?, tage?, ansprechpartner?, ansprechpartner_email?, ansprechpartner_telefon?}  → neuen Zugangslink anlegen (mit eigenem Ansprechpartner z. B. je Bauleiter)
 //   PATCH {id, aktion:'status'|'notiz'|'benachrichtigung'} | {aktion:'zugang_widerrufen', zugang_id}
 //   PATCH {id, aktion:'zusammenlegen', quelle_id} → die Anfrage quelle_id wird in id aufgenommen (Dateien, Text, Verlauf) und entfällt
 //   DELETE ?id=…               → Anfrage samt Dateien und Verlauf löschen (nicht, wenn schon übernommen)
@@ -44,7 +44,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, anfragen: ((await r.json()) as any[]).map((x) => ({ ...x, ...abgabeStatus(x.abgabedatum, heute) })) })
     }
     if (p.get('zugaenge') === '1') {
-      const r = await fetch(`${sbUrl()}/rest/v1/anfrage_zugaenge?select=id,token,customer_id,bezeichnung,expires_at,revoked_at,created_at&order=created_at.desc&limit=500`, { headers: sbHeaders() })
+      const liste = (felder: string) => fetch(`${sbUrl()}/rest/v1/anfrage_zugaenge?select=${felder}&order=created_at.desc&limit=500`, { headers: sbHeaders() })
+      let r = await liste('id,token,customer_id,bezeichnung,expires_at,revoked_at,created_at,ansprechpartner,ansprechpartner_email,ansprechpartner_telefon')
+      if (!r.ok && /ansprechpartner/.test(await r.clone().text())) r = await liste('id,token,customer_id,bezeichnung,expires_at,revoked_at,created_at') // Datenbank ohne SQL phase-208
       if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return leer(t); throw new Error(t) }
       const z = (await r.json()) as any[]
       const ids = [...new Set(z.map((x) => x.customer_id).filter(Boolean))]
@@ -95,8 +97,11 @@ export async function POST(req: NextRequest) {
     if (b.customer_id && !UUID_MUSTER.test(String(b.customer_id))) return fehler('Ungültiger Kunde.')
     const tage = Math.min(730, Math.max(1, Math.round(Number(b.tage) || 180)))
     const token = randomBytes(24).toString('hex')
-    const r = await fetch(`${sbUrl()}/rest/v1/anfrage_zugaenge`, { method: 'POST', headers: { ...sbHeaders(), Prefer: 'return=representation' }, body: JSON.stringify({ token, customer_id: b.customer_id || null, bezeichnung: String(b.bezeichnung || '').trim().slice(0, 120) || null, expires_at: new Date(Date.now() + tage * 86400000).toISOString(), created_by: rolle.userId }) })
-    if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
+    const ap = pruefeLinkAnsprechpartner(b)
+    if ('fehler' in ap) return fehler(ap.fehler)
+    const zeile = { token, customer_id: b.customer_id || null, bezeichnung: String(b.bezeichnung || '').trim().slice(0, 120) || null, expires_at: new Date(Date.now() + tage * 86400000).toISOString(), created_by: rolle.userId, ...(ap.gesetzt ? ap.wert : {}) }
+    const r = await fetch(`${sbUrl()}/rest/v1/anfrage_zugaenge`, { method: 'POST', headers: { ...sbHeaders(), Prefer: 'return=representation' }, body: JSON.stringify(zeile) })
+    if (!r.ok) { const t = await r.text(); if (ap.gesetzt && /ansprechpartner/.test(t)) return fehler('Ein Link mit eigenem Ansprechpartner geht erst, wenn die Datenbank-Erweiterung (SQL phase-208) ausgeführt ist.', 409); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
     return NextResponse.json({ success: true, zugang: (await r.json())?.[0] })
   } catch (err) { return serverErrorResponse(err, 'anfragen POST') }
 }
