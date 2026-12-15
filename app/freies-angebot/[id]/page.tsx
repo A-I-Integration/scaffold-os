@@ -18,6 +18,7 @@ import {
   type AngebotStatus, type FreiePosition,
 } from '@/lib/freies-angebot'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
+import { ZEILE_KFM, ZEILE_PL, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
 
 // ============================================================
 // SCAFFOLD OS – Freies Angebot bearbeiten: Kunde (vorhanden oder neu), Baustelle zuordnen, Positionen frei schreiben,
@@ -50,6 +51,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [lvOffen, setLvOffen] = useState(false)
   // Anlage aus den Dokumenten der Baustelle wählen: null = Liste nicht geladen/zu
   const [baustellenDocs, setBaustellenDocs] = useState<{ liste: { id: string; name: string; bezeichnung: string }[]; ohneBaustelle: boolean } | null>(null)
+  // Büro-Logins für die Auswahl Sachbearbeiter / Projektleiter
+  const [buero, setBuero] = useState<{ personen: Buerokraft[]; ich: string }>({ personen: [], ich: '' })
   const [firma, setFirma] = useState<Record<string, unknown> | null>(null)
   const [kunden, setKunden] = useState<Kunde[]>([])
   const [projektStand, setProjektStand] = useState<{ kundeId: string; liste: Projekt[] }>({ kundeId: '', liste: [] })
@@ -99,6 +102,12 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     return { einleitung: ein(v.einleitung) || ersetzeStandardAnrede(STANDARD_EINLEITUNG, briefanrede({ anrede: k?.anrede, ansprechpartner: k?.contact_person, name: k?.name, kundentyp: k?.kundentyp })), schlusstext: schluss || STANDARD_SCHLUSS, sachbearbeiter: ein(v.sachbearbeiter) }
   }
   const zahlungFuer = (k: Kunde | null, liste = bedingungen) => { const b = waehleBedingung(liste, k?.zahlungsbedingung_id); return b ? satzAus(b) : 'Zahlbar innerhalb von 14 Tagen ohne Abzug.' }
+
+  useEffect(() => {
+    let aktuell = true
+    fetch('/api/freie-angebote/sachbearbeiter', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (aktuell && j?.success) setBuero({ personen: j.personen, ich: j.ich }) }).catch(() => {})
+    return () => { aktuell = false }
+  }, [])
 
   useEffect(() => {
     let aktuell = true
@@ -390,6 +399,20 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             </select>
           </label>
           <div className="flex items-end"><button type="button" disabled={!kunde || !!arbeit} className={knopf + ' w-full'} onClick={() => void legeBaustelleAn()} data-testid="fa-projekt-neu">Neue Baustelle anlegen</button></div>
+          {[{ anfang: ZEILE_KFM, titel: 'Kaufmännischer Sachbearbeiter', test: 'fa-kfm' }, { anfang: ZEILE_PL, titel: 'Projektleiter', test: 'fa-pl' }].map((f) => {
+            const aktuell = leseZeile(kopf.sachbearbeiter, f.anfang)
+            const meinName = buero.personen.find((p) => p.id === buero.ich)?.name || ''
+            return (
+              <label key={f.anfang} className="text-sm md:col-span-3 lg:col-span-1">{f.titel}
+                <select className={feld} value={aktuell} data-testid={f.test} onChange={(e) => setze({ sachbearbeiter: setzeBuerozeile(kopf.sachbearbeiter, f.anfang, e.target.value) })}>
+                  <option value="">– keine Angabe –</option>
+                  {aktuell && !buero.personen.some((p) => p.name === aktuell) && <option value={aktuell}>{aktuell}</option>}
+                  {buero.personen.map((p) => <option key={p.id} value={p.name}>{p.name}{p.id === buero.ich ? ' (ich)' : ''}</option>)}
+                </select>
+                {f.anfang === ZEILE_KFM && meinName && aktuell !== meinName && <button type="button" className="mt-1 text-xs text-blue-700 underline" onClick={() => setze({ sachbearbeiter: setzeBuerozeile(kopf.sachbearbeiter, f.anfang, meinName) })} data-testid="fa-kfm-ich">Mich eintragen ({meinName})</button>}
+              </label>
+            )
+          })}
           <label className="text-sm md:col-span-3">Sachbearbeiter (je Zeile ein Eintrag, steht bei den Angebotsdaten)<textarea rows={2} className={feld} maxLength={600} value={kopf.sachbearbeiter} onChange={(e) => setze({ sachbearbeiter: e.target.value })} /></label>
         </div>
       </section>
