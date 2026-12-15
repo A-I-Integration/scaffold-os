@@ -118,6 +118,17 @@ export function mailEntwurf(e: { nummer: string; objekt?: string | null; ansprec
     nachricht: `${e.briefanrede?.trim() ? `${e.briefanrede.trim()},` : e.ansprechpartner?.trim() ? `Guten Tag ${e.ansprechpartner.trim()},` : 'Sehr geehrte Damen und Herren,'}\n\nvielen Dank für Ihre Anfrage. Im Anhang erhalten Sie unser Angebot ${e.nummer}${objekt ? ` für das Objekt ${objekt}` : ''}.\n\nFür Rückfragen stehen wir Ihnen gern zur Verfügung.\n\nMit freundlichen Grüßen${e.firmenname?.trim() ? `\n${e.firmenname.trim()}` : ''}`,
   }
 }
+/** Dateiname der Auftragsbestätigung: „Auftragsbestaetigung_AB26_0012.pdf“. */
+export const abPdfName = (nummer: string): string => `Auftragsbestaetigung_${(nummer || 'AB').replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 60)}.pdf`
+/** Betreff und Text der Mail, mit der die Auftragsbestätigung an den Kunden geht. */
+export function abMailEntwurf(e: { abNummer: string; objekt?: string | null; briefanrede?: string | null; ansprechpartner?: string | null; firmenname?: string | null }): { betreff: string; nachricht: string } {
+  const objekt = (e.objekt || '').trim()
+  const anrede = e.briefanrede?.trim() ? `${e.briefanrede.trim()},` : e.ansprechpartner?.trim() ? `Guten Tag ${e.ansprechpartner.trim()},` : 'Sehr geehrte Damen und Herren,'
+  return {
+    betreff: `Auftragsbestätigung ${e.abNummer}${objekt ? ` – ${objekt}` : ''}`.slice(0, 200),
+    nachricht: `${anrede}\n\nvielen Dank für Ihren Auftrag. Im Anhang erhalten Sie unsere Auftragsbestätigung ${e.abNummer}${objekt ? ` für das Objekt ${objekt}` : ''}.\n\nFür Rückfragen stehen wir Ihnen gern zur Verfügung.\n\nMit freundlichen Grüßen${e.firmenname?.trim() ? `\n${e.firmenname.trim()}` : ''}`,
+  }
+}
 /** Dateiname der PDF: „Angebot_AN26_0285.pdf“. */
 export const pdfName = (nummer: string): string => `Angebot_${(nummer || 'Entwurf').replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 60)}.pdf`
 

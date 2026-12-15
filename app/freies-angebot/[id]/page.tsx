@@ -14,7 +14,7 @@ import { abArt, setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-make
 import { generateAbPdf } from '@/lib/ab-pdf'
 import { briefanrede, ersetzeStandardAnrede } from '@/lib/briefanrede'
 import {
-  EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
+  EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, abMailEntwurf, abPdfName, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
   type AngebotStatus, type FreiePosition,
 } from '@/lib/freies-angebot'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
@@ -66,6 +66,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [kundenSuche, setKundenSuche] = useState('')
   const [neuerKunde, setNeuerKunde] = useState<null | { name: string; kundentyp: string; contact_person: string; street: string; zip: string; city: string; email: string }>(null)
   const [mail, setMail] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
+  // Auftragsbestätigung: Dialog nach „angenommen“ (Bestellnummer, Mail an den Kunden)
+  const [abDialog, setAbDialog] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
   // Position, bei der „Andere Anzahl“ gewählt wurde, solange noch keine Zahl im Text steht
   const [andereGrund, setAndereGrund] = useState<number | null>(null)
   const [vorschau, setVorschau] = useState<string | null>(null)
@@ -316,6 +318,17 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       setMeldung({ ok: true, text: `Angebot ${gespeichert.nummer} an ${mail.to.trim()} versendet.` }); setMail(null)
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
   }
+  /** Baut das PDF der Auftragsbestätigung (Vorlage mit/ohne Bestellnummer, Nummer aus dem Nummernkreis). */
+  async function baueAbPdf(abNummer: string) {
+    if (!kunde) throw new Error('Bitte zuerst einen Kunden wählen.')
+    await stelleLayoutSicher()
+    const f = firma || {}
+    return generateAbPdf({
+      abNummer, bestellnummer: bestellnummer.trim() || null, kundenNr: kunde.kundennummer || null, objekt: kopf.objekt.trim() || null, datum: heuteIso(), kundenname: kunde.name, ansprechpartner: kunde.contact_person || null, anrede: kunde.anrede || null, kundentyp: kunde.kundentyp || null,
+      kundenadresse: [kunde.street || '', [kunde.zip, kunde.city].filter(Boolean).join(' '), kunde.land && kunde.land !== 'Deutschland' ? kunde.land : ''].filter(Boolean),
+      ...abPositionen(positionen.ok ? positionen.positionen : [], ustSatz), zahlungsziel: kopf.zahlungsbedingung.trim() || null, rechnungen: [], firma: f, vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), f), f),
+    })
+  }
   /** Auftragsbestätigung zum angenommenen Angebot: Vorlage mit/ohne Bestellnummer, Nummer aus dem Nummernkreis. */
   async function erstelleAb() {
     if (!gespeichert || !kunde || !positionen.ok) return
@@ -325,16 +338,42 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     if (!g.ab_nummer) { setMeldung({ ok: false, text: 'Für die Auftragsbestätigung ist keine Nummer vergeben. Bitte den Nummernkreis für Auftragsbestätigungen in den Einstellungen prüfen und den Stand noch einmal auf „angenommen“ setzen.' }); return }
     setArbeit('Auftragsbestätigung wird erstellt …')
     try {
-      await stelleLayoutSicher()
-      const f = firma || {}
-      const doc = generateAbPdf({
-        abNummer: g.ab_nummer, bestellnummer: bestellnummer.trim() || null, kundenNr: kunde.kundennummer || null, objekt: kopf.objekt.trim() || null, datum: heuteIso(), kundenname: kunde.name, ansprechpartner: kunde.contact_person || null, anrede: kunde.anrede || null, kundentyp: kunde.kundentyp || null,
-        kundenadresse: [kunde.street || '', [kunde.zip, kunde.city].filter(Boolean).join(' '), kunde.land && kunde.land !== 'Deutschland' ? kunde.land : ''].filter(Boolean),
-        ...abPositionen(positionen.positionen, ustSatz), zahlungsziel: kopf.zahlungsbedingung.trim() || null, rechnungen: [], firma: f, vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), f), f),
-      })
-      await speichereDokument(doc, 'auftragsbestaetigung', `Auftragsbestaetigung_${g.ab_nummer.replace(/[^\p{L}\p{N}._-]+/gu, '_')}.pdf`)
+      const doc = await baueAbPdf(g.ab_nummer)
+      await speichereDokument(doc, 'auftragsbestaetigung', abPdfName(g.ab_nummer))
       setMeldung({ ok: true, text: `Auftragsbestätigung ${g.ab_nummer} erstellt.` })
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die Auftragsbestätigung konnte nicht erstellt werden.' }) } finally { setArbeit('') }
+  }
+  /** Stand ändern. Wechselt er auf „angenommen“, geht gleich das Fenster zur Auftragsbestätigung auf (Mail an den Kunden). */
+  async function aendereStand(neuerStand: string) {
+    const vorher = gespeichert?.status
+    const g = await speichere({ status: neuerStand })
+    if (g && neuerStand === 'angenommen' && vorher !== 'angenommen') await oeffneAbDialog(g)
+  }
+  /** Bereitet die Mail mit der Auftragsbestätigung vor. Ohne Kunden oder Nummer bleibt es bei einem Hinweis. */
+  async function oeffneAbDialog(basis?: Gespeichert) {
+    const g = basis ?? gespeichert
+    if (!g) return
+    if (!kunde) { setMeldung({ ok: false, text: 'Für die Auftragsbestätigung bitte zuerst einen Kunden wählen.' }); return }
+    if (!g.ab_nummer) { setMeldung({ ok: false, text: 'Für die Auftragsbestätigung ist keine Nummer vergeben. Bitte den Nummernkreis für Auftragsbestätigungen in den Einstellungen prüfen.' }); return }
+    setAbDialog({ to: kunde.email || '', ...abMailEntwurf({ abNummer: g.ab_nummer, objekt: kopf.objekt, ansprechpartner: null, briefanrede: briefanrede({ anrede: kunde.anrede, ansprechpartner: kunde.contact_person, name: kunde.name, kundentyp: kunde.kundentyp }), firmenname: String(firma?.company_name || '') }) })
+  }
+  /** Erstellt die Auftragsbestätigung und schickt sie per Mail an den Kunden (nur auf ausdrücklichen Klick). */
+  async function sendeAb() {
+    if (!abDialog || !gespeichert || !kunde || !positionen.ok) return
+    if (!MAIL_PRUEFUNG.test(abDialog.to.trim())) { setMeldung({ ok: false, text: 'Bitte eine gültige E-Mail-Adresse eintragen.' }); return }
+    setArbeit('Auftragsbestätigung wird versendet …'); setMeldung(null)
+    try {
+      // Bestellnummer und „erstellt“ speichern; die Nummer der Auftragsbestätigung vergibt der Server bei „angenommen“
+      const g = await speichere({ bestellnummer, ab_erstellt: true, status: 'angenommen' })
+      if (!g?.ab_nummer) throw new Error('Für die Auftragsbestätigung ist keine Nummer vergeben.')
+      setArbeit('Auftragsbestätigung wird versendet …')
+      const doc = await baueAbPdf(g.ab_nummer)
+      const pdfBase64 = await dataUriMitAgb(doc.output('datauristring'), 'auftragsbestaetigung')
+      const r = await fetch('/api/freie-angebote/ab-senden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.id, to: abDialog.to.trim(), betreff: abDialog.betreff, nachricht: abDialog.nachricht, pdfBase64, ...absenderFeld('angebot') }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Die Auftragsbestätigung konnte nicht versendet werden.')
+      setMeldung({ ok: true, text: `Auftragsbestätigung ${g.ab_nummer} an ${abDialog.to.trim()} versendet.` }); setAbDialog(null)
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
   }
   /** Übergibt die festen Positionen an das Rechnungsformular. Dort werden Steuerfall, Datum und Zahlungsziel geprüft und die Rechnung angelegt. */
   const [abrechnen, setAbrechnen] = useState(false)
@@ -355,7 +394,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       <Link href="/freies-angebot" className="text-sm text-blue-700 hover:underline">← Alle freien Angebote</Link>
       <div className="mt-2 mb-4 flex flex-wrap items-center gap-3">
         <h1 className="min-w-0 flex-1 text-xl font-bold" data-testid="fa-titel">{gespeichert ? `Angebot ${gespeichert.nummer}` : 'Neues freies Angebot'}</h1>
-        {gespeichert && <select className={feld + ' !w-auto'} value={gespeichert.status} aria-label="Stand des Angebots" onChange={(e) => void speichere({ status: e.target.value })}>{STATUS.map((s) => <option key={s} value={s}>{STATUS_TEXT[s]}</option>)}</select>}
+        {gespeichert && <select className={feld + ' !w-auto'} value={gespeichert.status} aria-label="Stand des Angebots" onChange={(e) => void aendereStand(e.target.value)}>{STATUS.map((s) => <option key={s} value={s}>{STATUS_TEXT[s]}</option>)}</select>}
       </div>
       {gespeichert?.versendet_am && <p className="mb-3 text-sm text-slate-600">Zuletzt versendet am {new Date(gespeichert.versendet_am).toLocaleDateString('de-DE')} an {gespeichert.versendet_an}.</p>}
       {meldung && <div className={`mb-4 rounded-md border px-4 py-2 text-sm ${meldung.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-700'}`} data-testid="fa-meldung">{meldung.text}</div>}
@@ -574,6 +613,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <label className="text-sm">Bestellnummer des Kunden (falls vorhanden)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => setBestellnummer(e.target.value)} /></label>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde} onClick={() => void erstelleAb()} className={knopf + ' w-full'} data-testid="fa-ab">Auftragsbestätigung erstellen{gespeichert.ab_nummer ? ` (${gespeichert.ab_nummer})` : ''}</button></div>
+              <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde} onClick={() => void oeffneAbDialog()} className={knopf + ' w-full'} data-testid="fa-ab-mail">Auftragsbestätigung per E-Mail senden</button></div>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde || geaendert} onClick={() => setAbrechnen(true)} className={knopf + ' w-full'} data-testid="fa-rechnung">Abrechnen / Rechnung vorbereiten</button></div>
               {!!gespeichert.rechnungen?.length && <p className="text-sm md:col-span-3" data-testid="fa-rechnungen">Erstellte Rechnungen: {gespeichert.rechnungen.map((r) => <Link key={r.id} href={`/rechnungen/${r.id}`} className="mr-2 text-blue-700 underline">{r.nummer}</Link>)}</p>}
               <p className="text-xs text-slate-500 md:col-span-3">{gespeichert.ab_erstellt_am ? `Auftragsbestätigung zuletzt erstellt am ${new Date(gespeichert.ab_erstellt_am).toLocaleDateString('de-DE')}. ` : ''}„Abrechnen“ öffnet eine Auswahl: feste Positionen sind vorausgewählt, bei Eventualpositionen (z. B. Miete) trägst du die tatsächliche Mietzeit ein. Danach öffnet sich das Rechnungsformular; Steuersatz und Steuerfall (z. B. Luxemburg) wählst und prüfst du dort.{geaendert ? ' Bitte zuerst speichern.' : ''}</p>
@@ -647,6 +687,25 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <div className="flex gap-3">
               <button type="button" disabled={!!arbeit} onClick={() => void sende()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-senden">{arbeit || 'Jetzt senden'}</button>
               <button type="button" disabled={!!arbeit} className={knopf} onClick={() => setMail(null)}>Abbrechen</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {abDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Auftragsbestätigung senden">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-lg bg-white p-4 shadow-xl" data-testid="fa-ab-dialog">
+            <h2 className="mb-1 text-base font-semibold">Auftragsbestätigung {gespeichert?.ab_nummer} an den Kunden senden</h2>
+            <p className="mb-3 text-sm text-slate-600">Das Angebot ist angenommen. Die Auftragsbestätigung wird als PDF angehängt.</p>
+            <label className="mb-2 block text-sm">Bestellnummer des Kunden (falls vorhanden)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => setBestellnummer(e.target.value)} data-testid="fa-ab-bestellnr" /></label>
+            <AbsenderWahl zweck="angebot" className="mb-3" />
+            <label className="mb-2 block text-sm">An<input type="email" className={feld} value={abDialog.to} onChange={(e) => setAbDialog({ ...abDialog, to: e.target.value })} data-testid="fa-ab-an" /></label>
+            <label className="mb-2 block text-sm">Betreff<input className={feld} maxLength={200} value={abDialog.betreff} onChange={(e) => setAbDialog({ ...abDialog, betreff: e.target.value })} /></label>
+            <label className="mb-2 block text-sm">Nachricht<textarea rows={8} className={feld} maxLength={6000} value={abDialog.nachricht} onChange={(e) => setAbDialog({ ...abDialog, nachricht: e.target.value })} /></label>
+            <p className="mb-3 text-xs text-slate-500">Anhang: {gespeichert?.ab_nummer ? abPdfName(gespeichert.ab_nummer) : 'Auftragsbestätigung.pdf'}. Gesendet wird erst mit „Jetzt senden“. „Später“ schließt das Fenster; die Auftragsbestätigung kannst du jederzeit unter „5. Annahme, Auftragsbestätigung und Rechnung“ senden.</p>
+            <div className="flex gap-3">
+              <button type="button" disabled={!!arbeit} onClick={() => void sendeAb()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-ab-senden">{arbeit || 'Jetzt senden'}</button>
+              <button type="button" disabled={!!arbeit} className={knopf} onClick={() => setAbDialog(null)}>Später</button>
             </div>
           </div>
         </div>
