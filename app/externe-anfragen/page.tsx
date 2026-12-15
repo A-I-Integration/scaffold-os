@@ -83,14 +83,14 @@ function ExterneAnfragenInhalt() {
                 </button></li>))}
             </ul>
           </section>
-          <section>{offenId ? <Detail key={offenId} id={offenId} kandidaten={liste.filter((x) => x.id !== offenId && OFFEN.includes(x.status))} onAenderung={laden} onGeloescht={() => { setOffenId(null); laden() }} onMeldung={setMeldung} /> : <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">Anfrage links auswählen.</p>}</section>
+          <section>{offenId ? <Detail key={offenId} id={offenId} kandidaten={liste.filter((x) => x.id !== offenId && (OFFEN.includes(x.status) || x.status === 'uebernommen'))} onAenderung={laden} onGeloescht={() => { setOffenId(null); laden() }} onMeldung={setMeldung} /> : <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">Anfrage links auswählen.</p>}</section>
         </div>
       )}
     </div>
   )
 }
 
-function Detail({ id, kandidaten, onAenderung, onGeloescht, onMeldung }: { id: string; kandidaten: Zeile[]; onAenderung: () => void; onGeloescht: () => void; onMeldung: (m: { art: 'ok' | 'fehler'; text: string }) => void }) {
+function Detail({ id, kandidaten: alleKandidaten, onAenderung, onGeloescht, onMeldung }: { id: string; kandidaten: Zeile[]; onAenderung: () => void; onGeloescht: () => void; onMeldung: (m: { art: 'ok' | 'fehler'; text: string }) => void }) {
   const [d, setD] = useState<{ anfrage: any; dateien: Datei[]; protokoll: Eintrag[]; kunde: Kunde | null } | null>(null)
   const [notiz, setNotiz] = useState('')
   const [abgDatum, setAbgDatum] = useState('')
@@ -127,7 +127,7 @@ function Detail({ id, kandidaten, onAenderung, onGeloescht, onMeldung }: { id: s
   async function zusammenlegen() {
     const q = kandidaten.find((k) => k.id === mitId)
     if (busy || !q || !d) return
-    if (!window.confirm(`${q.nummer || 'Die gewählte Anfrage'} (${q.absender_firma || q.absender_name}) in ${d.anfrage.nummer || 'diese Anfrage'} aufnehmen?\n\nDateien, Text und Verlauf von ${q.nummer || 'der gewählten Anfrage'} wandern hierher. ${q.nummer || 'Sie'} wird danach gelöscht.`)) return
+    if (!window.confirm(`${q.nummer || 'Die gewählte Anfrage'} (${q.absender_firma || q.absender_name}) in ${d.anfrage.nummer || 'diese Anfrage'} aufnehmen?\n\nDateien, Text und Verlauf von ${q.nummer || 'der gewählten Anfrage'} wandern hierher. ${q.nummer || 'Sie'} wird danach gelöscht.${q.status === 'uebernommen' ? `\n\nDie Baustelle von ${q.nummer || 'dieser Anfrage'} bleibt bestehen. Lösche sie bei Bedarf unter „Kunden & Adressen“.` : ''}`)) return
     setMitId('')
     await patch({ aktion: 'zusammenlegen', quelle_id: q.id }, `${q.nummer || 'Die Anfrage'} wurde zusammengelegt.`)
   }
@@ -135,6 +135,8 @@ function Detail({ id, kandidaten, onAenderung, onGeloescht, onMeldung }: { id: s
   if (!d) return <p className="text-sm text-slate-500">Wird geladen …</p>
   const a = d.anfrage
   const offen = OFFEN.includes(a.status)
+  // Offene Anfragen kann man immer aufnehmen; eine schon übernommene nur in eine ebenfalls übernommene Anfrage
+  const kandidaten = alleKandidaten.filter((k) => k.status !== 'uebernommen' || a.status === 'uebernommen')
   const hinweis = zusammenlegenHinweis(a.status, kandidaten.length)
   const bilder = d.dateien.filter((x) => /^image\//.test(x.mime || '') || /\.(png|jpe?g|webp)$/i.test(x.dateiname))
   const istPdf = (x: Datei) => /\.pdf$/i.test(x.dateiname)
@@ -210,7 +212,7 @@ function Detail({ id, kandidaten, onAenderung, onGeloescht, onMeldung }: { id: s
               <label className="text-xs text-slate-500">Eine andere Anfrage hier aufnehmen (doppelt eingegangen?)
                 <select className={feld} value={mitId} onChange={(e) => setMitId(e.target.value)} data-testid="zusammenlegen-auswahl">
                   <option value="">Anfrage wählen …</option>
-                  {[...kandidaten].sort((x, y) => Number((y.absender_email || '') === (a.absender_email || '') && !!a.absender_email) - Number((x.absender_email || '') === (a.absender_email || '') && !!a.absender_email)).map((k) => <option key={k.id} value={k.id}>{k.nummer} · {k.absender_firma || k.absender_name}{k.baustelle_name ? ` · ${k.baustelle_name}` : ''}</option>)}
+                  {[...kandidaten].sort((x, y) => Number((y.absender_email || '') === (a.absender_email || '') && !!a.absender_email) - Number((x.absender_email || '') === (a.absender_email || '') && !!a.absender_email)).map((k) => <option key={k.id} value={k.id}>{k.nummer} · {k.absender_firma || k.absender_name}{k.baustelle_name ? ` · ${k.baustelle_name}` : ''}{k.status === 'uebernommen' ? ' · übernommen' : ''}</option>)}
                 </select></label>
               <button className={knopf} disabled={busy || !mitId} onClick={zusammenlegen} data-testid="zusammenlegen-los">Zusammenlegen</button>
             </div>

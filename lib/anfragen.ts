@@ -262,19 +262,22 @@ export function loeschenErlaubt(status: string): { ok: true } | { ok: false; feh
   return { ok: true }
 }
 /**
- * Zusammenlegen: Die aufgenommene Anfrage (Quelle) muss offen sein. Die Ziel-Anfrage darf offen
- * oder schon übernommen sein; dann wandern die Dateien auch in die Baustellen-Dokumente.
+ * Zusammenlegen: Die Ziel-Anfrage darf offen oder schon übernommen sein. Die aufgenommene Anfrage (Quelle)
+ * darf offen sein; ist sie selbst schon übernommen, muss auch das Ziel übernommen sein (zwei Doppelte).
+ * Abgelehnte Anfragen gehen nicht. Die Baustelle einer übernommenen Quelle bleibt bestehen.
  */
 export function zusammenlegenErlaubt(ziel: { id: string; status: string }, quelle: { id: string; status: string }): { ok: true } | { ok: false; fehler: string } {
   if (ziel.id === quelle.id) return { ok: false, fehler: 'Bitte eine andere Anfrage wählen.' }
-  if (!OFFEN.includes(quelle.status)) return { ok: false, fehler: 'Aufgenommen werden kann nur eine offene Anfrage (nicht übernommen, nicht abgelehnt).' }
-  if (ziel.status !== 'uebernommen' && !OFFEN.includes(ziel.status)) return { ok: false, fehler: 'Zusammenlegen geht nur in eine offene oder schon übernommene Anfrage (nicht abgelehnt).' }
+  const zielOk = ziel.status === 'uebernommen' || OFFEN.includes(ziel.status)
+  const quelleOk = quelle.status === 'uebernommen' || OFFEN.includes(quelle.status)
+  if (!zielOk || !quelleOk) return { ok: false, fehler: 'Abgelehnte Anfragen lassen sich nicht zusammenlegen.' }
+  if (quelle.status === 'uebernommen' && ziel.status !== 'uebernommen') return { ok: false, fehler: 'Eine schon übernommene Anfrage kann nur in eine ebenfalls übernommene Anfrage aufgenommen werden. Öffne die übernommene Anfrage und nimm die offene dort auf.' }
   return { ok: true }
 }
 /** Hinweis im Block „Aufräumen“, wenn es nichts zum Zusammenlegen gibt (sonst null). */
 export function zusammenlegenHinweis(zielStatus: string, anzahlKandidaten: number): string | null {
   if (zielStatus !== 'uebernommen' && !OFFEN.includes(zielStatus)) return 'Eine abgelehnte Anfrage lässt sich nicht zusammenlegen. Öffne sie zuerst wieder.'
-  if (anzahlKandidaten === 0) return 'Keine andere offene Anfrage zum Zusammenlegen vorhanden. Aufgenommen werden können nur Anfragen, die noch nicht übernommen sind.'
+  if (anzahlKandidaten === 0) return 'Keine andere Anfrage zum Zusammenlegen vorhanden.'
   return null
 }
 /** Beschreibung nach dem Zusammenlegen: die Ziel-Anfrage bleibt, der Text der anderen steht mit Nummer darunter. */
