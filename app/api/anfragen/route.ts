@@ -4,7 +4,7 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
 import { pruefeLinkAnsprechpartner, UUID_MUSTER, STATUS, statusWechselErlaubt, zugangStatus, loeschenErlaubt, zusammenlegenErlaubt, haengeZusammenlegung } from '@/lib/anfragen'
 import { pruefeAbgabe, abgabeStatus, ABGABE_VORLAUF } from '@/lib/abgabetermine'
-import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, benutzerName, signierteDownloadUrl, benachrichtige, loescheDatei } from '@/lib/anfragen-server'
+import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, benutzerName, signierteDownloadUrl, benachrichtige, loescheDatei, BUCKET } from '@/lib/anfragen-server'
 
 // ============================================================
 // SCAFFOLD OS – Externe Anfragen: interne Verwaltung (nur Admin + Disposition)
@@ -146,13 +146,21 @@ export async function PATCH(req: NextRequest) {
     if (b.aktion === 'zusammenlegen') {
       const qid = String(b.quelle_id || '')
       if (!UUID_MUSTER.test(qid)) return fehler('Ungültige Anfrage.')
-      const sel = 'id,status,nummer,beschreibung,interne_notiz'
+      const sel = 'id,status,nummer,beschreibung,interne_notiz,uebernommen_project_id'
       const qr = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${qid}&select=${sel}`, { headers: sbHeaders() })
       const q = qr.ok ? (await qr.json())?.[0] : null
       const zr = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${id}&select=${sel}`, { headers: sbHeaders() })
       const ziel = zr.ok ? (await zr.json())?.[0] : null
       if (!q || !ziel || q.status === 'entwurf') return fehler('Anfrage nicht gefunden.', 404)
       const w = zusammenlegenErlaubt(ziel, q); if (!w.ok) return fehler(w.fehler, 409)
+      // Dateien der aufgenommenen Anfrage merken (für die Kopie in die Baustellen-Dokumente, falls die Ziel-Anfrage schon übernommen ist)
+      const projektId: string | null = ziel.status === 'uebernommen' ? (ziel.uebernommen_project_id || null) : null
+      let dateienQuelle: { dateiname: string; mime: string | null; storage_path: string }[] = []
+      if (projektId) {
+        const dr = await fetch(`${sbUrl()}/rest/v1/externe_anfragen_dateien?anfrage_id=eq.${qid}&select=dateiname,mime,storage_path`, { headers: sbHeaders() })
+        if (!dr.ok) throw new Error(await dr.text())
+        dateienQuelle = await dr.json()
+      }
       // Erst Dateien und Verlauf umhängen, dann Text ergänzen, zuletzt die andere Anfrage entfernen (nichts geht bei einem Fehler verloren)
       for (const t of ['externe_anfragen_dateien', 'externe_anfragen_protokoll']) {
         const u = await fetch(`${sbUrl()}/rest/v1/${t}?anfrage_id=eq.${qid}`, { method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ anfrage_id: id }) })
@@ -163,8 +171,21 @@ export async function PATCH(req: NextRequest) {
       if (!up.ok) throw new Error(await up.text())
       const del = await fetch(`${sbUrl()}/rest/v1/externe_anfragen?id=eq.${qid}`, { method: 'DELETE', headers: sbHeaders() })
       if (!del.ok) throw new Error(await del.text())
-      await schreibeProtokoll(id, { benutzerId: rolle.userId, benutzerName: name, aktion: 'zusammengelegt', text: `Mit ${q.nummer || 'einer weiteren Anfrage'} zusammengelegt (Dateien, Text und Verlauf übernommen).` })
-      return NextResponse.json({ success: true })
+      // Ziel schon übernommen: die Dateien zusätzlich in die Baustellen-Dokumente kopieren (ein Fehler hier macht das Zusammenlegen nicht rückgängig)
+      let kopiert = 0, fehlgeschlagen = 0
+      if (projektId) {
+        for (const d of dateienQuelle) {
+          try {
+            const ziel_pfad = `projects/${projektId}/anfrage-${d.storage_path.split('/').pop()}`
+            const c = await fetch(`${sbUrl()}/storage/v1/object/copy`, { method: 'POST', headers: sbHeaders(), body: JSON.stringify({ bucketId: BUCKET, sourceKey: d.storage_path, destinationBucket: 'project-media', destinationKey: ziel_pfad }) })
+            const m = c.ok ? await fetch(`${sbUrl()}/rest/v1/project_media`, { method: 'POST', headers: sbHeaders(), body: JSON.stringify({ project_id: projektId, storage_path: ziel_pfad, file_name: d.dateiname, file_type: d.mime || 'application/octet-stream', metadata: { quelle: 'anfrage', anfrage_nummer: ziel.nummer || null } }) }) : null
+            if (c.ok && m?.ok) kopiert++; else fehlgeschlagen++
+          } catch { fehlgeschlagen++ }
+        }
+      }
+      const dateiText = projektId ? (dateienQuelle.length ? ` ${kopiert} von ${dateienQuelle.length} Datei(en) liegen jetzt auch in den Baustellen-Dokumenten${fehlgeschlagen ? `, ${fehlgeschlagen} konnten nicht kopiert werden und bleiben an der Anfrage abrufbar` : ''}.` : '') : ''
+      await schreibeProtokoll(id, { benutzerId: rolle.userId, benutzerName: name, aktion: 'zusammengelegt', text: `Mit ${q.nummer || 'einer weiteren Anfrage'} zusammengelegt (Dateien, Text und Verlauf übernommen).${dateiText}` })
+      return NextResponse.json({ success: true, dateienKopiert: kopiert, dateienFehlgeschlagen: fehlgeschlagen })
     }
     if (b.aktion === 'notiz') {
       const notiz = String(b.notiz ?? '').trim().slice(0, 4000)

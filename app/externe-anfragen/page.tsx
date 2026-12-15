@@ -4,7 +4,7 @@ import NachweiseSendenDialog from '@/components/NachweiseSendenDialog'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { STATUS, STATUS_LABEL, OFFEN, teileMitLinks, erkenneKunde } from '@/lib/anfragen'
+import { STATUS, STATUS_LABEL, OFFEN, teileMitLinks, erkenneKunde, zusammenlegenHinweis } from '@/lib/anfragen'
 import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
 import NeueAnfrageDialog from '@/components/NeueAnfrageDialog'
 
@@ -135,6 +135,7 @@ function Detail({ id, kandidaten, onAenderung, onGeloescht, onMeldung }: { id: s
   if (!d) return <p className="text-sm text-slate-500">Wird geladen …</p>
   const a = d.anfrage
   const offen = OFFEN.includes(a.status)
+  const hinweis = zusammenlegenHinweis(a.status, kandidaten.length)
   const bilder = d.dateien.filter((x) => /^image\//.test(x.mime || '') || /\.(png|jpe?g|webp)$/i.test(x.dateiname))
   const istPdf = (x: Datei) => /\.pdf$/i.test(x.dateiname)
 
@@ -202,10 +203,9 @@ function Detail({ id, kandidaten, onAenderung, onGeloescht, onMeldung }: { id: s
         </div>
       )}
 
-      {a.status !== 'uebernommen' && (
         <div className="space-y-2 rounded-lg border border-slate-200 p-3" data-testid="anfrage-aufraeumen">
           <h3 className="text-sm font-semibold">Aufräumen</h3>
-          {offen && kandidaten.length > 0 && (
+          {(offen || a.status === 'uebernommen') && kandidaten.length > 0 && (
             <div className="flex flex-wrap items-end gap-2">
               <label className="text-xs text-slate-500">Eine andere Anfrage hier aufnehmen (doppelt eingegangen?)
                 <select className={feld} value={mitId} onChange={(e) => setMitId(e.target.value)} data-testid="zusammenlegen-auswahl">
@@ -215,9 +215,10 @@ function Detail({ id, kandidaten, onAenderung, onGeloescht, onMeldung }: { id: s
               <button className={knopf} disabled={busy || !mitId} onClick={zusammenlegen} data-testid="zusammenlegen-los">Zusammenlegen</button>
             </div>
           )}
-          <div><button className={knopf + ' text-red-700'} disabled={busy} onClick={loeschen} data-testid="anfrage-loeschen">Anfrage löschen</button></div>
+          {hinweis && <p className="text-xs text-slate-600" data-testid="zusammenlegen-hinweis">{hinweis}</p>}
+          {a.status === 'uebernommen' && kandidaten.length > 0 && <p className="text-xs text-slate-600">Diese Anfrage ist schon übernommen. Dateien der aufgenommenen Anfrage kommen zusätzlich in die Baustellen-Dokumente.</p>}
+          {a.status !== 'uebernommen' && <div><button className={knopf + ' text-red-700'} disabled={busy} onClick={loeschen} data-testid="anfrage-loeschen">Anfrage löschen</button></div>}
         </div>
-      )}
 
       <div>
         <h3 className="mb-1 text-sm font-semibold">Interne Notiz (für den Kunden nicht sichtbar)</h3>

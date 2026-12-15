@@ -343,6 +343,33 @@ describe('Löschen und Zusammenlegen', () => {
     expect(String(db.externe_anfragen[0].beschreibung)).toContain('Zweite Nachricht')
     expect(db.externe_anfragen_protokoll.some((p) => p.aktion === 'zusammengelegt' && p.anfrage_id === a)).toBe(true)
   })
+  it('Zusammenlegen in eine schon übernommene Anfrage: Dateien, Text und Verlauf wandern, Dateien kommen auch in die Baustellen-Dokumente', async () => {
+    const a = await eingegangen()
+    expect((await uebernahme({ id: a, art: 'neu_kunde', kunde: { name: 'Doppel GmbH' } })).status).toBe(200)
+    const medienVorher = db.project_media.length
+    const e2 = await einreichen([{ name: 'zweite.pdf', type: 'application/pdf', bytes: PDF }]); await e2.abschliessen()
+    const b = e2.j1.anfrage_id as string
+    db.externe_anfragen.find((x) => x.id === b)!.beschreibung = 'Zweite Nachricht'
+    const r = await patch({ id: a, aktion: 'zusammenlegen', quelle_id: b })
+    expect(r.status).toBe(200)
+    expect((await r.json()).dateienKopiert).toBe(1)
+    expect(db.externe_anfragen.map((x) => x.id)).toEqual([a])
+    expect(db.externe_anfragen[0].status).toBe('uebernommen')
+    expect(db.externe_anfragen_dateien.every((d) => d.anfrage_id === a)).toBe(true)
+    expect(db.project_media.length).toBe(medienVorher + 1)
+    expect(db.project_media.some((m) => m.file_name === 'zweite.pdf' && m.project_id === db.projects[0].id)).toBe(true)
+    expect(String(db.externe_anfragen[0].beschreibung)).toContain('Zweite Nachricht')
+    expect(db.externe_anfragen_protokoll.some((p) => p.aktion === 'zusammengelegt' && p.anfrage_id === a && String(p.text).includes('Baustellen-Dokumenten'))).toBe(true)
+  })
+  it('Eine übernommene Anfrage kann nicht aufgenommen werden, und zwei übernommene lassen sich nicht verbinden', async () => {
+    const a = await eingegangen()
+    expect((await uebernahme({ id: a, art: 'neu_kunde', kunde: { name: 'Doppel GmbH' } })).status).toBe(200)
+    const e2 = await einreichen(); await e2.abschliessen()
+    const b = e2.j1.anfrage_id as string
+    expect((await uebernahme({ id: b, art: 'neu_kunde', kunde: { name: 'Andere GmbH' }, trotzdem_neu: true })).status).toBe(200)
+    expect((await patch({ id: a, aktion: 'zusammenlegen', quelle_id: b })).status).toBe(409)
+    expect(db.externe_anfragen).toHaveLength(2)
+  })
   it('Zusammenlegen mit sich selbst oder mit übernommener Anfrage wird abgelehnt', async () => {
     const a = await eingegangen()
     expect((await patch({ id: a, aktion: 'zusammenlegen', quelle_id: a })).status).toBe(409)
