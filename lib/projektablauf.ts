@@ -121,8 +121,8 @@ export function projektAblauf(e: AblaufEingabe): Ablauf {
     case 1: aktionen = [{ art: 'link', text: 'Kunde und Baustelle eintragen', href: `/aufmass/schritt1?id=${id}` }]; break
     case 2: aktionen = [{ art: 'link', text: 'Aufmaß erfassen', href: '#cockpit-aufmass' }, { art: 'link', text: 'Ohne Aufmaß: Angebot frei schreiben (z. B. 1 psch.)', href: freiesAngebotNeu }]; break
     case 3: aktionen = zuNachunternehmer ? [zuNachunternehmer, { art: 'phase', phase: 'angebot', text: 'Angebot ist beim Kunden: als versendet eintragen' }] : listeFertig && !fa && !status ? [{ art: 'link', text: 'Angebot aus der Positionsliste erstellen', href: '#cockpit-aufmass' }, zumAngebot] : [zumAngebot]; break
-    // Angebot aus dem Aufmaß: die Annahme wird im Angebot gesetzt, weil dort Lager-Reservierung und Transport mit ausgelöst werden
-    case 4: aktionen = (fa || fr) && !status ? [{ art: 'beauftragen', text: 'Kunde hat angenommen: Auftrag erteilen' }, zumAngebot] : [{ art: 'link', text: 'Kunde hat angenommen: im Angebot auf „angenommen“ setzen', href: `/aufmass/schritt6?id=${id}` }]; break
+    // Angebot aus dem Aufmaß: die Annahme wird im Block „Angebot“ gesetzt; der Server löst Lager-Reservierung und Transport aus
+    case 4: aktionen = (fa || fr) && !status ? [{ art: 'beauftragen', text: 'Kunde hat angenommen: Auftrag erteilen' }, zumAngebot] : [{ art: 'link', text: 'Kunde hat angenommen: Auftrag im Angebot erteilen', href: hatAngebot ? '#cockpit-angebot' : `/aufmass/schritt6?id=${id}` }]; break
     case 5: aktionen = [
       ...(fa && fa.status === 'angenommen' && !fa.abErstellt ? [{ art: 'link', text: 'Auftragsbestätigung erstellen', href: `/freies-angebot/${fa.id}` } as AblaufAktion] : []),
       // Angebot aus dem Aufmaß angenommen: die Auftragsbestätigung entsteht hier im Projekt, nicht auf der Kundenseite

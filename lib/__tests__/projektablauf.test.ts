@@ -62,6 +62,11 @@ describe('Projektablauf: Anfrage → Aufmaß → Angebot → Auftrag → Aufbau 
     const ohne = projektAblauf({ ...basis, data: mitMassen })
     expect(ohne.aktionen[0]).toMatchObject({ href: '/aufmass/schritt6?id=p1', text: 'Angebot berechnen' })
   })
+  it('Angebot versendet: die Annahme läuft im Block „Angebot“ des Projekts', () => {
+    const a = projektAblauf({ ...basis, data: { ...mitMassen, kiResult: { totalAreaM2: 120, suggestedPrice: 1000 }, angebotsStatus: 'versendet' } })
+    expect(a.naechster?.nr).toBe(4)
+    expect(a.aktionen[0]).toMatchObject({ href: '#cockpit-angebot', text: 'Kunde hat angenommen: Auftrag im Angebot erteilen' })
+  })
   it('abgerechnet: alles erledigt', () => {
     const a = projektAblauf({ ...basis, data: { ...mitMassen, angebotsStatus: 'angenommen' }, dispoPhase: 'abgerechnet' })
     expect(a.naechster).toBeNull()
