@@ -1,6 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import DateiAblage from '@/components/DateiAblage'
+import { dateiErlaubt } from '@/lib/datei-ablage'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { STATUS_TEXT as FA_STATUS_TEXT } from '@/lib/freies-angebot'
@@ -117,13 +119,14 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Die Anlagen konnten nicht geladen werden.') }
     setAnlageLaedt(false)
   }
-  async function anlagenHochladen(dateien: FileList | null) {
+  async function anlagenHochladen(dateien: FileList | File[] | null) {
     if (!aktivZeile || !dateien?.length) return
     setAnlageLaedt(true); setMeldung(''); setFehler('')
     let stand = anlagen
     const probleme: string[] = []
     let neu = 0
     for (const datei of Array.from(dateien)) {
+      if (!dateiErlaubt(datei, 'application/pdf,.pdf')) { probleme.push(`${datei.name}: nur PDF`); continue }
       if (datei.size > 3 * 1024 * 1024) { probleme.push(`${datei.name}: zu groß (höchstens 3 MB)`); continue }
       try {
         const pdfBase64 = await new Promise<string>((ok, nein) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => nein(new Error('Die Datei konnte nicht gelesen werden.')); fr.readAsDataURL(datei) })
@@ -266,7 +269,9 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
         <div className="flex flex-col gap-2 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="anlage-editor">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-[12.5px] font-semibold">Anlagen zum Angebot „{aktivZeile.name}“</span>
-            <label className={`${KNOPF} cursor-pointer`}>{anlagen.length ? 'Weitere PDFs hinzufügen' : 'PDFs auswählen'}<input type="file" multiple accept="application/pdf,.pdf" className="hidden" disabled={anlageLaedt || anlagen.length >= 8} data-testid="anlage-datei" onChange={(e) => { void anlagenHochladen(e.target.files); e.target.value = '' }} /></label>
+            <DateiAblage accept="application/pdf,.pdf" deaktiviert={anlageLaedt || anlagen.length >= 8} onDateien={(d) => void anlagenHochladen(d)} testId="anlage-datei" className="min-w-[260px] py-1.5">
+              <span className="text-[12.5px] font-semibold">{anlagen.length ? 'Weitere PDFs hierher ziehen oder auswählen' : 'PDFs hierher ziehen oder auswählen'}</span>
+            </DateiAblage>
             <button type="button" className={KNOPF} onClick={() => setAnlageOffen(false)}>Schließen</button>
             {anlageLaedt && <span className="text-[12px]">Einen Moment …</span>}
           </div>

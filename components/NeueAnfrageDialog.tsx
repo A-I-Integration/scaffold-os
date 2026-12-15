@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AnfrageBaustelleFelder from '@/components/AnfrageBaustelleFelder'
-import { LEERE_BAUSTELLE, haengeAnfrageDateienAn, legeAnfrageBaustelleAn } from '@/lib/anfrage-neu'
+import { ANFRAGE_DATEI_ENDUNGEN, LEERE_BAUSTELLE, haengeAnfrageDateienAn, legeAnfrageBaustelleAn } from '@/lib/anfrage-neu'
+import { dateienAnhaengen, dateienAusDrop } from '@/lib/datei-ablage'
 
 interface KundeKurz { id: string; name: string }
 const inputCls = 'w-full px-3 py-2 bg-white border border-black/10 rounded-lg text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]'
@@ -52,7 +53,8 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label="Neue Anfrage" data-testid="neue-anfrage-dialog">
-      <div className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
+      {/* Dateien dürfen überall im Dialog abgelegt werden, nicht nur auf der Ablagefläche */}
+      <div className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const neu = dateienAusDrop(e.dataTransfer); if (neu.length) setDateien(dateienAnhaengen(dateien, neu, ANFRAGE_DATEI_ENDUNGEN).dateien) }} data-testid="neue-anfrage-ablage">
         <h2 className="text-lg font-semibold text-[#1d1d1f]">Neue Anfrage</h2>
         <div className="flex gap-2">
           <button type="button" onClick={() => setArt('neu')} className={`rounded-lg border px-3 py-1.5 text-sm ${art === 'neu' ? 'border-[#e8590c] font-semibold' : 'border-black/10'}`} data-testid="anfrage-art-neu">Neuer Kunde</button>
