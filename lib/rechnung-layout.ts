@@ -38,6 +38,8 @@ export interface LayoutZeile {
   additiv: number
   /** Zusatzzeilen unter dem Text (Maße, Faktor, Regie …) */
   detail: string[]
+  /** Artikelnummer der Position (Spalte „Art.-Nr.“ im PDF) */
+  artnr?: string
 }
 
 const runde = (n: number) => Math.round(n * 100) / 100
@@ -101,7 +103,7 @@ function baueTitelZeilen(positions: LayoutPosition[]): LayoutZeile[] {
     gruppen.get(name)!.forEach((p, m) => {
       const menge = Number(p.menge), ep = Number(p.einzelpreis), gp = runde(menge * ep)
       summe += gp
-      aus.push({ typ: 'position', oz: mitName ? `${nr}.${m + 1}` : '', text: String(p.bezeichnung || ''), menge, einheit: p.einheit || 'Stk.', ep, gp, additiv: gp, detail: positionDetailZeilen(p) })
+      aus.push({ typ: 'position', oz: mitName ? `${nr}.${m + 1}` : '', text: String(p.bezeichnung || ''), menge, einheit: p.einheit || 'Stk.', ep, gp, additiv: gp, detail: positionDetailZeilen(p), ...(p.artikelnummer ? { artnr: p.artikelnummer } : {}) })
     })
     if (mitName && namen.filter((n) => n !== '').length >= 2) aus.push({ typ: 'summe', oz: '', text: `Summe ${name}`, menge: null, einheit: '', ep: null, gp: runde(summe), additiv: 0, detail: [] })
   })
@@ -127,6 +129,7 @@ export function baueLayoutZeilen(positions: LayoutPosition[]): LayoutZeile[] {
         gp,
         additiv: gp,
         detail: positionDetailZeilen(p),
+        ...(p.artikelnummer ? { artnr: p.artikelnummer } : {}),
       } satisfies LayoutZeile,
     }
   })

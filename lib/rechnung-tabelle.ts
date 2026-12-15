@@ -1,7 +1,8 @@
 // ============================================================
 // SCAFFOLD OS – Positionstabelle der Rechnung mit Übertrag / Zwischensumme je Seite
 //
-// Spalten: Position | Menge EH | Beschreibung | Einzelpreis | Gesamtpreis.
+// Spalten: Position | [Art.-Nr.] | Menge EH | Beschreibung | Einzelpreis | Gesamtpreis.
+// Die Spalte „Art.-Nr.“ erscheint nur, wenn mindestens eine Position eine Artikelnummer hat.
 // Jede Seite endet (außer der letzten) mit „Zwischensumme“ und „Seite n folgt“, die nächste beginnt mit „Übertrag“.
 // Die Seitenaufteilung wird vorab aus gemessenen Zeilenhöhen berechnet (nicht aus dem Umbruch der Bibliothek), damit
 // Übertrag und Zwischensumme exakt zu den Zeilen auf der Seite passen.
@@ -14,35 +15,48 @@ const NAVY: [number, number, number] = [30, 58, 138]
 const fmt = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const fmtMenge = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 
-const SPALTEN = {
-  0: { cellWidth: 27 },
-  1: { cellWidth: 30, halign: 'right' as const },
-  2: { cellWidth: 'auto' as const },
-  3: { cellWidth: 24, halign: 'right' as const },
-  4: { cellWidth: 27, halign: 'right' as const },
+type Spalte = { cellWidth: number | 'auto'; halign?: 'right' }
+/** Spaltenbreiten; mit Artikelnummer-Spalte (Index 1) rutschen die übrigen um eins nach rechts. */
+export function spaltenFuer(mitArtNr: boolean): Record<number, Spalte> {
+  const basis: Spalte[] = [
+    { cellWidth: 27 },
+    { cellWidth: 30, halign: 'right' },
+    { cellWidth: 'auto' },
+    { cellWidth: 24, halign: 'right' },
+    { cellWidth: 27, halign: 'right' },
+  ]
+  // Mit Nummer etwas schmaler: Position 22, Art.-Nr. 22, Menge 26 (die Beschreibung behält den Rest)
+  if (mitArtNr) { basis[0] = { cellWidth: 22 }; basis[1] = { cellWidth: 26, halign: 'right' }; basis.splice(1, 0, { cellWidth: 22 }) }
+  return Object.fromEntries(basis.map((b, i) => [i, b]))
 }
 const STIL = { fontSize: 8, cellPadding: { top: 1.7, bottom: 1.7, left: 1.5, right: 1.5 }, textColor: [15, 23, 42] as [number, number, number] }
 const RAND = { left: 14, right: 14 }
 
 type Zelle = string
 
-function zeilenZellen(z: LayoutZeile): Zelle[] {
-  if (z.typ === 'summe') return ['', '', z.text, '', fmt(z.gp ?? 0)]
-  if (z.typ === 'titel') return [z.oz, '', z.text, '', '']
-  return [
+/** Fügt bei eingeschalteter Artikelnummer-Spalte eine Zelle an Index 1 ein. */
+function mitNr(zellen: Zelle[], nr: string, an: boolean): Zelle[] {
+  return an ? [zellen[0], nr, ...zellen.slice(1)] : zellen
+}
+
+export function zeilenZellen(z: LayoutZeile, artNrSpalte = false): Zelle[] {
+  if (z.typ === 'summe') return mitNr(['', '', z.text, '', fmt(z.gp ?? 0)], '', artNrSpalte)
+  if (z.typ === 'titel') return mitNr([z.oz, '', z.text, '', ''], '', artNrSpalte)
+  return mitNr([
     z.oz,
     z.menge != null ? `${fmtMenge(z.menge)} ${z.einheit}`.trim() : '',
     [z.text, ...z.detail].join('\n'),
     z.ep != null ? fmt(z.ep) : '',
     z.gp != null ? fmt(z.gp) : '',
-  ]
+  ], z.artnr ?? '', artNrSpalte)
 }
 
 /** Höhe jeder Zeile in mm, gemessen mit derselben Tabellenformatierung. */
-function messeHoehen(zeilen: LayoutZeile[]): number[] {
+function messeHoehen(zeilen: LayoutZeile[], artNrSpalte: boolean): number[] {
   const probe = new jsPDF()
+  const spalten = spaltenFuer(artNrSpalte)
   return zeilen.map((z) => {
-    autoTable(probe, { startY: 20, body: [zeilenZellen(z)], theme: 'plain', styles: STIL, columnStyles: SPALTEN, margin: RAND, showHead: 'never' })
+    autoTable(probe, { startY: 20, body: [zeilenZellen(z, artNrSpalte)], theme: 'plain', styles: STIL, columnStyles: spalten, margin: RAND, showHead: 'never' })
     return (probe as any).lastAutoTable.finalY - 20
   })
 }
@@ -63,7 +77,12 @@ const KOPF = 9
 export function zeichnePositionsTabelle(doc: jsPDF, zeilen: LayoutZeile[], opt: TabellenOptionen): number {
   const untenY = opt.untenY ?? 258
   const folgeStart = 34
-  const hoehen = messeHoehen(zeilen)
+  const artNr = zeilen.some((z) => z.typ === 'position' && !!z.artnr)
+  const hoehen = messeHoehen(zeilen, artNr)
+  const spalten = spaltenFuer(artNr)
+  const textSpalte = artNr ? 3 : 2
+  const preisAb = artNr ? 4 : 3
+  const gesamtSpalte = artNr ? 5 : 4
   // Nicht-letzte Seiten brauchen Platz für die Zwischensumme; letzte nicht. Zuerst mit Reserve planen.
   const erste = untenY - opt.startY - KOPF - ZEILE_SUMMEN
   const folge = untenY - folgeStart - KOPF - ZEILE_SUMMEN - ZEILE_UEBERTRAG
@@ -82,9 +101,9 @@ export function zeichnePositionsTabelle(doc: jsPDF, zeilen: LayoutZeile[], opt: 
     }
     const letzte = s === seiten.length - 1
     const body: Zelle[][] = []
-    if (s > 0) body.push(['', '', 'Übertrag:', '', fmt(lfd)])
-    idx.forEach((i) => { body.push(zeilenZellen(zeilen[i])); lfd = Math.round((lfd + zeilen[i].additiv) * 100) / 100 })
-    if (!letzte) body.push(['', '', 'Zwischensumme:', '', fmt(lfd)])
+    if (s > 0) body.push(mitNr(['', '', 'Übertrag:', '', fmt(lfd)], '', artNr))
+    idx.forEach((i) => { body.push(zeilenZellen(zeilen[i], artNr)); lfd = Math.round((lfd + zeilen[i].additiv) * 100) / 100 })
+    if (!letzte) body.push(mitNr(['', '', 'Zwischensumme:', '', fmt(lfd)], '', artNr))
     const summenZeilen = new Set<number>()
     idx.forEach((i, k) => { if (zeilen[i].typ === 'summe') summenZeilen.add(k + (s > 0 ? 1 : 0)) })
     const titelZeilen = new Set<number>()
@@ -92,24 +111,24 @@ export function zeichnePositionsTabelle(doc: jsPDF, zeilen: LayoutZeile[], opt: 
     const randZeilen = new Set<number>([...(s > 0 ? [0] : []), ...(!letzte ? [body.length - 1] : [])])
     autoTable(doc, {
       startY: y,
-      head: [['Position', 'Menge EH', 'Beschreibung', 'Einzelpreis €', 'Gesamtpreis €']],
+      head: [artNr ? ['Position', 'Art.-Nr.', 'Menge EH', 'Beschreibung', 'Einzelpreis €', 'Gesamtpreis €'] : ['Position', 'Menge EH', 'Beschreibung', 'Einzelpreis €', 'Gesamtpreis €']],
       body,
       theme: 'plain',
       styles: STIL,
       headStyles: { fontStyle: 'bold', textColor: [15, 23, 42], fontSize: 8 },
-      columnStyles: SPALTEN,
+      columnStyles: spalten,
       margin: { ...RAND, top: folgeStart, bottom: 20 },
       didParseCell: (d) => {
-        if (d.section === 'head' && d.column.index >= 3) d.cell.styles.halign = 'right'
+        if (d.section === 'head' && d.column.index >= preisAb) d.cell.styles.halign = 'right'
         if (d.section === 'body' && (summenZeilen.has(d.row.index) || titelZeilen.has(d.row.index) || (!letzte && d.row.index === body.length - 1))) d.cell.styles.fontStyle = 'bold'
-        if (d.section === 'body' && randZeilen.has(d.row.index) && d.column.index === 2) d.cell.styles.halign = 'right'
+        if (d.section === 'body' && randZeilen.has(d.row.index) && d.column.index === textSpalte) d.cell.styles.halign = 'right'
       },
       didDrawCell: (d) => {
         if (d.section === 'head') {
           doc.setDrawColor(15, 23, 42); doc.setLineWidth(0.3)
           doc.line(d.cell.x, d.cell.y + d.cell.height, d.cell.x + d.cell.width, d.cell.y + d.cell.height)
         }
-        if (d.section === 'body' && summenZeilen.has(d.row.index) && d.column.index === 4) {
+        if (d.section === 'body' && summenZeilen.has(d.row.index) && d.column.index === gesamtSpalte) {
           doc.setDrawColor(15, 23, 42); doc.setLineWidth(0.3)
           doc.line(d.cell.x, d.cell.y, d.cell.x + d.cell.width, d.cell.y)
         }

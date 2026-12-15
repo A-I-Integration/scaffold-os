@@ -87,6 +87,8 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
   // Weitere Einzelpositionen (Modul, Zusatzarbeitslage, Rollgerüst, Hängegerüst, Gitterträger, Konsolen, Plane, Zelt …)
   const [extra, setExtra] = useState<Position[]>([]);
   const [katalog, setKatalog] = useState<LeistungKatalogEintrag[]>([]);
+  // Artikelnummern aus dem Katalog mit in die Position übernehmen (für Verkauf von gebrauchtem Material abschalten)
+  const [artikelnummerUebernehmen, setArtikelnummerUebernehmen] = useState(true);
   useEffect(() => {
     fetch('/api/leistungskatalog', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j?.success) setKatalog(normalisiereKatalog(j.eintraege).filter((k) => k.is_active !== false)) }).catch(() => {});
   }, []);
@@ -645,8 +647,14 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold text-[#1d1d1f]">Weitere Einzelpositionen</p>
                 <div className="flex items-center gap-3">
+                  {katalog.some((k) => k.artikelnummer) && (
+                    <label className="flex items-center gap-1 text-xs text-[#6e6e73]">
+                      <input type="checkbox" checked={artikelnummerUebernehmen} onChange={(e) => setArtikelnummerUebernehmen(e.target.checked)} data-testid="artikelnummer-uebernehmen" />
+                      Art.-Nr. übernehmen
+                    </label>
+                  )}
                   {katalog.length > 0 && (
-                    <select value="" onChange={(e) => { const k = katalog.find((x) => x.id === e.target.value); if (k) setExtra([...extra, katalogAlsPosition(k)]) }} aria-label="Aus Leistungskatalog" className="text-xs rounded border border-black/10 bg-white px-1 py-0.5 max-w-[14rem]">
+                    <select value="" onChange={(e) => { const k = katalog.find((x) => x.id === e.target.value); if (k) setExtra([...extra, katalogAlsPosition(k, 1, artikelnummerUebernehmen)]) }} aria-label="Aus Leistungskatalog" className="text-xs rounded border border-black/10 bg-white px-1 py-0.5 max-w-[14rem]">
                       <option value="">Aus Leistungskatalog …</option>
                       {katalog.map((k) => <option key={k.id} value={k.id}>{k.bezeichnung} ({k.einheit}{k.preis !== null ? `, ${k.preis.toFixed(2).replace('.', ',')} €` : ''})</option>)}
                     </select>
@@ -669,7 +677,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
                     <input value={p.bemerkung ?? ''} onChange={(e) => setExtra(extra.map((x, n) => (n === i ? aktualisierePosition(x, 'bemerkung', e.target.value) : x)))} placeholder="Freitext ausfüllen (z. B. Straße, Zeitraum)" aria-label="Freitext" data-testid="position-freitext" className={`${inputCls} col-span-12 ${(p.bemerkung ?? '').trim() ? '' : 'border-amber-400'}`} />
                   )}
                   <div className="col-span-12">
-                    <button type="button" onClick={() => setExtraDetail((d) => ({ ...d, [i]: !d[i] }))} className="text-xs text-blue-600 hover:underline">{extraDetail[i] ? 'Details ausblenden' : 'Details (Art, Maße L × B × H, Gerüst-ID, Faktor, Bemerkung)'}</button>
+                    <button type="button" onClick={() => setExtraDetail((d) => ({ ...d, [i]: !d[i] }))} className="text-xs text-blue-600 hover:underline">{extraDetail[i] ? 'Details ausblenden' : 'Details (Art.-Nr., Art, Maße L × B × H, Gerüst-ID, Faktor, Bemerkung)'}</button>
                   </div>
                   {extraDetail[i] && (
                     <PositionDetails p={p} geruestListeId="geruest-ids-dialog"
