@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { serverErrorResponse } from '@/lib/auth'
 import { oeffentlichRateLimitPruefen } from '@/lib/rate-limit'
-import { TOKEN_MUSTER, UUID_MUSTER, pruefeEingabe, pruefeDateiAngaben, sichererDateiname, dateikopfPasst, naechsteAnfrageNummer, zugangStatus, MAX_DATEI_BYTES, CODE_MUSTER, OFFEN, MAX_DATEIEN_GESAMT, haengeNachtrag, nachreichParameter } from '@/lib/anfragen'
+import { TOKEN_MUSTER, UUID_MUSTER, pruefeEingabe, pruefeDateiAngaben, sichererDateiname, dateikopfPasst, naechsteAnfrageNummer, zugangStatus, kundeFuerPortal, MAX_DATEI_BYTES, CODE_MUSTER, OFFEN, MAX_DATEIEN_GESAMT, haengeNachtrag, nachreichParameter } from '@/lib/anfragen'
 import { sbUrl, sbHeaders, tabelleFehlt, MIGRATION, schreibeProtokoll, signierteUploadUrl, leseDateikopf, loescheDatei, benachrichtige, sendeBestaetigung } from '@/lib/anfragen-server'
 
 // ============================================================
@@ -23,7 +23,9 @@ const ungueltigerLink = () => fehler('Dieser Link ist ungültig, abgelaufen oder
 
 async function ladeZugang(token: string) {
   if (!TOKEN_MUSTER.test(token)) return null
-  const r = await fetch(`${sbUrl()}/rest/v1/anfrage_zugaenge?token=eq.${token}&select=id,customer_id,bezeichnung,expires_at,revoked_at`, { headers: sbHeaders() })
+  const abfrage = (felder: string) => fetch(`${sbUrl()}/rest/v1/anfrage_zugaenge?token=eq.${token}&select=${felder}`, { headers: sbHeaders() })
+  let r = await abfrage('id,customer_id,bezeichnung,expires_at,revoked_at,ansprechpartner,ansprechpartner_email,ansprechpartner_telefon')
+  if (!r.ok && /ansprechpartner/.test(await r.clone().text())) r = await abfrage('id,customer_id,bezeichnung,expires_at,revoked_at') // Datenbank ohne SQL phase-208
   if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) throw Object.assign(new Error(MIGRATION), { migration: true }); throw new Error(t) }
   const z = (await r.json())?.[0]
   return z && zugangStatus(z) === 'aktiv' ? z : null
@@ -44,7 +46,7 @@ export async function GET(req: NextRequest) {
     const np = nachreichParameter(req.nextUrl.searchParams.get('nachreichen'))
     let nachreichen: { nummer: string | null; offen: boolean } | null = null
     if (np) { const a = await ladeNachreichAnfrage(np.id, np.code, z.id); nachreichen = a ? { nummer: a.nummer, offen: OFFEN.includes(a.status) } : { nummer: null, offen: false } }
-    return NextResponse.json({ success: true, nachreichen, firma: f ? { name: f.company_name || null, telefon: f.phone || null, email: f.email || null } : null, kunde: k ? { name: k.name || null, ansprechpartner: k.contact_person || null, email: k.email || null, telefon: k.phone || null } : null }, { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json({ success: true, nachreichen, firma: f ? { name: f.company_name || null, telefon: f.phone || null, email: f.email || null } : null, kunde: kundeFuerPortal(k, z) }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err: any) { return err?.migration ? fehler(MIGRATION, 503) : serverErrorResponse(err, 'public/anfrage GET') }
 }
 

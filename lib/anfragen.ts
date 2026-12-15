@@ -97,7 +97,6 @@ export function dateikopfPasst(name: string, kopf: Uint8Array): boolean {
 // ─── Eingabe des Kunden ───
 const kuerze = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max) : '')
 export const EMAIL_MUSTER = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-
 export interface AnfrageEingabe {
   absender_name: string; absender_firma: string | null; absender_email: string | null; absender_telefon: string | null
   baustelle_name: string | null; baustelle_adresse: string | null; land: string | null; wunschtermin: string | null; beschreibung: string | null
@@ -130,6 +129,29 @@ export function naechsteAnfrageNummer(vorhanden: string[], jahr: number): string
   const re = new RegExp(`^AF-${jahr}-(\\d{4,})$`)
   const max = vorhanden.reduce((m, n) => { const x = re.exec(n); return x ? Math.max(m, Number(x[1])) : m }, 0)
   return `AF-${jahr}-${String(max + 1).padStart(4, '0')}`
+}
+
+export interface LinkAnsprechpartner { ansprechpartner: string | null; ansprechpartner_email: string | null; ansprechpartner_telefon: string | null }
+const sauber = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001F]/g, ' ').trim().slice(0, max) : '')
+
+/** Prüft die optionalen Ansprechpartner-Angaben eines Zugangslinks. Alles leer = kein eigener Ansprechpartner. */
+export function pruefeLinkAnsprechpartner(b: { ansprechpartner?: unknown; ansprechpartner_email?: unknown; ansprechpartner_telefon?: unknown }): { fehler: string } | { wert: LinkAnsprechpartner; gesetzt: boolean } {
+  const name = sauber(b.ansprechpartner, 100), email = sauber(b.ansprechpartner_email, 150), tel = sauber(b.ansprechpartner_telefon, 50)
+  if (email && !EMAIL_MUSTER.test(email)) return { fehler: 'Die E-Mail-Adresse des Ansprechpartners ist ungültig.' }
+  if ((email || tel) && !name) return { fehler: 'Bitte den Namen des Ansprechpartners angeben.' }
+  return { wert: { ansprechpartner: name || null, ansprechpartner_email: email || null, ansprechpartner_telefon: tel || null }, gesetzt: !!(name || email || tel) }
+}
+
+/** Vorbelegung des Portal-Formulars: Angaben des Links gehen vor den Kundenstammdaten; ohne beides keine Vorbelegung. */
+export function kundeFuerPortal(k: { name?: string | null; contact_person?: string | null; email?: string | null; phone?: string | null } | null, z: Partial<LinkAnsprechpartner> | null): { name: string | null; ansprechpartner: string | null; email: string | null; telefon: string | null } | null {
+  const eigen = !!(z && (z.ansprechpartner || z.ansprechpartner_email || z.ansprechpartner_telefon))
+  if (!k && !eigen) return null
+  return {
+    name: k?.name || null,
+    ansprechpartner: z?.ansprechpartner || k?.contact_person || null,
+    email: z?.ansprechpartner ? (z.ansprechpartner_email || null) : (k?.email || null),
+    telefon: z?.ansprechpartner ? (z.ansprechpartner_telefon || null) : (k?.phone || null),
+  }
 }
 
 export function zugangStatus(z: { expires_at?: string | null; revoked_at?: string | null }, jetzt = new Date()): 'aktiv' | 'abgelaufen' | 'widerrufen' {
