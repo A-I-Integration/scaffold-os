@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { leseAlleZeilen } from '@/lib/zeit-validierung';
 import { berechneLohnkosten, monatsGrenzen, type ZeitBuchung } from '@/lib/stundenzettel';
-import type { Stundenlohn } from '@/lib/stundenlohn';
+import { wirksameLoehne, type Stundenlohn, type LohnEintrag } from '@/lib/stundenlohn';
 import { verteileSpesen } from '@/lib/spesen-zentral';
 import { ladeSpesenTage } from '@/lib/spesen-server';
 
@@ -32,14 +32,21 @@ export async function GET(req: NextRequest) {
     const namen: Record<string, string> = {};
     if (mitarbeiterIds.length) {
       const liste = mitarbeiterIds.join(',');
+      const lohnAbfrage = async () => {
+        const voll = await fetch(`${url}/rest/v1/employee_wages?employee_id=in.(${liste})&select=employee_id,lohnart,stundenlohn,monatsgehalt,gueltig_ab`, { headers });
+        return voll.ok ? voll : fetch(`${url}/rest/v1/employee_wages?employee_id=in.(${liste})&select=employee_id,stundenlohn,gueltig_ab`, { headers }); // ältere Datenbank ohne Gehaltsspalten
+      };
       const [lr, er] = await Promise.all([
-        fetch(`${url}/rest/v1/employee_wages?employee_id=in.(${liste})&select=employee_id,stundenlohn,gueltig_ab`, { headers }),
-        fetch(`${url}/rest/v1/employees?id=in.(${liste})&select=id,first_name,last_name`, { headers }),
+        lohnAbfrage(),
+        fetch(`${url}/rest/v1/employees?id=in.(${liste})&select=id,first_name,last_name,weekly_hours`, { headers }),
       ]);
       if (!lr.ok) throw new Error(await lr.text());
       if (!er.ok) throw new Error(await er.text());
-      for (const l of await lr.json()) (loehne[l.employee_id] ??= []).push({ stundenlohn: Number(l.stundenlohn), gueltig_ab: l.gueltig_ab });
-      for (const e of await er.json()) namen[e.id] = `${e.first_name} ${e.last_name}`.trim();
+      const wochen: Record<string, unknown> = {};
+      for (const e of await er.json()) { namen[e.id] = `${e.first_name} ${e.last_name}`.trim(); wochen[e.id] = e.weekly_hours; }
+      const roh: Record<string, LohnEintrag[]> = {};
+      for (const l of await lr.json()) (roh[l.employee_id] ??= []).push(l);
+      for (const [id, eintraege] of Object.entries(roh)) loehne[id] = wirksameLoehne(eintraege, wochen[id]);
     }
     const projekte: Record<string, string> = {};
     if (projektIds.length) {
