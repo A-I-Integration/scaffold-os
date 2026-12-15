@@ -26,6 +26,7 @@ import Ladeliste from '@/components/aufmaß/Ladeliste'
 import Nachaufmass from '@/components/aufmaß/Nachaufmass'
 import ProjektAbrechnung from '@/components/aufmaß/ProjektAbrechnung'
 import AngebotBlock from '@/components/aufmaß/AngebotBlock'
+import MaterialBlock from '@/components/aufmaß/MaterialBlock'
 import NachunternehmerAngebote from '@/components/aufmaß/NachunternehmerAngebote'
 import { fassadenAusUmriss, uebernimmFassaden } from '@/lib/aufmass-plan-fassaden'
 import type { PlanImport } from '@/lib/cad/plan-import'
@@ -606,6 +607,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       {projekt && c.art !== 'bruecke' && <Nachaufmass projektId={projektId} gespeichert={(projekt.data as { nachaufmass?: unknown } | null)?.nachaufmass} step2={(step2 ?? {}) as Record<string, unknown>} darfEntscheiden={rolle === 'admin' || rolle === 'disponent'} onGespeichert={(teil) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...teil } } : p))} />}
       {/* Abrechnung im Projekt: Abschlag (65 %, Miete 100 %), Schlussrechnung und die Rechnungen dieses Projekts, ohne Wechsel auf die Kundenseite */}
       {projekt && <ProjektAbrechnung projektId={projektId} projekt={projekt as { name?: unknown; data?: Record<string, unknown> | null; customer_id?: string | null }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onRechnungAngelegt={() => setRechnungenStand((n) => n + 1)} />}
+      {/* Material für das Lager: berechnete Stückliste, Verladeliste (PDF/Excel) und Übergabe ans Lager mit Aufbautag, im Projekt */}
+      {projekt && darfCad && <MaterialBlock projektId={projektId} projekt={projekt} darfLager={rolle === 'admin' || rolle === 'disponent'} onLager={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), ladelisteLager: wert } } : p))} />}
       {/* Ladeliste von Hand (ohne berechnete Stückliste): Grundlage der Verladeliste für das Lager */}
       {projekt && darfCad && <Ladeliste projektId={projektId} lagerGespeichert={(projekt.data as { ladelisteLager?: unknown } | null)?.ladelisteLager} darfLager={rolle === 'admin' || rolle === 'disponent'} onLager={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), ladelisteLager: wert } } : p))} gespeichert={(projekt.data as { ladeliste?: unknown } | null)?.ladeliste} aufmass={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} systemVorgabe={(projekt.data as { step3?: { system?: string } } | null)?.step3?.system} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), ladeliste: wert } } : p))} />}
       {/* Die sechs Schritte des Aufmaßes */}
