@@ -396,6 +396,7 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
                   verkauf={{ nummer, status, customer_name: kundeName, customer_address: kundeAdresse || null, ansprechpartner: ansprech || null, verkaufsdatum: vdatum, tax_rate: ust, bemerkung: bemerkung || null, positions: positionen, lieferzeit: lieferzeit || null, hinweise: hinweise || null }}
                   kunde={{ id: kundeId, email: kunden.find((k) => k.id === kundeId)?.email ?? null }}
                   onGesendet={() => void angebotSetzen('versendet')}
+                  auftrag={angebot === 'angenommen'}
                 />
               ) : <p className="text-xs text-gray-600">Für das Senden bitte einen Kunden aus der Liste wählen.</p>}
               <p className="text-xs text-gray-500">Zuerst „Entwurf speichern“, dann senden. Änderungen an Positionen oder Preisen nach dem Versand setzen den Stand zurück.</p>

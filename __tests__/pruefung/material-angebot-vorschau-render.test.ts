@@ -21,4 +21,12 @@ describe('Angebots-Panel: Vorschau', () => {
     expect(html).toContain('value="kontakt@tri-kms.de"')
     expect(html).toContain('value="Angebot MV-2026-00003"')
   })
+  it('Anleitung für den Auftragsfall erscheint nur, wenn der Kunde angenommen hat', () => {
+    const k = { id: 'k1', email: 'kontakt@tri-kms.de' }
+    const ohne = renderToStaticMarkup(createElement(MaterialAngebotPanel, { verkauf, kunde: k }))
+    const mit = renderToStaticMarkup(createElement(MaterialAngebotPanel, { verkauf, kunde: k, auftrag: true }))
+    expect(ohne).not.toContain('mv-auftrag-anleitung')
+    for (const id of ['mv-auftrag-anleitung', 'mv-anleitung-upload', 'mv-anleitung-senden']) expect(mit).toContain(`data-testid="${id}"`)
+    expect(mit).toContain('Aufbau- und Verwendungsanleitung senden')
+  })
 })

@@ -7,7 +7,7 @@ import { ROLLEN } from '@/lib/rollen'
 // SCAFFOLD OS – Datenblätter (Herstellerunterlagen): einmal ablegen, im Angebot als Download-Link mitschicken.
 // GET                                   → Liste (mit Link)
 // POST { aktion:'upload-url', file_name, size }  → Pfad + Token für den direkten Upload in den Bucket (große PDFs gehen nicht durch die Route)
-// POST { aktion:'eintragen', path, file_name, size, bezeichnung }
+// POST { aktion:'eintragen', path, file_name, size, bezeichnung, art }   art: 'datenblatt' (Angebot, Standard) oder 'anleitung' (Aufbau- und Verwendungsanleitung, Auftragsfall)
 // DELETE ?id=…                          → Eintrag und Datei löschen
 // ============================================================
 
@@ -27,10 +27,13 @@ export async function GET() {
   const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO)
   if (!rolle.ok) return rolle.response
   try {
-    const res = await fetch(`${url}/rest/v1/datenblaetter?select=id,bezeichnung,file_name,storage_path,groesse_bytes,created_at&order=bezeichnung.asc&limit=500`, { headers })
+    const spalten = 'id,bezeichnung,file_name,storage_path,groesse_bytes,created_at'
+    let res = await fetch(`${url}/rest/v1/datenblaetter?select=${spalten},art&order=bezeichnung.asc&limit=500`, { headers })
+    // Spalte „art“ fehlt noch (SQL phase-213): Liste läuft weiter, alles gilt dann als Datenblatt
+    if (!res.ok) { const t = await res.text(); if (/\bart\b/.test(t) && !/relation/i.test(t)) res = await fetch(`${url}/rest/v1/datenblaetter?select=${spalten}&order=bezeichnung.asc&limit=500`, { headers }); else { if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) } }
     if (!res.ok) { const t = await res.text(); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
-    const zeilen = (await res.json()) as Array<{ storage_path: string }>
-    return NextResponse.json({ success: true, datenblaetter: zeilen.map((z) => ({ ...z, url: datenblattBasis() + z.storage_path })) })
+    const zeilen = (await res.json()) as Array<{ storage_path: string; art?: string }>
+    return NextResponse.json({ success: true, datenblaetter: zeilen.map((z) => ({ ...z, art: z.art === 'anleitung' ? 'anleitung' : 'datenblatt', url: datenblattBasis() + z.storage_path })) })
   } catch (err) { return serverErrorResponse(err, 'datenblaetter/GET') }
 }
 
@@ -55,12 +58,18 @@ export async function POST(req: NextRequest) {
     if (b.aktion === 'eintragen') {
       const pfad = String(b.path ?? '')
       if (!PFAD.test(pfad)) return fehler('Ungültiger Dateipfad.')
+      if (b.art !== undefined && b.art !== 'datenblatt' && b.art !== 'anleitung') return fehler('Unbekannte Art der Unterlage.')
+      const art = b.art === 'anleitung' ? 'anleitung' : 'datenblatt'
       const bezeichnung = String(b.bezeichnung ?? '').trim().slice(0, 200) || name.replace(/\.pdf$/i, '')
-      const res = await fetch(`${url}/rest/v1/datenblaetter`, {
-        method: 'POST', headers: { ...headers, Prefer: 'return=minimal' },
-        body: JSON.stringify({ bezeichnung, file_name: name, storage_path: pfad, groesse_bytes: Number.isFinite(size) && size > 0 ? Math.round(size) : null, created_by: rolle.userId }),
-      })
-      if (!res.ok) { const t = await res.text(); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
+      const zeile = { bezeichnung, file_name: name, storage_path: pfad, groesse_bytes: Number.isFinite(size) && size > 0 ? Math.round(size) : null, created_by: rolle.userId }
+      const schreibe = (daten: Record<string, unknown>) => fetch(`${url}/rest/v1/datenblaetter`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(daten) })
+      const res = await schreibe(art === 'anleitung' ? { ...zeile, art } : zeile)
+      if (!res.ok) {
+        const t = await res.text()
+        if (art === 'anleitung' && /\bart\b/.test(t) && !/relation/i.test(t)) return fehler('Für Aufbau- und Verwendungsanleitungen fehlt noch das SQL phase-213-datenblaetter-art.sql (im Supabase SQL Editor ausführen).', 503)
+        if (tabelleFehlt(t)) return fehler(MIGRATION, 503)
+        throw new Error(t)
+      }
       return NextResponse.json({ success: true })
     }
     return fehler('Unbekannte Aktion.')
