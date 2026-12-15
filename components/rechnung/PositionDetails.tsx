@@ -18,6 +18,8 @@ export default function PositionDetails({ p, onFeld, onMenge, geruestListeId }: 
   const vorschlaege = mengenVorschlaege(p)
   return (
     <div className="col-span-12 grid grid-cols-12 gap-2 rounded-xl bg-black/5 p-3">
+      <input value={p.artikelnummer || ''} onChange={(e) => onFeld('artikelnummer', e.target.value)} maxLength={40} aria-label="Artikelnummer" data-testid="position-artikelnummer"
+        placeholder="Art.-Nr. (erscheint in der Spalte „Art.-Nr.“; leer lassen = ohne Nummer)" className={`col-span-12 ${feld}`} />
       <input list={geruestListeId} value={p.geruestId || ''} onChange={(e) => onFeld('geruestId', e.target.value)} placeholder="Gerüst-ID (z. B. Hauptgebäude Süd, Nebengebäude Ost)" className={`col-span-12 ${feld}`} />
       <textarea value={p.bemerkung || ''} onChange={(e) => onFeld('bemerkung', e.target.value)} rows={2} maxLength={1000}
         placeholder="Bemerkung / Begründung (z. B. Schultertransport, weil der Zugang nicht anfahrbar war)" className={`col-span-12 ${feld}`} />

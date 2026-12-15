@@ -38,6 +38,8 @@ export interface Position {
   geruestId?: string;
   bemerkung?: string;
   titel?: string;
+  /** Artikelnummer: steht auf der Rechnung in der Spalte „Art.-Nr.“ (leer = keine Nummer, z. B. bei gebrauchtem Material) */
+  artikelnummer?: string;
 }
 
 export interface Invoice {

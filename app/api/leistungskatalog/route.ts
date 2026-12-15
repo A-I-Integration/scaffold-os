@@ -41,11 +41,15 @@ const feld = z.object({
   sortierung: z.number().int().min(0).max(100000).default(0),
   is_active: z.boolean().default(true),
   freitext: z.boolean().optional(),
+  artikelnummer: z.string().trim().max(40).nullish(),
 })
 const postSchema = z.union([z.object({ eintrag: feld }), z.object({ eintraege: z.array(feld).min(1).max(500) })])
 const patchSchema = z.object({ id: z.string().uuid() }).and(feld.partial())
 const deleteSchema = z.object({ id: z.string().uuid() })
 
+/** Spalte „artikelnummer“ fehlt noch (SQL phase-209 nicht ausgeführt)? Muss vor der Tabellen-Prüfung kommen. */
+const fehlendeSpalte = (t: string) => /artikelnummer/i.test(t) && /column|PGRST204|schema cache/i.test(t)
+const spalteFehlt = () => NextResponse.json({ success: false, error: 'Die Spalte „Artikelnummer“ fehlt noch – bitte supabase/phase-209-katalog-artikelnummer.sql im Supabase SQL Editor ausführen.' }, { status: 500 })
 const fehlendeTabelle = (t: string) => /relation|does not exist|PGRST205/i.test(t)
 const tabellenFehler = () => NextResponse.json({ success: false, error: 'Tabelle „leistungskatalog“ fehlt – bitte supabase/migration-leistungskatalog.sql im Supabase SQL Editor ausführen.' }, { status: 500 })
 
@@ -66,8 +70,10 @@ export async function POST(req: NextRequest) {
     const p = postSchema.safeParse(await req.json())
     if (!p.success) return NextResponse.json({ success: false, error: 'Ungültige Eingabe (Bezeichnung und Einheit sind Pflicht, Preis ≥ 0).' }, { status: 400 })
     const zeilen = 'eintrag' in p.data ? [p.data.eintrag] : p.data.eintraege
-    const res = await fetch(TABELLE, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(zeilen.map((z) => ({ ...z, beschreibung: z.beschreibung || null }))) })
-    if (!res.ok) { const t = await res.text(); return fehlendeTabelle(t) ? tabellenFehler() : NextResponse.json({ success: false, error: 'Speichern fehlgeschlagen' }, { status: 500 }) }
+    // Die Spalte wird nur mitgeschickt, wenn irgendwo eine Nummer steht – ohne Nummer läuft alles auch ohne das neue SQL
+    const mitNummer = zeilen.some((z) => !!z.artikelnummer)
+    const res = await fetch(TABELLE, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(zeilen.map((z) => { const { artikelnummer, ...rest } = z; return { ...rest, beschreibung: z.beschreibung || null, ...(mitNummer ? { artikelnummer: artikelnummer || null } : {}) } })) })
+    if (!res.ok) { const t = await res.text(); if (fehlendeSpalte(t)) return spalteFehlt(); return fehlendeTabelle(t) ? tabellenFehler() : NextResponse.json({ success: false, error: 'Speichern fehlgeschlagen' }, { status: 500 }) }
     return NextResponse.json({ success: true, angelegt: zeilen.length })
   } catch (e) { return serverErrorResponse(e, 'leistungskatalog POST') }
 }
@@ -78,9 +84,12 @@ export async function PATCH(req: NextRequest) {
   try {
     const p = patchSchema.safeParse(await req.json())
     if (!p.success) return NextResponse.json({ success: false, error: 'Ungültige Eingabe' }, { status: 400 })
-    const { id, ...rest } = p.data
-    const res = await fetch(`${TABELLE}?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ ...rest, updated_at: new Date().toISOString() }) })
-    if (!res.ok) return NextResponse.json({ success: false, error: 'Speichern fehlgeschlagen' }, { status: 500 })
+    const { id, artikelnummer, ...rest } = p.data
+    const res = await fetch(`${TABELLE}?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ ...rest, ...(artikelnummer !== undefined ? { artikelnummer: artikelnummer || null } : {}), updated_at: new Date().toISOString() }) })
+    if (!res.ok) {
+      if (fehlendeSpalte(await res.text())) return spalteFehlt()
+      return NextResponse.json({ success: false, error: 'Speichern fehlgeschlagen' }, { status: 500 })
+    }
     return NextResponse.json({ success: true })
   } catch (e) { return serverErrorResponse(e, 'leistungskatalog PATCH') }
 }

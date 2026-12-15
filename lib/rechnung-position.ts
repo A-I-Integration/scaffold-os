@@ -38,6 +38,8 @@ export interface StrukturPosition {
   taetigkeit?: string
   /** Titel (Gliederung wie im Angebot, z. B. „Linke Haushälfte“): Positionen mit demselben Titel stehen zusammen, am Ende folgt die Titelsumme */
   titel?: string
+  /** Artikelnummer (Spalte „Art.-Nr.“ auf der Rechnung); leer = keine Nummer */
+  artikelnummer?: string
   /** Abzug einer früheren Abschlagsrechnung (steht im PDF im Block „vorangegangene Rechnungen“) */
   abzug?: { nummer: string; datum: string; netto: number; ust: number; brutto: number; teilweise?: boolean; gezahlt?: boolean }
 }
@@ -75,6 +77,7 @@ export function bereinigePosition(p: any): StrukturPosition {
   const bem = text(p?.bemerkung, 1000); if (bem) r.bemerkung = bem
   const m = text(p?.mitarbeiter, 120); if (m) r.mitarbeiter = m
   const t = text(p?.taetigkeit, 500); if (t) r.taetigkeit = t
+  const an = text(p?.artikelnummer, 40); if (an) r.artikelnummer = an.replace(/\s*\n+\s*/g, ' ')
   const ti = text(p?.titel, 300); if (ti) r.titel = ti.replace(/\s*\n+\s*/g, ' ')
   const az = p?.abzug
   if (az && typeof az === 'object') {
@@ -118,12 +121,12 @@ export function positionDetailZeilen(p: Partial<StrukturPosition>): string[] {
 // ─── Bearbeiten im Formular (gemeinsam für „Neue Rechnung“, Rechnungsdialog und Rechnungsakte) ───
 
 const EINHEIT_ZU_ART: Record<string, string> = { regie: 'Std.', miete: 'Tag' }
-const TEXTFELDER = ['bezeichnung', 'einheit', 'art', 'mitarbeiter', 'taetigkeit', 'geruestId', 'bemerkung']
+const TEXTFELDER = ['bezeichnung', 'einheit', 'art', 'mitarbeiter', 'taetigkeit', 'geruestId', 'bemerkung', 'artikelnummer']
 
 /** Ändert ein Feld einer Position. Listenpreis × Faktor ergibt den Einzelpreis; leere Textfelder werden entfernt. Gibt eine neue Position zurück. */
 export function aktualisierePosition<T extends Partial<StrukturPosition>>(p: T, feld: keyof StrukturPosition, wert: string): T {
   const neu: any = { ...p, [feld]: TEXTFELDER.includes(feld) ? wert : zahlAusEingabe(wert) }
-  if ((feld === 'art' || feld === 'geruestId' || feld === 'bemerkung') && !wert) delete neu[feld]
+  if ((feld === 'art' || feld === 'geruestId' || feld === 'bemerkung' || feld === 'artikelnummer') && !wert) delete neu[feld]
   // Passende Einheit vorschlagen, solange noch die Standardeinheit steht (Stundenlohn → Std., Miete → Tag)
   if (feld === 'art' && (!neu.einheit || neu.einheit === 'Stk.') && EINHEIT_ZU_ART[wert]) neu.einheit = EINHEIT_ZU_ART[wert]
   if ((feld === 'listenpreis' || feld === 'faktorProzent') && Number(neu.listenpreis) > 0) {

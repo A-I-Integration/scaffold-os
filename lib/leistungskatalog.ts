@@ -19,6 +19,8 @@ export interface LeistungKatalogEintrag {
   is_active?: boolean
   /** true: beim Einfügen in ein Dokument erscheint ein Feld für einen individuellen Text (z. B. Straße, Zeitraum). */
   freitext?: boolean
+  /** Artikelnummer (z. B. 4917.300); erscheint auf der Rechnung in der Spalte „Art.-Nr.“, wenn sie bei der Position steht. */
+  artikelnummer?: string
 }
 
 export const KATALOG_VORLAGE: LeistungKatalogEintrag[] = [
@@ -45,12 +47,13 @@ export function parsePreis(v: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null
 }
 
-const SPALTEN: Record<'bezeichnung' | 'einheit' | 'preis' | 'kategorie' | 'beschreibung', string[]> = {
+const SPALTEN: Record<'bezeichnung' | 'einheit' | 'preis' | 'kategorie' | 'beschreibung' | 'artikelnummer', string[]> = {
   bezeichnung: ['leistung', 'bezeichnung', 'position', 'artikel', 'text', 'name', 'leistungsbezeichnung', 'kurztext', 'leistungstext'],
   einheit: ['einheit', 'eh', 'me', 'abrechnung', 'abrechnungseinheit'],
   preis: ['preis', 'ep', 'einzelpreis', 'einheitspreis', 'preiseuro', 'preisnetto', 'nettopreis', 'eurom2'],
   kategorie: ['kategorie', 'gruppe', 'titel', 'bereich', 'rubrik'],
   beschreibung: ['beschreibung', 'langtext', 'hinweis', 'bemerkung'],
+  artikelnummer: ['artikelnummer', 'artikelnr', 'artnr', 'artnummer', 'artikelnum'],
 }
 
 /** Einheiten mit nur anderer Schreibweise vereinheitlichen (Stck/STK/Stück → Stk., qm/m2 → m², Std/h → Std. …). Anderes bleibt unverändert. */
@@ -91,7 +94,7 @@ export function katalogAusTabelle(zeilen: unknown[][]): KatalogImport {
   if (rows.length < 2) return { eintraege: [], uebersprungen: 0, hinweise: ['Die Datei enthält keine Datenzeilen.'] }
   const kopf = rows[0].map((c) => key(norm(c)))
   const idx = (name: keyof typeof SPALTEN) => kopf.findIndex((k) => SPALTEN[name].includes(k))
-  const iB = idx('bezeichnung'), iE = idx('einheit'), iP = idx('preis'), iK = idx('kategorie'), iD = idx('beschreibung')
+  const iB = idx('bezeichnung'), iE = idx('einheit'), iP = idx('preis'), iK = idx('kategorie'), iD = idx('beschreibung'), iA = idx('artikelnummer')
   if (iB < 0) return { eintraege: [], uebersprungen: 0, hinweise: ['Keine Spalte „Leistung“ oder „Bezeichnung“ gefunden. Die erste Zeile muss die Spaltennamen enthalten.'] }
   if (iE < 0) hinweise.push('Keine Spalte „Einheit“ gefunden – es wird „Stk.“ eingetragen.')
   if (iP < 0) hinweise.push('Keine Spalte „Preis“ gefunden – die Preise bleiben leer („nach Aufwand“).')
@@ -111,7 +114,7 @@ export function katalogAusTabelle(zeilen: unknown[][]): KatalogImport {
     if (iK >= 0 && norm(z[iK])) kategorie = norm(z[iK])
     const einheit = (iE >= 0 && normalisiereEinheit(z[iE])) || ''
     if (!einheit) ohneEinheit++
-    const e: LeistungKatalogEintrag = { kategorie: iK >= 0 ? kategorie : schlageKategorieVor(bez), bezeichnung: bez.slice(0, 200), einheit: einheit || 'Stk.', preis: iP >= 0 ? parsePreis(z[iP]) : null, ...(beschr ? { beschreibung: beschr.slice(0, 1000) } : {}), sortierung: i + 1 }
+    const e: LeistungKatalogEintrag = { kategorie: iK >= 0 ? kategorie : schlageKategorieVor(bez), bezeichnung: bez.slice(0, 200), einheit: einheit || 'Stk.', preis: iP >= 0 ? parsePreis(z[iP]) : null, ...(beschr ? { beschreibung: beschr.slice(0, 1000) } : {}), ...(iA >= 0 && norm(z[iA]) ? { artikelnummer: norm(z[iA]).slice(0, 40) } : {}), sortierung: i + 1 }
     const k = key(e.bezeichnung) + '|' + key(e.einheit)
     if (gesehen.has(k)) { uebersprungen++; return }
     gesehen.add(k)
@@ -129,12 +132,17 @@ export function istDoppelt(e: Pick<LeistungKatalogEintrag, 'bezeichnung' | 'einh
   return vorhanden.some((v) => key(v.bezeichnung) === key(e.bezeichnung) && key(v.einheit) === key(e.einheit))
 }
 
+/** Vorhandenen Katalogeintrag mit gleicher Bezeichnung + Einheit finden (für das Nachtragen der Artikelnummer beim erneuten Import) */
+export function findeVorhandenen<T extends Pick<LeistungKatalogEintrag, 'bezeichnung' | 'einheit' | 'artikelnummer' | 'id'>>(e: Pick<LeistungKatalogEintrag, 'bezeichnung' | 'einheit'>, vorhanden: T[]): T | undefined {
+  return vorhanden.find((v) => key(v.bezeichnung) === key(e.bezeichnung) && key(v.einheit) === key(e.einheit))
+}
+
 /** Katalogeintrag als Rechnungs-/Angebotsposition (Menge 1, Preis 0 wenn „nach Aufwand“ – Person trägt ein) */
 /** Position aus dem Katalog; „freitext“ ist nur ein Hinweis für die Eingabemaske (der Text steht in „bemerkung“). */
 export type KatalogPosition = Position & { freitext?: boolean }
 
-export function katalogAlsPosition(e: LeistungKatalogEintrag, menge = 1): KatalogPosition {
-  return { bezeichnung: e.bezeichnung, menge, einheit: e.einheit, einzelpreis: e.preis ?? 0, ...(e.freitext ? { freitext: true } : {}) }
+export function katalogAlsPosition(e: LeistungKatalogEintrag, menge = 1, mitArtikelnummer = true): KatalogPosition {
+  return { bezeichnung: e.bezeichnung, menge, einheit: e.einheit, einzelpreis: e.preis ?? 0, ...(mitArtikelnummer && e.artikelnummer ? { artikelnummer: e.artikelnummer } : {}), ...(e.freitext ? { freitext: true } : {}) }
 }
 
 /** Defensiv lesen (Datenbankzeilen) */
@@ -147,7 +155,7 @@ export function normalisiereKatalog(raw: unknown): LeistungKatalogEintrag[] {
     const bez = norm(o.bezeichnung)
     if (!bez) continue
     const preis = o.preis === null || o.preis === undefined || o.preis === '' ? null : Number(o.preis)
-    aus.push({ id: typeof o.id === 'string' ? o.id : undefined, kategorie: norm(o.kategorie), bezeichnung: bez, einheit: norm(o.einheit) || 'Stk.', preis: preis !== null && Number.isFinite(preis) ? preis : null, ...(norm(o.beschreibung) ? { beschreibung: norm(o.beschreibung) } : {}), sortierung: Number(o.sortierung) || 0, is_active: o.is_active !== false, ...(o.freitext === true ? { freitext: true } : {}) })
+    aus.push({ id: typeof o.id === 'string' ? o.id : undefined, kategorie: norm(o.kategorie), bezeichnung: bez, einheit: norm(o.einheit) || 'Stk.', preis: preis !== null && Number.isFinite(preis) ? preis : null, ...(norm(o.beschreibung) ? { beschreibung: norm(o.beschreibung) } : {}), sortierung: Number(o.sortierung) || 0, is_active: o.is_active !== false, ...(o.freitext === true ? { freitext: true } : {}), ...(norm(o.artikelnummer) ? { artikelnummer: norm(o.artikelnummer) } : {}) })
   }
   return aus
 }
