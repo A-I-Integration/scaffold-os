@@ -121,8 +121,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       ? body.datenblattLinks.slice(0, 20).map((l: { name?: unknown; url?: unknown }) => ({ name: String(l?.name ?? '').slice(0, 200), url: String(l?.url ?? '') }))
           .filter((l: { name: string; url: string }) => l.name && l.url.startsWith(blattBasis) && /^[A-Za-z0-9_\-./]+$/.test(l.url.slice(blattBasis.length)) && !l.url.includes('..'))
       : [];
+    const linkTitel = body.datenblattTitel === 'anleitung' ? 'Aufbau- und Verwendungsanleitung zum Download:' : 'Datenblätter zum Download:';
     const blattHtml = blattLinks.length
-      ? `<p style="margin-top:16px"><strong>Datenblätter zum Download:</strong></p><ul>${blattLinks.map((l: { name: string; url: string }) => `<li><a href="${esc(l.url)}">${esc(l.name)}</a></li>`).join('')}</ul>`
+      ? `<p style="margin-top:16px"><strong>${linkTitel}</strong></p><ul>${blattLinks.map((l: { name: string; url: string }) => `<li><a href="${esc(l.url)}">${esc(l.name)}</a></li>`).join('')}</ul>`
       : '';
     const htmlBody = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">

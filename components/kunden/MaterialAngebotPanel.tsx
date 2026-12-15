@@ -25,7 +25,7 @@ export interface AngebotVerkauf {
 }
 
 /** Reiter „Angebote“ im Materialverkauf: Angebot als PDF aus den Positionen und Preisen des Verkaufs. */
-export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { verkauf: AngebotVerkauf; kunde: { id: string; email: string | null }; /** nach erfolgreichem Mailversand (z. B. Herstellerverkauf: Stand „versendet“ setzen) */ onGesendet?: () => void }) {
+export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet, auftrag = false }: { verkauf: AngebotVerkauf; /** Auftragsfall (Kunde hat angenommen): zeigt den Versand der Aufbau- und Verwendungsanleitung */ auftrag?: boolean; kunde: { id: string; email: string | null }; /** nach erfolgreichem Mailversand (z. B. Herstellerverkauf: Stand „versendet“ setzen) */ onGesendet?: () => void }) {
   const heute = new Date().toISOString().slice(0, 10)
   const [gueltigBis, setGueltigBis] = useState(standardGueltigBis(heute))
   const [firma, setFirma] = useState<Record<string, string | null> | null>(null)
@@ -49,9 +49,10 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
     setBlaetter((l) => [...l, ...neu].slice(0, 8))
   }
   // Datenblätter-Ablage: einmal hochladen, hier auswählen; sie gehen als Download-Links in der Mail mit
-  type Ablage = { id: string; bezeichnung: string; file_name: string; groesse_bytes: number | null; url: string }
+  type Ablage = { id: string; bezeichnung: string; file_name: string; groesse_bytes: number | null; url: string; art?: 'datenblatt' | 'anleitung' }
   const [ablage, setAblage] = useState<Ablage[]>([])
   const [gewaehlt, setGewaehlt] = useState<string[]>([])
+  const [gewaehltAnl, setGewaehltAnl] = useState<string[]>([])
   const [ablageFehler, setAblageFehler] = useState<string | null>(null)
   const [ablageLaeuft, setAblageLaeuft] = useState(false)
   const ablageLaden = async () => {
@@ -62,7 +63,7 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
     } catch (e) { setAblageFehler(e instanceof Error ? e.message : 'Datenblätter konnten nicht geladen werden.') }
   }
   useEffect(() => { void ablageLaden() }, [])
-  const ablageHochladen = async (dateien: FileList | null) => {
+  const ablageHochladen = async (dateien: FileList | null, art: 'datenblatt' | 'anleitung' = 'datenblatt') => {
     if (!dateien || !dateien.length) return
     setAblageLaeuft(true); setAblageFehler(null)
     try {
@@ -73,16 +74,18 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
         const { path, token } = await post({ aktion: 'upload-url', file_name: d.name, size: d.size })
         const { error } = await createClient().storage.from('datenblaetter').uploadToSignedUrl(path, token, d, { contentType: 'application/pdf' })
         if (error) throw new Error(`„${d.name}“ konnte nicht hochgeladen werden: ${error.message}`)
-        await post({ aktion: 'eintragen', path, file_name: d.name, size: d.size, bezeichnung: d.name.replace(/\.pdf$/i, '') })
+        await post({ aktion: 'eintragen', path, file_name: d.name, size: d.size, bezeichnung: d.name.replace(/\.pdf$/i, ''), art })
       }
     } catch (e) { setAblageFehler(e instanceof Error ? e.message : 'Hochladen fehlgeschlagen.') }
     finally { setAblageLaeuft(false); void ablageLaden() }
   }
+  const datenblaetter = ablage.filter((b) => b.art !== 'anleitung')
+  const anleitungen = ablage.filter((b) => b.art === 'anleitung')
   const ablageLoeschen = async (b: Ablage) => {
     if (!window.confirm(`„${b.bezeichnung}“ aus der Ablage löschen? Bereits versendete Links funktionieren danach nicht mehr.`)) return
     const r = await fetch(`/api/datenblaetter?id=${b.id}`, { method: 'DELETE' }); const j = await r.json().catch(() => ({}))
     if (!r.ok || !j.success) { setAblageFehler(j.error || 'Löschen fehlgeschlagen.'); return }
-    setGewaehlt((g) => g.filter((x) => x !== b.id)); void ablageLaden()
+    setGewaehlt((g) => g.filter((x) => x !== b.id)); setGewaehltAnl((g) => g.filter((x) => x !== b.id)); void ablageLaden()
   }
   const [sendet, setSendet] = useState(false)
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
@@ -112,7 +115,7 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
       const pdfBase64 = (await dataUriMitAgb(baue().output('datauristring'), 'angebot')).split(',')[1]
       const res = await fetch(`/api/kunden/${kunde.id}/mail`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: empfaenger.trim(), subject: betreff.trim(), text, pdfBase64, pdfName: `Angebot_${verkauf.nummer}.pdf`, materialAngebot: true, zweck: 'angebot', zusatzAnhaenge: blaetter.map((b) => ({ name: b.name, content: b.content })), datenblattLinks: ablage.filter((b) => gewaehlt.includes(b.id)).map((b) => ({ name: b.bezeichnung, url: b.url })), ...absenderFeld('angebot') }),
+        body: JSON.stringify({ to: empfaenger.trim(), subject: betreff.trim(), text, pdfBase64, pdfName: `Angebot_${verkauf.nummer}.pdf`, materialAngebot: true, zweck: 'angebot', zusatzAnhaenge: blaetter.map((b) => ({ name: b.name, content: b.content })), datenblattLinks: ablage.filter((b) => b.art !== 'anleitung' && gewaehlt.includes(b.id)).map((b) => ({ name: b.bezeichnung, url: b.url })), ...absenderFeld('angebot') }),
       })
       const j = await res.json().catch(() => ({}))
       if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
@@ -121,6 +124,27 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
     } catch (e) {
       setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Senden fehlgeschlagen' })
     } finally { setSendet(false) }
+  }
+
+  // Auftragsfall: Aufbau- und Verwendungsanleitung als Download-Links an den Kunden
+  const [anlSendet, setAnlSendet] = useState(false)
+  const [anlMeldung, setAnlMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  const anleitungSenden = async () => {
+    setAnlMeldung(null)
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(empfaenger.trim())) { setAnlMeldung({ ok: false, text: 'Bitte oben unter „Per E-Mail senden“ eine gültige Empfänger-Adresse eingeben.' }); return }
+    if (!window.confirm(`Aufbau- und Verwendungsanleitung jetzt an ${empfaenger.trim()} senden?`)) return
+    setAnlSendet(true)
+    try {
+      const res = await fetch(`/api/kunden/${kunde.id}/mail`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: empfaenger.trim(), subject: `Aufbau- und Verwendungsanleitung zu ${verkauf.nummer}`, text: 'Guten Tag,\n\nvielen Dank für Ihren Auftrag. Anbei erhalten Sie die Aufbau- und Verwendungsanleitung zu Ihrem Gerüst.\n\nBei Fragen melden Sie sich gerne.\n\nMit freundlichen Grüßen', materialAngebot: true, zweck: 'angebot', datenblattTitel: 'anleitung', datenblattLinks: ablage.filter((b) => b.art === 'anleitung' && gewaehltAnl.includes(b.id)).map((b) => ({ name: b.bezeichnung, url: b.url })), ...absenderFeld('angebot') }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
+      setAnlMeldung({ ok: true, text: `Anleitung an ${empfaenger.trim()} gesendet.` })
+    } catch (e) {
+      setAnlMeldung({ ok: false, text: e instanceof Error ? e.message : 'Senden fehlgeschlagen' })
+    } finally { setAnlSendet(false) }
   }
 
   // Vorschau: dasselbe PDF, das auch gesendet oder heruntergeladen wird, in einem Fenster ansehen
@@ -172,8 +196,8 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} aria-label="Nachricht" className="w-full border border-[#b8b8b8] px-2 py-1 text-sm" />
         <div className="space-y-1 border border-[#d2d2d7] p-2" data-testid="mv-datenblatt-ablage">
           <p className="text-sm font-medium">Datenblätter aus der Ablage (als Download-Link in der Mail)</p>
-          {ablage.length === 0 && !ablageFehler && <p className="text-xs text-[#86868b]">Noch keine Datenblätter abgelegt. Mit „PDFs in die Ablage hochladen“ einmal einspielen.</p>}
-          {ablage.map((b) => (
+          {datenblaetter.length === 0 && !ablageFehler && <p className="text-xs text-[#86868b]">Noch keine Datenblätter abgelegt. Mit „PDFs in die Ablage hochladen“ einmal einspielen.</p>}
+          {datenblaetter.map((b) => (
             <div key={b.id} className="flex items-center gap-2 text-sm">
               <label className="flex items-center gap-1.5 flex-1 min-w-0"><input type="checkbox" checked={gewaehlt.includes(b.id)} onChange={(e) => setGewaehlt((g) => e.target.checked ? [...g, b.id] : g.filter((x) => x !== b.id))} /><span className="truncate">{b.bezeichnung}</span>{b.groesse_bytes ? <span className="text-xs text-[#86868b] whitespace-nowrap">{(b.groesse_bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB</span> : null}</label>
               <a href={b.url} target="_blank" rel="noreferrer" className="text-xs underline">ansehen</a>
@@ -199,6 +223,28 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet }: { v
         <button type="button" onClick={senden} disabled={sendet || positionen.length === 0 || !gueltigBis || !betreff.trim() || !text.trim()} className="px-3 py-1.5 text-sm text-white bg-slate-800 disabled:opacity-50" data-testid="mv-angebot-mail">{sendet ? 'Sendet …' : 'Angebot per E-Mail senden'}</button>
         <button type="button" onClick={ansehen} disabled={positionen.length === 0 || !gueltigBis || vorschauLaedt} className="ml-2 px-3 py-1.5 text-sm border border-[#b8b8b8] bg-white disabled:opacity-50" data-testid="mv-angebot-vorschau-mail">Vorschau vor dem Senden</button>
       </div>
+      {auftrag && (
+        <div className="border-t border-black/10 pt-3 space-y-2" data-testid="mv-auftrag-anleitung">
+          <h4 className="text-sm font-semibold text-[#1d1d1f]">Auftrag: Aufbau- und Verwendungsanleitung senden</h4>
+          <p className="text-xs text-[#86868b]">Der Kunde hat angenommen. Die Anleitungen gehen als Download-Links in der Mail an die Adresse oben unter „Per E-Mail senden“.</p>
+          {anleitungen.length === 0 && !ablageFehler && <p className="text-xs text-[#86868b]">Noch keine Anleitungen abgelegt. Mit „Anleitungen in die Ablage hochladen“ einmal einspielen.</p>}
+          {anleitungen.map((b) => (
+            <div key={b.id} className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-1.5 flex-1 min-w-0"><input type="checkbox" checked={gewaehltAnl.includes(b.id)} onChange={(e) => setGewaehltAnl((g) => e.target.checked ? [...g, b.id] : g.filter((x) => x !== b.id))} /><span className="truncate">{b.bezeichnung}</span></label>
+              <a href={b.url} target="_blank" rel="noreferrer" className="text-xs underline">ansehen</a>
+              <button type="button" className="text-xs underline" onClick={() => void ablageLoeschen(b)}>löschen</button>
+            </div>
+          ))}
+          <label className="inline-block px-3 py-1.5 text-sm border border-[#b8b8b8] bg-white cursor-pointer">
+            {ablageLaeuft ? 'Lädt hoch …' : 'Anleitungen in die Ablage hochladen'}
+            <input type="file" accept="application/pdf,.pdf" multiple disabled={ablageLaeuft} className="sr-only" aria-label="Aufbau- und Verwendungsanleitungen in die Ablage hochladen" data-testid="mv-anleitung-upload" onChange={(e) => { void ablageHochladen(e.target.files, 'anleitung'); e.target.value = '' }} />
+          </label>
+          {anlMeldung && <p role="status" className={`text-sm ${anlMeldung.ok ? 'text-green-800' : 'text-red-700'}`}>{anlMeldung.text}</p>}
+          <div>
+            <button type="button" onClick={anleitungSenden} disabled={anlSendet || gewaehltAnl.length === 0} className="px-3 py-1.5 text-sm text-white bg-slate-800 disabled:opacity-50" data-testid="mv-anleitung-senden">{anlSendet ? 'Wird gesendet …' : 'Anleitung per E-Mail senden'}</button>
+          </div>
+        </div>
+      )}
       {vorschau && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-label="Angebot ansehen" data-testid="mv-angebot-vorschau-fenster">
           <div className="flex h-full max-h-full w-full max-w-[1000px] flex-col overflow-hidden rounded-xl bg-white">
