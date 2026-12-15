@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createElement } from 'react'
+import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import AnfrageBaustelleFelder from '@/components/AnfrageBaustelleFelder'
 import DateiAblage from '@/components/DateiAblage'
@@ -17,7 +17,7 @@ describe('Ablagefläche für Dateien', () => {
     expect(html).not.toContain('data-testid="anfrage-dateien"')
   })
   it('deaktiviert: Dateifeld gesperrt', () => {
-    const html = renderToStaticMarkup(createElement(DateiAblage, { accept: '.pdf', deaktiviert: true, onDateien: () => {} }, 'PDFs hierher'))
+    const html = renderToStaticMarkup(createElement(DateiAblage as ComponentType<Record<string, unknown>>, { accept: '.pdf', deaktiviert: true, onDateien: () => {} }, 'PDFs hierher'))
     expect(html).toContain('disabled')
     expect(html).toContain('opacity-50')
   })
