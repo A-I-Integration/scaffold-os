@@ -137,6 +137,15 @@ export default function TerminplanSeite() {
             {raster.flat().map((t) => <button key={t.datum} onClick={() => setFokus(t.datum)} className={`py-0.5 ${t.imMonat ? '' : 'text-gray-400'} ${t.datum === fokus ? 'bg-[#d9622b] text-white' : t.datum === heuteIso() ? 'border border-[#d9622b]' : 'hover:bg-[#f3f5f7]'}`}>{Number(t.datum.slice(8))}</button>)}
           </div>
         </div>
+        <details className="border bg-white p-2" data-testid="terminplan-rechte">
+          <summary className="cursor-pointer font-semibold">Wer sieht was?</summary>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-[11.5px] text-gray-700">
+            <li><b>Chef, Disposition, Büro/kaufm. und Geschäftsführung:</b> sehen alle Termine, Einsätze, Aufgaben, Fahrzeuge, Baustellen und die RWE-Termine und tragen Termine in fremde Kalender ein.</li>
+            <li><b>Bauleitung:</b> eigene und eingeladene Termine, Baustellen und Einsätze.</li>
+            <li><b>Mitarbeiter und Lager:</b> eigene und eingeladene Termine; Zusagen und Absagen sind möglich.</li>
+            <li><b>Privat</b> bleibt privat: andere sehen nur „Privat“ und die Uhrzeit.</li>
+          </ul>
+        </details>
         <div className="border bg-white p-2 space-y-1" data-testid="terminplan-ebenen">
           <div className="font-semibold">Kalender</div>
           {EBENEN.filter((x) => (!x.nurBuero || buero) && (!x.nurBau || bau)).map((x) => (

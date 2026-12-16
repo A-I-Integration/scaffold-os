@@ -38,6 +38,16 @@ const DATUM = /^\d{4}-\d{2}-\d{2}$/
 const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/**
+ * Rolle, nach der der Terminplan entscheidet. Wer im Personalstamm als „Büro / kaufm. Angestellte“ oder „Geschäftsführer (angestellt)“
+ * geführt ist, gilt im Terminplan wie die Disposition, auch wenn der Login selbst eine niedrigere Rolle hat.
+ */
+export function rolleFuerTerminplan(loginRolle: string | null | undefined, mitarbeiterFunktion: string | null | undefined): string {
+  const rolle = loginRolle || ''
+  if (BUERO.includes(rolle)) return rolle
+  return mitarbeiterFunktion === 'buero' || mitarbeiterFunktion === 'geschaeftsfuehrer' ? 'disponent' : rolle
+}
+
 export const istBuero = (rolle: string | null | undefined) => BUERO.includes(rolle || '')
 export const darfBetrieblichAnlegen = istBuero
 export const darfAlleSehen = istBuero

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { zeitAusText, darfAendern, istLaufendeBaustelle, pruefeTermin, sichtbar, tageVon, zeitText } from '@/lib/terminplan'
+import { rolleFuerTerminplan, zeitAusText, darfAendern, istLaufendeBaustelle, pruefeTermin, sichtbar, tageVon, zeitText } from '@/lib/terminplan'
 
 const ME = '11111111-1111-4111-8111-111111111111', ANDERER = '22222222-2222-4222-8222-222222222222', DRITTER = '33333333-3333-4333-8333-333333333333'
 
@@ -93,5 +93,18 @@ describe('Privat und Mail-Texte', () => {
     const a = antwortMail(t, 'Max', 'andere_zeit', 'lieber 14 Uhr')
     expect(a.betreff).toBe('Andere Zeit vorgeschlagen: Zahnarzt (15.03.2099)')
     expect(a.text).toContain('Bemerkung: lieber 14 Uhr')
+  })
+})
+
+describe('Rolle für den Terminplan', () => {
+  it('Büro und Geschäftsführer aus dem Personalstamm zählen wie die Disposition', () => {
+    expect(rolleFuerTerminplan('mitarbeiter', 'buero')).toBe('disponent')
+    expect(rolleFuerTerminplan('bauleiter', 'geschaeftsfuehrer')).toBe('disponent')
+  })
+  it('andere Funktionen und echte Büro-Rollen bleiben unverändert', () => {
+    expect(rolleFuerTerminplan('mitarbeiter', 'monteur')).toBe('mitarbeiter')
+    expect(rolleFuerTerminplan('mitarbeiter', null)).toBe('mitarbeiter')
+    expect(rolleFuerTerminplan('admin', 'monteur')).toBe('admin')
+    expect(rolleFuerTerminplan('disponent', null)).toBe('disponent')
   })
 })
