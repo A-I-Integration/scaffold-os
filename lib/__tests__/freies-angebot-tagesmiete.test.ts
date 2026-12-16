@@ -60,3 +60,12 @@ describe('Seite: Mietdauer-Felder, Leistungskatalog, Ansprechpartner im Versand'
     expect(src).toContain("'Stk/Tag', 'Stk/Wo', 'Stk/Monat'")
   })
 })
+
+describe('Ansprechpartner der Baustelle', () => {
+  it('liefert den Kontakt aus Aufmaß Schritt 1, leer ohne Namen', async () => {
+    const { baustellenAnsprechpartner } = await import('../freies-angebot')
+    expect(baustellenAnsprechpartner({ ap_name: ' Max Muster ', ap_email: 'm@x.de', ap_tel: '0151 1' })).toEqual({ id: 'baustelle', anrede: '', name: 'Max Muster', email: 'm@x.de', telefon: '0151 1' })
+    expect(baustellenAnsprechpartner({ ap_name: '  ', ap_email: 'm@x.de' })).toBeNull()
+    expect(baustellenAnsprechpartner(undefined)).toBeNull()
+  })
+})

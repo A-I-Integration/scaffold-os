@@ -332,3 +332,11 @@ export function setzeGrundstandzeit(text: string, wochen: number | null): string
   const kopf = t.replace(/\s+$/, '')
   return kopf ? `${kopf}\n\n${neu}` : neu
 }
+
+/** Ansprechpartner, der an der Baustelle hinterlegt ist (Aufmaß Schritt 1) – als Eintrag für die Auswahl im Versand. */
+export interface BaustellenKontakt { id: 'baustelle'; anrede: string; name: string; email: string; telefon: string }
+export function baustellenAnsprechpartner(p?: { ap_name?: string | null; ap_email?: string | null; ap_tel?: string | null } | null): BaustellenKontakt | null {
+  const name = (p?.ap_name || '').trim()
+  if (!name) return null
+  return { id: 'baustelle', anrede: '', name, email: (p?.ap_email || '').trim(), telefon: (p?.ap_tel || '').trim() }
+}

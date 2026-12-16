@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
     const kunde = p.get('projekte_von') || ''
     if (kunde) {
       if (!UUID.test(kunde)) return fehler('Kunde ungültig.')
-      return NextResponse.json({ success: true, projekte: await rest(`projects?customer_id=eq.${kunde}&select=id,name,adresse,created_at&order=created_at.desc&limit=500`) })
+      return NextResponse.json({ success: true, projekte: await rest(`projects?customer_id=eq.${kunde}&select=id,name,adresse,created_at,ap_name:data->step1->>ansprechpartnerName,ap_email:data->step1->>ansprechpartnerEmail,ap_tel:data->step1->>ansprechpartnerTelefon&order=created_at.desc&limit=500`) })
     }
     const id = p.get('id') || ''
     if (id) {
