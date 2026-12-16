@@ -1,12 +1,12 @@
 // Neue Anfrage mit neuem Kunden: erst die Daten der Firma, darunter der Ansprechpartner (wird als Hauptkontakt angelegt).
 import type { KontaktEntwurf } from '@/lib/kunden-kontakte'
 
-export interface FirmaEingabe { name: string; email: string; phone: string; street?: string; zip?: string; city?: string }
+export interface FirmaEingabe { name: string; email: string; phone: string; street?: string; zip?: string; city?: string; privat?: boolean }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export interface NeuerKundeDaten {
-  kunde: { name: string; contact_person: string | null; email: string | null; phone: string | null; street: string | null; zip: string | null; city: string | null }
+  kunde: { name: string; contact_person: string | null; email: string | null; phone: string | null; street: string | null; zip: string | null; city: string | null; kundentyp: 'gewerblich' | 'privat' }
   /** Ansprechpartner, der als Hauptkontakt beim Kunden angelegt wird (null, wenn nichts eingetragen wurde). */
   kontakt: KontaktEntwurf | null
 }
@@ -27,7 +27,7 @@ export function neuerKundeDaten(firma: FirmaEingabe, ap: KontaktEntwurf): { fehl
   if (hatAngaben && !t.name) return { fehler: 'Bitte beim Ansprechpartner den Namen eintragen.' }
   if (t.email && !EMAIL.test(t.email)) return { fehler: `Die E-Mail-Adresse von ${t.name} ist ungültig.` }
   return {
-    kunde: { name, contact_person: t.name || null, email: fEmail || t.email || null, phone: firma.phone.trim() || t.phone || null, street: (firma.street ?? '').trim() || null, zip: (firma.zip ?? '').trim() || null, city: (firma.city ?? '').trim() || null },
+    kunde: { name, contact_person: t.name || null, email: fEmail || t.email || null, phone: firma.phone.trim() || t.phone || null, street: (firma.street ?? '').trim() || null, zip: (firma.zip ?? '').trim() || null, city: (firma.city ?? '').trim() || null, kundentyp: firma.privat ? 'privat' : 'gewerblich' },
     kontakt: hatAngaben ? t : null,
   }
 }
