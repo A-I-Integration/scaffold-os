@@ -172,16 +172,24 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet, auftr
     })
     return { doc, nr: j.ab_nummer as string }
   }
+  // Angehakte Anleitungen gehen immer mit der Auftragsbestätigung raus: neu abgelegte Anleitungen sind zunächst angehakt
+  const [anlVorbelegt, setAnlVorbelegt] = useState<string[]>([])
+  useEffect(() => {
+    const neu = anleitungen.map((b) => b.id).filter((x) => !anlVorbelegt.includes(x))
+    if (neu.length === 0) return
+    setAnlVorbelegt((v) => [...v, ...neu])
+    setGewaehltAnl((g) => [...g, ...neu])
+  }, [anleitungen, anlVorbelegt])
   const abSenden = async () => {
     setAbMeldung(null)
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(empfaenger.trim())) { setAbMeldung({ ok: false, text: 'Bitte oben unter „Per E-Mail senden“ eine gültige Empfänger-Adresse eingeben.' }); return }
-    if (!window.confirm(`Auftragsbestätigung jetzt an ${empfaenger.trim()} senden?`)) return
+    if (!window.confirm(`Auftragsbestätigung jetzt an ${empfaenger.trim()} senden${gewaehltAnl.length ? ` (mit ${gewaehltAnl.length} Anleitung${gewaehltAnl.length === 1 ? '' : 'en'})` : ''}?`)) return
     setAbSendet(true)
     try {
       const { doc, nr } = await baueAb()
       const m = abMailEntwurf({ abNummer: nr, objekt: null, ansprechpartner: verkauf.ansprechpartner })
       const pdfBase64 = (await dataUriMitAgb(doc.output('datauristring'), 'auftragsbestaetigung')).split(',')[1]
-      const res = await fetch(`/api/kunden/${kunde.id}/mail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: empfaenger.trim(), subject: m.betreff, text: m.nachricht, pdfBase64, pdfName: `Auftragsbestaetigung_${nr}.pdf`, zweck: 'angebot' }) })
+      const res = await fetch(`/api/kunden/${kunde.id}/mail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: empfaenger.trim(), subject: m.betreff, text: m.nachricht, pdfBase64, pdfName: `Auftragsbestaetigung_${nr}.pdf`, zweck: 'angebot', materialAngebot: true, datenblattTitel: 'anleitung', datenblattLinks: ablage.filter((b) => b.art === 'anleitung' && gewaehltAnl.includes(b.id)).map((b) => ({ name: b.bezeichnung, url: b.url })), ...absenderFeld('angebot') }) })
       const j = await res.json().catch(() => ({}))
       if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
       setAbMeldung({ ok: true, text: `Auftragsbestätigung ${nr} an ${empfaenger.trim()} gesendet.` })
@@ -273,7 +281,7 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet, auftr
       {auftrag && (
         <div className="border-t border-black/10 pt-3 space-y-2" data-testid="mv-auftrag-anleitung">
           <h4 className="text-sm font-semibold text-[#1d1d1f]">Auftragsbestätigung</h4>
-          <p className="text-xs text-[#86868b]">Der Kunde hat angenommen. Die Auftragsbestätigung geht als PDF an die Adresse oben unter „Per E-Mail senden“.</p>
+          <p className="text-xs text-[#86868b]">Der Kunde hat angenommen. Die Auftragsbestätigung geht als PDF an die Adresse oben unter „Per E-Mail senden“. Die unten angehakten Aufbau- und Verwendungsanleitungen gehen als Download-Link automatisch mit.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={abSenden} disabled={abSendet || positionen.length === 0} className="px-3 py-1.5 text-sm text-white bg-slate-800 disabled:opacity-50" data-testid="mv-ab-senden">{abSendet ? 'Sendet …' : 'Auftragsbestätigung per E-Mail senden'}</button>
             <button type="button" onClick={abLaden} disabled={abSendet || positionen.length === 0} className="px-3 py-1.5 text-sm border border-[#b8b8b8] bg-white disabled:opacity-50" data-testid="mv-ab-pdf">Auftragsbestätigung als PDF</button>
