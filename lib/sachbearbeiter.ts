@@ -56,3 +56,17 @@ export function einzelNamen(zeile: string): string[] {
   const teile = String(zeile ?? '').split(/\s*(?:&|;|\/|,|\bund\b)\s*/i).map((t) => t.trim()).filter(Boolean)
   return teile.length > 1 ? Array.from(new Set(teile)) : []
 }
+
+/**
+ * Ersetzt Einträge, deren Name mehrere Personen nennt, durch je einen Eintrag je Person (gleiche Person nur einmal).
+ * Ein Eintrag mit nur einem Namen bleibt mit seiner id unverändert; die Teile bekommen die id „<id>~<Nr>“.
+ */
+export function teileMehrfachNamen(liste: Buerokraft[]): Buerokraft[] {
+  const aus: Buerokraft[] = []
+  const gesehen = new Set<string>()
+  const nimm = (e: Buerokraft) => { const k = e.name.toLowerCase(); if (!gesehen.has(k)) { gesehen.add(k); aus.push(e) } }
+  // Einzelne Logins zuerst, damit ein echter Login einer Person Vorrang vor einem Teil eines Sammelnamens hat
+  for (const e of liste) if (einzelNamen(e.name).length === 0) nimm(e)
+  for (const e of liste) { const n = einzelNamen(e.name); n.forEach((name, i) => nimm({ id: `${e.id}~${i}`, name })) }
+  return aus
+}

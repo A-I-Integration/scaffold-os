@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
-import { anzeigeName } from '@/lib/sachbearbeiter'
+import { anzeigeName, teileMehrfachNamen } from '@/lib/sachbearbeiter'
 
 // ============================================================
 // SCAFFOLD OS – Auswahlliste „Sachbearbeiter“ im Freien Angebot (Admin + Disposition)
@@ -28,7 +28,8 @@ export async function GET() {
     const personen = profile
       .map((x) => ({ id: x.id, name: anzeigeName({ full_name: x.full_name, email: x.email, ...namen.get(x.id) }) }))
       .filter((x) => x.name)
-      .sort((a, b) => a.name.localeCompare(b.name, 'de'))
-    return NextResponse.json({ success: true, personen, ich: rolle.userId })
+    // Trägt ein Login mehrere Namen („Anna Muster & Bernd Beispiel“), wird jeder Name einzeln wählbar
+    const einzeln = teileMehrfachNamen(personen).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    return NextResponse.json({ success: true, personen: einzeln, ich: rolle.userId })
   } catch (err) { return serverErrorResponse(err, 'freie-angebote/sachbearbeiter') }
 }
