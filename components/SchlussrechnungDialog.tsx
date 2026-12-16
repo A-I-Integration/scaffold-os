@@ -689,6 +689,7 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
                   )}
                 </div>
               ))}
+              {extra.some((e) => e.bezeichnung.trim() && e.menge > 0 && !(e.einzelpreis > 0)) && <p className="text-[11px] text-amber-700" data-testid="extra-preis-fehlt">Bei {extra.filter((e) => e.bezeichnung.trim() && e.menge > 0 && !(e.einzelpreis > 0)).length === 1 ? 'einer Position fehlt' : 'mehreren Positionen fehlen'} noch der Preis (Einzelpreis netto). Bitte eintragen, sonst steht 0,00 € auf der Rechnung.</p>}
               {art !== 'abschlag' && extra.some((e) => e.bezeichnung.trim() && !(e.menge > 0)) && <p className="text-[11px] text-red-600">Eine Position ohne Menge wird nicht auf die Rechnung übernommen.</p>}
               {art === 'abschlag' && extraGueltig.length > 0 && <p className="text-[11px] text-[#86868b]">Bei einer Abschlagsrechnung zählen die Einzelpositionen zur Gesamtleistung, auf die sich der Prozentwert bezieht. Die Rechnung selbst zeigt nur die Abschlagszahlung.</p>}
             </div>
