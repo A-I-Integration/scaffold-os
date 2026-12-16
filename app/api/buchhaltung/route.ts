@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
+import { skr03Konten, SKR03_GUELTIGE_KLASSEN } from '@/lib/buchhaltung/skr03';
 import { KONTONUMMER, pruefeBuchung, saldenliste, stornoBuchung, istStorniert, summenProbe, type Buchung, type Konto, type KontoArt } from '@/lib/buchhaltung/journal';
 
 // ============================================================
@@ -71,6 +72,19 @@ export async function POST(req: NextRequest) {
         throw new Error(t);
       }
       return NextResponse.json({ success: true, konto: (await res.json())[0] });
+    }
+
+    if (body?.aktion === 'skr03') {
+      // Vorschlag SKR 03: legt nur die gewählten Klassen an und lässt vorhandene Konten unverändert
+      const klassen = Array.isArray(body.klassen) ? (body.klassen as unknown[]).map(String) : [];
+      if (klassen.length === 0 || klassen.some((k) => !SKR03_GUELTIGE_KLASSEN.includes(k))) return NextResponse.json({ success: false, error: 'Bitte mindestens eine gültige Kontenklasse wählen.' }, { status: 400 });
+      const vorhanden = new Set((await holeKonten()).map((k) => k.nummer));
+      const neu = skr03Konten(klassen).filter((k) => !vorhanden.has(k.nummer));
+      for (let i = 0; i < neu.length; i += 500) {
+        const res = await fetch(`${url}/rest/v1/buchhaltung_konten?on_conflict=nummer`, { method: 'POST', headers: { ...headers, Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(neu.slice(i, i + 500)) });
+        if (!res.ok) { const t = await res.text(); if (tabelleFehlt(t)) return fehlt(); throw new Error(t); }
+      }
+      return NextResponse.json({ success: true, angelegt: neu.length, schonVorhanden: skr03Konten(klassen).length - neu.length });
     }
 
     if (body?.aktion === 'buchung' || body?.aktion === 'storno') {

@@ -36,6 +36,7 @@ export function baueFakeRest(daten: Tabellen) {
     }
     if (methode === 'POST') {
       const body = JSON.parse(String(init?.body ?? '{}'))
+      if (Array.isArray(body)) { const neue = body.map((b: Record<string, unknown>) => ({ id: `${tabelle}-${++zaehler}`, created_at: new Date(2026, 0, 1, 0, 0, zaehler).toISOString(), ...b })); daten[tabelle].push(...neue); return json(neue) }
       // Upsert: on_conflict=a,b + Prefer resolution=merge-duplicates aktualisiert eine vorhandene Zeile
       const konflikt = u.searchParams.get('on_conflict')
       if (konflikt && String((init?.headers as Record<string, string> | undefined)?.Prefer ?? '').includes('merge-duplicates')) {
