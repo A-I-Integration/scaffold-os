@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand'
+import { ladeProjektAnlagen } from '@/lib/projekt-anlage'
 import { LINK_TAGE, MAIL_PRUEFUNG, pdfName } from '@/lib/freies-angebot'
 
 // ============================================================
@@ -54,6 +55,18 @@ export async function POST(req: NextRequest) {
       const f = await fetch(`${url}/storage/v1/object/project-media/${a.anlage_pfad}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' })
       if (!f.ok) return fehler('Die Anlage zum Angebot konnte nicht gelesen werden. Bitte die Anlage entfernen oder neu hochladen.', 502)
       anhaenge.push({ filename: String(a.anlage_name || 'Anlage.pdf'), content: Buffer.from(await f.arrayBuffer()).toString('base64') })
+    }
+    // Anlagen der Anfrage (Skizzen, Fremdangebote; „Anlagen“ bei Anfragen & Angebote) gehen ebenfalls mit
+    if (a.project_id) {
+      const pa = await ladeProjektAnlagen(String(a.project_id))
+      if (!pa.ok) return fehler(pa.fehler, 502)
+      const belegt = new Set(anhaenge.map((x) => x.filename.toLowerCase()))
+      for (const x of pa.anlagen) {
+        let name = x.filename, n = 2
+        while (belegt.has(name.toLowerCase())) name = x.filename.replace(/(\.pdf)?$/i, `-${n++}.pdf`)
+        belegt.add(name.toLowerCase())
+        anhaenge.push({ filename: name, content: x.content })
+      }
     }
     // Annahme-Link: vorhandenen weiterverwenden, Frist neu setzen. Vor Phase 176 gibt es die Spalten nicht: dann ohne Link senden.
     let link = ''
