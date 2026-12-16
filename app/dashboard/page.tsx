@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { projekteFuerAnsicht, type AnsichtsGruppe } from "@/lib/dashboard-projektliste";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { starteNeuesAufmass } from "@/lib/aufmass-projekt-session";
@@ -140,6 +141,8 @@ export default function DashboardPage() {
   // Tabelle zeigt jetzt nur noch den gewählten Monat, Default = aktueller
   // Monat, Auswahl per Dropdown unter der Tabelle.
   const [letzteProjekteMonat, setLetzteProjekteMonat] = useState<string>(aktuellerMonatKey());
+  // Klick auf eine Kennzahl (Vorlauf, Gerüst steht, Abgeschlossen): Tabelle zeigt alle Projekte der Gruppe aus allen Monaten
+  const [gruppenFilter, setGruppenFilter] = useState<AnsichtsGruppe | null>(null);
 
   // Geschäftszahlen (Umsatz, Kosten, Gewinn, Marge, Lagerwert) nur für Freigeschaltete – der Server liefert sie sonst gar nicht
   const [zahlenGesperrt, setZahlenGesperrt] = useState(false);
@@ -259,7 +262,7 @@ export default function DashboardPage() {
   // aktuellerMonatKey() steht immer als Option zur Verfügung, auch wenn in
   // diesem Monat noch kein Projekt angelegt wurde (dann leere Liste statt
   // fehlender Dropdown-Option).
-  const letzteProjekteListe = projectsByMonth[letzteProjekteMonat] || [];
+  const letzteProjekteListe = projekteFuerAnsicht({ projectsByMonth, monat: letzteProjekteMonat, aktuellerMonat: aktuellerMonatKey(), gruppe: gruppenFilter });
   // Anfragen sind keine Projekte: eigene Tabelle unter den Aufträgen
   const auftraegeImMonat = letzteProjekteListe.filter((p) => p.art !== "Anfrage");
   const anfragenImMonat = letzteProjekteListe.filter((p) => p.art === "Anfrage");
@@ -480,9 +483,9 @@ export default function DashboardPage() {
           <Section icon={<Euro className="w-5 h-5 text-emerald-500" />} title="Finanzen">
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               <KpiCard label="Anfragen" value={stats.anfragenOffenCount ?? 0} color="text-blue-600" href="#anfragen" />
-              <KpiCard label="Projekte im Vorlauf" value={stats.vorlaufCount ?? 0} color="text-[#e8590c]" href="#projekte" />
-              <KpiCard label="Gerüst steht" value={stats.geruestStehtCount ?? 0} color="text-emerald-600" href="#projekte" />
-              <KpiCard label="Abgeschlossen" value={stats.completedProjectsCount} color="text-[#86868b]" href="#projekte" />
+              <KpiCard label="Projekte im Vorlauf" value={stats.vorlaufCount ?? 0} color="text-[#e8590c]" href="#projekte" onKlick={() => setGruppenFilter("vorlauf")} />
+              <KpiCard label="Gerüst steht" value={stats.geruestStehtCount ?? 0} color="text-emerald-600" href="#projekte" onKlick={() => setGruppenFilter("geruest_steht")} />
+              <KpiCard label="Abgeschlossen" value={stats.completedProjectsCount} color="text-[#86868b]" href="#projekte" onKlick={() => setGruppenFilter("beendet")} />
               {!zahlenGesperrt && <>
               <KpiCard label="Umsatz (bezahlt)" value={formatCurrency(stats.totalRevenue)} color="text-emerald-600" href="#projekte" />
               <KpiCard label="Gesch. Kosten" value={formatCurrency(stats.totalEstimatedCosts)} color="text-red-600" href="#projekte" />
@@ -636,6 +639,12 @@ export default function DashboardPage() {
             <Warehouse className="w-5 h-5 text-[#e8590c]" /> Letzte Projekte {auftraegeImMonat.length > 0 && `(${auftraegeImMonat.length})`}
           </h2>
 
+          {gruppenFilter && (
+            <div className="mb-3 flex items-center gap-2 text-sm" data-testid="dashboard-gruppenfilter">
+              <span className="rounded bg-orange-50 px-2 py-1 text-[#e8590c]">Alle Monate: {gruppenFilter === "vorlauf" ? "Im Vorlauf" : gruppenFilter === "geruest_steht" ? "Gerüst steht" : "Abgeschlossen"}</span>
+              <button type="button" className="text-[#86868b] underline" onClick={() => setGruppenFilter(null)} data-testid="dashboard-gruppenfilter-weg">Filter aufheben</button>
+            </div>
+          )}
           {(stats?.totalProjects ?? 0) === 0 ? (
             <div className="bg-white border border-[var(--os-linie)] rounded-md p-8 text-center">
               <p className="text-[#86868b] mb-4">Keine Projekte gefunden.</p>
@@ -646,7 +655,7 @@ export default function DashboardPage() {
             </div>
           ) : auftraegeImMonat.length === 0 ? (
             <div className="bg-white border border-[var(--os-linie)] rounded-md p-8 text-center" data-testid="dashboard-keine-auftraege">
-              <p className="text-[#86868b]">Keine beauftragten Projekte im gewählten Monat ({formatMonthLong(letzteProjekteMonat)}).</p>
+              <p className="text-[#86868b]">{gruppenFilter ? "Keine Projekte in dieser Gruppe." : <>Keine beauftragten Projekte im gewählten Monat ({formatMonthLong(letzteProjekteMonat)}).</>}</p>
             </div>
           ) : (
             projektTabelle(auftraegeImMonat)
@@ -782,12 +791,12 @@ function MonthDrilldown({
 }
 
 // ─── KPI-Karte (optional anklickbar) ───
-function KpiCard({ label, value, color, href }: { label: string; value: string | number; color: string; href?: string }) {
+function KpiCard({ label, value, color, href, onKlick }: { label: string; value: string | number; color: string; href?: string; onKlick?: () => void }) {
   const router = useRouter();
   const clickable = !!href;
   return (
     <div
-      onClick={clickable ? () => router.push(href!) : undefined}
+      onClick={clickable ? () => { onKlick?.(); router.push(href!) } : undefined}
       className={`bg-white border border-[var(--os-linie)] border-t-2 border-t-[#171b20] rounded-md p-4 transition ${
         clickable ? 'cursor-pointer hover:border-[var(--os-akzent)]' : ''
       }`}
