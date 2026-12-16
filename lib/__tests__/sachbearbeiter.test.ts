@@ -42,3 +42,13 @@ describe('Belegvorlage mit kleiner Schreibweise und leeren Beschriftungen', () =
     expect(leseZeile('kfm. sachbearbeiter:   Petra', ZEILE_KFM)).toBe('Petra')
   })
 })
+
+import { einzelNamen } from '../sachbearbeiter'
+describe('einzelNamen', () => {
+  it('trennt mehrere Namen einer Vorlagenzeile, sonst leer', () => {
+    expect(einzelNamen('Jeanette Spanier-Stark & Sebastian Bichler')).toEqual(['Jeanette Spanier-Stark', 'Sebastian Bichler'])
+    expect(einzelNamen('Anna Muster und Bernd Beispiel')).toEqual(['Anna Muster', 'Bernd Beispiel'])
+    expect(einzelNamen('Jeanette Spanier-Stark')).toEqual([])
+    expect(einzelNamen('')).toEqual([])
+  })
+})
