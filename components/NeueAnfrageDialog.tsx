@@ -19,7 +19,7 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
   const [art, setArt] = useState<'neu' | 'bestehend'>('neu')
   const [kunden, setKunden] = useState<KundeKurz[]>([])
   const [kundeId, setKundeId] = useState('')
-  const [k, setK] = useState({ name: '', email: '', phone: '', street: '', zip: '', city: '' })
+  const [k, setK] = useState({ name: '', email: '', phone: '', street: '', zip: '', city: '', privat: false })
   const [ap, setAp] = useState<KontaktEntwurf>(LEERER_KONTAKT())
   const [b, setB] = useState(LEERE_BAUSTELLE())
   const [dateien, setDateien] = useState<File[]>([])
@@ -86,6 +86,7 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             <h3 className="md:col-span-2 text-sm font-semibold text-[#424245]">Kunde / Firma</h3>
             <input value={k.name} onChange={e => setK({ ...k, name: e.target.value })} placeholder="Name / Firma *" className={inputCls + ' md:col-span-2'} data-testid="anfrage-kunde-name" />
+            <label className="md:col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={k.privat} onChange={e => setK({ ...k, privat: e.target.checked })} data-testid="anfrage-kunde-privat" /> Privatkunde <span className="text-[#86868b]">(ohne Häkchen: gewerblicher Kunde)</span></label>
             <input value={k.phone} onChange={e => setK({ ...k, phone: e.target.value })} placeholder="Telefon der Firma" className={inputCls} />
             <input value={k.email} onChange={e => setK({ ...k, email: e.target.value })} placeholder="E-Mail der Firma" className={inputCls} />
             <input value={k.street} onChange={e => setK({ ...k, street: e.target.value })} placeholder="Straße und Hausnummer der Firma" className={inputCls + ' md:col-span-2'} data-testid="anfrage-kunde-strasse" />

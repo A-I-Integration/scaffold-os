@@ -7,7 +7,7 @@ const firma = (o: Partial<{ name: string; email: string; phone: string }> = {}) 
 describe('neuerKundeDaten', () => {
   it('Firma ohne Ansprechpartner: kein Kontakt', () => {
     const r = neuerKundeDaten(firma({ email: 'info@zeller.de', phone: '0731' }), LEERER_KONTAKT())
-    expect(r).toEqual({ kunde: { name: 'Zeller Bäderbau GmbH', contact_person: null, email: 'info@zeller.de', phone: '0731', street: null, zip: null, city: null }, kontakt: null })
+    expect(r).toEqual({ kunde: { name: 'Zeller Bäderbau GmbH', contact_person: null, email: 'info@zeller.de', phone: '0731', street: null, zip: null, city: null, kundentyp: 'gewerblich' }, kontakt: null })
   })
   it('Ansprechpartner wird als eigener Kontakt zurückgegeben', () => {
     const r = neuerKundeDaten(firma({ email: 'info@zeller.de' }), { ...LEERER_KONTAKT(), name: ' Benedict Czaia ', email: 'bf@zeller.de', bezeichnung: 'Baustellenkoordinator' })
@@ -34,5 +34,12 @@ describe('Anschrift des neuen Kunden', () => {
   })
   it('ungültige PLZ wird abgelehnt', () => {
     expect(neuerKundeDaten({ name: 'X', email: '', phone: '', zip: '54$44' }, LEERER_KONTAKT())).toEqual({ fehler: 'Die Postleitzahl der Firma ist ungültig.' })
+  })
+})
+
+describe('Kundentyp des neuen Kunden', () => {
+  it('ohne Häkchen gewerblich, mit Häkchen privat', () => {
+    expect(neuerKundeDaten({ name: 'X', email: '', phone: '' }, LEERER_KONTAKT())).toMatchObject({ kunde: { kundentyp: 'gewerblich' } })
+    expect(neuerKundeDaten({ name: 'X', email: '', phone: '', privat: true }, LEERER_KONTAKT())).toMatchObject({ kunde: { kundentyp: 'privat' } })
   })
 })
