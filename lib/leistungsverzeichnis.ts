@@ -36,6 +36,7 @@ function datumDe(iso: string): string {
   return `${t}.${m}.${j}`
 }
 import { nachbarDach, nachbarDachHinweis } from '@/lib/cad/nachbardach'
+import { abwicklungText, geruestAbwicklung } from '@/lib/cad/geruest-abwicklung'
 
 export const GRUNDSTANDZEIT_WOCHEN = 4
 /** Grundstandzeit dieses LV in ganzen Wochen: Eingabe, sonst 4; negative oder ungültige Werte gelten als 0, höchstens 520. */
@@ -306,6 +307,14 @@ export function aussenEckenAnzahl(model: CADModel): number {
   if (model.umrissEcken && model.umrissEcken.length > 0) return model.umrissEcken.filter((x) => x.konvex).length
   const sd = new Set(model.building.sides ?? [])
   return [['front', 'left'], ['front', 'right'], ['back', 'left'], ['back', 'right']].filter(([a, b]) => sd.has(a as never) && sd.has(b as never)).length
+}
+
+/** Technisch längste Abwicklung des Gerüsts (Breite, Höhe) für den LV-Kopf; ohne Felder nichts. */
+function abwicklungKopf(model: CADModel): { label: string; wert: string }[] {
+  const a = geruestAbwicklung(model)
+  if (!a) return []
+  const t = abwicklungText(a)
+  return [{ label: 'Technisch längste Abwicklung Breite', wert: t.breite }, { label: 'Technisch längste Abwicklung Höhe', wert: t.hoehe }]
 }
 
 export function erzeugeLeistungsverzeichnis(quelle: LvQuelle, e: LvEingaben): Leistungsverzeichnis {
@@ -851,6 +860,7 @@ export function erzeugeLeistungsverzeichnis(quelle: LvQuelle, e: LvEingaben): Le
       { label: 'Objektadresse', wert: e.objektadresse || '–' },
       { label: 'Bauherr', wert: e.bauherr || '–' },
       { label: 'Anbieter', wert: e.auftragnehmer || '–' },
+      ...abwicklungKopf(model),
     ],
     titel,
     summeNetto,
