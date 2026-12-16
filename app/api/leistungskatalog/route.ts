@@ -32,19 +32,22 @@ async function callerRole(): Promise<string | null> {
   } catch { return null }
 }
 
-const feld = z.object({
-  kategorie: z.string().trim().max(80).default(''),
+// Felder ohne Vorgabewerte: für Ändern (PATCH) darf nichts „aufgefüllt“ werden, sonst überschreibt eine Änderung der Nummer/des Preises Kategorie, Einheit und Aktiv-Status
+const grund = {
+  kategorie: z.string().trim().max(80),
   bezeichnung: z.string().trim().min(1).max(200),
   beschreibung: z.string().trim().max(1000).nullish(),
-  einheit: z.string().trim().min(1).max(30).default('Stk.'),
-  preis: z.number().min(0).max(1_000_000).nullable().default(null),
-  sortierung: z.number().int().min(0).max(100000).default(0),
-  is_active: z.boolean().default(true),
+  einheit: z.string().trim().min(1).max(30),
+  preis: z.number().min(0).max(1_000_000).nullable(),
+  sortierung: z.number().int().min(0).max(100000),
+  is_active: z.boolean(),
   freitext: z.boolean().optional(),
   artikelnummer: z.string().trim().max(40).nullish(),
-})
+}
+// Neu anlegen (POST): fehlende Angaben bekommen Vorgabewerte
+const feld = z.object({ ...grund, kategorie: grund.kategorie.default(''), einheit: grund.einheit.default('Stk.'), preis: grund.preis.default(null), sortierung: grund.sortierung.default(0), is_active: grund.is_active.default(true) })
 const postSchema = z.union([z.object({ eintrag: feld }), z.object({ eintraege: z.array(feld).min(1).max(500) })])
-const patchSchema = z.object({ id: z.string().uuid() }).and(feld.partial())
+const patchSchema = z.object({ id: z.string().uuid() }).and(z.object(grund).partial())
 const deleteSchema = z.object({ id: z.string().uuid() })
 
 /** Spalte „artikelnummer“ fehlt noch (SQL phase-209 nicht ausgeführt)? Muss vor der Tabellen-Prüfung kommen. */
