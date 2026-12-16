@@ -338,3 +338,125 @@ export function haupthausAus(e: AbwicklungErgebnis, gewaehlt?: ReadonlySet<numbe
     hinweise,
   }
 }
+
+// ============================================================
+// Technisch längste Abwicklung: Wände, die an den Ecken aneinanderstoßen, bilden einen zusammenhängenden Gerüstzug.
+// Je Zug: Länge (Breite der Abwicklung), größte Höhe, Wandfläche. Die „technisch längste Abwicklung“ ist der längste Zug;
+// die Gesamtabwicklung die Summe aller gewählten Wände. Getrennte Züge (Anbau ohne Verbindung, Mauer) zählen nicht zusammen.
+// ============================================================
+export interface GeruestZug {
+  /** Nummern der Wände in diesem Zug */
+  waende: number[]
+  laengeM: number
+  hoeheMaxM: number
+  flaecheM2: number
+  /** Zahl der Ecken innerhalb des Zuges (Verbindungen zwischen zwei Wänden); beim geschlossenen Umlauf = Wandzahl */
+  ecken: number
+  geschlossen: boolean
+}
+export interface Kennzahlen {
+  /** Längster zusammenhängender Zug (technisch längste Abwicklung in der Breite) */
+  laengsterZug: GeruestZug
+  /** Zug mit der größten Wandfläche (größte zusammenhängende Gerüstfläche) */
+  groessterZug: GeruestZug
+  /** größte Höhe über alle gewählten Wände (technisch längste Abwicklung in der Höhe) */
+  hoeheMaxM: number
+  gesamtLaengeM: number
+  gesamtFlaecheM2: number
+  zuege: GeruestZug[]
+}
+
+const ECKE_M = 1.2
+
+/** Gewählte Wände zu zusammenhängenden Zügen verbinden (Endpunkte näher als 1,2 m = Ecke). Ohne Wände: null. */
+export function kennzahlenAus(seiten: AbwicklungSeite[], gewaehlt?: ReadonlySet<number>): Kennzahlen | null {
+  const w = seiten.filter((s) => !gewaehlt || gewaehlt.has(s.nr))
+  if (w.length === 0) return null
+  const nah = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= ECKE_M
+  const ecken = new Map<number, Set<number>>()
+  for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++) {
+    const a = w[i], b = w[j]
+    const treffer = [a.von, a.bis].some((p) => [b.von, b.bis].some((q) => nah(p, q)))
+    if (!treffer) continue
+    ecken.set(a.nr, (ecken.get(a.nr) ?? new Set()).add(b.nr))
+    ecken.set(b.nr, (ecken.get(b.nr) ?? new Set()).add(a.nr))
+  }
+  const besucht = new Set<number>()
+  const zuege: GeruestZug[] = []
+  for (const start of w) {
+    if (besucht.has(start.nr)) continue
+    const stapel = [start.nr]; const teil: AbwicklungSeite[] = []
+    besucht.add(start.nr)
+    while (stapel.length) {
+      const nr = stapel.pop()!
+      teil.push(w.find((s) => s.nr === nr)!)
+      for (const n of ecken.get(nr) ?? []) if (!besucht.has(n)) { besucht.add(n); stapel.push(n) }
+    }
+    let eckenImZug = 0
+    for (const s of teil) eckenImZug += [...(ecken.get(s.nr) ?? [])].filter((n) => teil.some((t) => t.nr === n)).length
+    eckenImZug /= 2
+    teil.sort((p, q) => p.nr - q.nr)
+    zuege.push({
+      waende: teil.map((s) => s.nr),
+      laengeM: teil.reduce((s, x) => s + x.laengeM, 0),
+      hoeheMaxM: teil.reduce((m, x) => Math.max(m, x.hoeheMaxM), 0),
+      flaecheM2: teil.reduce((s, x) => s + x.flaecheM2, 0),
+      ecken: eckenImZug,
+      geschlossen: teil.length >= 3 && eckenImZug >= teil.length,
+    })
+  }
+  zuege.sort((p, q) => q.laengeM - p.laengeM)
+  const groesster = [...zuege].sort((p, q) => q.flaecheM2 - p.flaecheM2)[0]
+  return {
+    laengsterZug: zuege[0],
+    groessterZug: groesster,
+    hoeheMaxM: w.reduce((m, x) => Math.max(m, x.hoeheMaxM), 0),
+    gesamtLaengeM: w.reduce((s, x) => s + x.laengeM, 0),
+    gesamtFlaecheM2: w.reduce((s, x) => s + x.flaecheM2, 0),
+    zuege,
+  }
+}
+
+/** Gerüstlänge eines Zuges: Wandlänge + 2 × Abstand je Ecke (das Gerüst läuft außen um die Ecke). */
+export const geruestLaengeM = (zug: GeruestZug, abstandM: number): number => zug.laengeM + 2 * Math.max(0, abstandM) * zug.ecken
+
+/**
+ * Dreiecke eines Modells (x y z je Eckpunkt, 9 Werte je Dreieck) → Punkte (x y z, Z oben) für die Abwicklung.
+ * Fotogrammetrie- und CAD-Modelle sind Flächen; sie werden gleichmäßig abgetastet, damit auch große Dreiecke Punkte liefern.
+ * `oben` sagt, welche Achse in der Datei nach oben zeigt (glTF: Y). Höchstens `maxPunkte` Punkte.
+ */
+export function punkteAusDreiecken(dreiecke: ArrayLike<number>, oben: 'y' | 'z', maxPunkte = 1_500_000): Float32Array {
+  const n = Math.floor(dreiecke.length / 9)
+  if (n === 0) return new Float32Array(0)
+  const flaeche = new Float64Array(n)
+  let gesamt = 0
+  for (let i = 0; i < n; i++) {
+    const o = i * 9
+    const ax = dreiecke[o + 3] - dreiecke[o], ay = dreiecke[o + 4] - dreiecke[o + 1], az = dreiecke[o + 5] - dreiecke[o + 2]
+    const bx = dreiecke[o + 6] - dreiecke[o], by = dreiecke[o + 7] - dreiecke[o + 1], bz = dreiecke[o + 8] - dreiecke[o + 2]
+    const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx
+    flaeche[i] = 0.5 * Math.hypot(cx, cy, cz)
+    gesamt += flaeche[i]
+  }
+  // Punktabstand so, dass maxPunkte nicht überschritten wird; mindestens 0,1 m, höchstens 1 Punkt je Dreieck-Ecke
+  const abstand = Math.max(0.1, Math.sqrt(gesamt / Math.max(1, maxPunkte / 2)))
+  const proFlaeche = 1 / (abstand * abstand)
+  const stride = Math.max(1, Math.ceil((n * 3) / maxPunkte))
+  const out: number[] = []
+  const push = (x: number, y: number, z: number) => { if (oben === 'y') out.push(x, -z, y); else out.push(x, y, z) }
+  let saat = 12345
+  const zufall = () => { saat = (saat * 1103515245 + 12345) & 0x7fffffff; return saat / 0x7fffffff }
+  for (let i = 0; i < n; i++) {
+    const o = i * 9
+    if (i % stride === 0) push(dreiecke[o], dreiecke[o + 1], dreiecke[o + 2])
+    const k = Math.min(2000, Math.floor(flaeche[i] * proFlaeche))
+    for (let j = 0; j < k && out.length / 3 < maxPunkte; j++) {
+      let r1 = zufall(), r2 = zufall()
+      if (r1 + r2 > 1) { r1 = 1 - r1; r2 = 1 - r2 }
+      const r0 = 1 - r1 - r2
+      push(r0 * dreiecke[o] + r1 * dreiecke[o + 3] + r2 * dreiecke[o + 6], r0 * dreiecke[o + 1] + r1 * dreiecke[o + 4] + r2 * dreiecke[o + 7], r0 * dreiecke[o + 2] + r1 * dreiecke[o + 5] + r2 * dreiecke[o + 8])
+    }
+    if (out.length / 3 >= maxPunkte) break
+  }
+  return Float32Array.from(out)
+}

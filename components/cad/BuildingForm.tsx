@@ -27,8 +27,8 @@ import { CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { holeStempel } from '@/lib/cad/arbeitsstand'
 import { erkenneGrundriss, FORM_NAME } from '@/lib/cad/grundriss-erkennung'
 import { portalAlsTuer } from '@/lib/cad/portal-erkennung'
-import type { AbwicklungErgebnis } from '@/lib/cad/abwicklung'
-import { summiereAbwicklung, type Haupthaus } from '@/lib/cad/abwicklung'
+import type { AbwicklungErgebnis, AbwicklungSeite as AbwicklungSeiteT } from '@/lib/cad/abwicklung'
+import { geruestLaengeM, kennzahlenAus, summiereAbwicklung, type Haupthaus } from '@/lib/cad/abwicklung'
 import { analysiereDreiecke, schaetzeEinheit, spannweiten, nullpunktUeberTiefstem, abschnitteAusTeilen, abschnitteAusTeileListe, vorgabeAchseEinheit, type GebaeudeTeil } from '@/lib/cad/modell-analyse'
 import { planLesen } from '@/lib/cad/plan-import'
 import { bauwerkAusPdfs } from '@/lib/cad/bauwerk-lesen'
@@ -113,6 +113,8 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   const buildingRef = useRef(building)
   buildingRef.current = building
   const [hausAusScan, setHausAusScan] = useState<Haupthaus | null>(null)
+  // Fotogrammetrie-Modelle liefern viele kurze Nebenwände (Gelände, Mauern): eingeklappt, bis die Person sie sehen will
+  const [alleWaende, setAlleWaende] = useState(false)
   // Das hochgeladene Modell überlebt Neuladen und Programmwechsel (IndexedDB im Browser). Weg ist es nur nach
   // „Verwerfen“, „Neu starten“, Kunden-Zuordnung oder einem neuen Upload.
   useEffect(() => {
@@ -222,6 +224,17 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   const zahlText = (x?: number) => (x === undefined ? '' : String(x).replace('.', ','))
   // Gerüst um das aus dem Scan erkannte Hauptgebäude (Rechteck aus vier Wänden) bauen und die Punktwolke so legen, dass das Haus im Gerüst steht.
   // Ersetzt die Hülle aus der Gebäudeerkennung (die Gelände, Bäume und Nachbarn mitnimmt und ein viel zu großes „Gerüst-Feld“ ergibt).
+  /** Abwicklung aus einem Flächenmodell (GLB, OBJ, STL): Dreiecke abtasten, Wände finden, Kennzahlen – nach dem Anzeigen, damit zuerst das Modell erscheint. */
+  function rechneAbwicklungAusDreiecken(dreiecke: ArrayLike<number>, oben: 'y' | 'z', einheit: Einheit) {
+    setAbwicklung({ status: 'rechnet' })
+    setTimeout(() => {
+      import('@/lib/cad/abwicklung').then(({ abwicklungAusPunkten, punkteAusDreiecken }) => {
+        const a = abwicklungAusPunkten(punkteAusDreiecken(dreiecke, oben), { einheit })
+        if ('fehler' in a) { setAbwicklung({ status: 'fehler', meldung: a.fehler }); return }
+        setAbwicklung({ status: 'fertig', ergebnis: a, gewaehlt: a.seiten.filter((s) => s.hauptbau).map((s) => s.nr) })
+      }).catch((e) => setAbwicklung({ status: 'fehler', meldung: (e as Error)?.message || 'Fehler' }))
+    }, 50)
+  }
   async function uebernehmeHausAusScan(haus: Haupthaus) {
     const anz = scanAnzeigeRef.current
     const [{ platziereHaus }] = await Promise.all([import('@/lib/cad/haus-platzierung')])
@@ -255,6 +268,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     setAnalyseHinweis(null);
     setModellImport(null);
     setAbwicklung(null);
+    setAlleWaende(false);
     setHausAusScan(null);
     scanAnzeigeRef.current = null;
     void vergissModell(); // neuer Upload ersetzt das gemerkte Modell
@@ -302,6 +316,8 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
         // Steht im Dateikopf, welche Achse oben ist (z. B. aus der NWD-Umwandlung: „Z oben“), gilt das statt der Annahme nach Dateityp
         const obenKopf = objText !== null ? obenAusObjKopf(objText) : null;
         setModellImport({ name: file.name, format: ext === '.obj' ? 'obj' : 'stl', quader, dreiecke, einheit: obenKopf ? schaetzeEinheit(spannweiten(dreiecke), obenKopf).einheit : vorgabe.einheit, oben: obenKopf ?? vorgabe.oben, einheitGeschaetzt: true, ...(obenKopf ? { obenAusKopf: true } : {}) });
+        const obenAbw = obenKopf ?? vorgabe.oben
+        if (obenAbw !== 'x') rechneAbwicklungAusDreiecken(dreiecke, obenAbw, obenKopf ? schaetzeEinheit(spannweiten(dreiecke), obenKopf).einheit : vorgabe.einheit)
       } catch (err: any) {
         setAnalyseHinweis('❌ Datei konnte nicht gelesen werden: ' + (err?.message || 'Fehler'));
       }
@@ -330,6 +346,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
           uebernehmen(gb)
           onAussehen?.({ art: 'glb', name: file.name, daten, zentriert: 'datei' }, text, { x: 0, z: -0.5 - m.widthM / 2, grad: 0 })
           setAnalyseHinweis(text)
+          rechneAbwicklungAusDreiecken(r.dreiecke, 'y', 'm')
           return
         }
         // 2. Einzelnes Haus ohne Metadaten (kein benannter Turmkörper): aus der Hülle vermessen (Wandmaß, Traufe, First, Dachform)
@@ -340,11 +357,13 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
           uebernehmen(gb)
           onAussehen?.({ art: 'glb', name: file.name, daten, zentriert: 'geometrie' }, text, { x: 0, z: -0.5 - hm.widthM / 2, grad: hm.drehen90 ? 90 : 0 })
           setAnalyseHinweis(text)
+          rechneAbwicklungAusDreiecken(r.dreiecke, 'y', 'm')
           return
         }
         // 3. Mehrteiliges Modell (z. B. Kirche mit Turm): wie bisher als Analyse zur Prüfung anbieten
         setModellImport({ name: file.name, format: 'obj', quader: { groesse: { x, y, z }, punkte: r.dreiecke.length / 3 }, dreiecke: r.dreiecke, einheit: 'm', oben: 'y', einheitGeschaetzt: false })
         setAnalyseHinweis('GLB gelesen (Y oben, Meter). Ein mitgeliefertes Gerüst und der Sockel wurden nicht mitgezählt. Maße aus KI-erzeugten Modellen bitte mit dem Plan prüfen.')
+        rechneAbwicklungAusDreiecken(r.dreiecke, 'y', 'm')
       } catch (err: any) {
         setAnalyseHinweis('❌ Datei konnte nicht gelesen werden: ' + (err?.message || 'Fehler'))
       }
@@ -945,22 +964,27 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
             })()}
             {abwicklung && (() => {
               const fmt = (v: number, d = 2) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d })
-              if (abwicklung.status === 'rechnet') return <div className='rounded-lg border border-black/10 bg-white p-2 text-[11px] text-[#424245]' data-testid='abwicklung'>Abwicklung wird aus dem Scan berechnet …</div>
-              if (abwicklung.status === 'fehler') return <div className='rounded-lg border border-amber-300 bg-amber-50 p-2 text-[11px] text-[#424245]' data-testid='abwicklung'>Abwicklung aus dem Scan nicht möglich: {abwicklung.meldung}</div>
+              if (abwicklung.status === 'rechnet') return <div className='rounded-lg border border-black/10 bg-white p-2 text-[11px] text-[#424245]' data-testid='abwicklung'>Abwicklung wird aus dem Modell berechnet …</div>
+              if (abwicklung.status === 'fehler') return <div className='rounded-lg border border-amber-300 bg-amber-50 p-2 text-[11px] text-[#424245]' data-testid='abwicklung'>Abwicklung aus dem Modell nicht möglich: {abwicklung.meldung}</div>
               const { ergebnis, gewaehlt } = abwicklung
               const sel = new Set(gewaehlt)
               const sum = summiereAbwicklung(ergebnis.seiten, sel)
               const abst = Math.max(0, parseFloat(geruestAbstand.replace(',', '.')) || 0)
               const umlauf = sum.anzahl === 4
+              const kz = kennzahlenAus(ergebnis.seiten, sel)
+              const WEITERE_SICHTBAR = 6
+              const versteckt = alleWaende ? 0 : Math.max(0, ergebnis.seiten.filter((w) => !w.hauptbau && !sel.has(w.nr)).length - WEITERE_SICHTBAR)
+              const zeigeWand = (w: AbwicklungSeiteT, i: number) => w.hauptbau || sel.has(w.nr) || alleWaende || i < WEITERE_SICHTBAR
+              let laufNr = 0
               return (
                 <div className='rounded-lg border border-black/10 bg-white p-2 space-y-2 text-[11px] text-[#424245]' data-testid='abwicklung'>
-                  <p className='font-semibold'>Abwicklung aus dem Scan</p>
+                  <p className='font-semibold'>Abwicklung aus dem Modell</p>
                   <p>Einheit der Datei: {{ m: 'Meter', cm: 'Zentimeter', mm: 'Millimeter', inch: 'Zoll' }[ergebnis.einheit]} ({ergebnis.einheitSicher ? 'eindeutig erkannt' : 'geschätzt – bitte prüfen'}). Alle Maße sind in Metern. Gebäude gegenüber den Achsen um {fmt(ergebnis.drehungGrad, 1)}° gedreht; die Wände sind entlang der Gebäudeachsen gemessen.</p>
                   <div className='overflow-x-auto'>
                     <table className='w-full text-left'>
                       <thead><tr className='text-[#86868b]'><th></th><th>Wand</th><th className='text-right'>Länge m</th><th className='text-right'>Höhe max m</th><th className='text-right'>Fläche m²</th><th className='text-right'>Scan</th></tr></thead>
                       <tbody>
-                        {ergebnis.seiten.map((w) => (
+                        {ergebnis.seiten.filter((w) => zeigeWand(w, w.hauptbau || sel.has(w.nr) ? 0 : laufNr++)).map((w) => (
                           <tr key={w.nr} className={w.hauptbau ? '' : 'text-[#86868b]'}>
                             <td><input type='checkbox' checked={sel.has(w.nr)} onChange={(e) => setAbwicklung({ status: 'fertig', ergebnis, gewaehlt: e.target.checked ? [...gewaehlt, w.nr] : gewaehlt.filter((x) => x !== w.nr) })} /></td>
                             <td>{w.hauptbau ? `Wand ${w.nr}` : `Weitere Wand ${w.nr}`}</td>
@@ -970,11 +994,21 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                       </tbody>
                     </table>
                   </div>
+                  {versteckt > 0 && <button type='button' className='underline' onClick={() => setAlleWaende(true)} data-testid='abwicklung-alle-waende'>{versteckt} weitere kurze Wände anzeigen (Mauern, Anbauten, Gelände)</button>}
                   {hausAusScan && (
                     <p data-testid='haus-aus-scan'>Gerüst steht um das Hauptgebäude: {hausAusScan.laengeM.toLocaleString('de-DE')} × {hausAusScan.breiteM.toLocaleString('de-DE')} m, Traufe {hausAusScan.traufeM.toLocaleString('de-DE')} m, First {hausAusScan.firstM.toLocaleString('de-DE')} m.{' '}
                       <button type='button' className='underline' onClick={() => { void uebernehmeHausAusScan(hausAusScan) }}>Gerüst neu um das Haus setzen</button></p>
                   )}
                   <p><b>Abwicklung der gewählten Wände ({sum.anzahl}):</b> Länge {fmt(sum.laengeM)} m · größte Höhe {fmt(sum.hoeheMaxM)} m · Wandfläche {fmt(sum.flaecheM2, 1)} m²</p>
+                  {kz && (
+                    <div className='rounded-lg border border-[#d9622b]/40 bg-[#fff7f2] p-2 space-y-0.5' data-testid='abwicklung-kennzahlen'>
+                      <p className='font-semibold'>Technisch längste Abwicklung</p>
+                      <p>In der Breite: <b>{fmt(kz.laengsterZug.laengeM)} m</b> Wandlänge zusammenhängend (Wände {kz.laengsterZug.waende.join(', ')}{kz.laengsterZug.geschlossen ? ', geschlossener Umlauf' : `, ${kz.laengsterZug.ecken} Ecke${kz.laengsterZug.ecken === 1 ? '' : 'n'}`}) · Gerüst außen: <b>{fmt(geruestLaengeM(kz.laengsterZug, abst))} m</b></p>
+                      <p>In der Höhe: <b>{fmt(kz.hoeheMaxM)} m</b> (höchste Wand, Fuß bis Oberkante; die oberste Gerüstlage liegt darüber)</p>
+                      <p>Gesamte Abwicklung aller gewählten Wände: {fmt(kz.gesamtLaengeM)} m · Wandfläche {fmt(kz.gesamtFlaecheM2, 1)} m²</p>
+                      <p>Größte zusammenhängende Gerüstfläche: <b>{fmt(kz.groessterZug.flaecheM2, 1)} m²</b> (Wände {kz.groessterZug.waende.join(', ')}){kz.zuege.length > 1 ? ` · ${kz.zuege.length} getrennte Gerüstzüge` : ''}</p>
+                    </div>
+                  )}
                   {umlauf && (
                     <p>Gerüst-Abwicklung bei geschlossenem Umlauf: {fmt(sum.laengeM + 2 * abst * sum.anzahl)} m
                       <span className='text-[#86868b]'> (Wandlänge + 2 × Abstand je Ecke; Abstand Gerüstaußenkante zur Wand: </span>
