@@ -25,7 +25,7 @@ beforeEach(() => {
     aufgaben: [{ id: 'a1', titel: 'Gerüst prüfen', zugewiesen_an: U3, faellig: '2099-03-06', erledigt: false }, { id: 'a2', titel: 'Fremd', zugewiesen_an: U2, faellig: '2099-03-06', erledigt: false }, { id: 'a3', titel: 'Fertig', zugewiesen_an: U3, faellig: '2099-03-06', erledigt: true }],
     fahrzeug_fristen: [{ id: 'f1', fahrzeug_id: 'v1', art: 'tuev', bezeichnung: 'TÜV', termin_datum: '2099-03-07', termin_uhrzeit: '9.30 Uhr', termin_ort: 'Dekra', termin_fahrer_id: 'emp3' }, { id: 'f2', fahrzeug_id: 'v1', art: 'uvv', bezeichnung: 'UVV', termin_datum: '2099-03-08', termin_uhrzeit: null, termin_ort: null, termin_fahrer_id: null }],
     fahrzeuge: [{ id: 'v1', kennzeichen: 'BOR-AB 12', bezeichnung: 'Sprinter' }],
-    kalender_termine: [], kalender_teilnehmer: [],
+    kalender_termine: [], kalender_teilnehmer: [], rwe_termine: [{ id: 'r1', aufbau_start: '2099-03-02', aufbau_ende: '2099-03-04', kraftwerk: 'Neurath', massnahme: 'Kessel 4', bezeichnung: null }, { id: 'r2', aufbau_start: '2098-01-01', aufbau_ende: '2098-01-03', kraftwerk: 'Alt', massnahme: 'x', bezeichnung: null }],
   }
   vi.stubGlobal('fetch', baueFakeRest(db))
 })
@@ -95,5 +95,41 @@ describe('Terminplan-API', () => {
   it('Zeitraum ungültig → 400', async () => {
     const r = await (await import('@/app/api/terminplan/route')).GET(new NextRequest('http://x/api/terminplan?von=2099-02-23&bis=kaputt'))
     expect(r.status).toBe(400)
+  })
+  it('Baustellen-Zeitraum und RWE-Termine: nur Büro/Bauleitung, RWE nur Büro', async () => {
+    db.dispo_einsaetze.push({ id: 'e2', project_id: P1, datum: '2099-03-20', art: 'abbau', status: 'geplant', start_zeit: null, ende_zeit: null })
+    const g = await (await get()).json()
+    const bar = g.automatisch.find((a: { quelle: string }) => a.quelle === 'baustelle')
+    expect([bar.titel, bar.von, bar.bis]).toEqual(['Baustelle Brücke Nord', '2099-03-05', '2099-03-20'])
+    const rwe = g.automatisch.filter((a: { quelle: string }) => a.quelle === 'rwe')
+    expect(rwe.map((a: { titel: string; von: string; bis: string }) => [a.titel, a.von, a.bis])).toEqual([['RWE: Neurath · Kessel 4', '2099-03-02', '2099-03-04']])
+    als('bauleiter', U2)
+    const b = await (await get()).json()
+    expect(b.automatisch.some((a: { quelle: string }) => a.quelle === 'baustelle')).toBe(true)
+    expect(b.automatisch.some((a: { quelle: string }) => a.quelle === 'rwe')).toBe(false)
+    als('mitarbeiter', U3)
+    const m = await (await get()).json()
+    expect(m.automatisch.some((a: { quelle: string }) => a.quelle === 'baustelle' || a.quelle === 'rwe')).toBe(false)
+  })
+  it('Zusage/Absage: nur Eingeladene, Antwort bleibt beim erneuten Speichern erhalten', async () => {
+    const j = await (await post({ aktion: 'speichern', titel: 'Besprechung', von: '2099-03-12', teilnehmer: [U2, U3] })).json()
+    const echt = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'  // der Datenbank-Ersatz vergibt keine echten UUIDs
+    db.kalender_termine.find((t) => t.id === j.id)!.id = echt
+    db.kalender_teilnehmer.forEach((t) => { if (t.termin_id === j.id) t.termin_id = echt })
+    j.id = echt
+    als('mitarbeiter', U3)
+    expect((await post({ aktion: 'antworten', id: j.id, antwort: 'zugesagt' })).status).toBe(200)
+    expect((await post({ aktion: 'antworten', id: j.id, antwort: 'vielleicht' })).status).toBe(400)
+    als('bauleiter', U2)
+    expect((await post({ aktion: 'antworten', id: j.id, antwort: 'abgesagt' })).status).toBe(200)
+    // Ersteller speichert neu und nimmt U2 heraus: U3 behält seine Zusage
+    als('admin', U1)
+    await post({ aktion: 'speichern', id: j.id, titel: 'Besprechung neu', von: '2099-03-12', teilnehmer: [U3] })
+    const t = (await (await get()).json()).termine.find((x: { id: string }) => x.id === j.id)
+    expect(t.teilnehmer).toEqual([U3])
+    expect(t.antworten).toEqual({ [U3]: 'zugesagt' })
+    // Nicht eingeladen → 403
+    als('bauleiter', U2)
+    expect((await post({ aktion: 'antworten', id: j.id, antwort: 'zugesagt' })).status).toBe(403)
   })
 })

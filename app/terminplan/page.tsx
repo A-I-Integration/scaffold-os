@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { FELD, KNOPF, KNOPF_HAUPT, LABEL } from '@/components/fachtabelle/dicht'
 import { monatsRaster } from '@/lib/rwe-terminplan'
-import { tageVon, zeitText, type AutoEintrag, type KalenderTermin, type TerminArt } from '@/lib/terminplan'
+import { ANTWORT_TEXT, tageVon, zeitText, type Antwort, type AutoEintrag, type KalenderTermin, type TerminArt } from '@/lib/terminplan'
 
 // ============================================================
 // SCAFFOLD OS – Tagesplanung / Terminplan im Stil des Outlook-Kalenders (Tag · Woche · Monat)
@@ -15,17 +15,17 @@ import { tageVon, zeitText, type AutoEintrag, type KalenderTermin, type TerminAr
 interface Person { id: string; name: string; rolle: string }
 interface Baustelle { id: string; name: string; adresse: string | null; phase: string | null; naechster: string | null }
 type Ansicht = 'tag' | 'woche' | 'monat'
-type Ebene = 'meine' | 'betrieblich' | 'andere' | 'einsatz' | 'aufgabe' | 'fahrzeug'
-interface Ev { key: string; ebene: Ebene; titel: string; von: string; bis: string; vz: string | null; bz: string | null; termin?: KalenderTermin; auto?: AutoEintrag }
+type Ebene = 'meine' | 'betrieblich' | 'andere' | 'einsatz' | 'aufgabe' | 'fahrzeug' | 'baustelle' | 'rwe'
+interface Ev { abgesagt?: boolean; key: string; ebene: Ebene; titel: string; von: string; bis: string; vz: string | null; bz: string | null; termin?: KalenderTermin; auto?: AutoEintrag }
 interface Entwurf { id?: string; titel: string; von: string; bis: string; ganztaegig: boolean; von_zeit: string; bis_zeit: string; art: TerminArt; ort: string; beschreibung: string; project_id: string; teilnehmer: string[] }
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
 const WT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 const STUNDE0 = 6, STUNDE1 = 21, ZEILE = 44
-const EBENEN: { k: Ebene; label: string; farbe: string; nurBuero?: boolean }[] = [
+const EBENEN: { k: Ebene; label: string; farbe: string; nurBuero?: boolean; nurBau?: boolean }[] = [
   { k: 'meine', label: 'Meine Termine', farbe: '#cfe4ff' }, { k: 'betrieblich', label: 'Betrieblich', farbe: '#ffd9bf' },
-  { k: 'einsatz', label: 'Baustellen (Einsätze)', farbe: '#d5ecc2' }, { k: 'aufgabe', label: 'Aufgaben', farbe: '#fff3a3' },
-  { k: 'fahrzeug', label: 'Fahrzeugtermine', farbe: '#f6d0e3' }, { k: 'andere', label: 'Termine anderer', farbe: '#e4d8fb', nurBuero: true },
+  { k: 'baustelle', label: 'Baustellen (Zeitraum)', farbe: '#b9dca0', nurBau: true }, { k: 'einsatz', label: 'Einsätze', farbe: '#d5ecc2' }, { k: 'aufgabe', label: 'Aufgaben', farbe: '#fff3a3' },
+  { k: 'fahrzeug', label: 'Fahrzeugtermine', farbe: '#f6d0e3' }, { k: 'rwe', label: 'RWE-Termine', farbe: '#bfe3ea', nurBuero: true }, { k: 'andere', label: 'Termine anderer', farbe: '#e4d8fb', nurBuero: true },
 ]
 const farbeVon = (e: Ebene) => EBENEN.find((x) => x.k === e)!.farbe
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -39,7 +39,7 @@ const leer = (datum: string, zeit?: string): Entwurf => ({ titel: '', von: datum
 export default function TerminplanSeite() {
   const [ansicht, setAnsicht] = useState<Ansicht>('woche')
   const [fokus, setFokus] = useState(heuteIso())
-  const [ebenen, setEbenen] = useState<Ebene[]>(['meine', 'betrieblich', 'einsatz', 'aufgabe', 'fahrzeug'])
+  const [ebenen, setEbenen] = useState<Ebene[]>(['meine', 'betrieblich', 'baustelle', 'einsatz', 'aufgabe', 'fahrzeug', 'rwe'])
   const [termine, setTermine] = useState<KalenderTermin[]>([])
   const [auto, setAuto] = useState<AutoEintrag[]>([])
   const [personen, setPersonen] = useState<Person[]>([])
@@ -76,7 +76,8 @@ export default function TerminplanSeite() {
     for (const t of termine) {
       const meine = t.erstellt_von === ich.userId || t.teilnehmer.includes(ich.userId)
       const ebene: Ebene = t.art === 'betrieblich' ? 'betrieblich' : meine ? 'meine' : 'andere'
-      liste.push({ key: t.id, ebene, titel: t.titel, von: t.von, bis: t.bis, vz: t.ganztaegig ? null : t.von_zeit?.slice(0, 5) ?? null, bz: t.ganztaegig ? null : t.bis_zeit?.slice(0, 5) ?? null, termin: t })
+      const antw = t.erstellt_von !== ich.userId && t.teilnehmer.includes(ich.userId) ? t.antworten?.[ich.userId] ?? null : undefined
+      liste.push({ key: t.id, ebene, titel: antw === null ? `Einladung: ${t.titel}` : t.titel, abgesagt: antw === 'abgesagt', von: t.von, bis: t.bis, vz: t.ganztaegig ? null : t.von_zeit?.slice(0, 5) ?? null, bz: t.ganztaegig ? null : t.bis_zeit?.slice(0, 5) ?? null, termin: t })
     }
     for (const a of auto) liste.push({ key: `${a.quelle}-${a.id}`, ebene: a.quelle, titel: a.titel, von: a.von, bis: a.bis, vz: a.von_zeit?.slice(0, 5) ?? null, bz: a.bis_zeit?.slice(0, 5) ?? null, auto: a })
     return liste.filter((e) => ebenen.includes(e.ebene))
@@ -100,6 +101,7 @@ export default function TerminplanSeite() {
       setMeldung(ok); setEntwurf(null); setStand((s) => s + 1); return true
     } finally { setArbeitet(false) }
   }
+  const antworten = (id: string, antwort: Antwort) => post({ aktion: 'antworten', id, antwort }, `Rückmeldung gesendet: ${ANTWORT_TEXT[antwort]}.`)
   const speichern = () => entwurf && post({ aktion: 'speichern', ...entwurf, project_id: entwurf.project_id || null }, 'Termin gespeichert.')
   const loeschen = async () => { if (entwurf?.id && window.confirm('Diesen Termin löschen?')) await post({ aktion: 'loeschen', id: entwurf.id }, 'Termin gelöscht.') }
 
@@ -110,7 +112,7 @@ export default function TerminplanSeite() {
     neu(leer(tag, `${String(h).padStart(2, '0')}:00`))
   }
   const chip = (e: Ev, klein = false) => (
-    <button key={e.key} onClick={() => oeffne(e)} className={`block w-full text-left truncate leading-tight px-1 border border-black/10 ${klein ? 'text-[11px] mb-0.5' : 'text-[12px]'}`} style={{ background: farbeVon(e.ebene) }} title={`${e.titel}${e.vz ? ` · ${e.vz}${e.bz ? `–${e.bz}` : ''}` : ''}`}>{e.vz ? `${e.vz} ` : ''}{e.titel}</button>
+    <button key={e.key} onClick={() => oeffne(e)} className={`block w-full text-left truncate leading-tight px-1 border border-black/10 ${e.abgesagt ? 'line-through opacity-60' : ''} ${klein ? 'text-[11px] mb-0.5' : 'text-[12px]'}`} style={{ background: farbeVon(e.ebene) }} title={`${e.titel}${e.vz ? ` · ${e.vz}${e.bz ? `–${e.bz}` : ''}` : ''}`}>{e.vz ? `${e.vz} ` : ''}{e.titel}</button>
   )
 
   // Zeitraster (Tag/Woche): Ereignisse mit Uhrzeit nebeneinander, wenn sie sich überschneiden
@@ -135,7 +137,7 @@ export default function TerminplanSeite() {
         </div>
         <div className="border bg-white p-2 space-y-1" data-testid="terminplan-ebenen">
           <div className="font-semibold">Kalender</div>
-          {EBENEN.filter((x) => !x.nurBuero || buero).map((x) => (
+          {EBENEN.filter((x) => (!x.nurBuero || buero) && (!x.nurBau || bau)).map((x) => (
             <label key={x.k} className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={ebenen.includes(x.k)} onChange={(e) => setEbenen(e.target.checked ? [...ebenen, x.k] : ebenen.filter((k) => k !== x.k))} /><i className="inline-block w-3 h-3 border" style={{ background: x.farbe }} />{x.label}</label>
           ))}
         </div>
@@ -190,7 +192,7 @@ export default function TerminplanSeite() {
                   {Array.from({ length: STUNDE1 - STUNDE0 }, (_, i) => <div key={i} className="absolute left-0 right-0 border-t border-gray-100 pointer-events-none" style={{ top: i * ZEILE }} />)}
                   {block(t).map(({ e, s, en, lane, lanes }) => {
                     const top = Math.max(0, (s - STUNDE0 * 60) / 60 * ZEILE), h = Math.max(20, (Math.min(en, STUNDE1 * 60) - Math.max(s, STUNDE0 * 60)) / 60 * ZEILE - 1)
-                    return <div key={e.key} className="absolute px-0.5" style={{ top, height: h, left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` }}><button onClick={() => oeffne(e)} className="w-full h-full text-left overflow-hidden text-[11.5px] leading-tight px-1 border border-black/10" style={{ background: farbeVon(e.ebene) }} title={e.titel}><b>{e.vz}</b> {e.titel}</button></div>
+                    return <div key={e.key} className="absolute px-0.5" style={{ top, height: h, left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` }}><button onClick={() => oeffne(e)} className={`w-full h-full text-left overflow-hidden text-[11.5px] leading-tight px-1 border border-black/10 ${e.abgesagt ? 'line-through opacity-60' : ''}`} style={{ background: farbeVon(e.ebene) }} title={e.titel}><b>{e.vz}</b> {e.titel}</button></div>
                   })}
                 </div>))}
             </div>
@@ -201,7 +203,7 @@ export default function TerminplanSeite() {
           <div className="border bg-white p-3 space-y-1" data-testid="terminplan-auto-detail">
             <div className="flex items-center gap-2"><b>{wahlAuto.titel}</b><button className={`${KNOPF} ml-auto`} onClick={() => setWahlAuto(null)}>Schließen</button></div>
             <div>{deDatum(wahlAuto.von)}{wahlAuto.von_zeit ? ` · ${wahlAuto.von_zeit.slice(0, 5)}${wahlAuto.bis_zeit ? `–${wahlAuto.bis_zeit.slice(0, 5)}` : ''}` : ''}{wahlAuto.ort ? ` · ${wahlAuto.ort}` : ''}</div>
-            <div className="text-[12px] text-gray-600">Dieser Eintrag kommt automatisch aus {wahlAuto.quelle === 'einsatz' ? 'der Disposition' : wahlAuto.quelle === 'aufgabe' ? 'den Aufgaben' : 'den Prüfungen & Fristen'} und wird dort geändert.</div>
+            <div className="text-[12px] text-gray-600">Dieser Eintrag kommt automatisch aus {wahlAuto.quelle === 'einsatz' || wahlAuto.quelle === 'baustelle' ? 'der Disposition' : wahlAuto.quelle === 'aufgabe' ? 'den Aufgaben' : wahlAuto.quelle === 'rwe' ? 'dem RWE-Terminplan' : 'den Prüfungen & Fristen'} und wird dort geändert.</div>
             <Link href={wahlAuto.link} className={`${KNOPF} inline-flex items-center`}>Dort öffnen</Link>
           </div>
         )}
@@ -229,6 +231,16 @@ export default function TerminplanSeite() {
               <input className={FELD} placeholder="Person suchen" value={suche} onChange={(e) => setSuche(e.target.value)} />
               <div className="flex flex-wrap gap-1 max-h-[96px] overflow-y-auto">{gefiltert.filter((p) => !entwurf.teilnehmer.includes(p.id)).map((p) => <button key={p.id} className={KNOPF} onClick={() => setEntwurf({ ...entwurf, teilnehmer: [...entwurf.teilnehmer, p.id] })}>+ {p.name}</button>)}</div>
             </div>
+            {entwurf.id && ich && (() => {
+              const t = termine.find((x) => x.id === entwurf.id)
+              if (!t) return null
+              const meine = t.teilnehmer.includes(ich.userId) && t.erstellt_von !== ich.userId
+              return (
+                <div className="space-y-1" data-testid="terminplan-antworten">
+                  {meine && <div className="flex flex-wrap items-center gap-1"><span className="font-semibold text-[12px]">Deine Antwort:</span>{(['zugesagt', 'vorbehalt', 'abgesagt'] as const).map((a) => <button key={a} disabled={arbeitet} className={`${KNOPF} ${t.antworten?.[ich.userId] === a ? 'font-semibold bg-[#ffe9d9]' : ''}`} onClick={() => antworten(t.id, a)} data-testid={`terminplan-antwort-${a}`}>{ANTWORT_TEXT[a]}</button>)}</div>}
+                  {t.teilnehmer.length > 0 && <div className="text-[11.5px] text-gray-700">Rückmeldungen: {t.teilnehmer.map((id) => `${name(id)} – ${t.antworten?.[id] ? ANTWORT_TEXT[t.antworten[id]] : 'offen'}`).join(' · ')}</div>}
+                </div>)
+            })()}
             {entwurf.id && <div className="text-[11.5px] text-gray-600">Angelegt von {name(termine.find((t) => t.id === entwurf.id)?.erstellt_von || '')} · {zeitText({ ganztaegig: entwurf.ganztaegig, von_zeit: entwurf.von_zeit, bis_zeit: entwurf.bis_zeit || null })}{tageVon(entwurf).length > 1 ? ` · ${tageVon(entwurf).length} Tage` : ''}</div>}
             <div className="flex gap-2">
               <button className={KNOPF_HAUPT} style={{ background: '#d9622b' }} disabled={arbeitet || (!!entwurf.id && !darfAendern(entwurf.id))} onClick={speichern} data-testid="terminplan-speichern">Speichern</button>
