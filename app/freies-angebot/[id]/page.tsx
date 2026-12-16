@@ -352,10 +352,21 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     try { await speichereDokument(await bauePdf(g.nummer), 'angebot', pdfName(g.nummer)) }
     catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die PDF konnte nicht erstellt werden.' }) } finally { setArbeit('') }
   }
+  // Anlagen der Anfrage (Skizze, Fremdangebot): gehen beim Versand mit und stehen im Versandfenster
+  const [anfrageAnlagen, setAnfrageAnlagen] = useState<string[]>([])
+  async function ladeAnfrageAnlagen(projektId: string) {
+    setAnfrageAnlagen([])
+    if (!projektId) return
+    try {
+      const j = await fetch(`/api/projekt-anlage?id=${projektId}`, { cache: 'no-store' }).then((r) => r.json())
+      if (j?.success && Array.isArray(j.anlagen)) setAnfrageAnlagen(j.anlagen.map((x: { name: string }) => x.name))
+    } catch { /* Anzeige optional */ }
+  }
   async function oeffneVersand() {
     if (!kunde) { setMeldung({ ok: false, text: 'Bitte zuerst einen Kunden wählen.' }); return }
     const g = await speichere()
     if (!g) return
+    void ladeAnfrageAnlagen(kopf.projektId)
     // Ist an der Baustelle ein Ansprechpartner hinterlegt, ist er die Vorauswahl (Empfänger + Anrede); sonst wie bisher der Kunde
     const bau = empfaengerVorschlag(ansprechpartnerListe)
     setKontaktWahl(bau ? bau.id : '')
@@ -855,7 +866,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <label className="mb-2 block text-sm">An<input type="email" className={feld} value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Betreff<input className={feld} maxLength={200} value={mail.betreff} onChange={(e) => setMail({ ...mail, betreff: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Nachricht<textarea rows={9} className={feld} maxLength={6000} value={mail.nachricht} onChange={(e) => setMail({ ...mail, nachricht: e.target.value })} /></label>
-            <p className="mb-3 text-xs text-slate-500">Anhang: {pdfName(gespeichert?.nummer || '')}{gespeichert?.anlage_name ? ` und ${gespeichert.anlage_name}` : ''}. Die Mail enthält zusätzlich einen Knopf, über den der Kunde das Angebot online ansehen und annehmen kann (gilt 60 Tage). Gesendet wird erst mit dem Klick auf „Jetzt senden“.</p>
+            <p className="mb-3 text-xs text-slate-500">Anhang: {pdfName(gespeichert?.nummer || '')}{gespeichert?.anlage_name ? `, ${gespeichert.anlage_name}` : ''}{anfrageAnlagen.length ? `, ${anfrageAnlagen.join(', ')} (Anlagen der Anfrage)` : ''}. Die Mail enthält zusätzlich einen Knopf, über den der Kunde das Angebot online ansehen und annehmen kann (gilt 60 Tage). Gesendet wird erst mit dem Klick auf „Jetzt senden“.</p>
             <div className="flex gap-3">
               <button type="button" disabled={!!arbeit} onClick={() => void sende()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-senden">{arbeit || 'Jetzt senden'}</button>
               <button type="button" disabled={!!arbeit} className={knopf} onClick={() => setMail(null)}>Abbrechen</button>
