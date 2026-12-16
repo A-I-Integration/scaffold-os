@@ -8,15 +8,15 @@ const FRIST = '22222222-2222-2222-2222-222222222222'
 const FAHRER = '33333333-3333-3333-3333-333333333333'
 const calls: { m: string; u: string; b?: any }[] = []
 
-function stub(opts: { vehicles?: any[]; emp?: any; spalten?: boolean; alt?: any }) {
+function stub(opts: { vehicles?: any[]; emp?: any; spalten?: boolean; alt?: any; neu?: boolean }) {
   calls.length = 0
   vi.stubGlobal('fetch', vi.fn(async (u: string, init?: RequestInit) => {
     const m = init?.method || 'GET'
     const b = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ m, u, b })
     const j = (x: unknown, s = 200) => new Response(JSON.stringify(x), { status: s })
-    if (u.includes('fahrzeug_fristen?id=eq.') && u.includes('select=*')) return j([{ id: FRIST, fahrzeug_id: 'fz1', art: 'hu', ...(opts.spalten === false ? {} : { termin_datum: null }) }])
-    if (u.includes('select=id,termin_datum,termin_sperre_id')) return j(opts.alt ? [opts.alt] : [])
+    if (u.includes('select=*&limit=500')) return j(opts.alt ? [opts.alt] : [])
+    if (u.includes('fahrzeug_fristen?id=eq.') && u.includes('select=*')) return j([{ id: FRIST, fahrzeug_id: 'fz1', art: 'hu', ...(opts.spalten === false ? {} : { termin_datum: null, ...(opts.neu ? { termin_modus: null } : {}) }) }])
     if (u.includes('fahrzeuge?id=eq.')) return j([{ id: 'fz1', kennzeichen: 'BOR-AB 123', kategorie: 'fahrzeug' }])
     if (u.includes('/vehicles?')) return j(opts.vehicles ?? [{ id: 'v1', license_plate: 'BOR AB 123' }])
     if (u.includes('/dispo_sperren') && m === 'POST') return j([{ id: 'sp1' }])
@@ -78,5 +78,44 @@ describe('POST /api/fahrzeuge/termin', () => {
     expect(r.status).toBe(409)
     const r2 = await POST(req({ frist_id: FRIST, termin_datum: '2020-01-01', termin_ort: 'Werkstatt' }))
     expect(r2.status).toBe(400)
+  })
+})
+
+describe('POST /api/fahrzeuge/termin: abstellen und warten', () => {
+  beforeEach(() => { vi.resetModules() })
+  const spaeter = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10)
+
+  it('Fahrzeug abstellen: Fahrzeug bis zur Abholung gesperrt, Fahrer nicht gesperrt', async () => {
+    stub({ neu: true })
+    const { POST } = await import('../route')
+    const j = await (await POST(req({ frist_id: FRIST, termin_datum: morgen, termin_ort: 'Werkstatt', termin_fahrer_id: FAHRER, termin_abholung: spaeter }))).json()
+    expect(j.success).toBe(true)
+    const sperren = calls.filter((c) => c.u.includes('/dispo_sperren') && c.m === 'POST')
+    expect(sperren).toHaveLength(1)
+    expect(sperren[0].b).toMatchObject({ vehicle_id: 'v1', von: morgen, bis: spaeter })
+    expect(sperren[0].b.employee_id).toBeUndefined()
+    const patch = calls.find((c) => c.u.includes('fahrzeug_fristen?id=eq.') && c.m === 'PATCH')!
+    expect(patch.b).toMatchObject({ termin_abholung: spaeter, termin_modus: null, termin_fahrer_sperre_id: null })
+  })
+
+  it('Fahrer wartet: Fahrzeug und Fahrer nur im Zeitfenster gesperrt', async () => {
+    stub({ neu: true })
+    const { POST } = await import('../route')
+    const j = await (await POST(req({ frist_id: FRIST, termin_datum: morgen, termin_uhrzeit: '08:00', termin_ort: 'Werkstatt', termin_fahrer_id: FAHRER, termin_modus: 'warten', termin_wartezeit_min: 90 }))).json()
+    expect(j.success).toBe(true)
+    const sperren = calls.filter((c) => c.u.includes('/dispo_sperren') && c.m === 'POST').map((c) => c.b)
+    expect(sperren).toHaveLength(2)
+    expect(sperren.find((b) => b.vehicle_id)).toMatchObject({ von: morgen, bis: morgen, von_zeit: '08:00', bis_zeit: '09:30' })
+    expect(sperren.find((b) => b.employee_id)).toMatchObject({ employee_id: FAHRER, von_zeit: '08:00', bis_zeit: '09:30' })
+    expect(calls.find((c) => c.u.includes('/aufgaben') && c.m === 'POST')!.b.titel).toContain('bringen und warten')
+    expect(calls.find((c) => c.u.includes('fahrzeug_fristen?id=eq.') && c.m === 'PATCH')!.b).toMatchObject({ termin_modus: 'warten', termin_wartezeit_min: 90, termin_fahrer_sperre_id: 'sp1' })
+  })
+
+  it('ohne SQL phase-216 wird „warten“ abgelehnt und nichts angelegt', async () => {
+    stub({})
+    const { POST } = await import('../route')
+    const res = await POST(req({ frist_id: FRIST, termin_datum: morgen, termin_ort: 'Werkstatt', termin_modus: 'warten', termin_wartezeit_min: 60 }))
+    expect(res.status).toBe(409)
+    expect(calls.some((c) => c.m === 'POST' || c.m === 'DELETE')).toBe(false)
   })
 })

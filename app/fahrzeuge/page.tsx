@@ -21,7 +21,7 @@ import {
 // ============================================================
 
 interface Fahrzeug { kategorie?: Kategorie; id: string; kennzeichen: string; bezeichnung: string; art: FahrzeugArt; gesamtgewicht_kg: number | null; erstzulassung: string | null; notiz: string; aktiv: boolean }
-interface Frist { id: string; fahrzeug_id: string; art: FristArt; bezeichnung: string; letzte_pruefung: string | null; intervall_monate: number | null; faellig_am: string; notiz: string; termin_datum?: string | null; termin_uhrzeit?: string | null; termin_ort?: string | null; termin_fahrer_id?: string | null; termin_sperre_id?: string | null }
+interface Frist { id: string; fahrzeug_id: string; art: FristArt; bezeichnung: string; letzte_pruefung: string | null; intervall_monate: number | null; faellig_am: string; notiz: string; termin_datum?: string | null; termin_modus?: string | null; termin_wartezeit_min?: number | null; termin_abholung?: string | null; termin_uhrzeit?: string | null; termin_ort?: string | null; termin_fahrer_id?: string | null; termin_sperre_id?: string | null }
 interface Fahrer { id: string; name: string; hat_konto: boolean }
 interface Dok { id: string; fahrzeug_id: string; frist_id: string | null; file_name: string; file_type: string; size_bytes: number; created_at: string; art?: 'vertrag' | 'versicherung' | null }
 type DokArt = 'vertrag' | 'versicherung' | null
@@ -403,6 +403,9 @@ function TerminBlock({ frist: fr, fahrzeug, mitarbeiter, heute: h, neuLaden, set
   const [uhr, setUhr] = useState(fr.termin_uhrzeit || '')
   const [ort, setOrt] = useState(fr.termin_ort || '')
   const [fahrer, setFahrer] = useState(fr.termin_fahrer_id || '')
+  const [modus, setModus] = useState<'abstellen' | 'warten'>(fr.termin_modus === 'warten' ? 'warten' : 'abstellen')
+  const [abholung, setAbholung] = useState(fr.termin_abholung || '')
+  const [wartezeit, setWartezeit] = useState(fr.termin_wartezeit_min ? String(fr.termin_wartezeit_min) : '60')
   const [laeuft, setLaeuft] = useState(false)
   const fahrerName = mitarbeiter.find((m) => m.id === fr.termin_fahrer_id)?.name
   const zeile = terminZeile(fr)
@@ -410,9 +413,9 @@ function TerminBlock({ frist: fr, fahrzeug, mitarbeiter, heute: h, neuLaden, set
   async function speichern() {
     setLaeuft(true); setMeldung(null)
     try {
-      const j = await api('/api/fahrzeuge/termin', 'POST', { frist_id: fr.id, termin_datum: datum, termin_uhrzeit: uhr || null, termin_ort: ort, termin_fahrer_id: fahrer || null })
+      const j = await api('/api/fahrzeuge/termin', 'POST', { frist_id: fr.id, termin_datum: datum, termin_uhrzeit: uhr || null, termin_ort: ort, termin_fahrer_id: fahrer || null, ...(istFahrzeug && modus === 'warten' ? { termin_modus: 'warten', termin_wartezeit_min: Number(wartezeit) } : { termin_abholung: istFahrzeug ? abholung || null : null }) })
       const hinweise: string[] = ['Termin gespeichert.']
-      if (j.sperre === 'angelegt') hinweise.push('Das Fahrzeug ist an diesem Tag in der Disposition gesperrt.')
+      if (j.sperre === 'angelegt') hinweise.push(modus === 'warten' ? 'Fahrzeug und Fahrer sind für die Wartezeit in der Disposition gesperrt.' : abholung && abholung !== datum ? 'Das Fahrzeug ist bis zur Abholung in der Disposition gesperrt, der Fahrer bleibt frei.' : 'Das Fahrzeug ist an diesem Tag in der Disposition gesperrt.')
       if (j.sperre === 'kein_fahrzeug') hinweise.push('In der Disposition gibt es kein Fahrzeug mit genau diesem Kennzeichen, deshalb wurde keine Sperre angelegt. Bitte dort das Kennzeichen prüfen.')
       if (j.fahrer === 'aufgabe') hinweise.push('Der Fahrer hat eine Aufgabe bekommen.')
       if (j.fahrer === 'kein_konto') hinweise.push('Der Fahrer hat kein Benutzerkonto, deshalb gibt es keine Aufgabe für ihn.')
@@ -447,7 +450,16 @@ function TerminBlock({ frist: fr, fahrzeug, mitarbeiter, heute: h, neuLaden, set
             </select></label>
           )}
           <button disabled={laeuft || !datum || !ort.trim()} onClick={speichern} className={`${KNOPF} bg-[#e8590c] text-white disabled:opacity-50`} data-testid="termin-speichern">{laeuft ? 'Speichert …' : 'Termin speichern'}</button>
-          {istFahrzeug && <p className="col-span-full text-[11px] text-[#86868b]">Mit dem Termin wird das Fahrzeug an diesem Tag in der Disposition gesperrt, der Fahrer bekommt eine Aufgabe (nur mit Benutzerkonto) und die Aufgabe „Termin vereinbaren“ ist erledigt.</p>}
+          {istFahrzeug && (
+            <div className="col-span-full flex flex-wrap items-end gap-3" data-testid="termin-modus">
+              <label className="flex items-center gap-1.5"><input type="radio" checked={modus === 'abstellen'} onChange={() => setModus('abstellen')} data-testid="termin-modus-abstellen" />Fahrzeug abstellen und später abholen</label>
+              <label className="flex items-center gap-1.5"><input type="radio" checked={modus === 'warten'} onChange={() => setModus('warten')} data-testid="termin-modus-warten" />Fahrer wartet vor Ort</label>
+              {modus === 'abstellen'
+                ? <label>Abholung am (optional)<input type="date" min={datum || h} className={feld} value={abholung} onChange={(e) => setAbholung(e.target.value)} data-testid="termin-abholung" /></label>
+                : <label>Wartezeit (Minuten)<input type="number" min={5} max={720} step={5} className={feld} value={wartezeit} onChange={(e) => setWartezeit(e.target.value)} data-testid="termin-wartezeit" /></label>}
+            </div>
+          )}
+          {istFahrzeug && <p className="col-span-full text-[11px] text-[#86868b]">{modus === 'warten' ? 'Fahrzeug und Fahrer sind nur für die Wartezeit in der Disposition gesperrt (mit Uhrzeit genau im Zeitfenster, ohne Uhrzeit den ganzen Tag). Danach sind beide wieder frei.' : 'Das Fahrzeug ist vom Termin bis zur Abholung in der Disposition gesperrt (ohne Abholdatum nur am Termintag), der Fahrer ist nach dem Abstellen frei.'} Der Fahrer bekommt eine Aufgabe (nur mit Benutzerkonto), und die Aufgabe „Termin vereinbaren“ ist erledigt.</p>}
         </div>
       )}
     </div>

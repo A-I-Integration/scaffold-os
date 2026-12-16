@@ -86,3 +86,43 @@ describe('istTerminAufgabe', () => {
     expect(istTerminAufgabeTest(null, id)).toBe(false)
   })
 })
+
+import { sperrPlan, plusMinuten, wartezeitText } from '../fahrzeug-termine'
+import { sperreTrifft } from '../disposition/konflikte'
+
+describe('Termin: abstellen oder warten', () => {
+  const basis = { termin_datum: '2027-01-12', termin_ort: 'Werkstatt' }
+  it('Standard bleibt unverändert, Abholung nur wenn später', () => {
+    expect(pruefeTermin(basis, HEUTE)).toEqual({ wert: { termin_datum: '2027-01-12', termin_uhrzeit: null, termin_ort: 'Werkstatt', termin_fahrer_id: null } })
+    const r = pruefeTermin({ ...basis, termin_abholung: '2027-01-14' }, HEUTE)
+    expect('wert' in r && r.wert.termin_abholung).toBe('2027-01-14')
+    expect('wert' in pruefeTermin({ ...basis, termin_abholung: '2027-01-12' }, HEUTE) && (pruefeTermin({ ...basis, termin_abholung: '2027-01-12' }, HEUTE) as any).wert.termin_abholung).toBeUndefined()
+    expect('fehler' in pruefeTermin({ ...basis, termin_abholung: '2027-01-11' }, HEUTE)).toBe(true)
+    expect('fehler' in pruefeTermin({ ...basis, termin_abholung: '2027-06-01' }, HEUTE)).toBe(true)
+  })
+  it('Warten braucht eine sinnvolle Wartezeit', () => {
+    expect('fehler' in pruefeTermin({ ...basis, termin_modus: 'warten' }, HEUTE)).toBe(true)
+    expect('fehler' in pruefeTermin({ ...basis, termin_modus: 'warten', termin_wartezeit_min: 2 }, HEUTE)).toBe(true)
+    const r = pruefeTermin({ ...basis, termin_modus: 'warten', termin_wartezeit_min: 90, termin_abholung: '2027-01-20' }, HEUTE)
+    expect(r).toEqual({ wert: { termin_datum: '2027-01-12', termin_uhrzeit: null, termin_ort: 'Werkstatt', termin_fahrer_id: null, termin_modus: 'warten', termin_wartezeit_min: 90 } })
+  })
+  it('Sperrzeitraum: abstellen bis Abholung, warten nur im Zeitfenster', () => {
+    expect(sperrPlan({ ...basis, termin_uhrzeit: null, termin_fahrer_id: null })).toEqual({ von: '2027-01-12', bis: '2027-01-12', von_zeit: null, bis_zeit: null })
+    expect(sperrPlan({ ...basis, termin_uhrzeit: '08:00', termin_fahrer_id: null, termin_abholung: '2027-01-14' })).toMatchObject({ bis: '2027-01-14', von_zeit: null })
+    expect(sperrPlan({ ...basis, termin_uhrzeit: '08:00', termin_fahrer_id: null, termin_modus: 'warten', termin_wartezeit_min: 90 })).toEqual({ von: '2027-01-12', bis: '2027-01-12', von_zeit: '08:00', bis_zeit: '09:30' })
+    expect(sperrPlan({ ...basis, termin_uhrzeit: null, termin_fahrer_id: null, termin_modus: 'warten', termin_wartezeit_min: 90 }).von_zeit).toBeNull()
+  })
+  it('Hilfen', () => {
+    expect(plusMinuten('23:00', 120)).toBe('23:59')
+    expect(wartezeitText(150)).toBe('2 Std. 30 Min.')
+    expect(terminZeile({ termin_datum: '2027-01-12', termin_ort: 'X', termin_modus: 'warten', termin_wartezeit_min: 45 })).toBe('12.01.2027 · X · Fahrer wartet ca. 45 Min.')
+    expect(terminZeile({ termin_datum: '2027-01-12', termin_ort: 'X', termin_abholung: '2027-01-14' })).toBe('12.01.2027 · X · Abholung 14.01.2027')
+  })
+  it('Disposition: Zeitfenster-Sperre trifft nur überschneidende Einsätze', () => {
+    const s = { employee_id: 'e', von: '2027-01-12', bis: '2027-01-12', von_zeit: '08:00', bis_zeit: '10:00' }
+    expect(sperreTrifft(s, { id: 'a', datum: '2027-01-12', start_zeit: '09:00', ende_zeit: '12:00' })).toBe(true)
+    expect(sperreTrifft(s, { id: 'a', datum: '2027-01-12', start_zeit: '11:00', ende_zeit: '15:00' })).toBe(false)
+    expect(sperreTrifft(s, { id: 'a', datum: '2027-01-12' })).toBe(true)
+    expect(sperreTrifft({ vehicle_id: 'v', von: '2027-01-12', bis: '2027-01-14' }, { id: 'a', datum: '2027-01-13', start_zeit: '11:00' })).toBe(true)
+  })
+})
