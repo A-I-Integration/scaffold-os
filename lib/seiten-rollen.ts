@@ -26,6 +26,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/fahrzeuge':    ['admin', 'disponent'],
   '/unternehmensdokumente': ['admin', 'disponent'],
   '/datenpflege':  ['admin'],
+  '/terminplan':   ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'],
   '/meine-touren': ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'],
   '/meine-dokumente': ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'],
   '/fahrer':       ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'],

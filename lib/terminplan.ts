@@ -1,0 +1,95 @@
+// ============================================================
+// SCAFFOLD OS – Terminplan (Kalender): Regeln ohne Datenbank
+//
+// Wer sieht was:
+//  • Admin und Disposition sehen alle Termine („Alle Termine“) und pflegen betriebliche Termine mit Teilnehmern.
+//  • Alle anderen sehen nur Termine, die sie selbst angelegt haben oder zu denen sie als Teilnehmer eingetragen sind.
+//  • Jeder darf eigene (persönliche) Termine eintragen; betriebliche Termine nur Admin und Disposition.
+//  • Ändern und Löschen: wer den Termin angelegt hat, sowie Admin und Disposition.
+// ============================================================
+
+import { projektGruppe } from '@/lib/projekt-phasen'
+
+export type TerminArt = 'persoenlich' | 'betrieblich'
+export interface KalenderTermin {
+  id: string; titel: string; beschreibung: string | null; ort: string | null
+  von: string; bis: string; ganztaegig: boolean; von_zeit: string | null; bis_zeit: string | null
+  art: TerminArt; project_id: string | null; erstellt_von: string; teilnehmer: string[]
+}
+export interface TerminEingabe {
+  titel?: unknown; beschreibung?: unknown; ort?: unknown; von?: unknown; bis?: unknown
+  ganztaegig?: unknown; von_zeit?: unknown; bis_zeit?: unknown; art?: unknown; project_id?: unknown; teilnehmer?: unknown
+}
+export type TerminFeld = { ok: true; wert: Omit<KalenderTermin, 'id' | 'erstellt_von'> } | { ok: false; fehler: string }
+
+const BUERO = ['admin', 'disponent']
+const DATUM = /^\d{4}-\d{2}-\d{2}$/
+const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export const istBuero = (rolle: string | null | undefined) => BUERO.includes(rolle || '')
+export const darfBetrieblichAnlegen = istBuero
+export const darfAlleSehen = istBuero
+
+export function sichtbar(t: Pick<KalenderTermin, 'erstellt_von' | 'teilnehmer'>, userId: string, rolle: string | null | undefined): boolean {
+  return istBuero(rolle) || t.erstellt_von === userId || t.teilnehmer.includes(userId)
+}
+export function darfAendern(t: Pick<KalenderTermin, 'erstellt_von'>, userId: string, rolle: string | null | undefined): boolean {
+  return istBuero(rolle) || t.erstellt_von === userId
+}
+
+const text = (v: unknown, max: number): string | null => { const s = typeof v === 'string' ? v.trim() : ''; return s ? s.slice(0, max) : null }
+const gueltigesDatum = (s: unknown): s is string => typeof s === 'string' && DATUM.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s
+
+/** Eingabe prüfen und bereinigen. Teilnehmer nur bei betrieblichen Terminen. */
+export function pruefeTermin(e: TerminEingabe, rolle: string | null | undefined, eigeneId: string): TerminFeld {
+  const titel = text(e.titel, 200)
+  if (!titel) return { ok: false, fehler: 'Bitte einen Titel eintragen.' }
+  if (!gueltigesDatum(e.von)) return { ok: false, fehler: 'Das Startdatum ist ungültig.' }
+  const bis = e.bis === undefined || e.bis === '' || e.bis === null ? e.von : e.bis
+  if (!gueltigesDatum(bis)) return { ok: false, fehler: 'Das Enddatum ist ungültig.' }
+  if (bis < e.von) return { ok: false, fehler: 'Das Ende liegt vor dem Beginn.' }
+  const art: TerminArt = e.art === 'betrieblich' ? 'betrieblich' : 'persoenlich'
+  if (art === 'betrieblich' && !darfBetrieblichAnlegen(rolle)) return { ok: false, fehler: 'Betriebliche Termine legen nur Admin und Disposition an.' }
+  const ganztaegig = e.ganztaegig !== false
+  let von_zeit: string | null = null, bis_zeit: string | null = null
+  if (!ganztaegig) {
+    if (typeof e.von_zeit !== 'string' || !ZEIT.test(e.von_zeit)) return { ok: false, fehler: 'Die Startzeit fehlt oder ist ungültig (HH:MM).' }
+    von_zeit = e.von_zeit
+    if (e.bis_zeit !== undefined && e.bis_zeit !== '' && e.bis_zeit !== null) {
+      if (typeof e.bis_zeit !== 'string' || !ZEIT.test(e.bis_zeit)) return { ok: false, fehler: 'Die Endzeit ist ungültig (HH:MM).' }
+      bis_zeit = e.bis_zeit
+      if (bis === e.von && bis_zeit <= von_zeit) return { ok: false, fehler: 'Die Endzeit liegt nicht nach der Startzeit.' }
+    }
+  }
+  let project_id: string | null = null
+  if (e.project_id !== undefined && e.project_id !== null && e.project_id !== '') {
+    if (typeof e.project_id !== 'string' || !UUID.test(e.project_id)) return { ok: false, fehler: 'Die Baustelle ist ungültig.' }
+    project_id = e.project_id
+  }
+  let teilnehmer: string[] = []
+  if (art === 'betrieblich' && Array.isArray(e.teilnehmer)) {
+    teilnehmer = [...new Set((e.teilnehmer as unknown[]).filter((x): x is string => typeof x === 'string' && UUID.test(x)))].filter((x) => x !== eigeneId).slice(0, 100)
+  }
+  return { ok: true, wert: { titel, beschreibung: text(e.beschreibung, 4000), ort: text(e.ort, 200), von: e.von, bis, ganztaegig, von_zeit, bis_zeit, art, project_id, teilnehmer } }
+}
+
+/** Alle Tage eines Termins (höchstens 366). */
+export function tageVon(t: { von: string; bis: string }): string[] {
+  const out: string[] = []
+  const d = new Date(`${t.von}T00:00:00Z`)
+  while (d.toISOString().slice(0, 10) <= t.bis && out.length < 366) { out.push(d.toISOString().slice(0, 10)); d.setUTCDate(d.getUTCDate() + 1) }
+  return out
+}
+
+export function zeitText(t: Pick<KalenderTermin, 'ganztaegig' | 'von_zeit' | 'bis_zeit'>): string {
+  if (t.ganztaegig || !t.von_zeit) return 'ganztägig'
+  const k = (z: string) => z.slice(0, 5)
+  return t.bis_zeit ? `${k(t.von_zeit)}–${k(t.bis_zeit)}` : `ab ${k(t.von_zeit)}`
+}
+
+/** Baustellen, die angenommen sind und laufen (Vorlauf oder Gerüst steht), nicht beendet. Gleiche Regel wie im Dashboard. */
+export function istLaufendeBaustelle(p: { dispo_phase?: string | null; status?: string | null }): boolean {
+  const g = projektGruppe({ phase: p.dispo_phase, status: p.status })
+  return g === 'vorlauf' || g === 'geruest_steht'
+}

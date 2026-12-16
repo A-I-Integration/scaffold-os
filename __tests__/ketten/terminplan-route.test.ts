@@ -1,0 +1,80 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+import { baueFakeRest, type Tabellen } from './fake-rest'
+
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://db.test'
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key'
+const U1 = '11111111-1111-4111-8111-111111111111', U2 = '22222222-2222-4222-8222-222222222222', U3 = '33333333-3333-4333-8333-333333333333'
+const P1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', P2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+let rolle = 'admin', uid = U1
+vi.mock('@/lib/supabase/server', () => ({
+  createClient: async () => ({
+    auth: { getUser: async () => ({ data: { user: { id: uid } } }) },
+    from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { role: rolle } }) }) }) }),
+  }),
+}))
+
+let db: Tabellen
+beforeEach(() => {
+  rolle = 'admin'; uid = U1
+  db = {
+    profiles: [{ id: U1, full_name: 'Jeanette', email: 'j@x.de', role: 'admin' }, { id: U2, full_name: 'Sebastian', email: 's@x.de', role: 'disponent' }, { id: U3, full_name: 'Max', email: 'm@x.de', role: 'mitarbeiter' }],
+    projects: [{ id: P1, name: 'Brücke Nord', adresse: 'Weg 1', status: 'active', dispo_phase: 'standzeit' }, { id: P2, name: 'Angebot Süd', adresse: null, status: 'active', dispo_phase: 'angebot' }],
+    dispo_einsaetze: [{ id: 'e1', project_id: P1, datum: '2099-03-05', art: 'aufbau', status: 'geplant', start_zeit: null, ende_zeit: null }],
+    kalender_termine: [], kalender_teilnehmer: [],
+  }
+  vi.stubGlobal('fetch', baueFakeRest(db))
+})
+const get = async () => (await import('@/app/api/terminplan/route')).GET(new NextRequest('http://x/api/terminplan?von=2099-02-23&bis=2099-04-05'))
+const post = async (b: unknown) => (await import('@/app/api/terminplan/route')).POST(new NextRequest('http://x/api/terminplan', { method: 'POST', body: JSON.stringify(b) }))
+const als = (r: string, u: string) => { rolle = r; uid = u }
+
+describe('Terminplan-API', () => {
+  it('Mitarbeiter legt eigenen Termin an; andere sehen ihn nicht, Büro schon', async () => {
+    als('mitarbeiter', U3)
+    const j = await (await post({ aktion: 'speichern', titel: 'Arzt', von: '2099-03-10' })).json()
+    expect(j.success).toBe(true)
+    expect((await (await get()).json()).termine).toHaveLength(1)
+    als('bauleiter', U2)
+    expect((await (await get()).json()).termine).toHaveLength(0)
+    als('admin', U1)
+    const g = await (await get()).json()
+    expect(g.termine).toHaveLength(1)
+    expect(g.einsaetze).toHaveLength(1)
+  })
+  it('Mitarbeiter darf keinen betrieblichen Termin anlegen', async () => {
+    als('mitarbeiter', U3)
+    expect((await post({ aktion: 'speichern', titel: 'X', von: '2099-03-10', art: 'betrieblich' })).status).toBe(400)
+  })
+  it('Betrieblich mit Teilnehmer: Teilnehmer sieht ihn, Nicht-Teilnehmer nicht', async () => {
+    const j = await (await post({ aktion: 'speichern', titel: 'Jour fixe', von: '2099-03-11', art: 'betrieblich', teilnehmer: [U3] })).json()
+    expect(j.success).toBe(true)
+    als('mitarbeiter', U3)
+    const g = await (await get()).json()
+    expect(g.termine.map((t: { titel: string }) => t.titel)).toEqual(['Jour fixe'])
+    expect(g.baustellen).toEqual([])
+    expect(g.personen.map((p: { name: string }) => p.name).sort()).toEqual(['Jeanette', 'Max'])
+    als('lager', U2)
+    expect((await (await get()).json()).termine).toHaveLength(0)
+  })
+  it('Baustellen: nur angenommene und laufende, mit nächstem Einsatz', async () => {
+    als('bauleiter', U2)
+    const g = await (await get()).json()
+    expect(g.baustellen).toEqual([{ id: P1, name: 'Brücke Nord', adresse: 'Weg 1', phase: 'standzeit', naechster: '2099-03-05' }])
+  })
+  it('Ändern und Löschen: fremder Mitarbeiter wird abgewiesen, Ersteller und Büro dürfen', async () => {
+    als('mitarbeiter', U3)
+    const id = (await (await post({ aktion: 'speichern', titel: 'Privat', von: '2099-03-12' })).json()).id as string
+    db.kalender_termine[0].id = P2; // fake-rest vergibt keine UUIDs
+    als('lager', U2)
+    expect((await post({ aktion: 'speichern', id: P2, titel: 'Fremd', von: '2099-03-12' })).status).toBe(403)
+    expect((await post({ aktion: 'loeschen', id: P2 })).status).toBe(403)
+    als('mitarbeiter', U3)
+    expect((await post({ aktion: 'loeschen', id: P2 })).status).toBe(200)
+    expect(id).toBeTruthy(); expect(db.kalender_termine).toHaveLength(0)
+  })
+  it('Zeitraum ungültig → 400', async () => {
+    const r = await (await import('@/app/api/terminplan/route')).GET(new NextRequest('http://x/api/terminplan?von=2099-02-23&bis=kaputt'))
+    expect(r.status).toBe(400)
+  })
+})

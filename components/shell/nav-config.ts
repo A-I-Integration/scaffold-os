@@ -73,6 +73,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     key: 'baustellen', nummer: 3, label: 'Baustellen & Disposition',
     eintraege: [
       { href: '/disposition?bereich=baustellen', label: 'Baustellen', icon: HardHat, roles: BAU, stichwoerter: 'baustelle laufend übersicht' },
+      { href: '/terminplan', label: 'Terminplan', icon: CalendarDays, stichwoerter: 'kalender termine besprechung baustellenbesuch outlook teilnehmer betrieblich' },
       { href: '/disposition', label: 'Disposition', icon: CalendarClock, roles: BAU, stichwoerter: 'planung wochenplanung touren einsatz fuhrpark lkw mitarbeiter urlaub krank abwesenheit' },
       { href: '/kolonnen', label: 'Kolonnenplanung', icon: Users, roles: BAU, stichwoerter: 'kolonnen team einsatz' },
       { href: '/disposition?bereich=ressourcen', label: 'Fahrzeugplanung', icon: Truck, roles: BAU, stichwoerter: 'fahrzeug lkw fuhrpark ressourcen fahrten' },
