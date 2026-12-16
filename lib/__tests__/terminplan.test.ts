@@ -66,3 +66,32 @@ describe('Zeit aus Text (Fahrzeugtermine)', () => {
     expect(zeitAusText('vormittags')).toBeNull(); expect(zeitAusText('25:00')).toBeNull(); expect(zeitAusText(null)).toBeNull()
   })
 })
+
+import { fuerBetrachter, darfAendern as darfAendern2, pruefeTermin as pruefeTermin2 } from '@/lib/terminplan'
+import { einladungMail, antwortMail, terminZeile } from '@/lib/terminplan-mail'
+describe('Privat und Mail-Texte', () => {
+  const t = { id: 't', titel: 'Zahnarzt', beschreibung: 'Kontrolle', ort: 'Praxis', von: '2099-03-15', bis: '2099-03-15', ganztaegig: false, von_zeit: '10:00', bis_zeit: '11:00', art: 'persoenlich' as const, project_id: null, erstellt_von: 'a', teilnehmer: ['b'], privat: true, antworten: { b: 'zugesagt' as const } }
+  it('Unbeteiligte sehen nur „Privat“ und die Zeit; Büro darf nicht ändern', () => {
+    const f = fuerBetrachter(t, 'c')
+    expect([f.titel, f.beschreibung, f.ort, f.teilnehmer, f.von_zeit]).toEqual(['Privat', null, null, [], '10:00'])
+    expect(fuerBetrachter(t, 'b').titel).toBe('Zahnarzt')
+    expect(darfAendern2(t, 'c', 'admin')).toBe(false)
+    expect(darfAendern2(t, 'a', 'mitarbeiter')).toBe(true)
+    expect(darfAendern2({ ...t, privat: false }, 'c', 'admin')).toBe(true)
+  })
+  it('privat + betrieblich geht nicht', () => {
+    expect(pruefeTermin2({ titel: 'X', von: '2099-01-01', art: 'betrieblich', privat: true }, 'admin', 'a').ok).toBe(false)
+    const p = pruefeTermin2({ titel: 'X', von: '2099-01-01', privat: true }, 'mitarbeiter', 'a')
+    expect(p.ok && p.wert.privat).toBe(true)
+  })
+  it('Mail-Texte: Einladung und Rückmeldung mit Datum, Zeit, Ort, Bemerkung', () => {
+    expect(terminZeile(t)).toBe('15.03.2099, 10:00–11:00, Praxis')
+    const e = einladungMail(t, 'Jeanette')
+    expect(e.betreff).toBe('Einladung: Zahnarzt (15.03.2099)')
+    expect(e.text).toContain('Jeanette hat dich zu einem Termin eingeladen')
+    expect(e.html).toContain('<b>Zahnarzt</b>')
+    const a = antwortMail(t, 'Max', 'andere_zeit', 'lieber 14 Uhr')
+    expect(a.betreff).toBe('Andere Zeit vorgeschlagen: Zahnarzt (15.03.2099)')
+    expect(a.text).toContain('Bemerkung: lieber 14 Uhr')
+  })
+})

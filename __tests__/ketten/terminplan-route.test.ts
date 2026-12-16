@@ -14,9 +14,12 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }))
 
+const gesendet: { to: string[]; subject: string; text?: string }[] = []
+vi.mock('@/lib/mail-versand', () => ({ mailClient: async () => ({ emails: { send: async (n: { to: string[]; subject: string; text?: string }) => { gesendet.push(n); return { data: {}, error: null } } } }) }))
+
 let db: Tabellen
 beforeEach(() => {
-  rolle = 'admin'; uid = U1
+  rolle = 'admin'; uid = U1; gesendet.length = 0; process.env.RESEND_API_KEY = 'x'
   db = {
     profiles: [{ id: U1, full_name: 'Jeanette', email: 'j@x.de', role: 'admin' }, { id: U2, full_name: 'Sebastian', email: 's@x.de', role: 'disponent' }, { id: U3, full_name: 'Max', email: 'm@x.de', role: 'mitarbeiter' }],
     projects: [{ id: P1, name: 'Brücke Nord', adresse: 'Weg 1', status: 'active', dispo_phase: 'standzeit' }, { id: P2, name: 'Angebot Süd', adresse: null, status: 'active', dispo_phase: 'angebot' }],
@@ -131,5 +134,56 @@ describe('Terminplan-API', () => {
     // Nicht eingeladen → 403
     als('bauleiter', U2)
     expect((await post({ aktion: 'antworten', id: j.id, antwort: 'zugesagt' })).status).toBe(403)
+  })
+  it('Einladung und Rückmeldung gehen per Mail raus; andere Zeit braucht einen Text; Bemerkung steht bei den Rückmeldungen', async () => {
+    const j = await (await post({ aktion: 'speichern', titel: 'Baustellenbesuch', von: '2099-03-14', teilnehmer: [U3], ort: 'Weg 1' })).json()
+    expect(gesendet).toHaveLength(1)
+    expect(gesendet[0].to).toEqual(['m@x.de'])
+    expect(gesendet[0].subject).toBe('Einladung: Baustellenbesuch (14.03.2099)')
+    expect(gesendet[0].text).toContain('Jeanette hat dich zu einem Termin eingeladen')
+    const echt = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+    db.kalender_termine.find((t) => t.id === j.id)!.id = echt
+    db.kalender_teilnehmer.forEach((t) => { if (t.termin_id === j.id) t.termin_id = echt })
+    als('mitarbeiter', U3)
+    expect((await post({ aktion: 'antworten', id: echt, antwort: 'andere_zeit' })).status).toBe(400)
+    expect((await post({ aktion: 'antworten', id: echt, antwort: 'andere_zeit', text: 'lieber 14 Uhr' })).status).toBe(200)
+    expect(gesendet).toHaveLength(2)
+    expect(gesendet[1].to).toEqual(['j@x.de'])
+    expect(gesendet[1].subject).toBe('Andere Zeit vorgeschlagen: Baustellenbesuch (14.03.2099)')
+    expect(gesendet[1].text).toContain('Max: Andere Zeit vorgeschlagen'); expect(gesendet[1].text).toContain('Bemerkung: lieber 14 Uhr')
+    als('admin', U1)
+    const t = (await (await get()).json()).termine.find((x: { id: string }) => x.id === echt)
+    expect(t.antworten).toEqual({ [U3]: 'andere_zeit' })
+    expect(t.antwortTexte).toEqual({ [U3]: 'lieber 14 Uhr' })
+  })
+  it('Privat: Unbeteiligte (auch Büro) sehen nur „Privat“ und die Zeit und dürfen nicht ändern; Eingeladene sehen alles', async () => {
+    als('bauleiter', U2)
+    const j = await (await post({ aktion: 'speichern', titel: 'Zahnarzt', beschreibung: 'Kontrolle', ort: 'Praxis', von: '2099-03-15', ganztaegig: false, von_zeit: '10:00', privat: true, teilnehmer: [U3] })).json()
+    expect(j.success).toBe(true)
+    const echt = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+    db.kalender_termine.find((t) => t.id === j.id)!.id = echt
+    db.kalender_teilnehmer.forEach((t) => { if (t.termin_id === j.id) t.termin_id = echt })
+    als('admin', U1)
+    const t = (await (await get()).json()).termine.find((x: { id: string }) => x.id === echt)
+    expect([t.titel, t.beschreibung, t.ort, t.von_zeit, t.teilnehmer, t.privat]).toEqual(['Privat', null, null, '10:00', [], true])
+    expect((await post({ aktion: 'speichern', id: echt, titel: 'X', von: '2099-03-15' })).status).toBe(403)
+    expect((await post({ aktion: 'loeschen', id: echt })).status).toBe(403)
+    als('mitarbeiter', U3)
+    const m = (await (await get()).json()).termine.find((x: { id: string }) => x.id === echt)
+    expect([m.titel, m.beschreibung, m.ort]).toEqual(['Zahnarzt', 'Kontrolle', 'Praxis'])
+    als('bauleiter', U2)
+    expect((await post({ aktion: 'speichern', id: echt, titel: 'Zahnarzt neu', von: '2099-03-15', privat: true })).status).toBe(200)
+    expect((await post({ aktion: 'speichern', titel: 'X', von: '2099-03-15', art: 'betrieblich', privat: true })).status).toBe(400)
+  })
+  it('Menü-Hinweis: offene Einladungen (ohne Antwort, nicht vorbei)', async () => {
+    await post({ aktion: 'speichern', titel: 'A', von: '2099-03-20', teilnehmer: [U3] })
+    await post({ aktion: 'speichern', titel: 'B', von: '2099-03-21', teilnehmer: [U3] })
+    await post({ aktion: 'speichern', titel: 'Alt', von: '2000-01-01', teilnehmer: [U3] })
+    db.kalender_termine.forEach((t, i) => { t.id = `${String(i + 1).repeat(8)}-1111-4111-8111-111111111111`; })
+    db.kalender_teilnehmer.forEach((t, i) => { t.termin_id = db.kalender_termine[i].id })
+    db.kalender_teilnehmer[1].antwort = 'zugesagt'
+    als('mitarbeiter', U3)
+    const j = await (await (await import('@/app/api/terminplan/route')).GET(new NextRequest('http://x/api/terminplan?anzahl=1'))).json()
+    expect(j).toEqual({ success: true, offen: 1 })
   })
 })

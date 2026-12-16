@@ -17,10 +17,10 @@ describe('Hinweiszahlen im Menü', () => {
 
   it('Lager und Mitarbeiter fragen nur die eigenen Aufgaben ab, Bauleitung dazu die Genehmigungen, das Büro alles', () => {
     const h = (r: Rolle) => quellenFuer(r).map((q) => q.href)
-    expect(h('lager')).toEqual(['/aufgaben'])
-    expect(h('mitarbeiter')).toEqual(['/aufgaben'])
-    expect(h('bauleiter')).toEqual(['/aufgaben', '/genehmigungen'])
-    expect(h('admin')).toEqual(['/externe-anfragen', '/aufgaben', '/regiebericht', '/genehmigungen', '/monatsabrechnung'])
+    expect(h('lager')).toEqual(['/terminplan', '/aufgaben'])
+    expect(h('mitarbeiter')).toEqual(['/terminplan', '/aufgaben'])
+    expect(h('bauleiter')).toEqual(['/terminplan', '/aufgaben', '/genehmigungen'])
+    expect(h('admin')).toEqual(['/externe-anfragen', '/terminplan', '/aufgaben', '/regiebericht', '/genehmigungen', '/monatsabrechnung'])
     expect(h('disponent')).toEqual(h('admin'))
   })
 
