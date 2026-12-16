@@ -170,6 +170,13 @@ export default function KundenPage() {
     setMitAnfrage(false);
     setAnfrage(LEERE_BAUSTELLE());
     setAnfrageDateien([]);
+    // Das Formular steht unter der Liste: dorthin springen, sonst wirkt der Button wirkungslos
+    setTimeout(() => {
+      const feld = document.querySelector<HTMLInputElement>('[data-testid="neu-name"]');
+      const ziel = feld ?? document.getElementById('kunden-detail');
+      ziel?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      feld?.focus({ preventScroll: true });
+    }, 50);
   }
 
   async function speichern() {
@@ -545,7 +552,7 @@ export default function KundenPage() {
 
         <div className="space-y-6">
           {/* ─── Rechte Spalte: Detail / Bearbeiten ─── */}
-          <div className="space-y-6">
+          <div className="space-y-6" id="kunden-detail">
             {(selected || neu) ? (
               <>
                 {/* Kundendaten-Formular */}
@@ -576,7 +583,7 @@ export default function KundenPage() {
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-x-3 gap-y-2">
                     <div className="md:col-span-3">
                       <label className="block text-[12px] mb-0.5">Name / Firma *</label>
-                      <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} placeholder="Bauunternehmen Mustermann GmbH" />
+                      <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} placeholder="Bauunternehmen Mustermann GmbH" data-testid="neu-name" />
                     </div>
                     <div>
                       <label className="block text-[12px] mb-0.5">Ansprechpartner</label>
