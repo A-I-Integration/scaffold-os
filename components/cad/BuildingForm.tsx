@@ -22,6 +22,8 @@ import { schwaerzbar } from '@/lib/cad/plan-schwaerzen-render'
 import { KIRCHE_STANDARD, kircheUebernehmen, pruefeKircheMasse, type KircheMasse } from '@/lib/cad/kirche-vorlage'
 import { quaderAusObj, quaderAusStl, masseAusQuader, dreieckeAusObj, dreieckeAusStl, draufsichtDreiecke, obenAusObjKopf, type Quader, type Einheit, type Achse, EINHEIT_FAKTOR } from '@/lib/cad/modell-import'
 import { istScanEndung } from '@/lib/cad/punktwolke-lesen'
+import { istZip, dateienAusZip } from '@/lib/cad/modell-zip'
+import { GLB_MAX_BYTES } from '@/lib/cad/modell-aussehen'
 import { merkeModell, ladeGemerktesModell, vergissModell, nwdZwischenspeicher } from '@/lib/cad/modell-speicher'
 import { CAD_UEBERNAHME_KEY } from '@/lib/cad/aufmass-zu-cad'
 import { holeStempel } from '@/lib/cad/arbeitsstand'
@@ -238,6 +240,11 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     }
   }
   async function handlePlanUpload(file: File, weitere: File[] = []) {
+    // ZIP (z. B. WeTransfer von der Drohne): im Browser entpacken und das Modell darin wie eine einzelne Datei behandeln
+    if (istZip(file.name)) {
+      try { const fs = await dateienAusZip(file); await handlePlanUpload(fs[0], fs.slice(1)) } catch (err) { setAnalyseHinweis('❌ ' + ((err as Error)?.message || 'ZIP konnte nicht gelesen werden.')) }
+      return
+    }
     setPlanGeschossHoehen(null)
     setTurmVorschlag(null)
     // Mehrere Vektor-PDFs (Grundriss + Ansichten): zuerst gemeinsam lesen und als Vorschlag zur Bestätigung zeigen
@@ -310,7 +317,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     // GLB (glTF binär): wie ein OBJ-Modell auswerten (glTF ist per Definition Y oben und Meter). Ein mitgeliefertes Gerüst
     // und der Sockel werden nicht mitgezählt, sonst wäre das Gebäude zu hoch bzw. zu breit.
     if (ext === '.glb') {
-      if (file.size > 100 * 1024 * 1024) { setAnalyseHinweis('❌ Datei zu groß (max. 100 MB). Bitte das Modell vereinfachen oder nur das Gebäude exportieren.'); return; }
+      if (file.size > GLB_MAX_BYTES) { setAnalyseHinweis('❌ GLB zu groß (max. 400 MB). Bitte das Modell im Programm verkleinern (weniger Dreiecke oder kleinere Texturen).'); return; }
       try {
         const [{ dreieckeAusGltf }, { sollEntfallen, istTurmKoerperKnoten }, { spannweiten }, { masseAusDreiecken, glbHatTurmKoerper }] = await Promise.all([import('@/lib/cad/gltf-dreiecke'), import('@/lib/cad/glb-teile'), import('@/lib/cad/modell-analyse'), import('@/lib/cad/glb-masse')])
         const daten = await file.arrayBuffer()
@@ -336,7 +343,8 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
         const hm = glbHatTurmKoerper(daten, istTurmKoerperKnoten) ? null : masseAusDreiecken(r.dreiecke, 'y', 1)
         if (hm) {
           const gb: BuildingParams = { ...basis, lengthM: hm.lengthM, widthM: hm.widthM, heightM: hm.heightM, eavesHeightM: hm.eavesHeightM, roofHeightM: hm.roofHeightM, roofForm: hm.roofForm, floors: Math.max(1, Math.round(hm.eavesHeightM / 3)), floorHeightsM: [] }
-          const text = `Gerüst an das Haus angepasst: ${komma(hm.lengthM)} × ${komma(hm.widthM)} m, Traufe ${komma(hm.eavesHeightM)} m, Höhe ${komma(hm.heightM)} m, ${hm.roofForm}. Aus der Hülle gemessen (keine Maße in der Datei) – bitte prüfen; Fenster und Türen bitte selbst eintragen.`
+          const ungewoehnlich = hm.lengthM > 60 || hm.widthM > 60 ? ' ACHTUNG: ungewöhnlich große Abmessungen – das Modell ist vermutlich kein einzelnes Haus (Brücke, Gelände, Anlage?). Maße bitte genau prüfen.' : ''
+          const text = `Gerüst an das Haus angepasst: ${komma(hm.lengthM)} × ${komma(hm.widthM)} m, Traufe ${komma(hm.eavesHeightM)} m, Höhe ${komma(hm.heightM)} m, ${hm.roofForm}. Aus der Hülle gemessen (keine Maße in der Datei) – bitte prüfen; Fenster und Türen bitte selbst eintragen.${ungewoehnlich}`
           uebernehmen(gb)
           onAussehen?.({ art: 'glb', name: file.name, daten, zentriert: 'geometrie' }, text, { x: 0, z: -0.5 - hm.widthM / 2, grad: hm.drehen90 ? 90 : 0 })
           setAnalyseHinweis(text)

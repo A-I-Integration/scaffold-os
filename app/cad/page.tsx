@@ -56,6 +56,7 @@ import { platziereAnzeigePunkte } from '@/lib/cad/huelle'
 import { verlaufNeu, verlaufSetze, verlaufZurueck, verlaufVor } from '@/lib/cad/verlauf'
 import { folgeNachfuehren, naechsterKanal, KANAL_REIHENFOLGE, LAENGEN_NULL, type VerlaufKanal, type KanalLaengen } from '@/lib/cad/verlauf-folge'
 import { type Aussehen } from '@/lib/cad/modell-aussehen'
+import { istZip, dateienAusZip } from '@/lib/cad/modell-zip'
 import { aussehenAusDateien } from '@/lib/cad/obj-mtl-zu-glb'
 import ScanZusammenfuehren from '@/components/cad/ScanZusammenfuehren'
 import PunktwolkeWerkzeug from '@/components/cad/PunktwolkeWerkzeug'
@@ -270,6 +271,10 @@ export default function CADPage() {
   }, [aussehen, aussehenEinheit, aussehenOben, aussehenVersatz, aussehenAnker])
   const ladeAussehen = async (dateien: File[]) => {
     setAussehenHinweis('')
+    // ZIP (z. B. WeTransfer von der Drohne): im Browser entpacken, darin liegende Modelldateien wie direkt gewählte behandeln
+    if (dateien.some((d) => istZip(d.name))) {
+      try { dateien = (await Promise.all(dateien.map((d) => (istZip(d.name) ? dateienAusZip(d) : Promise.resolve([d]))))).flat() } catch (e) { setAussehenHinweis('❌ ' + (e instanceof Error ? e.message : 'ZIP konnte nicht gelesen werden.')); return }
+    }
     // Eine einzelne GLB (ohne benannten Turmkörper) läuft durch denselben Import wie links im Gebäude-Upload:
     // Maße + Gerüst + Anzeige mit EINEM Upload. Turm-Modelle behalten die bisherige Ausrichtung.
     const einzeln = dateien.length === 1 ? dateien[0] : null
@@ -2066,7 +2071,7 @@ export default function CADPage() {
               <span className='inline-flex flex-wrap items-center gap-1'>
                 <label className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer' title='Zeigt das echte Gebäude (GLB mit Texturen, OBJ mit MTL und Bildern, PLY-Punktwolke mit Farben oder Scan-Dateien E57/PTX/LAS/XYZ) statt des einfachen Baukörpers – nur zur Ansicht, Maße und Gerüst bleiben unverändert'>
                   🏛️ {aussehen ? 'Anderes Gebäude laden' : 'Echtes Gebäude laden'}
-                  <input type='file' multiple accept='.pdf,.glb,.ply,.obj,.mtl,.jpg,.jpeg,.png,.webp,.e57,.ptx,.las,.xyz,.pts,.txt,.csv' className='hidden' onChange={(ev) => { const fs = Array.from(ev.target.files ?? []); ev.target.value = ''; if (fs.length) void ladeAussehen(fs) }} />
+                  <input type='file' multiple accept='.pdf,.zip,.glb,.ply,.obj,.mtl,.jpg,.jpeg,.png,.webp,.e57,.ptx,.las,.xyz,.pts,.txt,.csv' className='hidden' onChange={(ev) => { const fs = Array.from(ev.target.files ?? []); ev.target.value = ''; if (fs.length) void ladeAussehen(fs) }} />
                 </label>
                 <button type='button' className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245]' title='Mehrere Scans (E57, PTX, LAS) zu einer Punktwolke zusammenführen: Lage bekannt, automatisch oder von Hand über Punktpaare' onClick={() => setScanFensterOffen(true)}>🧩 Scans zusammenführen</button>
                 {aussehen && (

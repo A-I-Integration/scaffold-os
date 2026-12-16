@@ -10,6 +10,8 @@ import type { GebaeudeAnker } from '@/lib/cad/geruest-entfernen'
 
 export const PUNKTE_MAX = 400_000
 export const AUSSEHEN_MAX_BYTES = 120 * 1024 * 1024
+/** GLB aus Drohnen-/Fotogrammetrie-Programmen (Texturen eingebettet) ist deutlich größer als andere Formate. */
+export const GLB_MAX_BYTES = 400 * 1024 * 1024
 
 export type Aussehen =
   | { art: 'glb'; name: string; daten: ArrayBuffer; /** 'datei': Der Datei-Ursprung ist bereits die Gebäudemitte (belegte Maße aus den GLB-Metadaten); sonst wird die sichtbare Geometrie zentriert. */ zentriert?: 'datei' | 'geometrie' }
@@ -119,7 +121,8 @@ export function aussehenAusPly(daten: ArrayBuffer, name: string): AussehenErgebn
 
 /** Datei (GLB oder farbiges PLY) für die Anzeige vorbereiten. */
 export function aussehenAusDatei(daten: ArrayBuffer, name: string): AussehenErgebnis {
-  if (daten.byteLength > AUSSEHEN_MAX_BYTES) return { ok: false, meldung: 'Die Datei ist zu groß (max. 120 MB). Bitte das Modell verkleinern.' }
+  if (istGlb(daten) && daten.byteLength > GLB_MAX_BYTES) return { ok: false, meldung: 'Die GLB-Datei ist zu groß (max. 400 MB). Bitte das Modell im Programm verkleinern (weniger Dreiecke oder kleinere Texturen).' }
+  if (!istGlb(daten) && daten.byteLength > AUSSEHEN_MAX_BYTES) return { ok: false, meldung: 'Die Datei ist zu groß (max. 120 MB). Bitte das Modell verkleinern.' }
   if (istGlb(daten)) return { ok: true, aussehen: { art: 'glb', name, daten } }
   const bytes = new Uint8Array(daten, 0, Math.min(3, daten.byteLength))
   if (bytes[0] === 0x70 && bytes[1] === 0x6c && bytes[2] === 0x79) return aussehenAusPly(daten, name) // "ply"
