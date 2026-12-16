@@ -320,9 +320,22 @@ function Links({ onMeldung }: { onMeldung: (m: { art: 'ok' | 'fehler'; text: str
   const [kundeId, setKundeId] = useState('')
   const [bez, setBez] = useState('')
   const [ap, setAp] = useState({ name: '', email: '', telefon: '' })
+  const [kontakte, setKontakte] = useState<{ id: string; name: string; bezeichnung: string | null; email: string | null; phone: string | null; mobil?: string | null }[]>([])
   const [busy, setBusy] = useState(false)
   const laden = useCallback(async () => { const j = await fetch('/api/anfragen?zugaenge=1').then((r) => r.json()).catch(() => null); if (j?.success) setZugaenge(j.zugaenge || []) }, [])
   useEffect(() => { laden(); fetch('/api/kunden').then((r) => r.json()).then((j) => setKunden((j.kunden || j.customers || []).map((x: any) => ({ id: x.id, name: x.name })))).catch(() => {}) }, [laden])
+  // Kontakte des gewählten Kunden für die Auswahl „Ansprechpartner“ (Dropdown statt Abtippen)
+  useEffect(() => {
+    if (!kundeId) return
+    let aktiv = true
+    fetch(`/api/kunden-kontakte?customer_id=${kundeId}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (aktiv) setKontakte(j?.success ? (j.contacts || []) : []) }).catch(() => { if (aktiv) setKontakte([]) })
+    return () => { aktiv = false }
+  }, [kundeId])
+  const kontakteDesKunden = kundeId ? kontakte : []
+  const kontaktWaehlen = (id: string) => {
+    const k = kontakteDesKunden.find((x) => x.id === id)
+    setAp(k ? { name: k.name || '', email: k.email || '', telefon: k.phone || k.mobil || '' } : { name: '', email: '', telefon: '' })
+  }
   const url = (t: string) => `${window.location.origin}/portal/${t}`
   async function neu() {
     if (busy) return; setBusy(true)
@@ -345,6 +358,12 @@ function Links({ onMeldung }: { onMeldung: (m: { art: 'ok' | 'fehler'; text: str
         </div>
         <p className="mb-1 mt-3 text-sm font-medium text-slate-700">Eigener Ansprechpartner für diesen Link (optional)</p>
         <p className="mb-2 text-sm text-slate-600">Zum Beispiel ein Link je Bauleiter des Kunden: Name, E-Mail und Telefon vom Link ersetzen im Formular die Angaben aus den Kundendaten. Die Bestätigung mit der Referenznummer geht an diese E-Mail-Adresse.</p>
+        {kundeId && (
+          <select className={feld + ' mb-2'} defaultValue="" key={kundeId} onChange={(e) => kontaktWaehlen(e.target.value)} data-testid="link-ansprechpartner-auswahl" aria-label="Ansprechpartner aus den Kontakten des Kunden wählen">
+            <option value="">{kontakteDesKunden.length ? 'Ansprechpartner aus den Kontakten des Kunden wählen …' : 'Für diesen Kunden sind keine Ansprechpartner hinterlegt'}</option>
+            {kontakteDesKunden.map((k) => <option key={k.id} value={k.id}>{k.name}{k.bezeichnung ? ` (${k.bezeichnung})` : ''}</option>)}
+          </select>
+        )}
         <div className="grid gap-2 sm:grid-cols-3" data-testid="link-ansprechpartner">
           <input className={feld} placeholder="Name des Ansprechpartners" value={ap.name} onChange={(e) => setAp({ ...ap, name: e.target.value })} maxLength={100} aria-label="Name des Ansprechpartners" />
           <input className={feld} type="email" placeholder="E-Mail" value={ap.email} onChange={(e) => setAp({ ...ap, email: e.target.value })} maxLength={150} aria-label="E-Mail des Ansprechpartners" />
