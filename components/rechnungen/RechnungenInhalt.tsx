@@ -1,5 +1,6 @@
 'use client';
 
+import { frageUndSchliesseAb } from '@/lib/projekt-abschluss';
 import { anlageAnRechnungHaengen } from '@/lib/aufmass-anlage-client';
 import { speichereDokument } from '@/lib/dokument-layout-pdf';
 import AbsenderWahl from '@/components/AbsenderWahl';
@@ -599,14 +600,7 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
       await load();
       alert('✅ Rechnung ' + json.invoice.invoice_number + ' angelegt!' + entwurfRest + abzRest + angebotRest + aufmassRest + (json.warnung ? '\n\n⚠️ ' + json.warnung : '') + (json.regie_warnung ? '\n\n⚠️ ' + json.regie_warnung : '') + (json.regie_hinweis ? '\n\nHinweis: ' + json.regie_hinweis : '') + (json.steuer_warnungen?.length ? '\n\n⚠️ Steuer prüfen:\n• ' + json.steuer_warnungen.join('\n• ') : ''));
       // Schlussrechnung angelegt: Projekt als abgeschlossen führen und archivieren (nur nach Rückfrage, jederzeit rückgängig)
-      if (schlussProjektId && window.confirm('Schlussrechnung ist angelegt.\n\nProjekt jetzt als abgeschlossen führen und archivieren?\n\nDas Projekt verschwindet dann aus Listen und Dashboard. Du findest es in der Projektliste unter Archiv → „nur Archiv“ und kannst es dort mit einem Klick wiederherstellen.')) {
-        try {
-          const ar = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: schlussProjektId, status: 'completed', archiviert: true }) });
-          const aj = await ar.json().catch(() => ({}));
-          if (!ar.ok || !aj.success) throw new Error(aj.error || 'Fehler ' + ar.status);
-          try { await fetch('/api/disposition/baustellen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: schlussProjektId, dispo_phase: 'abgerechnet' }) }); } catch { /* Phase ist nur Zusatz */ }
-        } catch (e) { alert('Die Rechnung ist angelegt, das Projekt konnte aber nicht archiviert werden: ' + (e instanceof Error ? e.message : 'unbekannter Fehler') + '\n\nDu kannst es später in der Projektliste über „Archivieren“ nachholen.'); }
-      }
+      if (schlussProjektId) { const erg = await frageUndSchliesseAb(schlussProjektId); if (erg !== 'archiviert' && erg !== 'abgelehnt') alert(erg); }
       // Rechnung aus einem freien Angebot: direkt die Rechnungsansicht öffnen (Vorschau, Bearbeiten, PDF, Versand, E-Rechnung)
       if (angebotId && json.invoice?.id) router.push('/rechnungen/' + json.invoice.id);
     } catch (err: any) {

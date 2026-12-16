@@ -1,5 +1,6 @@
 'use client';
 
+import { frageUndSchliesseAb } from '@/lib/projekt-abschluss';
 import { RegieUebernahme } from '@/components/RegieberichtBlock';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchRechnungAnlegen } from '@/lib/rechnung-anlegen-client'
@@ -327,6 +328,8 @@ export default function SchlussrechnungDialog({ projectId, customerName, custome
       }
       onCreated(json.invoice);
       if (danachAnhaenge && onAnhaengeHinzufuegen && json.invoice?.id) onAnhaengeHinzufuegen(json.invoice);
+      // Schlussrechnung angelegt: wie auf der Rechnungen-Seite fragen, ob das Projekt abgeschlossen und archiviert wird (rückgängig machbar)
+      if (art === 'schluss' && json.invoice?.id) { const erg = await frageUndSchliesseAb(projectId); if (erg !== 'archiviert' && erg !== 'abgelehnt') warnung = [warnung, erg].filter(Boolean).join('\n\n'); }
       if (warnung) { setAngelegt(true); setFehler(warnung); return; }
       onClose();
     } catch (e: any) {
