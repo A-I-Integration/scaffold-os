@@ -280,3 +280,33 @@ describe('Mengen als ca.-Angaben', () => {
     expect(erzeugeFreiesAngebotPdf(basis).output()).not.toContain('ca.-Angaben')
   })
 })
+
+describe('Textzeilen (freie Hinweise zwischen den Positionen)', () => {
+  const roh = [
+    { text: 'Gerüst', menge: 10, einheit: 'm²', ep: 20 },
+    { text: 'Hinweis: Genehmigung einholen.', hinweis: true },
+    { text: 'Treppenturm', menge: 1, einheit: 'Stk', ep: 100 },
+    { text: '', hinweis: true },
+  ]
+  it('Textzeile braucht weder Menge noch Preis, zählt nicht mit und nicht in der Summe', () => {
+    const r = bereinigePositionen(roh)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.positionen).toHaveLength(3)
+    const s = rechne(r.positionen, 19)
+    expect(s.zeilen.map((z) => z.nr)).toEqual(['1.', '', '2.'])
+    expect(s.nettoCent).toBe(30000)
+  })
+  it('geht nicht in die Rechnung, aber als Textzeile in die Auftragsbestätigung', () => {
+    const r = bereinigePositionen(roh)
+    if (!r.ok) throw new Error('ungültig')
+    expect(rechnungsPositionen(r.positionen).map((p) => p.bezeichnung)).toEqual(['Gerüst', 'Treppenturm'])
+    expect(abPositionen(r.positionen, 19).positionen.map((p) => p.beschreibung)).toContain('Hinweis: Genehmigung einholen.')
+  })
+  it('das PDF zeigt den Text', () => {
+    const r = bereinigePositionen(roh)
+    if (!r.ok) throw new Error('ungültig')
+    const pdf = erzeugeFreiesAngebotPdf({ nummer: 'AN26/2', datum: '2026-12-08', gueltigBis: null, kundeName: 'Muster', kundeAnschrift: [], kundennummer: null, objekt: null, sachbearbeiter: null, einleitung: null, positionen: r.positionen, ustSatz: 19, zahlungsbedingung: null, schlusstext: null, firma: { company_name: 'Muster Gerüstbau' } })
+    expect(pdf.output()).toContain('Genehmigung einholen')
+  })
+})

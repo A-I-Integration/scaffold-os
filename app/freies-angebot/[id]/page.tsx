@@ -31,7 +31,7 @@ import FormatTextarea, { type Baustein } from '@/components/freies-angebot/Forma
 
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; anrede?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null; ap_name?: string | null; ap_email?: string | null; ap_tel?: string | null }
-interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean; /** Mietdauer bei Zeit-Einheiten (Stk/Tag, Stk/Wo, Stk/Monat) */ zeitraum?: string; zeitraumVon?: string; zeitraumBis?: string }
+interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean; /** Textzeile ohne Menge und Preis */ hinweis?: boolean; /** Mietdauer bei Zeit-Einheiten (Stk/Tag, Stk/Wo, Stk/Monat) */ zeitraum?: string; zeitraumVon?: string; zeitraumBis?: string }
 interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null }
 /** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
 const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [], anlage_name: (a.anlage_name as string) ?? null })
@@ -43,6 +43,7 @@ const heuteIso = () => { const d = new Date(); return new Date(d.getTime() - d.g
 const zahl = (t: string): number | null => { const n = Number(t.trim().replace(/\./g, '').replace(',', '.')); return t.trim() && Number.isFinite(n) && n !== 0 ? Math.round(n * 100) / 100 : null }
 const zahlText = (n: number, stellen = 2) => n.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: 3 })
 const leereZeile = (): Zeile => ({ text: '', menge: '1,00', einheit: 'Stk', ep: '', eventual: false })
+const leererHinweis = (text = ''): Zeile => ({ text, menge: '', einheit: '', ep: '', eventual: false, hinweis: true })
 const leererTitel = (): Zeile => ({ text: '', menge: '', einheit: '', ep: '', eventual: false, titel: true })
 const anschrift = (k: Kunde | null): string[] => (k ? [k.contact_person || '', k.street || '', [k.zip, k.city].filter(Boolean).join(' '), k.land && k.land !== 'Deutschland' ? k.land : ''].filter(Boolean) : [])
 
@@ -237,7 +238,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           setKopf({ nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis || '', kundeId: a.customer_id || '', projektId: a.project_id || '', objekt: a.objekt || '', sachbearbeiter: a.sachbearbeiter || '', einleitung: a.einleitung || '', schlusstext: a.schlusstext || '', zahlungsbedingung: a.zahlungsbedingung || '', ust: String(a.ust_satz).replace('.', ',') })
           setMengenCa(a.mengen_ca === true); hatMengenCaSpalte.current = 'mengen_ca' in a
           const pos = (a.positionen || []) as FreiePosition[]
-          setZeilen(pos.length ? pos.map((p) => (p.titel ? { text: p.text, menge: '', einheit: '', ep: '', eventual: false, titel: true } : { text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), ...(p.zeitraum ? { zeitraum: String(p.zeitraum) } : {}), ...(p.zeitraumVon ? { zeitraumVon: p.zeitraumVon } : {}), ...(p.zeitraumBis ? { zeitraumBis: p.zeitraumBis } : {}), eventual: p.eventual })) : [leereZeile()])
+          setZeilen(pos.length ? pos.map((p) => (p.hinweis ? leererHinweis(p.text) : p.titel ? { text: p.text, menge: '', einheit: '', ep: '', eventual: false, titel: true } : { text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), ...(p.zeitraum ? { zeitraum: String(p.zeitraum) } : {}), ...(p.zeitraumVon ? { zeitraumVon: p.zeitraumVon } : {}), ...(p.zeitraumBis ? { zeitraumBis: p.zeitraumBis } : {}), eventual: p.eventual })) : [leereZeile()])
         }
         setBereit(true)
         // Nicht gespeicherten Entwurf von diesem Gerät anbieten (wird erst nach dem Laden geprüft, damit er nicht mit leeren Feldern verglichen wird)
@@ -294,7 +295,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       setProjektStand((p) => ({ kundeId: kunde.id, liste: [{ id: j.id, name: kunde.name, adresse: kopf.objekt.trim() || null }, ...(p.kundeId === kunde.id ? p.liste : [])] }))
       setze({ projektId: j.id })
       // Das Angebot gleich mitspeichern, damit es nicht verloren geht (die Baustelle steht sonst ohne Angebot in der Liste)
-      const hatPosition = positionen.ok && positionen.positionen.some((p) => !p.titel)
+      const hatPosition = positionen.ok && positionen.positionen.some((p) => !p.titel && !p.hinweis)
       if (hatPosition) {
         setArbeit('')
         const g = await speichere({ project_id: j.id })
@@ -308,7 +309,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   async function speichere(extra: Record<string, unknown> = {}): Promise<Gespeichert | null> {
     setMeldung(null)
     if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); window.scrollTo({ top: 0, behavior: 'smooth' }); return null }
-    if (!gespeichert && positionen.positionen.filter((p) => !p.titel).length === 0) { setMeldung({ ok: false, text: 'Bitte mindestens eine Position mit Text eintragen.' }); return null }
+    if (!gespeichert && positionen.positionen.filter((p) => !p.titel && !p.hinweis).length === 0) { setMeldung({ ok: false, text: 'Bitte mindestens eine Position mit Text eintragen.' }); return null }
     setArbeit('Speichert …')
     try {
       const daten = {
@@ -601,6 +602,16 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
                 <button type="button" className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50" aria-label="Position entfernen" onClick={() => { setZeilen((l) => (l.length > 1 ? l.filter((_, j) => j !== i) : [leereZeile()])); setGeaendert(true) }}>Entfernen</button>
               </div>
             )
+            if (z.hinweis) {
+              return (
+                <div key={i} className="rounded-md border border-dashed border-slate-400 bg-white p-3" data-testid="fa-textzeile">
+                  <div className="grid grid-cols-2 gap-2 md:grid-cols-12">
+                    <label className="col-span-2 text-xs font-semibold md:col-span-10">Textzeile (freier Text im Angebot, ohne Menge und Preis)<textarea rows={3} className={feld} maxLength={3000} value={z.text} placeholder="z. B. Hinweis: Genehmigung für die Gerüststellung einholen." onChange={(e) => setzeZeile(i, { text: e.target.value })} data-testid="fa-textzeile-text" /></label>
+                    {reihe}
+                  </div>
+                </div>
+              )
+            }
             if (z.titel) {
               return (
                 <div key={i} className="rounded-md border border-slate-400 bg-slate-100 p-3" data-testid="fa-titelzeile">
@@ -690,6 +701,13 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         <datalist id="fa-einheiten">{['Stk', 'Stk/Tag', 'Stk/Wo', 'Stk/Monat', 'psch', 'm²', 'm', 'lfm', 'Std', 'Wo.', 'm²/Wo.', 'Tag', 't'].map((e) => <option key={e} value={e} />)}</datalist>
         <div className="mt-3 flex flex-wrap gap-3">
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leererTitel()]); setGeaendert(true) }} data-testid="fa-titel-neu">Titel hinzufügen</button>
+          <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leererHinweis()]); setGeaendert(true) }} data-testid="fa-text-neu">Textzeile hinzufügen</button>
+          {bausteine.length > 0 && (
+            <select className={`${feld} w-auto max-w-sm`} value="" aria-label="Textbaustein als Textzeile hinzufügen" onChange={(e) => { const b = bausteine.find((x) => x.id === e.target.value); if (b) { setZeilen((l) => [...l, leererHinweis(b.text)]); setGeaendert(true) } e.target.value = '' }} data-testid="fa-textbaustein-zeile">
+              <option value="">Textbaustein als Textzeile …</option>
+              {bausteine.map((b) => <option key={b.id} value={b.id}>{b.titel}</option>)}
+            </select>
+          )}
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leereZeile()]); setGeaendert(true) }} data-testid="fa-zeile-neu">Position hinzufügen</button>
           <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={mengenCa} onChange={(e) => { setMengenCa(e.target.checked); setGeaendert(true) }} data-testid="fa-mengen-ca" />Mengen sind ca.-Angaben (Aufmaß folgt vor Ort)</label>
           {katalog.length > 0 && (
