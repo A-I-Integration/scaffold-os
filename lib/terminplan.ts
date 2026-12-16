@@ -12,22 +12,26 @@
 import { projektGruppe } from '@/lib/projekt-phasen'
 
 export type TerminArt = 'persoenlich' | 'betrieblich'
-export type Antwort = 'zugesagt' | 'vorbehalt' | 'abgesagt'
-export const ANTWORTEN: readonly Antwort[] = ['zugesagt', 'vorbehalt', 'abgesagt']
-export const ANTWORT_TEXT: Record<Antwort, string> = { zugesagt: 'Zugesagt', vorbehalt: 'Vielleicht', abgesagt: 'Abgesagt' }
+export type Antwort = 'zugesagt' | 'vorbehalt' | 'abgesagt' | 'andere_zeit'
+export const ANTWORTEN: readonly Antwort[] = ['zugesagt', 'vorbehalt', 'abgesagt', 'andere_zeit']
+export const ANTWORT_TEXT: Record<Antwort, string> = { zugesagt: 'Zugesagt', vorbehalt: 'Vielleicht', abgesagt: 'Abgesagt', andere_zeit: 'Andere Zeit vorgeschlagen' }
 export const istAntwort = (a: unknown): a is Antwort => typeof a === 'string' && (ANTWORTEN as readonly string[]).includes(a)
 export interface KalenderTermin {
   id: string; titel: string; beschreibung: string | null; ort: string | null
   von: string; bis: string; ganztaegig: boolean; von_zeit: string | null; bis_zeit: string | null
   art: TerminArt; project_id: string | null; erstellt_von: string; teilnehmer: string[]
+  /** privat: Inhalt sehen nur die Person, die ihn angelegt hat, und die Eingeladenen; alle anderen (auch das Büro) sehen nur „Privat“ und die Zeit */
+  privat?: boolean
+  /** Bemerkung oder Gegenvorschlag je Teilnehmer (zur Antwort) */
+  antwortTexte?: Record<string, string>
   /** Rückmeldungen der Eingeladenen (Benutzer-ID → Antwort); fehlt, wer noch nicht geantwortet hat */
   antworten?: Record<string, Antwort>
 }
 export interface TerminEingabe {
   titel?: unknown; beschreibung?: unknown; ort?: unknown; von?: unknown; bis?: unknown
-  ganztaegig?: unknown; von_zeit?: unknown; bis_zeit?: unknown; art?: unknown; project_id?: unknown; teilnehmer?: unknown
+  ganztaegig?: unknown; von_zeit?: unknown; bis_zeit?: unknown; art?: unknown; project_id?: unknown; teilnehmer?: unknown; privat?: unknown
 }
-export type TerminFeld = { ok: true; wert: Omit<KalenderTermin, 'id' | 'erstellt_von'> } | { ok: false; fehler: string }
+export type TerminFeld = { ok: true; wert: Omit<KalenderTermin, 'id' | 'erstellt_von' | 'antworten' | 'antwortTexte'> & { privat: boolean } } | { ok: false; fehler: string }
 
 const BUERO = ['admin', 'disponent']
 const DATUM = /^\d{4}-\d{2}-\d{2}$/
@@ -41,8 +45,17 @@ export const darfAlleSehen = istBuero
 export function sichtbar(t: Pick<KalenderTermin, 'erstellt_von' | 'teilnehmer'>, userId: string, rolle: string | null | undefined): boolean {
   return istBuero(rolle) || t.erstellt_von === userId || t.teilnehmer.includes(userId)
 }
-export function darfAendern(t: Pick<KalenderTermin, 'erstellt_von'>, userId: string, rolle: string | null | undefined): boolean {
+/** Ändern und Löschen: wer angelegt hat, sowie das Büro – außer bei privaten Terminen: die ändert nur, wer sie angelegt hat. */
+export function darfAendern(t: Pick<KalenderTermin, 'erstellt_von' | 'privat'>, userId: string, rolle: string | null | undefined): boolean {
+  if (t.privat) return t.erstellt_von === userId
   return istBuero(rolle) || t.erstellt_von === userId
+}
+/** Ist die Person beteiligt (angelegt oder eingeladen)? */
+export const beteiligt = (t: Pick<KalenderTermin, 'erstellt_von' | 'teilnehmer'>, userId: string) => t.erstellt_von === userId || t.teilnehmer.includes(userId)
+/** Ein privater Termin zeigt Unbeteiligten nur „Privat“ und die Zeit – ohne Beschreibung, Ort, Baustelle, Teilnehmer. */
+export function fuerBetrachter(t: KalenderTermin, userId: string): KalenderTermin {
+  if (!t.privat || beteiligt(t, userId)) return t
+  return { ...t, titel: 'Privat', beschreibung: null, ort: null, project_id: null, teilnehmer: [], antworten: {}, antwortTexte: {} }
 }
 
 const text = (v: unknown, max: number): string | null => { const s = typeof v === 'string' ? v.trim() : ''; return s ? s.slice(0, max) : null }
@@ -78,7 +91,9 @@ export function pruefeTermin(e: TerminEingabe, rolle: string | null | undefined,
   if (Array.isArray(e.teilnehmer)) {
     teilnehmer = [...new Set((e.teilnehmer as unknown[]).filter((x): x is string => typeof x === 'string' && UUID.test(x)))].filter((x) => x !== eigeneId).slice(0, 100)
   }
-  return { ok: true, wert: { titel, beschreibung: text(e.beschreibung, 4000), ort: text(e.ort, 200), von: e.von, bis, ganztaegig, von_zeit, bis_zeit, art, project_id, teilnehmer } }
+  const privat = e.privat === true
+  if (privat && art === 'betrieblich') return { ok: false, fehler: 'Ein betrieblicher Termin kann nicht privat sein.' }
+  return { ok: true, wert: { titel, beschreibung: text(e.beschreibung, 4000), ort: text(e.ort, 200), von: e.von, bis, ganztaegig, von_zeit, bis_zeit, art, project_id, teilnehmer, privat } }
 }
 
 /** Alle Tage eines Termins (höchstens 366). */

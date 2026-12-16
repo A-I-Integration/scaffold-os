@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
-import { darfAendern, istAntwort, istBuero, istLaufendeBaustelle, pruefeTermin, sichtbar, zeitAusText, type Antwort, type AutoEintrag, type KalenderTermin } from '@/lib/terminplan';
+import { darfAendern, fuerBetrachter, istAntwort, istBuero, istLaufendeBaustelle, pruefeTermin, sichtbar, zeitAusText, type Antwort, type AutoEintrag, type KalenderTermin } from '@/lib/terminplan';
+import { sendeAntwort, sendeEinladungen, type Empfaenger } from '@/lib/terminplan-mail';
 
 // ============================================================
 // SCAFFOLD OS – Terminplan (Phase 217)
@@ -21,7 +22,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
 const tabelleFehlt = (t: string) => /kalender_/.test(t) && !/antwort/.test(t) && /(does not exist|schema cache|PGRST205|42P01)/i.test(t);
 const fehlt = () => NextResponse.json({ success: false, code: 'TABELLE_FEHLT', error: 'Für den Terminplan fehlt noch die Datenbank-Phase 217. Bitte supabase/phase-217-terminplan.sql im Supabase SQL-Editor ausführen.' }, { status: 503 });
-const antwortFehlt = () => NextResponse.json({ success: false, code: 'ANTWORT_FEHLT', error: 'Für Zu- und Absagen fehlt noch die Datenbank-Phase 218. Bitte supabase/phase-218-terminplan-antworten.sql im Supabase SQL-Editor ausführen.' }, { status: 503 });
+const antwortFehlt = () => NextResponse.json({ success: false, code: 'ANTWORT_FEHLT', error: 'Für Zu- und Absagen fehlt noch die Datenbank-Phase 219. Bitte supabase/phase-219-terminplan-privat.sql im Supabase SQL-Editor ausführen.' }, { status: 503 });
+const privatFehlt = () => NextResponse.json({ success: false, code: 'PRIVAT_FEHLT', error: 'Für private Termine fehlt noch die Datenbank-Phase 219. Bitte supabase/phase-219-terminplan-privat.sql im Supabase SQL-Editor ausführen.' }, { status: 503 });
 const nein = (error: string, status = 400) => NextResponse.json({ success: false, error }, { status });
 
 type Zeile = Omit<KalenderTermin, 'teilnehmer'>;
@@ -33,19 +35,27 @@ async function rest(pfad: string, init?: RequestInit) {
 async function mitTeilnehmern(zeilen: Zeile[]): Promise<KalenderTermin[]> {
   if (!zeilen.length) return [];
   const ids = zeilen.map((z) => z.id);
-  const t: { termin_id: string; user_id: string; antwort?: Antwort | null }[] = [];
+  const t: { termin_id: string; user_id: string; antwort?: Antwort | null; antwort_text?: string | null }[] = [];
   for (let i = 0; i < ids.length; i += 100) {
     const teil = ids.slice(i, i + 100).join(',');
     // Spalte „antwort“ gibt es erst ab Phase 218; ohne sie läuft der Kalender weiter, nur ohne Zu- und Absagen
-    const res = await rest(`kalender_teilnehmer?termin_id=in.(${teil})&select=termin_id,user_id,antwort&limit=5000`).catch(() => rest(`kalender_teilnehmer?termin_id=in.(${teil})&select=termin_id,user_id&limit=5000`));
+    const res = await rest(`kalender_teilnehmer?termin_id=in.(${teil})&select=termin_id,user_id,antwort,antwort_text&limit=5000`).catch(() => rest(`kalender_teilnehmer?termin_id=in.(${teil})&select=termin_id,user_id,antwort&limit=5000`).catch(() => rest(`kalender_teilnehmer?termin_id=in.(${teil})&select=termin_id,user_id&limit=5000`)));
     t.push(...(await res.json()));
   }
   return zeilen.map((z) => {
     const mine = t.filter((x) => x.termin_id === z.id);
     const antworten: Record<string, Antwort> = {};
-    for (const x of mine) if (istAntwort(x.antwort)) antworten[x.user_id] = x.antwort;
-    return { ...z, teilnehmer: mine.map((x) => x.user_id), antworten };
+    const antwortTexte: Record<string, string> = {};
+    for (const x of mine) { if (istAntwort(x.antwort)) antworten[x.user_id] = x.antwort; if (x.antwort_text) antwortTexte[x.user_id] = x.antwort_text; }
+    return { ...z, privat: z.privat === true, teilnehmer: mine.map((x) => x.user_id), antworten, antwortTexte };
   });
+}
+const spalteFehlt = (err: unknown, spalte: string) => err instanceof Error && new RegExp(spalte, 'i').test(err.message) && /(column|schema cache|PGRST)/i.test(err.message);
+async function personenMitMail(ids: string[]): Promise<Empfaenger[]> {
+  const eindeutig = [...new Set(ids)];
+  if (!eindeutig.length) return [];
+  const p: { id: string; full_name: string | null; email: string | null }[] = await (await rest(`profiles?id=in.(${eindeutig.join(',')})&select=id,full_name,email&limit=200`)).json();
+  return p.map((x) => ({ id: x.id, name: x.full_name?.trim() || x.email || 'Unbekannt', email: x.email }));
 }
 const alsFehler = (err: unknown) => (err instanceof Error && (err as { roh?: boolean }).roh && tabelleFehlt(err.message) ? fehlt() : null);
 
@@ -53,12 +63,24 @@ export async function GET(req: NextRequest) {
   const r = await pruefeRolle(ROLLEN.ALLE);
   if (!r.ok) return r.response;
   try {
+    if (req.nextUrl.searchParams.get('anzahl') === '1') {
+      // Offene Einladungen (ohne Antwort, Termin nicht vorbei) für den Menü-Hinweis
+      const heute = new Date().toISOString().slice(0, 10);
+      const meine: { termin_id: string; antwort?: string | null }[] = await (await rest(`kalender_teilnehmer?user_id=eq.${r.userId}&select=termin_id,antwort&limit=2000`).catch(() => rest(`kalender_teilnehmer?user_id=eq.${r.userId}&select=termin_id&limit=2000`))).json();
+      const offenIds = meine.filter((x) => !x.antwort).map((x) => x.termin_id);
+      let offen = 0;
+      for (let i = 0; i < offenIds.length; i += 100) {
+        const z: { id: string }[] = await (await rest(`kalender_termine?id=in.(${offenIds.slice(i, i + 100).join(',')})&bis=gte.${heute}&select=id&limit=1000`)).json();
+        offen += z.length;
+      }
+      return NextResponse.json({ success: true, offen });
+    }
     const von = req.nextUrl.searchParams.get('von') || '', bis = req.nextUrl.searchParams.get('bis') || '';
     if (!DATUM.test(von) || !DATUM.test(bis) || bis < von) return nein('Zeitraum ungültig.');
     const buero = istBuero(r.role);
     const zeilen: Zeile[] = await (await rest(`kalender_termine?select=*&bis=gte.${von}&von=lte.${bis}&order=von.asc,von_zeit.asc.nullsfirst&limit=3000`)).json();
     const alle = await mitTeilnehmern(zeilen);
-    const termine = alle.filter((t) => sichtbar(t, r.userId, r.role));
+    const termine = alle.filter((t) => sichtbar(t, r.userId, r.role)).map((t) => fuerBetrachter(t, r.userId));
 
     // Personen: alle Betriebsnutzer (zum Einladen); die E-Mail-Adresse dient nur dem Büro als Ersatzname
     const profile: { id: string; full_name: string | null; email: string; role: string }[] = await (await rest('profiles?select=id,full_name,email,role&limit=2000')).json();
@@ -156,12 +178,23 @@ export async function POST(req: NextRequest) {
       if (!istAntwort(body.antwort)) return nein('Antwort ungültig.');
       const eigene: { user_id: string }[] = await (await rest(`kalender_teilnehmer?termin_id=eq.${body.id}&user_id=eq.${r.userId}&select=user_id&limit=1`)).json();
       if (!eigene.length) return nein('Du bist zu diesem Termin nicht eingeladen.', 403);
+      const bemerkung = typeof body.text === 'string' && body.text.trim() ? body.text.trim().slice(0, 1000) : null;
+      if (body.antwort === 'andere_zeit' && !bemerkung) return nein('Bitte die gewünschte andere Zeit eintragen.');
       try {
-        await rest(`kalender_teilnehmer?termin_id=eq.${body.id}&user_id=eq.${r.userId}`, { method: 'PATCH', body: JSON.stringify({ antwort: body.antwort, antwort_am: new Date().toISOString() }) });
+        await rest(`kalender_teilnehmer?termin_id=eq.${body.id}&user_id=eq.${r.userId}`, { method: 'PATCH', body: JSON.stringify({ antwort: body.antwort, antwort_text: bemerkung, antwort_am: new Date().toISOString() }) });
       } catch (err) {
         if (err instanceof Error && /antwort/i.test(err.message) && /(column|schema cache|PGRST)/i.test(err.message)) return antwortFehlt();
         throw err;
       }
+      // Rückmeldung an die Person, die den Termin angelegt hat (Mail darf nie das Antworten verhindern)
+      try {
+        const [t] = await mitTeilnehmern(await (await rest(`kalender_termine?id=eq.${body.id}&select=*`)).json());
+        if (t && t.erstellt_von !== r.userId) {
+          const leute = await personenMitMail([t.erstellt_von, r.userId]);
+          const wer = leute.find((p) => p.id === r.userId)?.name || 'Jemand';
+          await sendeAntwort(t, leute.find((p) => p.id === t.erstellt_von) ?? null, wer, body.antwort, bemerkung);
+        }
+      } catch (e) { console.error('Terminplan-Rückmeldung:', (e as Error)?.message); }
       return NextResponse.json({ success: true });
     }
     if (body?.aktion === 'speichern') {
@@ -174,10 +207,15 @@ export async function POST(req: NextRequest) {
         const [alt] = await mitTeilnehmern(await (await rest(`kalender_termine?id=eq.${body.id}&select=*`)).json());
         if (!alt) return nein('Der Termin wurde nicht gefunden.', 404);
         if (!darfAendern(alt, r.userId, r.role)) return nein('Diesen Termin darfst du nicht ändern.', 403);
-        await rest(`kalender_termine?id=eq.${body.id}`, { method: 'PATCH', body: JSON.stringify({ ...feld, updated_at: new Date().toISOString() }) });
+        try {
+          await rest(`kalender_termine?id=eq.${body.id}`, { method: 'PATCH', body: JSON.stringify({ ...feld, updated_at: new Date().toISOString() }) });
+        } catch (err) { if (feld.privat && spalteFehlt(err, 'privat')) return privatFehlt(); if (!spalteFehlt(err, 'privat')) throw err; const { privat: _p, ...ohne } = feld; void _p; await rest(`kalender_termine?id=eq.${body.id}`, { method: 'PATCH', body: JSON.stringify({ ...ohne, updated_at: new Date().toISOString() }) }); }
         id = String(body.id);
       } else {
-        const neu: Zeile[] = await (await rest('kalender_termine', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...feld, erstellt_von: r.userId }) })).json();
+        let neu: Zeile[];
+        try {
+          neu = await (await rest('kalender_termine', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...feld, erstellt_von: r.userId }) })).json();
+        } catch (err) { if (feld.privat && spalteFehlt(err, 'privat')) return privatFehlt(); if (!spalteFehlt(err, 'privat')) throw err; const { privat: _p, ...ohne } = feld; void _p; neu = await (await rest('kalender_termine', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...ohne, erstellt_von: r.userId }) })).json(); }
         id = neu[0].id;
       }
       // Bisherige Teilnehmer (samt Zu-/Absage) bleiben, nur Entfernte werden gelöscht und Neue eingetragen
@@ -185,6 +223,14 @@ export async function POST(req: NextRequest) {
       for (const v of vorher) if (!teilnehmer.includes(v.user_id)) await rest(`kalender_teilnehmer?termin_id=eq.${id}&user_id=eq.${v.user_id}`, { method: 'DELETE' });
       const neue = teilnehmer.filter((u) => !vorher.some((v) => v.user_id === u));
       if (neue.length) await rest('kalender_teilnehmer', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(neue.map((u) => ({ termin_id: id, user_id: u }))) });
+      // Einladung per Mail an die neu Eingeladenen (nie blockierend)
+      if (neue.length) {
+        try {
+          const leute = await personenMitMail([r.userId, ...neue]);
+          const von = leute.find((p) => p.id === r.userId)?.name || 'Jemand';
+          await sendeEinladungen({ ...feld, id, erstellt_von: r.userId, teilnehmer }, von, leute.filter((p) => neue.includes(p.id)));
+        } catch (e) { console.error('Terminplan-Einladung:', (e as Error)?.message); }
+      }
       return NextResponse.json({ success: true, id });
     }
     return nein('Unbekannte Aktion.');

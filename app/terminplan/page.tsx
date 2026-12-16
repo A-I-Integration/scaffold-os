@@ -17,7 +17,7 @@ interface Baustelle { id: string; name: string; adresse: string | null; phase: s
 type Ansicht = 'tag' | 'woche' | 'monat'
 type Ebene = 'meine' | 'betrieblich' | 'andere' | 'einsatz' | 'aufgabe' | 'fahrzeug' | 'baustelle' | 'rwe'
 interface Ev { abgesagt?: boolean; key: string; ebene: Ebene; titel: string; von: string; bis: string; vz: string | null; bz: string | null; termin?: KalenderTermin; auto?: AutoEintrag }
-interface Entwurf { id?: string; titel: string; von: string; bis: string; ganztaegig: boolean; von_zeit: string; bis_zeit: string; art: TerminArt; ort: string; beschreibung: string; project_id: string; teilnehmer: string[] }
+interface Entwurf { id?: string; privat: boolean; titel: string; von: string; bis: string; ganztaegig: boolean; von_zeit: string; bis_zeit: string; art: TerminArt; ort: string; beschreibung: string; project_id: string; teilnehmer: string[] }
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
 const WT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
@@ -34,7 +34,7 @@ const addTage = (s: string, n: number) => { const d = new Date(`${s}T00:00:00Z`)
 const montag = (s: string) => addTage(s, -((new Date(`${s}T00:00:00Z`).getUTCDay() + 6) % 7))
 const deDatum = (s: string | null | undefined) => (s ? s.split('-').reverse().join('.') : '')
 const minuten = (z: string) => Number(z.slice(0, 2)) * 60 + Number(z.slice(3, 5))
-const leer = (datum: string, zeit?: string): Entwurf => ({ titel: '', von: datum, bis: datum, ganztaegig: !zeit, von_zeit: zeit ?? '08:00', bis_zeit: zeit ? `${String(Math.min(23, Number(zeit.slice(0, 2)) + 1)).padStart(2, '0')}:00` : '09:00', art: 'persoenlich', ort: '', beschreibung: '', project_id: '', teilnehmer: [] })
+const leer = (datum: string, zeit?: string): Entwurf => ({ privat: false, titel: '', von: datum, bis: datum, ganztaegig: !zeit, von_zeit: zeit ?? '08:00', bis_zeit: zeit ? `${String(Math.min(23, Number(zeit.slice(0, 2)) + 1)).padStart(2, '0')}:00` : '09:00', art: 'persoenlich', ort: '', beschreibung: '', project_id: '', teilnehmer: [] })
 
 export default function TerminplanSeite() {
   const [ansicht, setAnsicht] = useState<Ansicht>('woche')
@@ -51,6 +51,7 @@ export default function TerminplanSeite() {
   const [wahlAuto, setWahlAuto] = useState<AutoEintrag | null>(null)
   const [suche, setSuche] = useState('')
   const [arbeitet, setArbeitet] = useState(false)
+  const [bemerkung, setBemerkung] = useState('')
 
   const fokusD = new Date(`${fokus}T00:00:00Z`)
   const jahr = fokusD.getUTCFullYear(), monat = fokusD.getUTCMonth() + 1
@@ -77,7 +78,8 @@ export default function TerminplanSeite() {
       const meine = t.erstellt_von === ich.userId || t.teilnehmer.includes(ich.userId)
       const ebene: Ebene = t.art === 'betrieblich' ? 'betrieblich' : meine ? 'meine' : 'andere'
       const antw = t.erstellt_von !== ich.userId && t.teilnehmer.includes(ich.userId) ? t.antworten?.[ich.userId] ?? null : undefined
-      liste.push({ key: t.id, ebene, titel: antw === null ? `Einladung: ${t.titel}` : t.titel, abgesagt: antw === 'abgesagt', von: t.von, bis: t.bis, vz: t.ganztaegig ? null : t.von_zeit?.slice(0, 5) ?? null, bz: t.ganztaegig ? null : t.bis_zeit?.slice(0, 5) ?? null, termin: t })
+      const fremdPrivat = t.privat === true && !(t.erstellt_von === ich.userId || t.teilnehmer.includes(ich.userId))
+      liste.push({ key: t.id, ebene: fremdPrivat ? 'andere' : ebene, titel: antw === null ? `Einladung: ${t.titel}` : t.titel, abgesagt: antw === 'abgesagt', von: t.von, bis: t.bis, vz: t.ganztaegig ? null : t.von_zeit?.slice(0, 5) ?? null, bz: t.ganztaegig ? null : t.bis_zeit?.slice(0, 5) ?? null, termin: t })
     }
     for (const a of auto) liste.push({ key: `${a.quelle}-${a.id}`, ebene: a.quelle, titel: a.titel, von: a.von, bis: a.bis, vz: a.von_zeit?.slice(0, 5) ?? null, bz: a.bis_zeit?.slice(0, 5) ?? null, auto: a })
     return liste.filter((e) => ebenen.includes(e.ebene))
@@ -88,9 +90,9 @@ export default function TerminplanSeite() {
   const schritt = (n: number) => setFokus(ansicht === 'monat' ? iso(new Date(Date.UTC(jahr, monat - 1 + n, 1))) : addTage(fokus, n * (ansicht === 'woche' ? 7 : 1)))
   const evsAm = (tag: string) => evs.filter((e) => e.von <= tag && e.bis >= tag)
 
-  const oeffne = (e: Ev) => { if (e.termin) { const t = e.termin; setWahlAuto(null); setEntwurf({ id: t.id, titel: t.titel, von: t.von, bis: t.bis, ganztaegig: t.ganztaegig, von_zeit: t.von_zeit?.slice(0, 5) || '08:00', bis_zeit: t.bis_zeit?.slice(0, 5) || '', art: t.art, ort: t.ort || '', beschreibung: t.beschreibung || '', project_id: t.project_id || '', teilnehmer: t.teilnehmer }) } else if (e.auto) { setEntwurf(null); setWahlAuto(e.auto) } }
+  const oeffne = (e: Ev) => { if (e.termin) { const t = e.termin; setWahlAuto(null); setEntwurf({ id: t.id, privat: t.privat === true, titel: t.titel, von: t.von, bis: t.bis, ganztaegig: t.ganztaegig, von_zeit: t.von_zeit?.slice(0, 5) || '08:00', bis_zeit: t.bis_zeit?.slice(0, 5) || '', art: t.art, ort: t.ort || '', beschreibung: t.beschreibung || '', project_id: t.project_id || '', teilnehmer: t.teilnehmer }) } else if (e.auto) { setEntwurf(null); setWahlAuto(e.auto) } }
   const neu = (d: Entwurf) => { setWahlAuto(null); setEntwurf(d) }
-  const darfAendern = (id?: string) => { const t = termine.find((x) => x.id === id); return !!t && !!ich && (buero || t.erstellt_von === ich.userId) }
+  const darfAendern = (id?: string) => { const t = termine.find((x) => x.id === id); return !!t && !!ich && (t.privat ? t.erstellt_von === ich.userId : buero || t.erstellt_von === ich.userId) }
 
   const post = async (body: Record<string, unknown>, ok: string) => {
     setArbeitet(true); setFehler(''); setMeldung('')
@@ -101,7 +103,7 @@ export default function TerminplanSeite() {
       setMeldung(ok); setEntwurf(null); setStand((s) => s + 1); return true
     } finally { setArbeitet(false) }
   }
-  const antworten = (id: string, antwort: Antwort) => post({ aktion: 'antworten', id, antwort }, `Rückmeldung gesendet: ${ANTWORT_TEXT[antwort]}.`)
+  const antworten = async (id: string, antwort: Antwort) => { if (await post({ aktion: 'antworten', id, antwort, text: bemerkung }, `Rückmeldung gesendet: ${ANTWORT_TEXT[antwort]}.`)) setBemerkung('') }
   const speichern = () => entwurf && post({ aktion: 'speichern', ...entwurf, project_id: entwurf.project_id || null }, 'Termin gespeichert.')
   const loeschen = async () => { if (entwurf?.id && window.confirm('Diesen Termin löschen?')) await post({ aktion: 'loeschen', id: entwurf.id }, 'Termin gelöscht.') }
 
@@ -222,7 +224,8 @@ export default function TerminplanSeite() {
               </>}
               <label className={`${LABEL} col-span-2`}>Ort<input className={FELD} value={entwurf.ort} onChange={(e) => setEntwurf({ ...entwurf, ort: e.target.value })} /></label>
               {bau && <label className={`${LABEL} col-span-2`}>Baustelle (optional)<select className={FELD} value={entwurf.project_id} onChange={(e) => setEntwurf({ ...entwurf, project_id: e.target.value })}><option value="">Keine</option>{baustellen.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-              {buero && <label className={LABEL}>Art<select className={FELD} value={entwurf.art} onChange={(e) => setEntwurf({ ...entwurf, art: e.target.value as TerminArt })} data-testid="terminplan-art"><option value="persoenlich">Persönlich</option><option value="betrieblich">Betrieblich</option></select></label>}
+              {entwurf.art !== 'betrieblich' && <label className={`${LABEL} justify-end`}><span title="Nur du und die Eingeladenen sehen den Inhalt; alle anderen sehen nur „Privat“ und die Zeit."><input type="checkbox" checked={entwurf.privat} onChange={(e) => setEntwurf({ ...entwurf, privat: e.target.checked })} data-testid="terminplan-privat" /> privat</span></label>}
+              {buero && <label className={LABEL}>Art<select className={FELD} value={entwurf.art} onChange={(e) => setEntwurf({ ...entwurf, art: e.target.value as TerminArt, privat: e.target.value === 'betrieblich' ? false : entwurf.privat })} data-testid="terminplan-art"><option value="persoenlich">Persönlich</option><option value="betrieblich">Betrieblich</option></select></label>}
               <label className={`${LABEL} col-span-2 md:col-span-4`}>Beschreibung<textarea className={`${FELD} h-[56px] py-1`} value={entwurf.beschreibung} onChange={(e) => setEntwurf({ ...entwurf, beschreibung: e.target.value })} /></label>
             </div>
             <div className="space-y-1" data-testid="terminplan-teilnehmer">
@@ -237,8 +240,9 @@ export default function TerminplanSeite() {
               const meine = t.teilnehmer.includes(ich.userId) && t.erstellt_von !== ich.userId
               return (
                 <div className="space-y-1" data-testid="terminplan-antworten">
-                  {meine && <div className="flex flex-wrap items-center gap-1"><span className="font-semibold text-[12px]">Deine Antwort:</span>{(['zugesagt', 'vorbehalt', 'abgesagt'] as const).map((a) => <button key={a} disabled={arbeitet} className={`${KNOPF} ${t.antworten?.[ich.userId] === a ? 'font-semibold bg-[#ffe9d9]' : ''}`} onClick={() => antworten(t.id, a)} data-testid={`terminplan-antwort-${a}`}>{ANTWORT_TEXT[a]}</button>)}</div>}
-                  {t.teilnehmer.length > 0 && <div className="text-[11.5px] text-gray-700">Rückmeldungen: {t.teilnehmer.map((id) => `${name(id)} – ${t.antworten?.[id] ? ANTWORT_TEXT[t.antworten[id]] : 'offen'}`).join(' · ')}</div>}
+                  {meine && <input className={FELD} placeholder="Bemerkung oder Wunschzeit (z. B. „lieber 14 Uhr“)" value={bemerkung} onChange={(e) => setBemerkung(e.target.value)} data-testid="terminplan-bemerkung" />}
+                  {meine && <div className="flex flex-wrap items-center gap-1"><span className="font-semibold text-[12px]">Deine Antwort:</span>{(['zugesagt', 'vorbehalt', 'abgesagt', 'andere_zeit'] as const).map((a) => <button key={a} disabled={arbeitet} className={`${KNOPF} ${t.antworten?.[ich.userId] === a ? 'font-semibold bg-[#ffe9d9]' : ''}`} onClick={() => antworten(t.id, a)} data-testid={`terminplan-antwort-${a}`}>{ANTWORT_TEXT[a]}</button>)}</div>}
+                  {t.teilnehmer.length > 0 && <div className="text-[11.5px] text-gray-700">Rückmeldungen: {t.teilnehmer.map((id) => `${name(id)} – ${t.antworten?.[id] ? ANTWORT_TEXT[t.antworten[id]] : 'offen'}${t.antwortTexte?.[id] ? ` („${t.antwortTexte[id]}“)` : ''}`).join(' · ')}</div>}
                 </div>)
             })()}
             {entwurf.id && <div className="text-[11.5px] text-gray-600">Angelegt von {name(termine.find((t) => t.id === entwurf.id)?.erstellt_von || '')} · {zeitText({ ganztaegig: entwurf.ganztaegig, von_zeit: entwurf.von_zeit, bis_zeit: entwurf.bis_zeit || null })}{tageVon(entwurf).length > 1 ? ` · ${tageVon(entwurf).length} Tage` : ''}</div>}

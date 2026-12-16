@@ -18,6 +18,7 @@ const ganz = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >
 
 export const ZAEHLER_QUELLEN: ZaehlerQuelle[] = [
   { href: '/externe-anfragen', url: '/api/anfragen?anzahl=1', rollen: BUERO, zahl: (j) => ganz(j.neu), text: (n) => `${n} neue ${n === 1 ? 'Anfrage' : 'Anfragen'}`, minuten: 1, beiSeitenwechsel: true },
+  { href: '/terminplan', url: '/api/terminplan?anzahl=1', rollen: ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'], zahl: (j) => ganz(j.offen), text: (n) => `${n} offene ${n === 1 ? 'Einladung' : 'Einladungen'} im Terminplan`, minuten: 2, beiSeitenwechsel: true },
   { href: '/aufgaben', url: '/api/aufgaben?faellig=1', rollen: ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'], zahl: (j) => laenge(j.aufgaben), text: (n) => `${n} ${n === 1 ? 'Aufgabe' : 'Aufgaben'} fällig oder überfällig`, minuten: 5, beiSeitenwechsel: true },
   { href: '/regiebericht', url: '/api/regieberichte?anzahl=1', rollen: BUERO, zahl: (j) => ganz(j.offen), text: (n) => `${n} ${n === 1 ? 'Regiebericht' : 'Regieberichte'} noch nicht in einer Rechnung`, minuten: 5, beiSeitenwechsel: true },
   { href: '/genehmigungen', url: '/api/genehmigungen?faellig=1', rollen: ['admin', 'disponent', 'bauleiter'], zahl: (j) => laenge(j.genehmigungen), text: (n) => `${n} ${n === 1 ? 'Genehmigung läuft' : 'Genehmigungen laufen'} bald ab oder ${n === 1 ? 'ist' : 'sind'} abgelaufen`, minuten: 15, beiSeitenwechsel: false },
