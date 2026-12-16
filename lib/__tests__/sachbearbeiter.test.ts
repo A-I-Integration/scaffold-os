@@ -52,3 +52,17 @@ describe('einzelNamen', () => {
     expect(einzelNamen('')).toEqual([])
   })
 })
+
+import { teileMehrfachNamen } from '../sachbearbeiter'
+describe('teileMehrfachNamen', () => {
+  it('macht aus einem Sammelnamen einzelne Einträge, ohne Doppelte', () => {
+    const r = teileMehrfachNamen([
+      { id: 'a', name: 'Jeanette Spanier-Stark & Sebastian Bichler' },
+      { id: 'b', name: 'Petra Spanier' },
+      { id: 'c', name: 'Sebastian Bichler' },
+    ])
+    expect(r.map((x) => x.name).sort()).toEqual(['Jeanette Spanier-Stark', 'Petra Spanier', 'Sebastian Bichler'])
+    expect(r.find((x) => x.name === 'Sebastian Bichler')?.id).toBe('c')
+    expect(r.find((x) => x.name === 'Jeanette Spanier-Stark')?.id).toBe('a~0')
+  })
+})
