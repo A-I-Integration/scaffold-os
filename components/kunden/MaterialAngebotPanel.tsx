@@ -8,9 +8,13 @@ import { erzeugeMaterialAngebotPdf, standardGueltigBis } from '@/lib/materialang
 import type { VerkaufPosition } from '@/lib/materialverkauf'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { felderNachWechsel, type PanelQuelle } from '@/lib/angebot-panel-felder'
+import { generateAbPdf } from '@/lib/ab-pdf'
+import { abMailEntwurf } from '@/lib/freies-angebot'
+import { abArt, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
 import { dataUriMitAgb, dokumentBlob, speichereDokument } from '@/lib/dokument-layout-pdf'
 
 export interface AngebotVerkauf {
+  id?: string
   nummer: string
   status: 'entwurf' | 'abrechnung' | 'abgerechnet'
   customer_name: string
@@ -147,6 +151,49 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet, auftr
     } finally { setAnlSendet(false) }
   }
 
+  // Auftragsbestätigung (Auftragsfall): Nummer vom Server, PDF mit der Belegvorlage, Versand auf ausdrücklichen Klick
+  const [abSendet, setAbSendet] = useState(false)
+  const [abMeldung, setAbMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  const baueAb = async (): Promise<{ doc: ReturnType<typeof generateAbPdf>; nr: string }> => {
+    if (!verkauf.id) throw new Error('Bitte zuerst den Verkauf speichern.')
+    const r = await fetch('/api/materialverkauf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'ab_nummer', id: verkauf.id }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) throw new Error(j.error || 'Die Nummer der Auftragsbestätigung konnte nicht vergeben werden.')
+    await stelleLayoutSicher()
+    const f = firma || {}
+    const satz = Number(verkauf.tax_rate)
+    const pos = positionen.map((p) => ({ beschreibung: p.bezeichnung, menge: p.menge, einheit: p.einheit, einzelpreisEur: p.einzelpreis, gesamtpreisEur: p.alternativ ? 0 : Math.round(p.menge * p.einzelpreis * 100) / 100, ...(p.alternativ ? { eventual: true } : {}) }))
+    const nettoEur = Math.round(pos.filter((p) => !(p as { eventual?: boolean }).eventual).reduce((s, p) => s + p.gesamtpreisEur, 0) * 100) / 100
+    const ustEur = Math.round(nettoEur * satz) / 100
+    const doc = generateAbPdf({
+      abNummer: j.ab_nummer, bestellnummer: null, kundenNr: null, objekt: null, datum: heute, kundenname: verkauf.customer_name, ansprechpartner: verkauf.ansprechpartner,
+      kundenadresse: (verkauf.customer_address || '').split('\n').map((x) => x.trim()).filter(Boolean),
+      positionen: pos, nettoEur, ustSatz: satz, ustEur, bruttoEur: Math.round((nettoEur + ustEur) * 100) / 100, zahlungsziel: null, rechnungen: [], firma: f, vorlage: vorlageFuer(waehleArt(abArt(''), f), f),
+    })
+    return { doc, nr: j.ab_nummer as string }
+  }
+  const abSenden = async () => {
+    setAbMeldung(null)
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(empfaenger.trim())) { setAbMeldung({ ok: false, text: 'Bitte oben unter „Per E-Mail senden“ eine gültige Empfänger-Adresse eingeben.' }); return }
+    if (!window.confirm(`Auftragsbestätigung jetzt an ${empfaenger.trim()} senden?`)) return
+    setAbSendet(true)
+    try {
+      const { doc, nr } = await baueAb()
+      const m = abMailEntwurf({ abNummer: nr, objekt: null, ansprechpartner: verkauf.ansprechpartner })
+      const pdfBase64 = (await dataUriMitAgb(doc.output('datauristring'), 'auftragsbestaetigung')).split(',')[1]
+      const res = await fetch(`/api/kunden/${kunde.id}/mail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: empfaenger.trim(), subject: m.betreff, text: m.nachricht, pdfBase64, pdfName: `Auftragsbestaetigung_${nr}.pdf`, zweck: 'angebot' }) })
+      const j = await res.json().catch(() => ({}))
+      if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
+      setAbMeldung({ ok: true, text: `Auftragsbestätigung ${nr} an ${empfaenger.trim()} gesendet.` })
+    } catch (e) { setAbMeldung({ ok: false, text: e instanceof Error ? e.message : 'Senden fehlgeschlagen' }) }
+    finally { setAbSendet(false) }
+  }
+  const abLaden = async () => {
+    setAbMeldung(null)
+    try { const { doc, nr } = await baueAb(); await speichereDokument(doc, 'auftragsbestaetigung', `Auftragsbestaetigung-${nr}.pdf`) }
+    catch (e) { setAbMeldung({ ok: false, text: e instanceof Error ? e.message : 'Die Auftragsbestätigung konnte nicht erstellt werden.' }) }
+  }
+
   // Vorschau: dasselbe PDF, das auch gesendet oder heruntergeladen wird, in einem Fenster ansehen
   const [vorschau, setVorschau] = useState<string | null>(null)
   const [vorschauLaedt, setVorschauLaedt] = useState(false)
@@ -225,6 +272,17 @@ export default function MaterialAngebotPanel({ verkauf, kunde, onGesendet, auftr
       </div>
       {auftrag && (
         <div className="border-t border-black/10 pt-3 space-y-2" data-testid="mv-auftrag-anleitung">
+          <h4 className="text-sm font-semibold text-[#1d1d1f]">Auftragsbestätigung</h4>
+          <p className="text-xs text-[#86868b]">Der Kunde hat angenommen. Die Auftragsbestätigung geht als PDF an die Adresse oben unter „Per E-Mail senden“.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={abSenden} disabled={abSendet || positionen.length === 0} className="px-3 py-1.5 text-sm text-white bg-slate-800 disabled:opacity-50" data-testid="mv-ab-senden">{abSendet ? 'Sendet …' : 'Auftragsbestätigung per E-Mail senden'}</button>
+            <button type="button" onClick={abLaden} disabled={abSendet || positionen.length === 0} className="px-3 py-1.5 text-sm border border-[#b8b8b8] bg-white disabled:opacity-50" data-testid="mv-ab-pdf">Auftragsbestätigung als PDF</button>
+          </div>
+          {abMeldung && <p role="status" className={`text-sm ${abMeldung.ok ? 'text-green-800' : 'text-red-700'}`}>{abMeldung.text}</p>}
+        </div>
+      )}
+      {auftrag && (
+        <div className="border-t border-black/10 pt-3 space-y-2">
           <h4 className="text-sm font-semibold text-[#1d1d1f]">Auftrag: Aufbau- und Verwendungsanleitung senden</h4>
           <p className="text-xs text-[#86868b]">Der Kunde hat angenommen. Die Anleitungen gehen als Download-Links in der Mail an die Adresse oben unter „Per E-Mail senden“.</p>
           {anleitungen.length === 0 && !ablageFehler && <p className="text-xs text-[#86868b]">Noch keine Anleitungen abgelegt. Mit „Anleitungen in die Ablage hochladen“ einmal einspielen.</p>}

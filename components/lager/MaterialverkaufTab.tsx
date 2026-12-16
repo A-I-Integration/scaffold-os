@@ -393,7 +393,7 @@ export default function MaterialverkaufTab({ einbettung, art }: { einbettung?: E
               </div>
               {kundeId ? (
                 <MaterialAngebotPanel
-                  verkauf={{ nummer, status, customer_name: kundeName, customer_address: kundeAdresse || null, ansprechpartner: ansprech || null, verkaufsdatum: vdatum, tax_rate: ust, bemerkung: bemerkung || null, positions: positionen, lieferzeit: lieferzeit || null, hinweise: hinweise || null }}
+                  verkauf={{ id: id ?? undefined, nummer, status, customer_name: kundeName, customer_address: kundeAdresse || null, ansprechpartner: ansprech || null, verkaufsdatum: vdatum, tax_rate: ust, bemerkung: bemerkung || null, positions: positionen, lieferzeit: lieferzeit || null, hinweise: hinweise || null }}
                   kunde={{ id: kundeId, email: kunden.find((k) => k.id === kundeId)?.email ?? null }}
                   onGesendet={() => void angebotSetzen('versendet')}
                   auftrag={angebot === 'angenommen'}
