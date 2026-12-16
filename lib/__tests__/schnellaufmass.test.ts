@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { leseZeilen, mengeVon, pruefeZeilen, rechenweg, summeFlaeche, zuAngebotsPositionen } from '@/lib/schnellaufmass'
+import { artAusEinheit, leseZeilen, mengeVon, pruefeZeilen, rechenweg, summeFlaeche, zuAngebotsPositionen } from '@/lib/schnellaufmass'
 import { bereinigePositionen } from '@/lib/freies-angebot'
 
 describe('Aufmaß als Positionsliste', () => {
@@ -85,5 +85,22 @@ describe('Höhe für alle Positionen ohne Höhe', () => {
   it('eine ungültige Höhe ändert nichts', () => {
     expect(setzeFehlendeHoehen(zeilen, 0)).toEqual({ zeilen, gesetzt: 0 })
     expect(setzeFehlendeHoehen(zeilen, null).gesetzt).toBe(0)
+  })
+  it('rechnet mit zwei Höhen (Mittelwert) und mit Kubikmetern', () => {
+    const z = leseZeilen([
+      { text: 'Giebelwand', art: 'flaeche', laenge: 10, hoehe: 6, hoehe2: 10 },
+      { text: 'Raum', art: 'volumen', laenge: '5', breite: '4', hoehe: '3', anzahl: 2 },
+      { text: 'Raum ohne Breite', art: 'volumen', laenge: 5, hoehe: 3 },
+    ])
+    expect(z.map(mengeVon)).toEqual([80, 120, null])
+    expect(rechenweg(z[0])).toBe('10,00 m × (6,00 m + 10,00 m) / 2')
+    expect(rechenweg(z[1])).toBe('2 × 5,00 m × 4,00 m × 3,00 m')
+    expect(pruefeZeilen(z)).toBe('Zeile 3: Länge, Breite oder Höhe fehlt.')
+    expect(zuAngebotsPositionen(z.slice(0, 2)).map((p) => p.einheit)).toEqual(['m²', 'm³'])
+  })
+  it('übernimmt den Preis aus dem Katalog ins Angebot und erkennt die Art an der Einheit', () => {
+    const z = leseZeilen([{ text: 'Fangschutz', art: 'laenge', laenge: 20, ep: '12,5' }])
+    expect(zuAngebotsPositionen(z)[0]).toMatchObject({ menge: 20, einheit: 'm', ep: 12.5 })
+    expect(['m²', 'm', 'lfm', 'm³', 'Stück', 'Pauschale', 'Std.'].map(artAusEinheit)).toEqual(['flaeche', 'laenge', 'laenge', 'volumen', 'stueck', 'pauschal', 'flaeche'])
   })
 })
