@@ -66,3 +66,12 @@ describe('teileMehrfachNamen', () => {
     expect(r.find((x) => x.name === 'Jeanette Spanier-Stark')?.id).toBe('a~0')
   })
 })
+
+import { ohneSammelzeilen } from '../sachbearbeiter'
+describe('ohneSammelzeilen', () => {
+  it('entfernt nur Zeilen mit mehreren Personen', () => {
+    expect(ohneSammelzeilen('Kfm. Sachbearbeiter: Petra Spanier\nProjektleiter: Jeanette Spanier-Stark & Sebastian Bichler\nTel. 123')).toBe('Kfm. Sachbearbeiter: Petra Spanier\nTel. 123')
+    expect(ohneSammelzeilen('Projektleiter: Jeanette Spanier-Stark')).toBe('Projektleiter: Jeanette Spanier-Stark')
+    expect(ohneSammelzeilen('Projektleiter:')).toBe('Projektleiter:')
+  })
+})
