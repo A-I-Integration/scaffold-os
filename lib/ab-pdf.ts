@@ -7,6 +7,7 @@
 // Alle Texte und Schalter kommen aus der Belegvorlage (lib/belegvorlage-maker.ts); Zahlen und Namen aus dem Auftrag.
 // ============================================================
 
+import { anschriftZeilen, sachbearbeiterZeilen } from '@/lib/anschrift-zeilen'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { zeichneKopf, schliesseDokumentAb, akzent } from './dokument-layout-pdf'
@@ -103,12 +104,12 @@ export function generateAbPdf(d: AbDaten): jsPDF {
   if (absender) { doc.text(absender, L, y); doc.line(L, y + 0.8, L + doc.getTextWidth(absender), y + 0.8) }
   doc.setFontSize(10); doc.setTextColor(0, 0, 0)
   const anschrift = [d.kundenname, d.ansprechpartner && d.ansprechpartner !== d.kundenname ? d.ansprechpartner : '', ...d.kundenadresse].filter(Boolean) as string[]
-  anschrift.slice(0, 5).forEach((z, i) => doc.text(z, L, y + 8 + i * 4.6))
+  anschriftZeilen(anschrift).slice(0, 7).forEach((z, i) => doc.text(z, L, y + 8 + i * 4.6))
 
   // Ort, Datum und Sachbearbeiter-Zeilen rechts
   doc.text([cs.city, tag(d.datum)].filter(Boolean).join(', '), 150, y + 8)
   doc.setFontSize(8)
-  t(v.sachbearbeiter).split('\n').map((z) => z.trim()).filter(Boolean).slice(0, 6).forEach((z, i) => doc.text(z, 150, y + 16 + i * 3.6))
+  sachbearbeiterZeilen(t(v.sachbearbeiter).split('\n')).slice(0, 8).forEach((z, i) => doc.text(z, 150, y + 16 + i * 3.6))
 
   // Nummernblock
   y += 42
