@@ -9,6 +9,7 @@ import type { CADModel } from '@/lib/calculations/cad-engine'
 const ARTEN: Record<string, string> = {
   frame: 'Rahmen', deck: 'Beläge', railing: 'Geländer', diagonal: 'Diagonalen', footplate: 'Fußplatten', coupling: 'Kupplungen',
   anchor: 'Anker', console: 'Konsolen', stair: 'Treppen', net: 'Netze', board: 'Bordbretter', ladder: 'Leitern',
+  protection_roof: 'Schutzdächer', safety_net: 'Fangnetze', load_plate: 'Lastplatten', corner_brace: 'Eckverbindungen',
 }
 
 /** Zusammenfassung „12 Bauteile: 8 Rahmen, 4 Beläge“ – nur aus dem Modell. */

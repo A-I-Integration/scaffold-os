@@ -188,6 +188,9 @@ export default function CADPage() {
   const [verlauf, setVerlauf] = useState(() => verlaufNeu<BuildingParams>(LEERES_GEBAEUDE))
   const building = verlauf.aktuell
   const setBuilding = useCallback((b: BuildingParams) => { const jetzt = Date.now(); setVerlauf((v) => verlaufSetze(v, b, jetzt)) }, [])
+  // Ein ganz neuer Stand (Projekt laden, Version wiederherstellen, letzten Stand fortsetzen, Übernahme aus dem Aufmaß, Neu starten)
+  // beginnt den Verlauf neu. Sonst führt „Rückgängig“ zum Zustand VOR dem Laden (leeres Gebäude) – und ein Neuberechnen löscht dann das Modell.
+  const ladeBuildingNeu = useCallback((b: BuildingParams) => { setVerlauf(verlaufNeu(b)) }, [])
   const [systemId, setSystemId] = useState<string>('mj-uniconnect')
   // Dunkle Darstellung (nur Farben, zuschaltbar; Auswahl wird pro Browser gemerkt)
   const [dunkel, setDunkel] = useState(true)
@@ -243,8 +246,9 @@ export default function CADPage() {
   const [geruestWahl, setGeruestWahl] = useState<GeruestWahl>('auto')
   const [importWartet, setImportWartet] = useState(false)
   // Ein neuer Umriss (Upload, Zeichner, Laden) will wieder geprüft werden
-  const zeichnerOeffnenRef = useRef<(() => void) | null>(null)
-  const registriereZeichner = useCallback((fn: (() => void) | null) => { zeichnerOeffnenRef.current = fn }, [])
+  // Öffnet (true) oder schließt (false) den Umriss-Zeichner im linken Panel
+  const zeichnerOeffnenRef = useRef<((offen?: boolean) => void) | null>(null)
+  const registriereZeichner = useCallback((fn: ((offen?: boolean) => void) | null) => { zeichnerOeffnenRef.current = fn }, [])
   const registrierePlanUpload = useCallback((fn: ((datei: File) => Promise<void>) | null) => { planUploadRef.current = fn }, [])
   const [autoGenerate, setAutoGenerate] = useState(false)
   const [aussehenAnker, setAussehenAnker] = useState<{ wx: number; wz: number; drehungGrad: number } | null>(null)
@@ -312,7 +316,14 @@ export default function CADPage() {
   // Gerüst-Bereiche von Hand ändern (Stück entfernen, Felder anhängen, aufstocken)
   const [bereicheOffen, setBereicheOffen] = useState(false)
   const [bereichEin, setBereichEin] = useState<BereichsEingabe>(BEREICHS_START)
-  const [bereichsListe, setBereichsListe] = useState<BereichsAenderung[]>([])
+  // Bereichsänderungen mit eigenem Verlauf: „Rückgängig“ nimmt auch Aufstocken, Stück entfernen, Felder anhängen zurück (vorher nur das ✕ im Panel)
+  const [bereichsVerlauf, setBereichsVerlauf] = useState(() => verlaufNeu<BereichsAenderung[]>([]))
+  const bereichsListe = bereichsVerlauf.aktuell
+  const setBereichsListe = useCallback((x: BereichsAenderung[] | ((l: BereichsAenderung[]) => BereichsAenderung[])) => {
+    if (typeof x !== 'function') { setBereichsVerlauf(verlaufNeu(x)); return }
+    const jetzt = Date.now()
+    setBereichsVerlauf((v) => verlaufSetze(v, x(v.aktuell), jetzt))
+  }, [])
   const [showBuilding, setShowBuilding] = useState(true)
   const [showScaffold, setShowScaffold] = useState(true)
   const [showDimensions, setShowDimensions] = useState(true)
@@ -367,7 +378,7 @@ export default function CADPage() {
     const u = leseCadUebergabe(roh)
     if (!u) return
     setSystemId(u.systemId); setArtikelWahl({})
-    setAutoGenerate(true); setBuilding(u.building)
+    setAutoGenerate(true); ladeBuildingNeu(u.building)
     if (u.notizen) setNotes(u.notizen as CADNote[])
     if (u.statikDaten) setStatikDaten(bereinigeStatikDaten(u.statikDaten as StatikDaten))
     try { window.history.replaceState(null, '', '/cad') } catch { /* nur Anzeige */ }
@@ -504,6 +515,8 @@ export default function CADPage() {
       for (const k of Object.keys(levels)) levels[Number(k)] = true
       return { sides, levels }
     })
+    // „Alles zeigen“ holt auch ausgeblendete Bauteilarten (Rahmen, Beläge …) zurück – vorher blieb das Gerüst unsichtbar, wenn eine Art aus war
+    setVisibleTypes((prev) => Object.fromEntries(Object.keys(prev).map((k) => [k, true])))
   }, [])
   const handleHideAllLayers = useCallback(() => {
     setLayerState((prev) => {
@@ -977,8 +990,8 @@ export default function CADPage() {
 
   // Rückgängig nimmt immer den zuletzt gemachten Schritt zurück – egal ob gesetztes Bauteil, Änderung an einem berechneten Bauteil,
   // gelöschtes Bauteil oder Gebäudedaten. Die Reihenfolge wird aus den Längen der vier Verläufe mitgeführt (lib/cad/verlauf-folge.ts).
-  const laengenZurueck: KanalLaengen = useMemo(() => ({ manuell: manuellVerlauf.vergangen.length, ueber: ueberVerlauf.vergangen.length, entfernt: entferntVerlauf.vergangen.length, gebaeude: verlauf.vergangen.length }), [manuellVerlauf.vergangen.length, ueberVerlauf.vergangen.length, entferntVerlauf.vergangen.length, verlauf.vergangen.length])
-  const laengenVor: KanalLaengen = useMemo(() => ({ manuell: manuellVerlauf.zukunft.length, ueber: ueberVerlauf.zukunft.length, entfernt: entferntVerlauf.zukunft.length, gebaeude: verlauf.zukunft.length }), [manuellVerlauf.zukunft.length, ueberVerlauf.zukunft.length, entferntVerlauf.zukunft.length, verlauf.zukunft.length])
+  const laengenZurueck: KanalLaengen = useMemo(() => ({ manuell: manuellVerlauf.vergangen.length, ueber: ueberVerlauf.vergangen.length, entfernt: entferntVerlauf.vergangen.length, bereiche: bereichsVerlauf.vergangen.length, gebaeude: verlauf.vergangen.length }), [manuellVerlauf.vergangen.length, ueberVerlauf.vergangen.length, entferntVerlauf.vergangen.length, bereichsVerlauf.vergangen.length, verlauf.vergangen.length])
+  const laengenVor: KanalLaengen = useMemo(() => ({ manuell: manuellVerlauf.zukunft.length, ueber: ueberVerlauf.zukunft.length, entfernt: entferntVerlauf.zukunft.length, bereiche: bereichsVerlauf.zukunft.length, gebaeude: verlauf.zukunft.length }), [manuellVerlauf.zukunft.length, ueberVerlauf.zukunft.length, entferntVerlauf.zukunft.length, bereichsVerlauf.zukunft.length, verlauf.zukunft.length])
   const folgeRef = useRef<{ zurueck: VerlaufKanal[]; vor: VerlaufKanal[]; altZurueck: KanalLaengen; altVor: KanalLaengen }>({ zurueck: [], vor: [], altZurueck: LAENGEN_NULL, altVor: LAENGEN_NULL })
   useEffect(() => {
     const f = folgeRef.current
@@ -992,14 +1005,16 @@ export default function CADPage() {
     if (k === 'manuell') setManuellVerlauf(verlaufZurueck)
     else if (k === 'ueber') setUeberVerlauf((v) => ({ jetzt: v.vergangen[v.vergangen.length - 1], vergangen: v.vergangen.slice(0, -1), zukunft: [v.jetzt, ...v.zukunft] }))
     else if (k === 'entfernt') setEntferntVerlauf(verlaufZurueck)
+    else if (k === 'bereiche') setBereichsVerlauf(verlaufZurueck)
     else if (k === 'gebaeude') { setAutoGenerate(true); setVerlauf(verlaufZurueck) }
   }, [laengenZurueck])
   const schrittVor = useCallback(() => {
     // Wiederholen: der zuletzt zurückgenommene Schritt zuerst; ohne passende Folge Gebäudedaten vor Bauteilen (wie bisher)
-    const k = naechsterKanal(folgeRef.current.vor, laengenVor, ['gebaeude', 'ueber', 'entfernt', 'manuell'])
+    const k = naechsterKanal(folgeRef.current.vor, laengenVor, ['gebaeude', 'bereiche', 'ueber', 'entfernt', 'manuell'])
     if (k === 'manuell') setManuellVerlauf(verlaufVor)
     else if (k === 'ueber') setUeberVerlauf((v) => ({ jetzt: v.zukunft[0], vergangen: [...v.vergangen, v.jetzt], zukunft: v.zukunft.slice(1) }))
     else if (k === 'entfernt') setEntferntVerlauf(verlaufVor)
+    else if (k === 'bereiche') setBereichsVerlauf(verlaufVor)
     else if (k === 'gebaeude') { setAutoGenerate(true); setVerlauf(verlaufVor) }
   }, [laengenVor])
 
@@ -1012,7 +1027,7 @@ export default function CADPage() {
     void vergissModell(); // hochgeladenes 3D-Modell im Browser-Zwischenspeicher ebenfalls entfernen
     void vergissAussehen(); setAussehen(null); // echtes Gebäude (Aussehen) ebenfalls
     vergissArbeitsstand(); neuerStempel(); // gemerkter CAD-Stand ebenfalls
-    setBuilding(LEERES_GEBAEUDE); // Phase 68-H: wirklich leere Felder statt Demo-Werte
+    ladeBuildingNeu(LEERES_GEBAEUDE); // Phase 68-H: wirklich leere Felder statt Demo-Werte
     setSystemId('mj-uniconnect');
     setModel(null);
     setStartModus('wahl'); setGemerkterStand(null);
@@ -1170,6 +1185,7 @@ export default function CADPage() {
   const [aufbauPdfLaeuft, setAufbauPdfLaeuft] = useState(false)
   // Menüzeile oben: Dialoge (Wand, Geschoss, Dach, Analyse, Hilfe) und Sprung in Dock bzw. linke Spalte
   const [gebaeudeModus, setGebaeudeModus] = useState<GebaeudeModus | null>(null)
+  const oeffneGebaeudeDialog = useCallback((modus: NonNullable<typeof gebaeudeModus>) => { zeichnerOeffnenRef.current?.(false); setGebaeudeModus(modus) }, [])
   const [analyseOffen, setAnalyseOffen] = useState(false)
   const [hilfeOffen, setHilfeOffen] = useState(false)
   const [dockWunsch, setDockWunsch] = useState<{ tab: DockReiter; n: number } | undefined>(undefined)
@@ -1337,6 +1353,8 @@ export default function CADPage() {
       ...(modelWithManual?.warnings || []).map((w) => ({ type: w.type, message: w.message })),
     ]
   }, [ruleResults, model])
+  // Zahl am Band wie am Dock: erst die Fehler (⛔), sonst alle Hinweise – vorher zeigte das Band 13 und das Dock 4
+  const regelZahlFuerBand = useMemo(() => { const f = allWarnings.filter((w) => w.type === 'error' || (w.type as string) === 'fehler' || (w.type as string) === 'critical').length; return f || allWarnings.length }, [allWarnings])
 
   const lagerAnwendung = useMemo(
     () => wendeLagerAn(modelWithManual ? generateBillOfMaterials(modelWithManual) : [], lager),
@@ -1439,7 +1457,7 @@ export default function CADPage() {
     setStatikDaten(d.statikDaten); setSystemId(d.systemId); setArtikelWahl(d.artikelWahl ?? {})
     setGeruestWahl(d.geruestLeer ? 'leer' : 'auto')
     setCustomDimensions(d.messungen?.masse ?? []); setMessErgebnisse(d.messungen?.ergebnisse ?? []); setZeichenebenen(d.zeichenebenen ?? Zeb.standardZeichenebenen()); setZebMeldung(null)
-    setAutoGenerate(true); setBuilding(d.building)
+    setAutoGenerate(true); ladeBuildingNeu(d.building)
   }
   const uebernehmeProjektdatei = (text: string, name: string) => {
     const e = liesProjektdatei(text)
@@ -1972,6 +1990,7 @@ export default function CADPage() {
             setAussehenHinweis(r.hinweis ?? ''); setScanFensterOffen(false)
           }} />
       )}
+      {/* Band-Dialoge schließen einander: Wand/Geschoss/Dach schließen den Umriss-Zeichner (und umgekehrt), sonst liegen mehrere Fenster übereinander */}
       {gebaeudeModus && <GebaeudeBearbeiten modus={gebaeudeModus} building={building} onChange={(b) => { setAutoGenerate(true); setBuilding(b) }} onZu={() => setGebaeudeModus(null)} />}
       {analyseOffen && modelWithManual && <AnalyseDialog analyse={erzeugeAnalyse(modelWithManual, totalWeight, totalPrice)} onZu={() => setAnalyseOffen(false)} />}
       {hilfeOffen && <HilfeDialog onZu={() => setHilfeOffen(false)} />}
@@ -2017,11 +2036,11 @@ export default function CADPage() {
           <SystemLeiste systemId={systemId} onSystemChange={aendereSystem} gewaehlteArtikel={Object.keys(artikelWahl).length} />
           <CadBand
             onNeu={handleNeuStarten} onOeffnen={ladeProjektdatei} onGebaeude={() => setLinksWunsch((w) => ({ tab: 'gebaeude', n: (w?.n ?? 0) + 1 }))}
-            onUmriss={() => zeichnerOeffnenRef.current?.()} onWand={() => setGebaeudeModus('wand')} onGeschoss={() => setGebaeudeModus('geschoss')} onDach={() => setGebaeudeModus('dach')}
+            onUmriss={() => { setGebaeudeModus(null); zeichnerOeffnenRef.current?.() }} onWand={() => oeffneGebaeudeDialog('wand')} onGeschoss={() => oeffneGebaeudeDialog('geschoss')} onDach={() => oeffneGebaeudeDialog('dach')}
             onAutomatik={() => { setAutoGenerate(true); generate() }} messart={messart} onMessart={waehleMessart}
             onAnsicht={(id) => { if (id === '3d') setViewMode('3d'); else { setAnsicht2d(id); setViewMode('2d') } }} ansichtAktiv={aktiverReiter(viewMode, ansicht2d)}
             onAnalyse={model ? () => setAnalyseOffen(true) : exportOhneModellHinweis} onDock={(tab) => setDockWunsch((w) => ({ tab, n: (w?.n ?? 0) + 1 }))} onHilfe={() => setHilfeOffen(true)}
-            onAufbau={model ? () => { setViewMode('3d'); setAufbauNr(0) } : exportOhneModellHinweis} dunkel3d={dunkel3d} onDunkel3d={dunkel3dUmschalten} warnungenAnzahl={allWarnings.length}
+            onAufbau={model ? () => { setViewMode('3d'); setAufbauNr(0) } : exportOhneModellHinweis} dunkel3d={dunkel3d} onDunkel3d={dunkel3dUmschalten} warnungenAnzahl={regelZahlFuerBand}
             rahmenAktiv={rahmenModus} onRahmen={() => setRahmenModus((v) => !v)} huellenZuerst={huellenZuerst} onHuellenZuerst={() => setHuellenZuerst((v) => !v)} auswahlAnzahl={mehrfach.length}
             hatModell={!!modelWithManual} viewMode={viewMode} onViewMode={setViewMode}
             zeichenWerkzeug={zeichenWerkzeug} onZeichenWerkzeug={setZeichenWerkzeug} figurenAnzahl={figuren.length} onFigurenLoeschen={() => { const frei = figuren.filter((f) => darfAendern('figur', f.id, Zeb.standardEbeneFuer('figur', f.art))); setFiguren((l) => l.filter((f) => !frei.some((x) => x.id === f.id))) }}
@@ -2066,14 +2085,14 @@ export default function CADPage() {
             />
           )}
           <div className='flex flex-wrap gap-2 items-center justify-between px-4 py-1 bg-white/50 border-b border-black/5'>
-            {model && viewMode === '3d' && <button type='button' className={`rounded border px-2 py-1 text-[12px] ${befehlOffen ? 'border-[#e8590c] bg-orange-50' : 'border-black/15 bg-white'}`} onClick={() => setBefehlOffen((v) => !v)} data-testid='befehl-knopf'>⌨ Befehl</button>}
+            {model && viewMode === '3d' && <button type='button' className={`rounded border px-2 py-1 text-[12px] ${befehlOffen ? 'border-[#e8590c] bg-orange-50' : 'border-black/15 bg-white'}`} onClick={() => setBefehlOffen((v) => { if (!v) setScanFensterOffen(false); return !v })} data-testid='befehl-knopf'>⌨ Befehl</button>}
             {viewMode === '3d' && (
               <span className='inline-flex flex-wrap items-center gap-1'>
                 <label className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer' title='Zeigt das echte Gebäude (GLB mit Texturen, OBJ mit MTL und Bildern, PLY-Punktwolke mit Farben oder Scan-Dateien E57/PTX/LAS/XYZ) statt des einfachen Baukörpers – nur zur Ansicht, Maße und Gerüst bleiben unverändert'>
                   🏛️ {aussehen ? 'Anderes Gebäude laden' : 'Echtes Gebäude laden'}
                   <input type='file' multiple accept='.pdf,.zip,.glb,.ply,.obj,.mtl,.jpg,.jpeg,.png,.webp,.e57,.ptx,.las,.xyz,.pts,.txt,.csv' className='hidden' onChange={(ev) => { const fs = Array.from(ev.target.files ?? []); ev.target.value = ''; if (fs.length) void ladeAussehen(fs) }} />
                 </label>
-                <button type='button' className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245]' title='Mehrere Scans (E57, PTX, LAS) zu einer Punktwolke zusammenführen: Lage bekannt, automatisch oder von Hand über Punktpaare' onClick={() => setScanFensterOffen(true)}>🧩 Scans zusammenführen</button>
+                <button type='button' className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245]' title='Mehrere Scans (E57, PTX, LAS) zu einer Punktwolke zusammenführen: Lage bekannt, automatisch oder von Hand über Punktpaare' onClick={() => { setBefehlOffen(false); setScanFensterOffen(true) }}>🧩 Scans zusammenführen</button>
                 {aussehen && (
                   <>
                     <button type='button' className={`text-xs border rounded-lg px-2 py-1 ${aussehenEin ? 'bg-[#e8590c] text-white' : 'bg-white text-[#424245]'}`} onClick={() => setAussehenEin((a) => !a)}>{aussehenEin ? 'Echt: an' : 'Echt: aus'}</button>
@@ -2236,7 +2255,7 @@ export default function CADPage() {
                         onClick: () => {
                           const a = gemerkterStand
                           setSystemId(a.systemId); setArtikelWahl(a.artikelWahl); setNotes(a.notizen as CADNote[]); setStatikDaten(a.statikDaten as StatikDaten)
-                          setAutoGenerate(true); setBuilding(a.building); setGemerkterStand(null)
+                          setAutoGenerate(true); ladeBuildingNeu(a.building); setGemerkterStand(null)
                         },
                       } : undefined} />
                   )}
