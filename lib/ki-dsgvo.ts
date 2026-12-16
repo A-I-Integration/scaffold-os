@@ -68,8 +68,8 @@ const MUSTER: Muster[] = [
     ersatz: '[TELEFON]',
   },
   {
-    // PLZ (5 Ziffern) + Ort (Großschreibung)
-    re: /\b\d{5}\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]+(?:[ -][A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]+)*\b/g,
+    // PLZ (5 Ziffern) + Ort (Großschreibung). Nicht nach DIN/EN/ISO/VOB/Nr.: „DIN 18451 Gerüstarbeiten“ ist eine Norm, keine Adresse.
+    re: /(?<!\b(?:DIN|EN|ISO|VOB|VDE|ATV|Nr\.?)\s)\b\d{5}\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]+(?:[ -][A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]+)*\b/g,
     ersatz: '[PLZ-ORT]',
   },
   {

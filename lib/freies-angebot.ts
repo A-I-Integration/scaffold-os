@@ -14,7 +14,52 @@ export interface FreiePosition {
   eventual: boolean
   /** Titelzeile („Linke Haushälfte“): nur Überschrift, ohne Menge und Preis; die folgenden Positionen gehören dazu */
   titel?: boolean
+  /** Mietdauer bei Zeit-Einheiten (Stk/Tag, Stk/Wo, Stk/Monat): Gesamt = Menge × Mietdauer × Einzelpreis. Fehlt sie, rechnet die Position wie bisher (Menge × Einzelpreis). */
+  zeitraum?: number
+  /** Mietzeitraum (Datum von/bis), nur zur Anzeige und zum Ausrechnen der Mietdauer */
+  zeitraumVon?: string
+  zeitraumBis?: string
 }
+
+// ── Miete nach Zeit (Fahrgerüste, Kleingerüste): keine Grundstandzeit, die Miete läuft ab dem ersten Tag ──
+/** Zeit-Einheiten und das Wort für die Dauer */
+export const ZEIT_EINHEITEN: Record<string, { einzahl: string; mehrzahl: string; tage: number }> = {
+  'Stk/Tag': { einzahl: 'Tag', mehrzahl: 'Tage', tage: 1 },
+  'Stk/Wo': { einzahl: 'Woche', mehrzahl: 'Wochen', tage: 7 },
+  'Stk/Monat': { einzahl: 'Monat', mehrzahl: 'Monate', tage: 30 },
+}
+/** Dauerwort zur Einheit („Tage“), null bei allen anderen Einheiten. Groß-/Kleinschreibung und „Stck“ werden toleriert. */
+export function zeitEinheit(einheit: string): { schluessel: string; einzahl: string; mehrzahl: string; tage: number } | null {
+  const n = String(einheit || '').trim().toLowerCase().replace(/\s+/g, '').replace(/\.$/, '').replace('stck', 'stk').replace('stück', 'stk')
+  for (const [k, v] of Object.entries(ZEIT_EINHEITEN)) if (n === k.toLowerCase() || n === k.toLowerCase().replace('/', '')) return { schluessel: k, ...v }
+  if (n === 'stk/woche') return { schluessel: 'Stk/Wo', ...ZEIT_EINHEITEN['Stk/Wo'] }
+  return null
+}
+const DATUM_ISO = /^\d{4}-\d{2}-\d{2}$/
+/** Tage von „von“ bis „bis“ einschließlich beider Tage (Mietbeginn und Rückgabetag zählen); null bei ungültigen Daten. */
+export function tageZwischen(von: string, bis: string): number | null {
+  if (!DATUM_ISO.test(von) || !DATUM_ISO.test(bis)) return null
+  const a = Date.parse(`${von}T00:00:00Z`), b = Date.parse(`${bis}T00:00:00Z`)
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return null
+  return Math.round((b - a) / 86400000) + 1
+}
+/** Mietdauer in der Einheit der Position aus dem Zeitraum: Tage genau, Wochen und Monate aufgerundet (angebrochen zählt voll). */
+export function zeitraumAus(von: string, bis: string, einheit: string): number | null {
+  const z = zeitEinheit(einheit); const t = tageZwischen(von, bis)
+  if (!z || t === null) return null
+  return Math.max(1, Math.ceil(t / z.tage))
+}
+const tagDe = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`
+/** Zeile für das Dokument: „Mietdauer: 35 Tage (01.01.2027 bis 04.02.2027)“; leer, wenn die Position keine Zeit-Einheit hat. */
+export function mietdauerText(p: Pick<FreiePosition, 'einheit' | 'zeitraum' | 'zeitraumVon' | 'zeitraumBis'>): string {
+  const z = zeitEinheit(p.einheit)
+  if (!z || !p.zeitraum || p.zeitraum <= 0) return ''
+  const n = p.zeitraum
+  const zeitraum = p.zeitraumVon && p.zeitraumBis && DATUM_ISO.test(p.zeitraumVon) && DATUM_ISO.test(p.zeitraumBis) ? ` (${tagDe(p.zeitraumVon)} bis ${tagDe(p.zeitraumBis)})` : ''
+  return `Mietdauer: ${n} ${n === 1 ? z.einzahl : z.mehrzahl}${zeitraum}`
+}
+/** Faktor für die Summe: Mietdauer bei Zeit-Einheiten, sonst 1. */
+export const zeitFaktor = (p: Pick<FreiePosition, 'einheit' | 'zeitraum'>): number => (zeitEinheit(p.einheit) && p.zeitraum && p.zeitraum > 0 ? p.zeitraum : 1)
 export const STATUS = ['entwurf', 'versendet', 'angenommen', 'abgelehnt'] as const
 export type AngebotStatus = (typeof STATUS)[number]
 export const STATUS_TEXT: Record<AngebotStatus, string> = { entwurf: 'Entwurf', versendet: 'versendet', angenommen: 'angenommen', abgelehnt: 'abgelehnt' }
@@ -59,7 +104,19 @@ export function bereinigePositionen(roh: unknown): { ok: true; positionen: Freie
     if (menge === null || menge < 0 || menge > 1e7) return { ok: false, fehler: `Position ${nr}: Die Menge ist ungültig.` }
     if (epLeer) return { ok: false, fehler: `Position ${nr}: Bitte den Einzelpreis eintragen.` }
     if (ep === null || Math.abs(ep) > 1e8) return { ok: false, fehler: `Position ${nr}: Der Einzelpreis ist ungültig.` }
-    positionen.push({ text, menge: Math.round(menge * 1000) / 1000, einheit: String(p.einheit ?? '').trim().slice(0, LIMITS.einheit), ep: Math.round(ep * 100) / 100, eventual: p.eventual === true })
+    const einheit = String(p.einheit ?? '').trim().slice(0, LIMITS.einheit)
+    const pos: FreiePosition = { text, menge: Math.round(menge * 1000) / 1000, einheit, ep: Math.round(ep * 100) / 100, eventual: p.eventual === true }
+    if (zeitEinheit(einheit)) {
+      const von = typeof p.zeitraumVon === 'string' && DATUM_ISO.test(p.zeitraumVon) ? p.zeitraumVon : '', bis = typeof p.zeitraumBis === 'string' && DATUM_ISO.test(p.zeitraumBis) ? p.zeitraumBis : ''
+      if (von && bis && tageZwischen(von, bis) === null) return { ok: false, fehler: `Position ${nr}: Das Mietende liegt vor dem Mietbeginn.` }
+      const zr = String(p.zeitraum ?? '').trim() === '' ? null : leseZahl(p.zeitraum)
+      if (zr !== null && (!Number.isInteger(zr) || zr < 1 || zr > 100000)) return { ok: false, fehler: `Position ${nr}: Die Mietdauer muss eine ganze Zahl ab 1 sein.` }
+      // Nur wenn eine Mietdauer oder ein Zeitraum eingetragen ist: ältere Positionen (z. B. „Miete nach der Grundstandzeit“ in Stk/Wo.) bleiben wie sie sind
+      const ausDatum = von && bis ? zeitraumAus(von, bis, einheit) : null
+      const zeitraum = zr ?? ausDatum
+      if (zeitraum !== null) Object.assign(pos, { zeitraum, ...(von ? { zeitraumVon: von } : {}), ...(bis ? { zeitraumBis: bis } : {}) })
+    }
+    positionen.push(pos)
   }
   const erste = positionen.find(() => true)
   if (positionen.some((p) => p.titel) && erste && !erste.titel) return { ok: false, fehler: 'Sobald es einen Titel gibt, muss er vor der ersten Position stehen. Bitte die Titelzeile nach oben schieben.' }
@@ -90,7 +147,8 @@ export function rechne(positionen: FreiePosition[], ustSatz: number): Summen {
     if (mitTitel) m += 1
     const nummer = mitTitel ? `${t}.${m}` : ''
     if (p.eventual) return { nr: nummer, gesamtCent: null, epCent }
-    const g = Math.round(p.menge * p.ep * 100 + (p.menge * p.ep >= 0 ? 1e-7 : -1e-7))
+    const f = zeitFaktor(p)
+    const g = Math.round(p.menge * f * p.ep * 100 + (p.menge * p.ep >= 0 ? 1e-7 : -1e-7))
     netto += g; nr += 1
     if (offen) offen.summeCent += g
     return { nr: mitTitel ? nummer : `${nr}.`, gesamtCent: g, epCent }
@@ -157,7 +215,8 @@ export function rechnungsPositionen(positionen: FreiePosition[]): { bezeichnung:
   for (const p of positionen) {
     if (p.titel) { titel = p.text; continue }
     if (p.eventual) continue
-    aus.push({ bezeichnung: p.text, menge: p.menge, einheit: p.einheit || 'Stk', einzelpreis: p.ep, ...(titel ? { titel } : {}) })
+    const md = mietdauerText(p)
+    aus.push({ bezeichnung: md ? `${p.text}\n${md}` : p.text, menge: Math.round(p.menge * zeitFaktor(p) * 1000) / 1000, einheit: p.einheit || 'Stk', einzelpreis: p.ep, ...(titel ? { titel } : {}) })
   }
   return aus
 }
@@ -169,7 +228,8 @@ export function abrechnungsZeilen(positionen: FreiePosition[]): AbrechZeile[] {
   const aus: AbrechZeile[] = []
   for (const p of positionen) {
     if (p.titel) { titel = p.text; continue }
-    aus.push({ text: p.text, menge: p.eventual ? '' : zahlAnzeige(p.menge), einheit: p.einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual, ...(titel ? { titel } : {}) })
+    const md = mietdauerText(p)
+    aus.push({ text: md ? `${p.text}\n${md}` : p.text, menge: p.eventual ? '' : zahlAnzeige(Math.round(p.menge * zeitFaktor(p) * 1000) / 1000), einheit: p.einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual, ...(titel ? { titel } : {}) })
   }
   return aus
 }
@@ -231,17 +291,21 @@ export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
       aus.push({ beschreibung: p.text, menge: 0, einheit: '', einzelpreisEur: 0, gesamtpreisEur: 0, nr: z.nr, zeile: 'titel' })
       return
     }
-    aus.push({ beschreibung: p.eventual ? `${EVENTUAL_TEXT} ${p.text}` : p.text, menge: p.menge, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (z.gesamtCent ?? 0) / 100, ...(p.eventual ? { eventual: true } : {}), ...(mitTitel ? { nr: z.nr } : {}) })
+    const md = mietdauerText(p)
+    aus.push({ beschreibung: `${p.eventual ? `${EVENTUAL_TEXT} ${p.text}` : p.text}${md ? `\n${md}` : ''}`, menge: Math.round(p.menge * zeitFaktor(p) * 1000) / 1000, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (z.gesamtCent ?? 0) / 100, ...(p.eventual ? { eventual: true } : {}), ...(mitTitel ? { nr: z.nr } : {}) })
   })
   if (titelNr >= 0) summeZeile(s.titel[titelNr])
   return { positionen: aus, nettoEur: s.nettoCent / 100, ustEur: s.ustCent / 100, bruttoEur: s.bruttoCent / 100, ustSatz: s.ustSatz }
 }
 
 /** Summen für die Anzeige beim Bearbeiten: zählt jede Zeile mit gültiger Menge und gültigem Preis, auch wenn die Beschreibung noch fehlt. */
-export function rechneEingabe(zeilen: { menge: unknown; ep: unknown; eventual: boolean; titel?: boolean; text?: string }[], ustSatz: number): Summen {
-  return rechne(zeilen.flatMap((z) => {
+export function rechneEingabe(zeilen: { menge: unknown; ep: unknown; eventual: boolean; titel?: boolean; text?: string; einheit?: string; zeitraum?: unknown }[], ustSatz: number): Summen {
+  return rechne(zeilen.flatMap((z): FreiePosition[] => {
     if (z.titel) return [{ text: z.text || '-', menge: 0, einheit: '', ep: 0, eventual: false, titel: true }]
-    const m = leseZahl(z.menge), e = leseZahl(z.ep); return m === null || e === null ? [] : [{ text: '-', menge: m, einheit: '', ep: e, eventual: z.eventual }]
+    const m = leseZahl(z.menge), e = leseZahl(z.ep)
+    if (m === null || e === null) return []
+    const zr = leseZahl(z.zeitraum)
+    return [{ text: '-', menge: m, einheit: z.einheit || '', ep: e, eventual: z.eventual, ...(zr && zr > 0 ? { zeitraum: Math.round(zr) } : {}) }]
   }), ustSatz)
 }
 
