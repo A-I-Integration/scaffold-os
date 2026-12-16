@@ -51,6 +51,11 @@ function felder(b: Record<string, unknown>): { werte: Record<string, unknown>; f
   if ('gueltig_bis' in b) { const d = text(b.gueltig_bis, 10); if (d && !istDatum(d)) return { werte: w, fehler: '„Gültig bis“ ist kein gültiges Datum.' }; w.gueltig_bis = d || null }
   if ('ust_satz' in b) { const n = Number(String(b.ust_satz).replace(',', '.')); if (!Number.isFinite(n) || n < 0 || n > 30) return { werte: w, fehler: 'Der Umsatzsteuersatz muss zwischen 0 und 30 % liegen.' }; w.ust_satz = Math.round(n * 100) / 100 }
   if ('status' in b) { if (!(STATUS as readonly string[]).includes(String(b.status))) return { werte: w, fehler: 'Status ungültig.' }; w.status = b.status }
+  // Wie wurde der Auftrag erteilt (Abfrage vor „angenommen“): Art, wer, wann, Notiz
+  if ('annahme_art' in b) { const a = text(b.annahme_art, 20); w.annahme_art = ['email', 'telefon', 'persoenlich', 'schriftlich'].includes(a) ? a : null }
+  if ('annahme_durch' in b) w.annahme_durch = text(b.annahme_durch, 120) || null
+  if ('annahme_notiz' in b) w.annahme_notiz = text(b.annahme_notiz, 1000) || null
+  if ('annahme_datum' in b) { const d = text(b.annahme_datum, 10); if (d && !istDatum(d)) return { werte: w, fehler: 'Das Datum der Auftragserteilung ist ungültig.' }; w.annahme_datum = d || null }
   if ('mengen_ca' in b) w.mengen_ca = b.mengen_ca === true
   if ('bestellnummer' in b) w.bestellnummer = text(b.bestellnummer, 80) || null
   if (b.ab_erstellt === true) w.ab_erstellt_am = new Date().toISOString()
@@ -139,11 +144,22 @@ export async function PATCH(req: NextRequest) {
       // Annahme im Büro gesetzt: Zeitpunkt festhalten und die Nummer der Auftragsbestätigung vergeben (vor Phase 176 ohne beides)
       const alt = (await rest(`freie_angebote?id=eq.${id}&select=*`))[0]
       if (alt && 'angenommen_am' in alt) {
-        if (!alt.angenommen_am) { f.werte.angenommen_am = new Date().toISOString(); f.werte.angenommen_von = 'von Hand gesetzt' }
+        if (!alt.angenommen_am) {
+          const art = ({ email: 'per E-Mail', telefon: 'telefonisch', persoenlich: 'persönlich', schriftlich: 'schriftlich' } as Record<string, string>)[String(f.werte.annahme_art || '')]
+          const d = f.werte.annahme_datum ? String(f.werte.annahme_datum) : ''
+          f.werte.angenommen_am = d ? `${d}T12:00:00.000Z` : new Date().toISOString()
+          f.werte.angenommen_von = [art ? `Auftrag ${art}` : 'von Hand gesetzt', f.werte.annahme_durch ? `durch ${f.werte.annahme_durch}` : ''].filter(Boolean).join(' ')
+        }
         if (!alt.ab_nummer) { const nr = await naechsteNummerServer('order_confirm'); if (nr) f.werte.ab_nummer = nr }
       }
     }
-    const z = await rest(`freie_angebote?id=eq.${id}&select=${MIT}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...f.werte, updated_at: new Date().toISOString() }) })
+    const patch = (werte: Record<string, unknown>) => rest(`freie_angebote?id=eq.${id}&select=${MIT}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...werte, updated_at: new Date().toISOString() }) })
+    let z
+    try { z = await patch(f.werte) } catch (e) {
+      // Spalten für die Auftragserteilung fehlen (SQL phase-212 noch nicht ausgeführt): ohne sie speichern, die Annahme selbst geht trotzdem durch
+      if (!spalteFehlt(String((e as Error)?.message ?? e)) || !Object.keys(f.werte).some((k) => k.startsWith('annahme_'))) throw e
+      z = await patch(Object.fromEntries(Object.entries(f.werte).filter(([k]) => !k.startsWith('annahme_'))))
+    }
     if (!z?.[0]) return fehler('Angebot nicht gefunden.', 404)
     return NextResponse.json({ success: true, angebot: z[0] })
   } catch (err) { return antwortFehler(err, 'freie-angebote PATCH') }

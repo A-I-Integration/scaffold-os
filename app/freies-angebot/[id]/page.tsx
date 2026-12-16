@@ -32,9 +32,9 @@ import FormatTextarea, { type Baustein } from '@/components/freies-angebot/Forma
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; anrede?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null; ap_name?: string | null; ap_email?: string | null; ap_tel?: string | null }
 interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean; /** Textzeile ohne Menge und Preis */ hinweis?: boolean; /** Mietdauer bei Zeit-Einheiten (Stk/Tag, Stk/Wo, Stk/Monat) */ zeitraum?: string; zeitraumVon?: string; zeitraumBis?: string }
-interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null }
+interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null; annahme_art?: string | null; annahme_durch?: string | null; annahme_datum?: string | null; annahme_notiz?: string | null; annahme_beleg_name?: string | null }
 /** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
-const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [], anlage_name: (a.anlage_name as string) ?? null })
+const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [], anlage_name: (a.anlage_name as string) ?? null, annahme_art: (a.annahme_art as string) ?? null, annahme_durch: (a.annahme_durch as string) ?? null, annahme_datum: (a.annahme_datum as string) ?? null, annahme_notiz: (a.annahme_notiz as string) ?? null, annahme_beleg_name: (a.annahme_beleg_name as string) ?? null })
 
 const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
 const knopf = 'rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50'
@@ -460,8 +460,32 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   /** Stand ändern. Wechselt er auf „angenommen“, geht gleich das Fenster zur Auftragsbestätigung auf (Mail an den Kunden). */
   async function aendereStand(neuerStand: string) {
     const vorher = gespeichert?.status
-    const g = await speichere({ status: neuerStand })
-    if (g && neuerStand === 'angenommen' && vorher !== 'angenommen') await oeffneAbDialog(g)
+    // Von Hand auf „angenommen“: erst festhalten, wie der Auftrag erteilt wurde (E-Mail, Telefon …), dann speichern
+    if (neuerStand === 'angenommen' && vorher !== 'angenommen') { setAnnahme({ art: 'email', durch: '', datum: heuteIso(), notiz: '', datei: null }); return }
+    await speichere({ status: neuerStand })
+  }
+  const [annahme, setAnnahme] = useState<null | { art: string; durch: string; datum: string; notiz: string; datei: File | null }>(null)
+  /** Speichert die Auftragserteilung (und legt die Kunden-Mail als Beleg ab), setzt „angenommen“ und öffnet die Auftragsbestätigung. */
+  async function bestaetigeAnnahme() {
+    if (!annahme || !gespeichert) return
+    if (annahme.art === 'telefon' && !annahme.durch.trim()) { setMeldung({ ok: false, text: 'Bitte eintragen, wer den Auftrag telefonisch erteilt hat.' }); return }
+    if (annahme.datei && annahme.datei.size > 3 * 1024 * 1024) { setMeldung({ ok: false, text: 'Die Datei ist zu groß (höchstens 3 MB).' }); return }
+    const datei = annahme.datei
+    setArbeit('Auftrag wird festgehalten …'); setMeldung(null)
+    try {
+      if (datei) {
+        const dateiBase64 = await new Promise<string>((ok, nein) => { const l = new FileReader(); l.onload = () => ok(String(l.result)); l.onerror = () => nein(new Error('Datei nicht lesbar.')); l.readAsDataURL(datei) })
+        const r = await fetch('/api/freie-angebote/annahme-beleg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: gespeichert.id, name: datei.name, dateiBase64 }) })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok || !j.success) throw new Error(j.error || 'Die Datei konnte nicht abgelegt werden.')
+      }
+    } catch (e) { setMeldung({ ok: false, text: (e as Error).message }); setArbeit(''); return }
+    setArbeit('')
+    const g = await speichere({ status: 'angenommen', annahme_art: annahme.art, annahme_durch: annahme.durch, annahme_datum: annahme.datum, annahme_notiz: annahme.notiz })
+    if (!g) return
+    setAnnahme(null)
+    if (datei) setGespeichert((x) => (x ? { ...x, annahme_beleg_name: datei.name } : x))
+    await oeffneAbDialog(g)
   }
   /** Bereitet die Mail mit der Auftragsbestätigung vor. Ohne Kunden oder Nummer bleibt es bei einem Hinweis. */
   /** Vorschau der Auftragsbestätigung (ohne zu senden oder zu speichern); Nummer wie sie beim Versand verwendet wird. */
@@ -775,6 +799,9 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           {gespeichert.status === 'angenommen' ? <p className="mb-2 text-sm text-green-800">✓ Angenommen{gespeichert.angenommen_am ? ` am ${new Date(gespeichert.angenommen_am).toLocaleDateString('de-DE')}` : ''}{gespeichert.angenommen_von ? ` · ${gespeichert.angenommen_von}` : ''}</p>
             : gespeichert.status === 'abgelehnt' ? <p className="mb-2 text-sm text-red-700">Abgelehnt.</p>
             : <p className="mb-2 text-sm text-slate-600">Noch nicht angenommen. Der Kunde kann über den Link in der Angebots-Mail annehmen; oder du setzt den Stand oben von Hand auf „angenommen“.</p>}
+          {gespeichert.status === 'angenommen' && (gespeichert.annahme_notiz || gespeichert.annahme_beleg_name) && (
+            <p className="mb-2 text-sm text-slate-700" data-testid="fa-annahme-info">{gespeichert.annahme_notiz ? `Notiz: ${gespeichert.annahme_notiz}` : ''}{gespeichert.annahme_notiz && gespeichert.annahme_beleg_name ? ' · ' : ''}{gespeichert.annahme_beleg_name && <a className="text-blue-700 underline" href={`/api/freie-angebote/annahme-beleg?id=${gespeichert.id}`} target="_blank" rel="noreferrer">Beleg: {gespeichert.annahme_beleg_name}</a>}</p>
+          )}
           {gespeichert.antwort_notiz && <p className="mb-2 rounded bg-slate-50 px-3 py-2 text-sm">Bemerkung des Kunden: {gespeichert.antwort_notiz}</p>}
           {annahmeLink && (
             <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
@@ -870,6 +897,30 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <div className="flex gap-3">
               <button type="button" disabled={!!arbeit} onClick={() => void sende()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-senden">{arbeit || 'Jetzt senden'}</button>
               <button type="button" disabled={!!arbeit} className={knopf} onClick={() => setMail(null)}>Abbrechen</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {annahme && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Auftrag festhalten">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-lg bg-white p-4 shadow-xl" data-testid="fa-annahme-dialog">
+            <h2 className="mb-1 text-base font-semibold">Auftrag festhalten</h2>
+            <p className="mb-3 text-sm text-slate-600">Wie hat der Kunde den Auftrag erteilt? Das wird beim Angebot gespeichert.</p>
+            <label className="mb-2 block text-sm">Wie wurde der Auftrag erteilt?
+              <select className={feld} value={annahme.art} onChange={(e) => setAnnahme({ ...annahme, art: e.target.value })} data-testid="fa-annahme-art">
+                <option value="email">Per E-Mail</option><option value="telefon">Telefonisch</option><option value="persoenlich">Persönlich</option><option value="schriftlich">Schriftlich (Brief, Fax, unterschriebene Auftragsbestätigung)</option>
+              </select>
+            </label>
+            <div className="mb-2 grid grid-cols-1 gap-2 md:grid-cols-2">
+              <label className="block text-sm">Wer hat den Auftrag erteilt?{annahme.art === 'telefon' ? ' (Pflicht)' : ''}<input className={feld} maxLength={120} value={annahme.durch} onChange={(e) => setAnnahme({ ...annahme, durch: e.target.value })} data-testid="fa-annahme-durch" /></label>
+              <label className="block text-sm">Datum der Auftragserteilung<input type="date" className={feld} value={annahme.datum} onChange={(e) => setAnnahme({ ...annahme, datum: e.target.value })} data-testid="fa-annahme-datum" /></label>
+            </div>
+            <label className="mb-2 block text-sm">Notiz (z. B. was besprochen wurde)<textarea rows={3} className={feld} maxLength={1000} value={annahme.notiz} onChange={(e) => setAnnahme({ ...annahme, notiz: e.target.value })} data-testid="fa-annahme-notiz" /></label>
+            <label className="mb-3 block text-sm">{annahme.art === 'email' ? 'Auftrags-Mail ablegen (als PDF, .eml oder .msg gespeichert, höchstens 3 MB)' : 'Datei ablegen (optional, höchstens 3 MB)'}<input type="file" accept=".pdf,.eml,.msg,.png,.jpg,.jpeg,.txt" className="mt-1 block w-full text-sm" onChange={(e) => setAnnahme({ ...annahme, datei: e.target.files?.[0] ?? null })} data-testid="fa-annahme-datei" /></label>
+            <div className="flex gap-3">
+              <button type="button" className="rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={!!arbeit} onClick={() => void bestaetigeAnnahme()} data-testid="fa-annahme-ok">Als angenommen speichern</button>
+              <button type="button" className="rounded-md border border-slate-300 px-4 py-2 text-sm" disabled={!!arbeit} onClick={() => setAnnahme(null)}>Abbrechen</button>
             </div>
           </div>
         </div>
