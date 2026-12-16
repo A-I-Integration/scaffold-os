@@ -7,7 +7,8 @@ import { serverErrorResponse } from '@/lib/auth';
 //
 // POST { sourceId, targetId } →
 //   1) alle mit sourceId verknüpften Datensätze (Aufträge/Projekte,
-//      Rechnungen, Lieferscheine, Ansprechpartner, E-Mail-Verlauf)
+//      Rechnungen, Lieferscheine, Ansprechpartner, E-Mail-Verlauf, freie
+//      Angebote, Materialgeschäfte, Unterlagen, Regieberichte, CAD-Projekte)
 //      werden auf targetId umgehängt
 //   2) der jetzt "leere" Kunde sourceId wird gelöscht
 //
@@ -51,6 +52,15 @@ const UMZUHAENGENDE_TABELLEN: { table: string; label: string }[] = [
   { table: 'delivery_notes', label: 'lieferscheine' },
   { table: 'customer_contacts', label: 'ansprechpartner' },
   { table: 'customer_emails', label: 'email_verlauf' },
+  { table: 'freie_angebote', label: 'freie_angebote' },
+  { table: 'material_sales', label: 'materialverkauf' },
+  { table: 'material_rentals', label: 'materialvermietung' },
+  { table: 'kunden_unterlagen', label: 'unterlagen' },
+  { table: 'regieberichte', label: 'regieberichte' },
+  { table: 'cad_projekte', label: 'cad_projekte' },
+  { table: 'invoice_drafts', label: 'rechnungsentwuerfe' },
+  { table: 'invoice_dispatches', label: 'versandprotokoll' },
+  { table: 'email_log', label: 'mailprotokoll' },
 ];
 
 export async function POST(req: NextRequest) {
