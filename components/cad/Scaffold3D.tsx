@@ -45,6 +45,7 @@ import { baueLochscheibe, baueFussspindel, baueUniRahmen, baueRiegel } from '@/l
 import type { CustomDimension } from '@/types/cad-dimensions'
 import type { MessErgebnis } from '@/lib/cad/messen'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { verkleinereTexturen } from '@/lib/cad/textur-verkleinern'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import type { Aussehen } from '@/lib/cad/modell-aussehen'
 import { ports as anschlussPunkte } from '@/lib/cad/anschluesse'
@@ -1815,7 +1816,8 @@ function EchtesGebaeude3D({ aussehen, faktor, oben, versatzX = 0, versatzZ = 0, 
       const weg: THREE.Object3D[] = []
       g.scene.traverse((o) => { if (o.name && sollEntfallen(o.name)) weg.push(o) })
       weg.forEach((o) => o.removeFromParent())
-      setGlbSzene(g.scene); invalidate()
+      // Drohnen-Modelle haben oft mehrere 8192er-Texturen: für die Ansicht auf 4096 verkleinern, bevor sie in den Grafikspeicher gehen
+      void verkleinereTexturen(g.scene).catch(() => 0).then(() => { if (!aktiv) return; setGlbSzene(g.scene); invalidate() })
     }, () => { if (aktiv) setGlbSzene(null) })
     return () => { aktiv = false; draco.dispose() }
   }, [aussehen, invalidate])
