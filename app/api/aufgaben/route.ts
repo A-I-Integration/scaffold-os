@@ -59,9 +59,9 @@ export async function GET(req: NextRequest) {
     const verantwortlich = VERANTWORTLICH.includes(u.rolle);
     const heute = heuteIso();
     if (p.get('personen') === '1') return NextResponse.json({ success: true, personen: verantwortlich ? await personen() : [], ich: u.userId, verantwortlich });
-    // Ampel für das Menü: Zahl der eigenen offenen Aufgaben je Farbe (rot seit 3 Tagen überfällig, orange seit 1 Tag, grün im Plan)
+    // Ampel für das Menü: Zahl der offenen Aufgaben je Farbe (Admin, Disposition und Bauleitung: alle offenen, sonst die eigenen) (rot seit 3 Tagen überfällig, orange seit 1 Tag, grün im Plan)
     if (p.get('ampel') === '1') {
-      const r = await fetch(`${url}/rest/v1/aufgaben?select=erledigt,faellig&zugewiesen_an=eq.${u.userId}&erledigt=eq.false&limit=5000`, { headers });
+      const r = await fetch(`${url}/rest/v1/aufgaben?select=erledigt,faellig${verantwortlich ? '' : `&zugewiesen_an=eq.${u.userId}`}&erledigt=eq.false&limit=5000`, { headers });
       if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return NextResponse.json({ success: true, ampel: { rot: 0, orange: 0, gruen: 0 } }); throw new Error(t); }
       return NextResponse.json({ success: true, ampel: aufgabenAmpel((await r.json()) as { erledigt: boolean; faellig: string | null }[], heute) });
     }
