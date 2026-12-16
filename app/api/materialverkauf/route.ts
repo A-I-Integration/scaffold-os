@@ -3,6 +3,7 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
 import { POST as rechnungAnlegen } from '@/app/api/invoices/route';
 import { angebotWechsel, artVon, darfAbrechnen, type AngebotStand } from '@/lib/herstellerverkauf';
+import { naechsteNummerServer } from '@/lib/nummernkreise-server';
 import { bereinigeVerkaufPositionen, centZuEuro, faelligAm, istLagerPosition, pruefeVerkauf, verkaufSummen, type VerkaufPosition } from '@/lib/materialverkauf';
 
 // ============================================================
@@ -21,10 +22,10 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-const SPALTEN = 'id,created_at,nummer,status,customer_id,customer_name,customer_address,ansprechpartner,verkaufsdatum,lagerort_id,uebergabe,zahlungsziel_tage,bemerkung,tax_rate,positions,netto,ust,brutto,invoice_id,invoice_number,beleg_id,abgerechnet_am,art,angebot_status,angebot_versendet_am,angenommen_am,lieferzeit,hinweise';
+const SPALTEN = 'id,created_at,nummer,status,customer_id,customer_name,customer_address,ansprechpartner,verkaufsdatum,lagerort_id,uebergabe,zahlungsziel_tage,bemerkung,tax_rate,positions,netto,ust,brutto,invoice_id,invoice_number,beleg_id,abgerechnet_am,art,angebot_status,angebot_versendet_am,angenommen_am,lieferzeit,hinweise,ab_nummer';
 const SQL_HINWEIS = 'Die Tabelle des Materialverkaufs fehlt noch. Bitte supabase/phase-147-materialverkauf.sql im Supabase SQL-Editor ausführen.';
 const SQL_HINWEIS_192 = 'Der Herstellerverkauf braucht noch eine Datenbankerweiterung. Bitte supabase/phase-192-herstellerverkauf.sql und supabase/phase-193-herstellerverkauf-texte.sql im Supabase SQL-Editor ausführen.';
-const spalteFehlt = (t: string) => /material_sales/.test(t) && /(art|angebot_status|angebot_versendet_am|angenommen_am|lieferzeit|hinweise)/.test(t) && /(does not exist|schema cache|PGRST204|42703)/i.test(t);
+const spalteFehlt = (t: string) => /material_sales/.test(t) && /(art|angebot_status|angebot_versendet_am|angenommen_am|lieferzeit|hinweise|ab_nummer)/.test(t) && /(does not exist|schema cache|PGRST204|42703)/i.test(t);
 const tabelleFehlt = (t: string) => /material_sales/.test(t) && /(does not exist|schema cache|PGRST205|42P01)/i.test(t);
 const fehler = (error: string, status = 400, extra: Record<string, unknown> = {}) => NextResponse.json({ success: false, error, ...extra }, { status });
 
@@ -33,7 +34,7 @@ type Verkauf = {
   verkaufsdatum: string; lagerort_id: string | null; uebergabe: string; zahlungsziel_tage: number; bemerkung: string | null; tax_rate: number
   positions: VerkaufPosition[]; netto: number; ust: number; brutto: number; invoice_id: string | null; invoice_number: string | null; beleg_id: string | null
   lieferzeit?: string | null; hinweise?: string | null
-  art?: string; angebot_status?: string | null; angebot_versendet_am?: string | null; angenommen_am?: string | null
+  art?: string; angebot_status?: string | null; angebot_versendet_am?: string | null; angenommen_am?: string | null; ab_nummer?: string | null
 }
 
 async function lade(id: string): Promise<Verkauf | null> {
@@ -151,6 +152,20 @@ export async function POST(req: NextRequest) {
         angenommen_am: w.neu === 'angenommen' ? jetzt : null,
       }, 'entwurf');
       return neu ? NextResponse.json({ success: true, verkauf: neu }) : fehler('Der Stand konnte nicht gespeichert werden.', 409);
+    }
+
+    // Auftragsbestätigung (Herstellerverkauf, nach „angenommen“): vergibt die Nummer aus dem Nummernkreis einmalig und liefert sie zurück
+    if (aktion === 'ab_nummer') {
+      const id = String(body.id || '');
+      if (!UUID.test(id)) return fehler('Verkauf ungültig.');
+      const v = await lade(id);
+      if (!v) return fehler('Verkauf nicht gefunden.', 404);
+      if (artVon(v.art) !== 'hersteller' || v.angebot_status !== 'angenommen') return fehler('Die Auftragsbestätigung gibt es erst, wenn das Angebot angenommen ist.', 409);
+      if (v.ab_nummer) return NextResponse.json({ success: true, ab_nummer: v.ab_nummer });
+      const nr = await naechsteNummerServer('order_confirm');
+      if (!nr) return fehler('Für die Auftragsbestätigung ist keine Nummer vergeben. Bitte den Nummernkreis für Auftragsbestätigungen in den Einstellungen prüfen.', 422);
+      const neu = await patch(id, { ab_nummer: nr });
+      return neu ? NextResponse.json({ success: true, ab_nummer: nr }) : fehler('Die Nummer konnte nicht gespeichert werden.', 409);
     }
 
     if (aktion === 'verwerfen') {
