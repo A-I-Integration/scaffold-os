@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ZAEHLER_QUELLEN, quellenFuer, zahlAusAntwort, freigabenAusAntwort } from '../menue-zaehler'
+import { ZAEHLER_QUELLEN, quellenFuer, zahlAusAntwort, freigabenAusAntwort, ampelAusAntwort } from '../menue-zaehler'
 import { NAV_GRUPPEN, type Rolle } from '../nav-config'
 
 const eintraege = NAV_GRUPPEN.flatMap((g) => g.eintraege)
@@ -26,7 +26,9 @@ describe('Hinweiszahlen im Menü', () => {
 
   it('liest die Zahl aus der Antwort der Schnittstelle', () => {
     expect(zahlAusAntwort(quelle('/externe-anfragen'), { success: true, neu: 3, fehlerMail: 1 })).toBe(3)
-    expect(zahlAusAntwort(quelle('/aufgaben'), { success: true, aufgaben: [{}, {}] })).toBe(2)
+    expect(zahlAusAntwort(quelle('/aufgaben'), { success: true, ampel: { rot: 1, orange: 1, gruen: 5 } })).toBe(2)
+    expect(ampelAusAntwort(quelle('/aufgaben'), { success: true, ampel: { rot: 1, orange: 2, gruen: 5 } })).toEqual({ rot: 1, orange: 2, gruen: 5 })
+    expect(ampelAusAntwort(quelle('/aufgaben'), { success: false })).toEqual({ rot: 0, orange: 0, gruen: 0 })
     expect(zahlAusAntwort(quelle('/regiebericht'), { success: true, offen: 4 })).toBe(4)
     expect(zahlAusAntwort(quelle('/genehmigungen'), { success: true, genehmigungen: [{}] })).toBe(1)
     expect(zahlAusAntwort(quelle('/monatsabrechnung'), { success: true, ohneRechnung: 7 })).toBe(7)
@@ -34,14 +36,14 @@ describe('Hinweiszahlen im Menü', () => {
 
   it('Fehler, fehlende Berechtigung oder unklare Antwort ergeben 0 – nie eine geschätzte Zahl', () => {
     for (const q of ZAEHLER_QUELLEN) {
-      for (const j of [null, undefined, 'x', {}, { success: false, error: 'Keine Berechtigung.' }, { success: true }, { success: true, neu: -2, offen: 'viele', ohneRechnung: NaN, aufgaben: 'x', genehmigungen: null }]) {
+      for (const j of [null, undefined, 'x', {}, { success: false, error: 'Keine Berechtigung.' }, { success: true }, { success: true, neu: -2, offen: 'viele', ohneRechnung: NaN, aufgaben: 'x', ampel: 'x', genehmigungen: null }]) {
         expect(zahlAusAntwort(q, j), `${q.href} ${JSON.stringify(j)}`).toBe(0)
       }
     }
   })
 
   it('Hinweistexte in Einzahl und Mehrzahl', () => {
-    expect(quelle('/aufgaben').text(1)).toBe('1 Aufgabe fällig oder überfällig')
+    expect(quelle('/aufgaben').text(1)).toBe('1 Aufgabe überfällig')
     expect(quelle('/regiebericht').text(2)).toBe('2 Regieberichte noch nicht in einer Rechnung')
     expect(quelle('/genehmigungen').text(1)).toBe('1 Genehmigung läuft bald ab oder ist abgelaufen')
     expect(quelle('/monatsabrechnung').text(3)).toBe('3 Baustellen mit gestelltem Gerüst und noch ohne Rechnung')

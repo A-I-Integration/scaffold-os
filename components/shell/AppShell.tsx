@@ -105,6 +105,13 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
   const zaehler = (e: NavEintrag) => zahlen[e.href] ?? null
   const marke = (z: { n: number; text: string }, extra = '') => <span className={`rounded-full bg-amber-500 px-2 text-[12px] font-semibold text-slate-900 ${extra}`} title={z.text} aria-label={z.text}>{z.n}</span>
 
+  // Ampel (Aufgaben): rot = seit 3 Tagen überfällig, orange = seit 1 Tag überfällig, grün = übrige offene; nur Farben mit Aufgaben
+  const ampelMarke = (z: { ampel?: { rot: number; orange: number; gruen: number } }) => {
+    const a = z.ampel!
+    const teile: [number, string, string][] = [[a.rot, 'bg-red-600 text-white', `${a.rot} seit mindestens 3 Tagen überfällig`], [a.orange, 'bg-amber-500 text-slate-900', `${a.orange} seit mindestens 1 Tag überfällig`], [a.gruen, 'bg-emerald-600 text-white', `${a.gruen} im Plan (offen)`]]
+    return <span className="ml-auto flex gap-1" data-testid="aufgaben-ampel">{teile.filter(([n]) => n > 0).map(([n, klasse, text]) => <span key={klasse} className={`rounded-full px-2 text-[12px] font-semibold ${klasse}`} title={text} aria-label={text}>{n}</span>)}</span>
+  }
+
   // Abkürzung auf einen Reiter, während die Seite schon offen ist: Die Seite liest den Reiter nur beim Öffnen – deshalb neu laden
   const istReiterDerOffenenSeite = (e: NavEintrag) => e.href.includes('?') && seitenPfad(e.href) === pathname
   const klick = (e: NavEintrag) => (ev: { preventDefault: () => void }) => {
@@ -119,7 +126,7 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
     return (
       <Link key={e.href} href={e.href} onClick={klick(e)} aria-current={aktiv ? 'page' : undefined} className={`${klasse} ${aktiv ? 'os-nav-aktiv' : ''}`}>
         <e.icon className="h-[18px] w-[18px] shrink-0 opacity-70" /><span className="min-w-0 flex-1 truncate">{e.label}</span>
-        {zaehler(e) && marke(zaehler(e)!, 'ml-auto')}
+        {zaehler(e)?.ampel ? ampelMarke(zaehler(e)!) : zaehler(e) && marke(zaehler(e)!, 'ml-auto')}
       </Link>
     )
   }

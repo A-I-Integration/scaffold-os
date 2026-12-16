@@ -179,3 +179,24 @@ export function abrechnungsAufgaben(punkte: AbrechnungsPunkt[], offene: { id: st
 /** Wohin ein Abrechnungspunkt führt: in den Kundenordner der Baustelle; ohne zugeordneten Kunden ins Aufmaß des Auftrags. */
 export const abrechnungLink = (p: { projectId: string; customerId?: string | null }): string =>
   p.customerId ? `/kunden/${p.customerId}?baustelle=${p.projectId}` : `/aufmass/cockpit/${p.projectId}`
+
+/**
+ * Ampel der eigenen offenen Aufgaben, je nach Fälligkeit der einzelnen Aufgabe:
+ * grün = noch im Plan (bis einschließlich Fälligkeitstag, später fällig oder ohne Datum),
+ * orange = seit mindestens 1 Tag überfällig, rot = seit mindestens 3 Tagen überfällig.
+ */
+export interface AufgabenAmpel { rot: number; orange: number; gruen: number }
+export const AMPEL_ORANGE_TAGE = 1
+export const AMPEL_ROT_TAGE = 3
+export function aufgabenAmpel(aufgaben: { erledigt: boolean; faellig: string | null }[], heute: string): AufgabenAmpel {
+  const vor = (n: number) => { const d = new Date(`${heute}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10) }
+  const rotAb = vor(AMPEL_ROT_TAGE), orangeAb = vor(AMPEL_ORANGE_TAGE)
+  const a: AufgabenAmpel = { rot: 0, orange: 0, gruen: 0 }
+  for (const x of aufgaben) {
+    if (x.erledigt) continue
+    if (x.faellig && x.faellig <= rotAb) a.rot++
+    else if (x.faellig && x.faellig <= orangeAb) a.orange++
+    else a.gruen++
+  }
+  return a
+}
