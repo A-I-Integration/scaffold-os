@@ -54,7 +54,7 @@ async function ladePruefDaten(datum: string, projectId: string, eigeneId: string
     rest('employees?select=id,first_name,last_name,fuehrerschein_klassen&limit=2000').then((r) => r.json()),
     rest('vehicles?select=id,name,zulaessiges_gesamtgewicht_kg,hoehe_m,breite_m,laenge_m&limit=500').then((r) => r.json()),
     rest(`absences?select=employee_id,start_date,end_date,status&status=neq.rejected&start_date=lte.${datum}&end_date=gte.${datum}`).then((r) => r.json()),
-    rest(`dispo_sperren?select=vehicle_id,geraet,von,bis&von=lte.${datum}&bis=gte.${datum}`).then((r) => r.json()),
+    rest(`dispo_sperren?select=*&von=lte.${datum}&bis=gte.${datum}`).then((r) => r.json()),
     rest(`dispo_einsaetze?select=id,datum,start_zeit,ende_zeit,dispo_einsatz_ressourcen(typ,employee_id,vehicle_id,geraet,rolle)&datum=eq.${datum}&status=not.in.(abgesagt,verschoben)`).then((r) => r.json()),
   ]);
   const andere: AndererEinsatz[] = (einsaetze as any[]).filter((e) => e.id !== eigeneId).map((e) => ({

@@ -20,7 +20,7 @@ interface Mitarbeiter { id: string; first_name: string; last_name: string; kolon
 interface Kolonne { id: string; name: string }
 interface Fahrzeug { id: string; name: string; license_plate: string | null; is_active: boolean | null; zulaessiges_gesamtgewicht_kg?: number | null; hoehe_m?: number | null; breite_m?: number | null; laenge_m?: number | null; achslast_kg?: number | null; achsen?: number | null; maut_pro_km_cent?: number | null }
 interface Abw { employee_id: string; start_date: string; end_date: string; type: string; status?: string | null }
-interface Sperre { vehicle_id: string | null; geraet: string | null; von: string; bis: string; grund: string | null }
+interface Sperre { vehicle_id: string | null; geraet: string | null; employee_id?: string | null; von: string; bis: string; von_zeit?: string | null; bis_zeit?: string | null; grund: string | null }
 interface Aufgabe { id: string; art: string; text: string; status: string; created_at: string; project_id: string | null; projects?: { name: string } | null }
 interface Baustelle { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null; beginn?: string | null; ende?: string | null; verlaengert?: string | null; customer_id?: string | null; customer?: { name: string } | null; dispo_einsaetze?: { art: string; datum: string; status: string }[] | null }
 interface Befund { schwere: 'konflikt' | 'warnung'; regel: string; text: string }
@@ -168,7 +168,8 @@ function RessourcenTab({ tage, ma, fz, einsaetze, abw, sperren }: { tage: Date[]
       if (hit.some((a) => a.status !== 'pending')) return { t: 'abwesend', c: 'bg-red-100 text-red-800' }
       if (hit.length > 0) return { t: 'Antrag offen', c: 'bg-amber-100 text-amber-800' }
     }
-    if (typ === 'fahrzeug' && sperren.some((s) => s.vehicle_id === id && tag >= s.von && tag <= s.bis)) return { t: 'gesperrt', c: 'bg-red-100 text-red-800' }
+    const sp = sperren.find((s) => (typ === 'fahrzeug' ? s.vehicle_id : s.employee_id) === id && tag >= s.von && tag <= s.bis)
+    if (sp) return sp.von_zeit && sp.von === sp.bis ? { t: `Werkstatt ${sp.von_zeit}–${sp.bis_zeit ?? ''}`, c: 'bg-amber-100 text-amber-800' } : { t: 'gesperrt', c: 'bg-red-100 text-red-800' }
     const n = aktiv.filter((e) => e.datum === tag && e.dispo_einsatz_ressourcen.some((r) => (typ === 'mitarbeiter' ? r.employee_id : r.vehicle_id) === id)).length
     return n > 0 ? { t: `${n} Einsatz${n > 1 ? 'e' : ''}`, c: 'bg-blue-100 text-blue-800' } : { t: 'frei', c: 'bg-emerald-50 text-emerald-700' }
   }

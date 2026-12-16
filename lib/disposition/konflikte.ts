@@ -23,7 +23,7 @@ export interface Zufahrt {
 }
 export interface RessourceZeile { typ: 'mitarbeiter' | 'fahrzeug' | 'geraet'; id: string; rolle?: string | null }
 export interface Abwesenheit { employee_id: string; start_date: string; end_date: string; status?: string | null }
-export interface Sperre { vehicle_id?: string | null; geraet?: string | null; von: string; bis: string }
+export interface Sperre { vehicle_id?: string | null; geraet?: string | null; employee_id?: string | null; von: string; bis: string; von_zeit?: string | null; bis_zeit?: string | null }
 export interface AndererEinsatz extends EinsatzZeit { ressourcen: RessourceZeile[] }
 
 const ganzerTag = { von: 0, bis: 24 * 60 };
@@ -43,6 +43,12 @@ export function ueberschneiden(a: EinsatzZeit, b: EinsatzZeit): boolean {
   return x.von < y.bis && y.von < x.bis;
 }
 const imZeitraum = (tag: string, von: string, bis: string) => tag >= von && tag <= bis;
+/** Trifft die Sperre den Einsatz? Mit Uhrzeiten (nur an einem Tag, z. B. Fahrer wartet in der Werkstatt) zählt nur das Zeitfenster. */
+export function sperreTrifft(s: Sperre, einsatz: EinsatzZeit): boolean {
+  if (!imZeitraum(einsatz.datum, s.von, s.bis)) return false;
+  if ((s.von_zeit || s.bis_zeit) && s.von === s.bis) return ueberschneiden({ id: '', datum: s.von, start_zeit: s.von_zeit, ende_zeit: s.bis_zeit }, einsatz);
+  return true;
+}
 
 /** Passt das Fahrzeug durch die Zufahrt? Konflikt bei Überschreitung, Warnung bei fehlender Höhe. */
 export function zufahrtBefunde(f: FahrzeugKurz, z: Zufahrt): Befund[] {
@@ -99,8 +105,12 @@ export function pruefeEinsatz(e: PruefEingabe): Befund[] {
     else if (treffer.length > 0)
       out.push({ schwere: 'warnung', regel: 'abwesenheit_offen', ressource: r.id, text: `${ma.get(r.id)?.name ?? r.id} hat für diesen Tag einen offenen Abwesenheitsantrag (noch nicht genehmigt).` });
   }
+  for (const r of e.ressourcen.filter((x) => x.typ === 'mitarbeiter')) {
+    if (e.sperren.some((s) => s.employee_id === r.id && sperreTrifft(s, e.einsatz)))
+      out.push({ schwere: 'konflikt', regel: 'sperre', ressource: r.id, text: `${ma.get(r.id)?.name ?? r.id} ist zu dieser Zeit bei einem Werkstatt- bzw. Prüftermin.` });
+  }
   for (const r of fahrzeuge) {
-    if (e.sperren.some((s) => s.vehicle_id === r.id && imZeitraum(e.einsatz.datum, s.von, s.bis)))
+    if (e.sperren.some((s) => s.vehicle_id === r.id && sperreTrifft(s, e.einsatz)))
       out.push({ schwere: 'konflikt', regel: 'sperre', ressource: r.id, text: `${fz.get(r.id)?.name ?? r.id} ist an diesem Tag gesperrt (z. B. Werkstatt/TÜV).` });
   }
   for (const r of e.ressourcen.filter((x) => x.typ === 'geraet')) {

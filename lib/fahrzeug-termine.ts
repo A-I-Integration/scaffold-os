@@ -15,7 +15,18 @@ const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\
 const gueltigesDatum = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s
 const deutsch = (iso: string) => { const [j, m, t] = iso.split('-'); return `${t}.${m}.${j}` }
 
-export interface TerminEingabe { termin_datum: string; termin_uhrzeit: string | null; termin_ort: string; termin_fahrer_id: string | null }
+/**
+ * Termin an einer Frist. Zwei Arten (nur bei Fahrzeugen sinnvoll):
+ *  - abstellen (Standard): Der Fahrer bringt das Fahrzeug hin und fährt ohne es zurück. Das Fahrzeug ist vom Termin bis zur Abholung
+ *    gesperrt (ohne Angabe: nur am Termintag), der Fahrer ist danach frei.
+ *  - warten: Der Fahrer wartet vor Ort ca. `termin_wartezeit_min` Minuten. Fahrer und Fahrzeug sind nur dafür gesperrt
+ *    (mit Uhrzeit nur im Zeitfenster, ohne Uhrzeit am ganzen Tag).
+ * Die neuen Felder sind nur gesetzt, wenn sie vom Standard abweichen (so bleibt alles ohne SQL phase-216 lauffähig).
+ */
+export interface TerminEingabe {
+  termin_datum: string; termin_uhrzeit: string | null; termin_ort: string; termin_fahrer_id: string | null
+  termin_modus?: 'warten'; termin_wartezeit_min?: number; termin_abholung?: string
+}
 
 /** Prüft und bereinigt die Eingabe für einen Termin. */
 export function pruefeTermin(roh: Record<string, unknown>, heute: string): { fehler: string } | { wert: TerminEingabe } {
@@ -29,7 +40,44 @@ export function pruefeTermin(roh: Record<string, unknown>, heute: string): { feh
   if (!ort) return { fehler: 'Bitte die Werkstatt bzw. Prüfstelle eintragen.' }
   const fahrer = text(roh.termin_fahrer_id, 36)
   if (fahrer && !UUID.test(fahrer)) return { fehler: 'Der Fahrer ist ungültig.' }
-  return { wert: { termin_datum: datum, termin_uhrzeit: uhr || null, termin_ort: ort, termin_fahrer_id: fahrer || null } }
+  const wert: TerminEingabe = { termin_datum: datum, termin_uhrzeit: uhr || null, termin_ort: ort, termin_fahrer_id: fahrer || null }
+  if (text(roh.termin_modus, 10) === 'warten') {
+    const min = Number(roh.termin_wartezeit_min)
+    if (!Number.isInteger(min) || min < 5 || min > 720) return { fehler: 'Bitte die ungefähre Wartezeit eintragen (5 Minuten bis 12 Stunden).' }
+    wert.termin_modus = 'warten'; wert.termin_wartezeit_min = min
+  } else {
+    const ab = text(roh.termin_abholung, 10)
+    if (ab) {
+      if (!gueltigesDatum(ab)) return { fehler: 'Bitte ein gültiges Abholdatum eintragen.' }
+      if (ab < datum) return { fehler: 'Die Abholung kann nicht vor dem Termin liegen.' }
+      if (tageBis(ab, datum) > 60) return { fehler: 'Die Abholung liegt mehr als 60 Tage nach dem Termin. Bitte das Datum prüfen.' }
+      if (ab !== datum) wert.termin_abholung = ab
+    }
+  }
+  return { wert }
+}
+
+/** Uhrzeit plus Minuten als HH:MM, höchstens 23:59 (die Disposition rechnet je Kalendertag). */
+export function plusMinuten(uhr: string, min: number): string {
+  const [h, m] = uhr.split(':').map(Number)
+  const gesamt = Math.min(h * 60 + m + min, 23 * 60 + 59)
+  return `${String(Math.floor(gesamt / 60)).padStart(2, '0')}:${String(gesamt % 60).padStart(2, '0')}`
+}
+
+export interface SperrPlan { von: string; bis: string; von_zeit: string | null; bis_zeit: string | null }
+/** Zeitraum der Sperre in der Disposition (für Fahrzeug und, bei „warten“, auch für den Fahrer). */
+export function sperrPlan(t: TerminEingabe): SperrPlan {
+  if (t.termin_modus === 'warten') {
+    if (t.termin_uhrzeit) return { von: t.termin_datum, bis: t.termin_datum, von_zeit: t.termin_uhrzeit, bis_zeit: plusMinuten(t.termin_uhrzeit, t.termin_wartezeit_min ?? 0) }
+    return { von: t.termin_datum, bis: t.termin_datum, von_zeit: null, bis_zeit: null }
+  }
+  return { von: t.termin_datum, bis: t.termin_abholung ?? t.termin_datum, von_zeit: null, bis_zeit: null }
+}
+
+/** „2 Std. 30 Min.“, „45 Min.“ */
+export function wartezeitText(min: number): string {
+  const h = Math.floor(min / 60), m = min % 60
+  return [h ? `${h} Std.` : '', m ? `${m} Min.` : ''].filter(Boolean).join(' ')
 }
 
 /** Kennzeichen vergleichbar machen: ohne Leerzeichen, Bindestriche und Punkte, Großbuchstaben. */
@@ -92,11 +140,14 @@ export function fehlendeTerminAufgaben(
   return out
 }
 
-export function fahrerAufgabeTitel(kennzeichen: string, artLabel: string, ort: string): string {
-  return `Fahrzeug ${kennzeichen} bringen: ${artLabel} bei ${ort}`
+export function fahrerAufgabeTitel(kennzeichen: string, artLabel: string, ort: string, warten = false): string {
+  return `Fahrzeug ${kennzeichen} ${warten ? 'bringen und warten' : 'bringen'}: ${artLabel} bei ${ort}`
 }
 
-export function terminZeile(f: { termin_datum?: string | null; termin_uhrzeit?: string | null; termin_ort?: string | null }): string | null {
+export function terminZeile(f: { termin_datum?: string | null; termin_uhrzeit?: string | null; termin_ort?: string | null; termin_modus?: string | null; termin_wartezeit_min?: number | null; termin_abholung?: string | null }): string | null {
   if (!f.termin_datum) return null
-  return `${deutsch(f.termin_datum)}${f.termin_uhrzeit ? `, ${f.termin_uhrzeit} Uhr` : ''}${f.termin_ort ? ` · ${f.termin_ort}` : ''}`
+  const basis = `${deutsch(f.termin_datum)}${f.termin_uhrzeit ? `, ${f.termin_uhrzeit} Uhr` : ''}${f.termin_ort ? ` · ${f.termin_ort}` : ''}`
+  if (f.termin_modus === 'warten' && f.termin_wartezeit_min) return `${basis} · Fahrer wartet ca. ${wartezeitText(f.termin_wartezeit_min)}`
+  if (f.termin_abholung && f.termin_abholung !== f.termin_datum) return `${basis} · Abholung ${deutsch(f.termin_abholung)}`
+  return basis
 }
