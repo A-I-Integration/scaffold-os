@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { SKR03_KLASSEN, SKR03_STAND, skr03Anzahl } from '@/lib/buchhaltung/skr03';
 import { centZuEuro, euroZuCent, type Buchung, type Konto, type Saldo } from '@/lib/buchhaltung/journal';
 
 // ============================================================
@@ -22,6 +23,9 @@ export default function BuchhaltungSeite() {
   const [meldung, setMeldung] = useState<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   const [kNr, setKNr] = useState(''); const [kName, setKName] = useState(''); const [kArt, setKArt] = useState('bestand');
   const [datum, setDatum] = useState(heute()); const [beleg, setBeleg] = useState(''); const [text, setText] = useState('');
+  const [skrOffen, setSkrOffen] = useState(false);
+  const [skrKlassen, setSkrKlassen] = useState<string[]>(SKR03_KLASSEN.filter((k) => k.vorgewaehlt).map((k) => k.klasse));
+  const skrAnzahl = useMemo(() => skr03Anzahl(), []);
   const [pos, setPos] = useState([{ konto: '', seite: 'S', betrag: '' }, { konto: '', seite: 'H', betrag: '' }]);
 
   const laden = useCallback(async () => {
@@ -69,8 +73,30 @@ export default function BuchhaltungSeite() {
           <select className={feld} aria-label='Kontoart' value={kArt} onChange={(e) => setKArt(e.target.value)}><option value='bestand'>Bestandskonto</option><option value='aufwand'>Aufwand</option><option value='ertrag'>Ertrag</option></select>
           <button type='button' className='px-3 py-1.5 rounded-lg bg-slate-800 text-white text-sm' onClick={async () => { if (await post({ aktion: 'konto', nummer: kNr, name: kName, art: kArt }, `Konto ${kNr} angelegt.`)) { setKNr(''); setKName(''); } }}>Konto anlegen</button>
         </div>
+        <div className='text-sm'>
+          <button type='button' className='underline' onClick={() => setSkrOffen((o) => !o)} data-testid='skr03-oeffnen'>{skrOffen ? 'SKR 03 ausblenden' : 'Kontenrahmen SKR 03 übernehmen'}</button>
+          {skrOffen && (
+            <div className='mt-2 rounded-lg border p-3 space-y-2' data-testid='skr03-panel'>
+              <p className='text-[#6e6e73]'>Vorschlag: {SKR03_STAND}. Es werden nur die gewählten Kontenklassen angelegt, vorhandene Konten bleiben unverändert. Die Kontoart ist eine Zuordnung nach Kontenklasse; bitte mit der Steuerberatung abstimmen.</p>
+              {SKR03_KLASSEN.map((k) => (
+                <label key={k.klasse} className='flex items-start gap-2'>
+                  <input type='checkbox' checked={skrKlassen.includes(k.klasse)} onChange={(e) => setSkrKlassen((l) => (e.target.checked ? [...l, k.klasse] : l.filter((x) => x !== k.klasse)))} />
+                  <span><b>Klasse {k.klasse}</b> {k.titel} <span className='text-[#86868b]'>({skrAnzahl[k.klasse] ?? 0} Konten)</span>{k.hinweis && <span className='block text-xs text-amber-800'>{k.hinweis}</span>}</span>
+                </label>
+              ))}
+              <button type='button' disabled={skrKlassen.length === 0} className='px-3 py-1.5 rounded-lg bg-slate-800 text-white text-sm disabled:opacity-50' data-testid='skr03-uebernehmen'
+                onClick={async () => {
+                  setMeldung(null);
+                  const r = await fetch('/api/buchhaltung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'skr03', klassen: skrKlassen }) });
+                  const j = await r.json().catch(() => ({}));
+                  if (!j.success) { setMeldung({ art: 'fehler', text: j.error || 'Das hat nicht geklappt.' }); return; }
+                  setMeldung({ art: 'ok', text: `${j.angelegt} Konten angelegt${j.schonVorhanden ? `, ${j.schonVorhanden} waren schon vorhanden` : ''}.` }); setSkrOffen(false); await laden();
+                }}>Gewählte Klassen übernehmen</button>
+            </div>
+          )}
+        </div>
         {konten.length === 0 ? <p className='text-sm text-[#6e6e73]'>Noch keine Konten. Lege zuerst die Konten an, die du bebuchen willst.</p> : (
-          <ul className='text-sm grid sm:grid-cols-2 gap-x-6'>{konten.map((k) => <li key={k.nummer}><b>{k.nummer}</b> {k.name} <span className='text-[#86868b]'>({k.art})</span></li>)}</ul>
+          <ul className='text-sm grid sm:grid-cols-2 gap-x-6 max-h-96 overflow-y-auto'>{konten.map((k) => <li key={k.nummer}><b>{k.nummer}</b> {k.name} <span className='text-[#86868b]'>({k.art})</span></li>)}</ul>
         )}
       </section>
 
