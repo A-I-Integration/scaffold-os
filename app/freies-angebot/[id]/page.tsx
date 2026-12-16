@@ -22,6 +22,7 @@ import {
 } from '@/lib/freies-angebot'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
 import { ZEILE_KFM, ZEILE_PL, einzelNamen, ohneSammelzeilen, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
+import EinplanungFelder, { leereEinplanung, type EinplanungWert } from '@/components/auftrag/EinplanungFelder'
 import FormatTextarea, { type Baustein } from '@/components/freies-angebot/FormatTextarea'
 
 // ============================================================
@@ -461,14 +462,17 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   async function aendereStand(neuerStand: string) {
     const vorher = gespeichert?.status
     // Von Hand auf „angenommen“: erst festhalten, wie der Auftrag erteilt wurde (E-Mail, Telefon …), dann speichern
-    if (neuerStand === 'angenommen' && vorher !== 'angenommen') { setAnnahme({ art: 'email', durch: '', datum: heuteIso(), notiz: '', datei: null }); return }
+    if (neuerStand === 'angenommen' && vorher !== 'angenommen') { setAnnahme({ art: 'email', durch: '', datum: heuteIso(), notiz: '', datei: null, plan: leereEinplanung(heuteIso()) }); return }
     await speichere({ status: neuerStand })
   }
-  const [annahme, setAnnahme] = useState<null | { art: string; durch: string; datum: string; notiz: string; datei: File | null }>(null)
+  const [annahme, setAnnahme] = useState<null | { art: string; durch: string; datum: string; notiz: string; datei: File | null; plan: EinplanungWert }>(null)
   /** Speichert die Auftragserteilung (und legt die Kunden-Mail als Beleg ab), setzt „angenommen“ und öffnet die Auftragsbestätigung. */
   async function bestaetigeAnnahme() {
     if (!annahme || !gespeichert) return
     if (annahme.art === 'telefon' && !annahme.durch.trim()) { setMeldung({ ok: false, text: 'Bitte eintragen, wer den Auftrag telefonisch erteilt hat.' }); return }
+    const plan = annahme.plan
+    const planen = plan.an && !!kopf.projektId
+    if (planen && !(Number(plan.dauer.replace(',', '.')) > 0)) { setMeldung({ ok: false, text: 'Bitte die Dauer eintragen (Stunden, Tage oder Wochen) oder das Einplanen abwählen.' }); return }
     if (annahme.datei && annahme.datei.size > 3 * 1024 * 1024) { setMeldung({ ok: false, text: 'Die Datei ist zu groß (höchstens 3 MB).' }); return }
     const datei = annahme.datei
     setArbeit('Auftrag wird festgehalten …'); setMeldung(null)
@@ -484,6 +488,14 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     const g = await speichere({ status: 'angenommen', annahme_art: annahme.art, annahme_durch: annahme.durch, annahme_datum: annahme.datum, annahme_notiz: annahme.notiz })
     if (!g) return
     setAnnahme(null)
+    if (planen) {
+      try {
+        const r = await fetch('/api/auftrag-termin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: kopf.projektId, variante: plan.variante, von: plan.von, von_zeit: plan.von_zeit, dauer_wert: plan.dauer, dauer_einheit: plan.einheit, regie: plan.regie, sub_name: plan.sub }) })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok || !j.success) throw new Error(j.error || 'Der Termin konnte nicht eingetragen werden.')
+        setMeldung({ ok: true, text: `Angenommen. Im Terminplan eingetragen: ${plan.von.split('-').reverse().join('.')} bis ${String(j.bis).split('-').reverse().join('.')}.` })
+      } catch (e) { setMeldung({ ok: false, text: `Angenommen, aber nicht im Terminplan eingetragen: ${(e as Error).message}` }) }
+    }
     if (datei) setGespeichert((x) => (x ? { ...x, annahme_beleg_name: datei.name } : x))
     await oeffneAbDialog(g)
   }
@@ -918,6 +930,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             </div>
             <label className="mb-2 block text-sm">Notiz (z. B. was besprochen wurde)<textarea rows={3} className={feld} maxLength={1000} value={annahme.notiz} onChange={(e) => setAnnahme({ ...annahme, notiz: e.target.value })} data-testid="fa-annahme-notiz" /></label>
             <label className="mb-3 block text-sm">{annahme.art === 'email' ? 'Auftrags-Mail ablegen (als PDF, .eml oder .msg gespeichert, höchstens 3 MB)' : 'Datei ablegen (optional, höchstens 3 MB)'}<input type="file" accept=".pdf,.eml,.msg,.png,.jpg,.jpeg,.txt" className="mt-1 block w-full text-sm" onChange={(e) => setAnnahme({ ...annahme, datei: e.target.files?.[0] ?? null })} data-testid="fa-annahme-datei" /></label>
+            <EinplanungFelder wert={annahme.plan} onChange={(plan) => setAnnahme({ ...annahme, plan })} ohneBaustelle={!kopf.projektId} />
             <div className="flex gap-3">
               <button type="button" className="rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={!!arbeit} onClick={() => void bestaetigeAnnahme()} data-testid="fa-annahme-ok">Als angenommen speichern</button>
               <button type="button" className="rounded-md border border-slate-300 px-4 py-2 text-sm" disabled={!!arbeit} onClick={() => setAnnahme(null)}>Abbrechen</button>

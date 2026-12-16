@@ -1,5 +1,6 @@
 'use client'
 
+import { farbeFuerVariante } from '@/lib/auftrag-termin'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { FELD, KNOPF, KNOPF_HAUPT, LABEL } from '@/components/fachtabelle/dicht'
@@ -16,7 +17,7 @@ interface Person { id: string; name: string; rolle: string }
 interface Baustelle { id: string; name: string; adresse: string | null; phase: string | null; naechster: string | null }
 type Ansicht = 'tag' | 'woche' | 'monat'
 type Ebene = 'meine' | 'betrieblich' | 'andere' | 'einsatz' | 'aufgabe' | 'fahrzeug' | 'baustelle' | 'rwe'
-interface Ev { abgesagt?: boolean; key: string; ebene: Ebene; titel: string; von: string; bis: string; vz: string | null; bz: string | null; termin?: KalenderTermin; auto?: AutoEintrag }
+interface Ev { farbe?: string; abgesagt?: boolean; key: string; ebene: Ebene; titel: string; von: string; bis: string; vz: string | null; bz: string | null; termin?: KalenderTermin; auto?: AutoEintrag }
 interface Entwurf { id?: string; privat: boolean; titel: string; von: string; bis: string; ganztaegig: boolean; von_zeit: string; bis_zeit: string; art: TerminArt; ort: string; beschreibung: string; project_id: string; teilnehmer: string[] }
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
@@ -79,7 +80,7 @@ export default function TerminplanSeite() {
       const ebene: Ebene = t.art === 'betrieblich' ? 'betrieblich' : meine ? 'meine' : 'andere'
       const antw = t.erstellt_von !== ich.userId && t.teilnehmer.includes(ich.userId) ? t.antworten?.[ich.userId] ?? null : undefined
       const fremdPrivat = t.privat === true && !(t.erstellt_von === ich.userId || t.teilnehmer.includes(ich.userId))
-      liste.push({ key: t.id, ebene: fremdPrivat ? 'andere' : ebene, titel: antw === null ? `Einladung: ${t.titel}` : t.titel, abgesagt: antw === 'abgesagt', von: t.von, bis: t.bis, vz: t.ganztaegig ? null : t.von_zeit?.slice(0, 5) ?? null, bz: t.ganztaegig ? null : t.bis_zeit?.slice(0, 5) ?? null, termin: t })
+      liste.push({ key: t.id, farbe: fremdPrivat ? undefined : farbeFuerVariante(t.variante) ?? undefined, ebene: fremdPrivat ? 'andere' : ebene, titel: antw === null ? `Einladung: ${t.titel}` : t.titel, abgesagt: antw === 'abgesagt', von: t.von, bis: t.bis, vz: t.ganztaegig ? null : t.von_zeit?.slice(0, 5) ?? null, bz: t.ganztaegig ? null : t.bis_zeit?.slice(0, 5) ?? null, termin: t })
     }
     for (const a of auto) liste.push({ key: `${a.quelle}-${a.id}`, ebene: a.quelle, titel: a.titel, von: a.von, bis: a.bis, vz: a.von_zeit?.slice(0, 5) ?? null, bz: a.bis_zeit?.slice(0, 5) ?? null, auto: a })
     return liste.filter((e) => ebenen.includes(e.ebene))
@@ -114,7 +115,7 @@ export default function TerminplanSeite() {
     neu(leer(tag, `${String(h).padStart(2, '0')}:00`))
   }
   const chip = (e: Ev, klein = false) => (
-    <button key={e.key} onClick={() => oeffne(e)} className={`block w-full text-left truncate leading-tight px-1 border border-black/10 ${e.abgesagt ? 'line-through opacity-60' : ''} ${klein ? 'text-[11px] mb-0.5' : 'text-[12px]'}`} style={{ background: farbeVon(e.ebene) }} title={`${e.titel}${e.vz ? ` · ${e.vz}${e.bz ? `–${e.bz}` : ''}` : ''}`}>{e.vz ? `${e.vz} ` : ''}{e.titel}</button>
+    <button key={e.key} onClick={() => oeffne(e)} className={`block w-full text-left truncate leading-tight px-1 border border-black/10 ${e.abgesagt ? 'line-through opacity-60' : ''} ${klein ? 'text-[11px] mb-0.5' : 'text-[12px]'}`} style={{ background: e.farbe ?? farbeVon(e.ebene) }} title={`${e.titel}${e.vz ? ` · ${e.vz}${e.bz ? `–${e.bz}` : ''}` : ''}`}>{e.vz ? `${e.vz} ` : ''}{e.titel}</button>
   )
 
   // Zeitraster (Tag/Woche): Ereignisse mit Uhrzeit nebeneinander, wenn sie sich überschneiden
@@ -203,7 +204,7 @@ export default function TerminplanSeite() {
                   {Array.from({ length: STUNDE1 - STUNDE0 }, (_, i) => <div key={i} className="absolute left-0 right-0 border-t border-gray-100 pointer-events-none" style={{ top: i * ZEILE }} />)}
                   {block(t).map(({ e, s, en, lane, lanes }) => {
                     const top = Math.max(0, (s - STUNDE0 * 60) / 60 * ZEILE), h = Math.max(20, (Math.min(en, STUNDE1 * 60) - Math.max(s, STUNDE0 * 60)) / 60 * ZEILE - 1)
-                    return <div key={e.key} className="absolute px-0.5" style={{ top, height: h, left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` }}><button onClick={() => oeffne(e)} className={`w-full h-full text-left overflow-hidden text-[11.5px] leading-tight px-1 border border-black/10 ${e.abgesagt ? 'line-through opacity-60' : ''}`} style={{ background: farbeVon(e.ebene) }} title={e.titel}><b>{e.vz}</b> {e.titel}</button></div>
+                    return <div key={e.key} className="absolute px-0.5" style={{ top, height: h, left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` }}><button onClick={() => oeffne(e)} className={`w-full h-full text-left overflow-hidden text-[11.5px] leading-tight px-1 border border-black/10 ${e.abgesagt ? 'line-through opacity-60' : ''}`} style={{ background: e.farbe ?? farbeVon(e.ebene) }} title={e.titel}><b>{e.vz}</b> {e.titel}</button></div>
                   })}
                 </div>))}
             </div>

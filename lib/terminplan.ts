@@ -22,6 +22,8 @@ export interface KalenderTermin {
   art: TerminArt; project_id: string | null; erstellt_von: string; teilnehmer: string[]
   /** privat: Inhalt sehen nur die Person, die ihn angelegt hat, und die Eingeladenen; alle anderen (auch das Büro) sehen nur „Privat“ und die Zeit */
   privat?: boolean
+  /** Einplanung eines Auftrags (Phase 214): bestimmt die Farbe im Terminplan, siehe lib/auftrag-termin.ts */
+  variante?: string | null
   /** Bemerkung oder Gegenvorschlag je Teilnehmer (zur Antwort) */
   antwortTexte?: Record<string, string>
   /** Rückmeldungen der Eingeladenen (Benutzer-ID → Antwort); fehlt, wer noch nicht geantwortet hat */
