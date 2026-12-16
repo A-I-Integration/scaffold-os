@@ -2,7 +2,8 @@
 // SCAFFOLD OS – Terminplan (Kalender): Regeln ohne Datenbank
 //
 // Wer sieht was:
-//  • Admin und Disposition sehen alle Termine („Alle Termine“) und pflegen betriebliche Termine mit Teilnehmern.
+//  • Admin und Disposition sehen alle Termine und pflegen betriebliche Termine.
+//  • Jeder darf zu eigenen Terminen andere Personen einladen; eingeladene sehen den Termin bei sich.
 //  • Alle anderen sehen nur Termine, die sie selbst angelegt haben oder zu denen sie als Teilnehmer eingetragen sind.
 //  • Jeder darf eigene (persönliche) Termine eintragen; betriebliche Termine nur Admin und Disposition.
 //  • Ändern und Löschen: wer den Termin angelegt hat, sowie Admin und Disposition.
@@ -41,7 +42,7 @@ export function darfAendern(t: Pick<KalenderTermin, 'erstellt_von'>, userId: str
 const text = (v: unknown, max: number): string | null => { const s = typeof v === 'string' ? v.trim() : ''; return s ? s.slice(0, max) : null }
 const gueltigesDatum = (s: unknown): s is string => typeof s === 'string' && DATUM.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s
 
-/** Eingabe prüfen und bereinigen. Teilnehmer nur bei betrieblichen Terminen. */
+/** Eingabe prüfen und bereinigen. Teilnehmer darf jeder einladen (eigene Termine). */
 export function pruefeTermin(e: TerminEingabe, rolle: string | null | undefined, eigeneId: string): TerminFeld {
   const titel = text(e.titel, 200)
   if (!titel) return { ok: false, fehler: 'Bitte einen Titel eintragen.' }
@@ -68,7 +69,7 @@ export function pruefeTermin(e: TerminEingabe, rolle: string | null | undefined,
     project_id = e.project_id
   }
   let teilnehmer: string[] = []
-  if (art === 'betrieblich' && Array.isArray(e.teilnehmer)) {
+  if (Array.isArray(e.teilnehmer)) {
     teilnehmer = [...new Set((e.teilnehmer as unknown[]).filter((x): x is string => typeof x === 'string' && UUID.test(x)))].filter((x) => x !== eigeneId).slice(0, 100)
   }
   return { ok: true, wert: { titel, beschreibung: text(e.beschreibung, 4000), ort: text(e.ort, 200), von: e.von, bis, ganztaegig, von_zeit, bis_zeit, art, project_id, teilnehmer } }
@@ -92,4 +93,18 @@ export function zeitText(t: Pick<KalenderTermin, 'ganztaegig' | 'von_zeit' | 'bi
 export function istLaufendeBaustelle(p: { dispo_phase?: string | null; status?: string | null }): boolean {
   const g = projektGruppe({ phase: p.dispo_phase, status: p.status })
   return g === 'vorlauf' || g === 'geruest_steht'
+}
+
+export type Quelle = 'einsatz' | 'aufgabe' | 'fahrzeug'
+/** Automatisch eingeblendete Einträge (aus Disposition, Aufgaben, Fahrzeugen). Nur zum Anzeigen, nicht im Terminplan änderbar. */
+export interface AutoEintrag { id: string; quelle: Quelle; titel: string; von: string; bis: string; von_zeit: string | null; bis_zeit: string | null; ort: string | null; link: string }
+
+/** „09:30“, „9.30 Uhr“ oder „09:30–10:30“ → Beginn/Ende als HH:MM; sonst null. */
+export function zeitAusText(t: string | null | undefined): { von: string; bis: string | null } | null {
+  const m = [...String(t ?? '').matchAll(/(\d{1,2})\s*[:.]\s*(\d{2})/g)]
+  if (!m.length) return null
+  const f = (x: RegExpMatchArray) => `${x[1].padStart(2, '0')}:${x[2]}`
+  const von = f(m[0]); const bis = m[1] ? f(m[1]) : null
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(von) || (bis && !/^([01]\d|2[0-3]):[0-5]\d$/.test(bis))) return null
+  return { von, bis }
 }

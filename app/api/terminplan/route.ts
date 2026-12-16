@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
-import { darfAendern, istBuero, istLaufendeBaustelle, pruefeTermin, sichtbar, type KalenderTermin } from '@/lib/terminplan';
+import { darfAendern, istBuero, istLaufendeBaustelle, pruefeTermin, sichtbar, zeitAusText, type AutoEintrag, type KalenderTermin } from '@/lib/terminplan';
 
 // ============================================================
 // SCAFFOLD OS – Terminplan (Phase 217)
 //
-// GET  ?von=JJJJ-MM-TT&bis=JJJJ-MM-TT   → sichtbare Termine, Personen, laufende Baustellen, (Büro) Einsätze aus der Disposition
+// GET  ?von=JJJJ-MM-TT&bis=JJJJ-MM-TT   → sichtbare Termine, Personen, laufende Baustellen und automatische Einträge
+//      (Einsätze laufender Baustellen, Aufgaben, Fahrzeugtermine: Büro/Bauleitung alle, sonst nur die eigenen)
 // POST { aktion: 'speichern', id?, titel, von, bis, ganztaegig, von_zeit, bis_zeit, art, ort, beschreibung, project_id, teilnehmer[] }
 //      { aktion: 'loeschen', id }
 // Alle eingeloggten Betriebsrollen dürfen eigene Termine pflegen; Admin und Disposition sehen und pflegen alles.
@@ -48,30 +49,57 @@ export async function GET(req: NextRequest) {
     const alle = await mitTeilnehmern(zeilen);
     const termine = alle.filter((t) => sichtbar(t, r.userId, r.role));
 
-    // Personen: Büro bekommt alle Betriebsnutzer (zum Hinzufügen), andere nur die in ihren Terminen vorkommenden
+    // Personen: alle Betriebsnutzer (zum Einladen); die E-Mail-Adresse dient nur dem Büro als Ersatzname
     const profile: { id: string; full_name: string | null; email: string; role: string }[] = await (await rest('profiles?select=id,full_name,email,role&limit=2000')).json();
-    const vorkommend = new Set(termine.flatMap((t) => [t.erstellt_von, ...t.teilnehmer]));
     const personen = profile
-      .filter((p) => (ROLLEN.ALLE as readonly string[]).includes(p.role) && (buero || vorkommend.has(p.id) || p.id === r.userId))
-      .map((p) => ({ id: p.id, name: p.full_name?.trim() || p.email, rolle: p.role }));
+      .filter((p) => (ROLLEN.ALLE as readonly string[]).includes(p.role))
+      .map((p) => ({ id: p.id, name: p.full_name?.trim() || (buero ? p.email : 'Unbekannt'), rolle: p.role }));
+    const nameVon = new Map(personen.map((p) => [p.id, p.name]));
+
+    const bau = (ROLLEN.ADMIN_DISPO_BAULEITER as readonly string[]).includes(r.role);
+    const ichEmployee: string | null = (await (await rest(`employees?user_id=eq.${r.userId}&select=id&limit=1`)).json().catch(() => []))[0]?.id ?? null;
+    const sicher = async <T,>(f: () => Promise<T[]>): Promise<T[]> => { try { return await f(); } catch { return []; } };
 
     let baustellen: { id: string; name: string; adresse: string | null; phase: string | null; naechster: string | null }[] = [];
-    let einsaetze: { id: string; project_id: string; datum: string; art: string; start_zeit: string | null; ende_zeit: string | null; status: string }[] = [];
-    if (ROLLEN.ADMIN_DISPO_BAULEITER.includes(r.role as never)) {
+    const namen = new Map<string, string>();
+    if (bau) {
       const projekte: { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null }[] = await (await rest('projects?select=id,name,adresse,status,dispo_phase&limit=5000')).json();
       const laufend = projekte.filter(istLaufendeBaustelle);
+      laufend.forEach((p) => namen.set(p.id, p.name || 'Baustelle'));
       const heute = new Date().toISOString().slice(0, 10);
       const kommende: { project_id: string; datum: string }[] = await (await rest(`dispo_einsaetze?select=project_id,datum&datum=gte.${heute}&status=not.in.(abgesagt,erledigt,verschoben)&order=datum.asc&limit=5000`)).json();
       const erster = new Map<string, string>();
       for (const e of kommende) if (!erster.has(e.project_id)) erster.set(e.project_id, e.datum);
       baustellen = laufend.map((p) => ({ id: p.id, name: p.name || 'Ohne Namen', adresse: p.adresse, phase: p.dispo_phase, naechster: erster.get(p.id) ?? null })).sort((a, b) => (a.naechster ?? '9999').localeCompare(b.naechster ?? '9999') || a.name.localeCompare(b.name, 'de'));
-      if (buero) {
-        einsaetze = await (await rest(`dispo_einsaetze?select=id,project_id,datum,art,start_zeit,ende_zeit,status&datum=gte.${von}&datum=lte.${bis}&status=not.in.(abgesagt,verschoben)&order=datum.asc&limit=3000`)).json();
-        const namen = new Map(projekte.map((p) => [p.id, p.name || 'Baustelle']));
-        einsaetze = einsaetze.map((e) => ({ ...e, titel: namen.get(e.project_id) || 'Baustelle' })) as typeof einsaetze;
-      }
     }
-    return NextResponse.json({ success: true, ich: { userId: r.userId, rolle: r.role }, termine, personen, baustellen, einsaetze });
+
+    const automatisch: AutoEintrag[] = [];
+    // 1. Einsätze laufender Baustellen (Bauleitung/Büro alle; Mitarbeiter nur Einsätze, in denen sie eingeteilt sind)
+    const einsaetze = await sicher(async () => {
+      const liste: { id: string; project_id: string; datum: string; art: string; start_zeit: string | null; ende_zeit: string | null; dispo_einsatz_ressourcen?: { employee_id: string | null }[] }[] =
+        await (await rest(`dispo_einsaetze?select=id,project_id,datum,art,start_zeit,ende_zeit,dispo_einsatz_ressourcen(employee_id)&datum=gte.${von}&datum=lte.${bis}&status=not.in.(abgesagt,verschoben)&order=datum.asc&limit=3000`)).json();
+      if (!bau) {
+        const projekte: { id: string; name: string | null; status: string | null; dispo_phase: string | null }[] = await (await rest('projects?select=id,name,status,dispo_phase&limit=5000')).json();
+        projekte.filter(istLaufendeBaustelle).forEach((p) => namen.set(p.id, p.name || 'Baustelle'));
+      }
+      return liste.filter((e) => namen.has(e.project_id) && (bau || (ichEmployee && (e.dispo_einsatz_ressourcen || []).some((x) => x.employee_id === ichEmployee))));
+    });
+    for (const e of einsaetze) automatisch.push({ id: e.id, quelle: 'einsatz', titel: `${namen.get(e.project_id)} · ${e.art}`, von: e.datum, bis: e.datum, von_zeit: e.start_zeit, bis_zeit: e.ende_zeit, ort: null, link: '/disposition?bereich=plan' });
+    // 2. Aufgaben (offen, mit Fälligkeit): Büro alle, sonst die eigenen
+    const aufgaben = await sicher(async () => (await (await rest(`aufgaben?select=id,titel,zugewiesen_an,faellig&erledigt=eq.false&faellig=gte.${von}&faellig=lte.${bis}${buero ? '' : `&zugewiesen_an=eq.${r.userId}`}&order=faellig.asc&limit=3000`)).json()) as { id: string; titel: string; zugewiesen_an: string | null; faellig: string }[]);
+    for (const a of aufgaben) automatisch.push({ id: a.id, quelle: 'aufgabe', titel: `Aufgabe: ${a.titel}${buero && a.zugewiesen_an ? ` (${nameVon.get(a.zugewiesen_an) ?? ''})` : ''}`, von: a.faellig, bis: a.faellig, von_zeit: null, bis_zeit: null, ort: null, link: '/aufgaben' });
+    // 3. Fahrzeugtermine (Werkstatt, TÜV …): Büro alle, sonst nur als Fahrer
+    const fahrzeuge = await sicher(async () => {
+      const t: { id: string; fahrzeug_id: string; art: string; bezeichnung: string; termin_datum: string; termin_uhrzeit: string | null; termin_ort: string | null; termin_fahrer_id: string | null }[] =
+        await (await rest(`fahrzeug_fristen?select=id,fahrzeug_id,art,bezeichnung,termin_datum,termin_uhrzeit,termin_ort,termin_fahrer_id&termin_datum=gte.${von}&termin_datum=lte.${bis}&order=termin_datum.asc&limit=2000`)).json();
+      const sicht = t.filter((x) => buero || (ichEmployee && x.termin_fahrer_id === ichEmployee));
+      if (!sicht.length) return [];
+      const f: { id: string; kennzeichen: string; bezeichnung: string }[] = await (await rest('fahrzeuge?select=id,kennzeichen,bezeichnung&limit=2000')).json();
+      const fm = new Map(f.map((x) => [x.id, x.kennzeichen || x.bezeichnung]));
+      return sicht.map((x) => ({ ...x, kennz: fm.get(x.fahrzeug_id) || 'Fahrzeug' }));
+    });
+    for (const x of fahrzeuge) { const z = zeitAusText(x.termin_uhrzeit); automatisch.push({ id: x.id, quelle: 'fahrzeug', titel: `${x.kennz}: ${x.bezeichnung || x.art}`, von: x.termin_datum, bis: x.termin_datum, von_zeit: z?.von ?? null, bis_zeit: z?.bis ?? null, ort: x.termin_ort, link: '/fahrzeuge' }); }
+    return NextResponse.json({ success: true, ich: { userId: r.userId, rolle: r.role }, termine, personen, baustellen, automatisch });
   } catch (err) {
     return alsFehler(err) ?? serverErrorResponse(err);
   }
