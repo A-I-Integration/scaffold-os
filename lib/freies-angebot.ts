@@ -14,6 +14,8 @@ export interface FreiePosition {
   eventual: boolean
   /** Titelzeile („Linke Haushälfte“): nur Überschrift, ohne Menge und Preis; die folgenden Positionen gehören dazu */
   titel?: boolean
+  /** Textzeile (freier Hinweis zwischen den Positionen): nur Text, ohne Nummer, Menge und Preis, zählt nicht in die Summe */
+  hinweis?: boolean
   /** Mietdauer bei Zeit-Einheiten (Stk/Tag, Stk/Wo, Stk/Monat): Gesamt = Menge × Mietdauer × Einzelpreis. Fehlt sie, rechnet die Position wie bisher (Menge × Einzelpreis). */
   zeitraum?: number
   /** Mietzeitraum (Datum von/bis), nur zur Anzeige und zum Ausrechnen der Mietdauer */
@@ -96,6 +98,11 @@ export function bereinigePositionen(roh: unknown): { ok: true; positionen: Freie
       positionen.push({ text: text.replace(/\n+/g, ' ').slice(0, LIMITS.kurz), menge: 0, einheit: '', ep: 0, eventual: false, titel: true })
       continue
     }
+    if (p.hinweis === true) {
+      if (!text) continue
+      positionen.push({ text, menge: 0, einheit: '', ep: 0, eventual: false, hinweis: true })
+      continue
+    }
     const epLeer = p.ep === null || p.ep === undefined || String(p.ep).trim() === ''
     if (!text && epLeer) continue
     nr++
@@ -118,12 +125,12 @@ export function bereinigePositionen(roh: unknown): { ok: true; positionen: Freie
     }
     positionen.push(pos)
   }
-  const erste = positionen.find(() => true)
+  const erste = positionen.find((p) => !p.hinweis)
   if (positionen.some((p) => p.titel) && erste && !erste.titel) return { ok: false, fehler: 'Sobald es einen Titel gibt, muss er vor der ersten Position stehen. Bitte die Titelzeile nach oben schieben.' }
   return { ok: true, positionen }
 }
 
-export interface Zeile { nr: string; gesamtCent: number | null; epCent: number; titel?: boolean }
+export interface Zeile { nr: string; gesamtCent: number | null; epCent: number; titel?: boolean; hinweis?: boolean }
 export interface TitelSumme { nr: string; text: string; summeCent: number }
 export interface Summen { zeilen: Zeile[]; nettoCent: number; ustCent: number; bruttoCent: number; ustSatz: number; titel: TitelSumme[] }
 /**
@@ -143,6 +150,7 @@ export function rechne(positionen: FreiePosition[], ustSatz: number): Summen {
       titel.push(offen)
       return { nr: `${t}.0`, gesamtCent: null, epCent: 0, titel: true }
     }
+    if (p.hinweis) return { nr: '', gesamtCent: null, epCent: 0, hinweis: true }
     const epCent = Math.round(p.ep * 100)
     if (mitTitel) m += 1
     const nummer = mitTitel ? `${t}.${m}` : ''
@@ -214,6 +222,7 @@ export function rechnungsPositionen(positionen: FreiePosition[]): { bezeichnung:
   const aus: { bezeichnung: string; menge: number; einheit: string; einzelpreis: number; titel?: string }[] = []
   for (const p of positionen) {
     if (p.titel) { titel = p.text; continue }
+    if (p.hinweis) continue
     if (p.eventual) continue
     const md = mietdauerText(p)
     aus.push({ bezeichnung: md ? `${p.text}\n${md}` : p.text, menge: Math.round(p.menge * zeitFaktor(p) * 1000) / 1000, einheit: p.einheit || 'Stk', einzelpreis: p.ep, ...(titel ? { titel } : {}) })
@@ -228,6 +237,7 @@ export function abrechnungsZeilen(positionen: FreiePosition[]): AbrechZeile[] {
   const aus: AbrechZeile[] = []
   for (const p of positionen) {
     if (p.titel) { titel = p.text; continue }
+    if (p.hinweis) continue
     const md = mietdauerText(p)
     aus.push({ text: md ? `${p.text}\n${md}` : p.text, menge: p.eventual ? '' : zahlAnzeige(Math.round(p.menge * zeitFaktor(p) * 1000) / 1000), einheit: p.einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual, ...(titel ? { titel } : {}) })
   }
@@ -285,6 +295,7 @@ export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
   let titelNr = -1
   positionen.forEach((p, i) => {
     const z = s.zeilen[i]
+    if (p.hinweis) { aus.push({ beschreibung: p.text, menge: 0, einheit: '', einzelpreisEur: 0, gesamtpreisEur: 0, nr: '', zeile: 'titel' }); return }
     if (p.titel) {
       if (titelNr >= 0) summeZeile(s.titel[titelNr])
       titelNr += 1
@@ -299,9 +310,10 @@ export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
 }
 
 /** Summen für die Anzeige beim Bearbeiten: zählt jede Zeile mit gültiger Menge und gültigem Preis, auch wenn die Beschreibung noch fehlt. */
-export function rechneEingabe(zeilen: { menge: unknown; ep: unknown; eventual: boolean; titel?: boolean; text?: string; einheit?: string; zeitraum?: unknown }[], ustSatz: number): Summen {
+export function rechneEingabe(zeilen: { menge: unknown; ep: unknown; eventual: boolean; titel?: boolean; hinweis?: boolean; text?: string; einheit?: string; zeitraum?: unknown }[], ustSatz: number): Summen {
   return rechne(zeilen.flatMap((z): FreiePosition[] => {
     if (z.titel) return [{ text: z.text || '-', menge: 0, einheit: '', ep: 0, eventual: false, titel: true }]
+    if (z.hinweis) return [{ text: z.text || '-', menge: 0, einheit: '', ep: 0, eventual: false, hinweis: true }]
     const m = leseZahl(z.menge), e = leseZahl(z.ep)
     if (m === null || e === null) return []
     const zr = leseZahl(z.zeitraum)

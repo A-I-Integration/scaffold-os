@@ -9,7 +9,7 @@ import RichText from '@/components/RichText'
 // SCAFFOLD OS – Freies Angebot online ansehen, annehmen oder ablehnen. Öffentlich, kein Login: Zugriff nur über den Token im Link.
 // ============================================================
 
-interface Position { nr: string; text: string; menge: number; einheit: string; epCent: number; gesamtCent: number | null; titel?: boolean }
+interface Position { nr: string; text: string; menge: number; einheit: string; epCent: number; gesamtCent: number | null; titel?: boolean; hinweis?: boolean }
 interface TitelSumme { nr: string; text: string; summeCent: number }
 interface Angebot {
   nummer: string; datum: string; gueltigBis: string | null; objekt: string | null; kunde: string | null; einleitung: string | null; zahlungsbedingung: string | null; schlusstext: string | null; mengenCa?: boolean
@@ -72,6 +72,10 @@ export default function FreiesAngebotOeffentlich({ params }: { params: Promise<{
                 if (p.titel) {
                   const vorher = i > 0 ? summeFuer((a.titelSummen || [])[(a.titelSummen || []).findIndex((t) => t.nr === p.nr) - 1]) : []
                   return [...vorher, <tr key={i} className="border-b border-slate-200 bg-slate-50 font-semibold"><td className="py-2 pr-2">{p.nr}</td><td className="py-2" colSpan={5}>{p.text}</td></tr>]
+                }
+                if (p.hinweis) {
+                  const zeileH = <tr key={i} className="border-b border-slate-100 align-top"><td className="py-2 pr-2" /><td className="py-2 pr-2 italic whitespace-pre-wrap" colSpan={5}>{p.text}</td></tr>
+                  return i === a.positionen.length - 1 ? [zeileH, ...summeFuer((a.titelSummen || [])[(a.titelSummen || []).length - 1])] : [zeileH]
                 }
                 const zeile = (
                   <tr key={i} className="border-b border-slate-100 align-top">

@@ -113,6 +113,7 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
       body.push([{ content: z.nr, styles: { fontStyle: 'bold', fillColor: GRAU } }, { content: p.text, colSpan: 5, styles: { fontStyle: 'bold', halign: 'left', fillColor: GRAU } }])
       return
     }
+    if (p.hinweis) { body.push([{ content: '', styles: {} }, { content: p.text, colSpan: 5, styles: { halign: 'left', fontStyle: 'italic' } }]); return }
     const md = mietdauerText(p)
     const beschreibung = `${p.eventual ? `${EVENTUAL_TEXT}\n${p.text}` : p.text}${md ? `\n${md}` : ''}`
     body.push([z.nr, mengeText(p.menge), p.einheit, beschreibung, eur(z.epCent), z.gesamtCent === null ? 'nur EP' : eur(z.gesamtCent)])
