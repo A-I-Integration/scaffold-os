@@ -274,4 +274,9 @@ describe('Mengen als ca.-Angaben', () => {
     expect(MENGEN_CA_TEXT).toMatch(/Aufmaß erfolgt vor Ort/)
     expect(MENGEN_CA_TEXT).toMatch(/18451/)
   })
+  it('das PDF zeigt den Hinweis nur mit gesetztem Haken', () => {
+    const basis = { nummer: 'AN26/1', datum: '2026-12-08', gueltigBis: null, kundeName: 'Muster', kundeAnschrift: [], kundennummer: null, objekt: null, sachbearbeiter: null, einleitung: null, positionen: [{ text: 'Fassadengerüst', menge: 300, einheit: 'm²', ep: '10', eventual: false }] as never, ustSatz: 19, zahlungsbedingung: null, schlusstext: null, firma: { company_name: 'Muster Gerüstbau' } }
+    expect(erzeugeFreiesAngebotPdf({ ...basis, mengenCa: true }).output()).toContain('ca.-Angaben')
+    expect(erzeugeFreiesAngebotPdf(basis).output()).not.toContain('ca.-Angaben')
+  })
 })
