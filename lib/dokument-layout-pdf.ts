@@ -6,6 +6,7 @@
 // und der Aufrufer zeichnet wie bisher. Die Erzeugerfunktionen der Dokumente bleiben dadurch synchron.
 // Ein hochgeladenes AGB-PDF wird erst am Ende angehängt (async: ergaenzeAgbPdf), weil dafür das fertige PDF nötig ist.
 // ============================================================
+import { anschriftZeilen, sachbearbeiterZeilen } from '@/lib/anschrift-zeilen'
 import type { jsPDF } from 'jspdf'
 import { hexZuRgb, fussZeilen, fussSpalten, agbFuer, type DokumentLayout, type DokumentArt } from '@/lib/dokument-layout'
 
@@ -108,10 +109,11 @@ export function zeichneBriefkopf(doc: jsPDF, cs: Record<string, unknown>, k: Bri
     doc.setDrawColor(15, 23, 42); doc.setLineWidth(0.15); doc.line(14, 49, 14 + doc.getTextWidth(absender), 49)
   }
   doc.setFontSize(10)
-  const links = k.empfaenger.flatMap((l) => doc.splitTextToSize(l, 88) as string[]).slice(0, 8)
+  const links = anschriftZeilen(k.empfaenger).flatMap((l) => doc.splitTextToSize(l, 88) as string[]).slice(0, 8)
   links.forEach((t, i) => doc.text(t, 14, 55 + i * 4.8))
   let yR = 55
-  k.rechts.forEach((t, i) => {
+  const rechtsZeilen = [k.rechts[0], ...sachbearbeiterZeilen(k.rechts.slice(1))].filter((x) => x !== undefined)
+  rechtsZeilen.forEach((t, i) => {
     if (i === 0) { doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.text(t, B - 14, yR, { align: 'right' }); yR += 8 }
     else { doc.setFontSize(7.5); doc.text(doc.splitTextToSize(t, 60) as string[], B - 74, yR); yR += (doc.splitTextToSize(t, 60) as string[]).length * 3.6 }
   })
