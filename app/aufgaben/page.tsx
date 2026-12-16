@@ -94,15 +94,33 @@ function AufgabenInhalt() {
   // „Angebot schreiben @Name“: die Person hinter dem @ wird zuständig, solange keine andere gewählt ist
   const erw = verantwortlich && !zu ? leseErwaehnung(titel, personen) : { titel, personId: null, name: null }
   async function anlegen() {
-    setSendet(true); setFehler(''); setHinweis('')
+    setFehler(''); setHinweis('')
+    // Bezug muss aus der Liste gewählt sein; bleibt genau ein Treffer übrig, gilt dieser
+    let bezugGewaehlt = bezugId
+    if (art !== 'allgemein' && verantwortlich && !bezugGewaehlt) {
+      if (optionen.length === 1) { bezugGewaehlt = optionen[0].id; setBezugId(bezugGewaehlt); setBezugLabel(optionen[0].label.slice(0, 120)) }
+      else { setFehler('Bitte den Bezug aus der Liste anklicken (oder „Allgemein“ wählen).'); return }
+    }
+    setSendet(true)
     try {
-      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel: erw.personId ? erw.titel : titel, beschreibung, zugewiesen_an: zu || erw.personId || undefined, faellig: faellig || undefined, bezug_art: art === 'anfrage' ? (optionen.find((o) => o.id === bezugId)?.art || 'anfrage') : art, bezug_id: art !== 'allgemein' ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
+      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel: erw.personId ? erw.titel : titel, beschreibung, zugewiesen_an: zu || erw.personId || undefined, faellig: faellig || undefined, bezug_art: art === 'anfrage' ? (optionen.find((o) => o.id === bezugGewaehlt)?.art || 'anfrage') : art, bezug_id: art !== 'allgemein' ? bezugGewaehlt || undefined : undefined, bezug_label: art !== 'allgemein' && !bezugId && bezugGewaehlt ? (optionen.find((o) => o.id === bezugGewaehlt)?.label.slice(0, 120) || bezugLabel) : bezugLabel }) })).json()
       if (!j.success) { setFehler(j.error || 'Speichern fehlgeschlagen.'); return }
       setHinweis(j.mail ? (j.mail.gesendet ? `Aufgabe angelegt. ${j.mail.an} wurde per Mail benachrichtigt.` : `Aufgabe angelegt, aber die Benachrichtigung per Mail ging nicht raus: ${j.mail.grund || 'unbekannter Grund'}`) : '')
       setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); setBezugId(''); setSuche(''); await laden(); ladeAbrechnung()
     } finally { setSendet(false) }
   }
   const [frage, setFrage] = useState<Aufgabe | null>(null)
+  // Bearbeiten: Titel, Beschreibung, Fälligkeit und Zuständigkeit ändern (Bezug bleibt wie er ist)
+  const [bearb, setBearb] = useState<{ id: string; titel: string; beschreibung: string; faellig: string; zu: string } | null>(null)
+  const [bearbFehler, setBearbFehler] = useState('')
+  async function bearbeitenSpeichern(a: Aufgabe) {
+    if (!bearb) return
+    if (!bearb.titel.trim()) { setBearbFehler('Bitte einen Titel eingeben.'); return }
+    setBearbFehler('')
+    const j = await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, titel: bearb.titel, beschreibung: bearb.beschreibung, faellig: bearb.faellig || undefined, zugewiesen_an: bearb.zu || undefined, bezug_art: a.bezug_art, bezug_id: a.bezug_id || undefined, bezug_label: a.bezug_label || undefined }) }).then((r) => r.json()).catch(() => null)
+    if (!j?.success) { setBearbFehler(j?.error || 'Speichern fehlgeschlagen.'); return }
+    setBearb(null); laden(); ladeAbrechnung()
+  }
   async function haken(a: Aufgabe) {
     if (!a.erledigt) { setFrage(a); return }
     const j = await (await fetch('/api/aufgaben', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, aktion: 'wieder_offen' }) })).json()
@@ -144,11 +162,16 @@ function AufgabenInhalt() {
           <label className="text-sm">Bezug<select className={feld} value={art} onChange={(e) => { setArt(e.target.value); setBezugId(''); setBezugLabel(''); setSuche('') }}>{BEZUG_ARTEN.map((b) => <option key={b} value={b}>{BEZUG_LABEL[b]}</option>)}</select></label>
           {art !== 'allgemein' && verantwortlich && (
             <div className="text-sm">
-              <label>Auswählen (suchen)<input className={feld} value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Name oder Nummer tippen" /></label>
-              <select className={`${feld} mt-1`} size={4} value={bezugId} onChange={(e) => { setBezugId(e.target.value); setBezugLabel(optionen.find((o) => o.id === e.target.value)?.label.slice(0, 120) || '') }} aria-label="Bezug auswählen">
-                {optionen.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-              {bezugLabel && <div className="mt-1 text-xs text-slate-600">Gewählt: {bezugLabel}</div>}
+              <label>Auswählen (suchen)<input className={feld} value={suche} onChange={(e) => { setSuche(e.target.value); if (bezugId) { setBezugId(''); setBezugLabel('') } }} placeholder="Name oder Nummer tippen" data-testid="aufgabe-bezug-suche" /></label>
+              <div className="mt-1 max-h-40 overflow-auto rounded-lg border border-slate-300 bg-white" role="listbox" aria-label="Bezug auswählen">
+                {optionen.length === 0 && <div className="px-3 py-2 text-slate-500">Keine Treffer</div>}
+                {optionen.map((o) => (
+                  <button key={o.id} type="button" role="option" aria-selected={o.id === bezugId} data-testid="aufgabe-bezug-option"
+                    className={`block w-full px-3 py-2 text-left hover:bg-amber-50 ${o.id === bezugId ? 'bg-amber-100 font-semibold' : ''}`}
+                    onClick={() => { setBezugId(o.id); setBezugLabel(o.label.slice(0, 120)); setSuche(o.label.slice(0, 120)) }}>{o.label}</button>
+                ))}
+              </div>
+              {bezugLabel && bezugId && <div className="mt-1 text-xs text-slate-600" data-testid="aufgabe-bezug-gewaehlt">Gewählt: {bezugLabel}</div>}
             </div>
           )}
           {art !== 'allgemein' && !verantwortlich && <label className="text-sm">Bezeichnung (Nummer/Name)<input className={feld} value={bezugLabel} onChange={(e) => setBezugLabel(e.target.value)} maxLength={120} /></label>}
@@ -178,6 +201,18 @@ function AufgabenInhalt() {
                 ref={a.id === markiert ? (el) => { if (el && !gerollt.current) { gerollt.current = true; el.scrollIntoView({ block: 'center' }) } } : undefined}
                 className={`flex items-start gap-3 rounded-lg border bg-white p-3 ${a.id === markiert ? 'border-amber-500 ring-2 ring-amber-300' : 'border-slate-200'}`}>
                 <input type="checkbox" className="mt-1 h-5 w-5" checked={a.erledigt} onChange={() => haken(a)} aria-label={`${a.titel} erledigt`} />
+                {bearb?.id === a.id ? (
+                  <div className="min-w-0 flex-1 space-y-2" data-testid="aufgabe-bearbeiten-formular">
+                    <input className={feld} value={bearb.titel} onChange={(e) => setBearb({ ...bearb, titel: e.target.value })} maxLength={200} aria-label="Titel" />
+                    <textarea className={feld} rows={2} value={bearb.beschreibung} onChange={(e) => setBearb({ ...bearb, beschreibung: e.target.value })} maxLength={2000} aria-label="Beschreibung" />
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="text-xs">Fällig am<input type="date" className={feld} value={bearb.faellig} onChange={(e) => setBearb({ ...bearb, faellig: e.target.value })} /></label>
+                      <label className="text-xs">Zuständig<select className={feld} value={bearb.zu} onChange={(e) => setBearb({ ...bearb, zu: e.target.value })}><option value="">Ich selbst</option>{personen.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+                    </div>
+                    {bearbFehler && <p role="alert" className="text-sm text-red-700">{bearbFehler}</p>}
+                    <div className="flex gap-2"><button type="button" className={primaer} onClick={() => bearbeitenSpeichern(a)}>Speichern</button><button type="button" className={knopf} onClick={() => { setBearb(null); setBearbFehler('') }}>Abbrechen</button></div>
+                  </div>
+                ) : (
                 <div className="min-w-0 flex-1">
                   <div className={a.erledigt ? 'text-slate-400 line-through' : 'font-medium'}>{a.titel}</div>
                   {a.beschreibung && <div className="text-sm text-slate-600">{a.beschreibung}</div>}
@@ -188,6 +223,8 @@ function AufgabenInhalt() {
                     {a.bezug_art !== 'allgemein' && (a.bezug_label || link) && <span>{BEZUG_LABEL[a.bezug_art as keyof typeof BEZUG_LABEL] || a.bezug_art}: {link ? <Link className="underline" href={link}>{a.bezug_label || 'öffnen'}</Link> : a.bezug_label}</span>}
                   </div>
                 </div>
+                )}
+                {verantwortlich && bearb?.id !== a.id && <button type="button" className={knopf} onClick={() => { setBearbFehler(''); setBearb({ id: a.id, titel: a.titel, beschreibung: a.beschreibung || '', faellig: a.faellig || '', zu: a.zugewiesen_an || '' }) }} data-testid="aufgabe-bearbeiten">Bearbeiten</button>}
                 {verantwortlich && <button type="button" className={knopf} onClick={() => loeschen(a)}>Löschen</button>}
               </li>
             )
