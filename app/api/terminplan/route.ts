@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
-import { darfAendern, fuerBetrachter, istAntwort, istBuero, istLaufendeBaustelle, pruefeTermin, sichtbar, zeitAusText, type Antwort, type AutoEintrag, type KalenderTermin } from '@/lib/terminplan';
+import { rolleFuerTerminplan, darfAendern, fuerBetrachter, istAntwort, istBuero, istLaufendeBaustelle, pruefeTermin, sichtbar, zeitAusText, type Antwort, type AutoEintrag, type KalenderTermin } from '@/lib/terminplan';
 import { sendeAntwort, sendeEinladungen, type Empfaenger } from '@/lib/terminplan-mail';
 
 // ============================================================
@@ -59,9 +59,19 @@ async function personenMitMail(ids: string[]): Promise<Empfaenger[]> {
 }
 const alsFehler = (err: unknown) => (err instanceof Error && (err as { roh?: boolean }).roh && tabelleFehlt(err.message) ? fehlt() : null);
 
+/** Rolle für den Terminplan: Büro/Geschäftsführer aus dem Personalstamm zählen wie die Disposition. */
+async function terminRolle(userId: string, loginRolle: string): Promise<string> {
+  if (loginRolle === 'admin' || loginRolle === 'disponent') return loginRolle
+  try {
+    const z: { role?: string | null }[] = await (await rest(`employees?user_id=eq.${userId}&select=role&limit=1`)).json()
+    return rolleFuerTerminplan(loginRolle, Array.isArray(z) ? z[0]?.role : null)
+  } catch { return loginRolle }
+}
+
 export async function GET(req: NextRequest) {
-  const r = await pruefeRolle(ROLLEN.ALLE);
-  if (!r.ok) return r.response;
+  const r0 = await pruefeRolle(ROLLEN.ALLE);
+  if (!r0.ok) return r0.response;
+  const r = { ...r0, role: await terminRolle(r0.userId, r0.role) };
   try {
     if (req.nextUrl.searchParams.get('anzahl') === '1') {
       // Offene Einladungen (ohne Antwort, Termin nicht vorbei) für den Menü-Hinweis
@@ -161,8 +171,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const r = await pruefeRolle(ROLLEN.ALLE);
-  if (!r.ok) return r.response;
+  const r0 = await pruefeRolle(ROLLEN.ALLE);
+  if (!r0.ok) return r0.response;
+  const r = { ...r0, role: await terminRolle(r0.userId, r0.role) };
   try {
     const body = await req.json();
     if (body?.aktion === 'loeschen') {
