@@ -1,12 +1,12 @@
 // Reihenfolge der Schritte über mehrere getrennte Verläufe (gesetzte Bauteile, Änderungen an berechneten Bauteilen,
-// entfernte Bauteile, Gebäudedaten): „Rückgängig“ soll immer den ZULETZT gemachten Schritt zurücknehmen – egal in welchem Verlauf er liegt.
+// entfernte Bauteile, Gerüst-Bereiche wie Aufstocken/Stück entfernen/Felder anhängen, Gebäudedaten): „Rückgängig“ soll immer den ZULETZT gemachten Schritt zurücknehmen – egal in welchem Verlauf er liegt.
 // Die Folge wird aus den Längen der Verläufe mitgeführt (reine Funktion), ohne die einzelnen Setzer zu kennen.
 
-export type VerlaufKanal = 'manuell' | 'ueber' | 'entfernt' | 'gebaeude'
+export type VerlaufKanal = 'manuell' | 'ueber' | 'entfernt' | 'bereiche' | 'gebaeude'
 export type KanalLaengen = Record<VerlaufKanal, number>
 
-export const KANAL_REIHENFOLGE: VerlaufKanal[] = ['manuell', 'ueber', 'entfernt', 'gebaeude']
-export const LAENGEN_NULL: KanalLaengen = { manuell: 0, ueber: 0, entfernt: 0, gebaeude: 0 }
+export const KANAL_REIHENFOLGE: VerlaufKanal[] = ['manuell', 'ueber', 'entfernt', 'bereiche', 'gebaeude']
+export const LAENGEN_NULL: KanalLaengen = { manuell: 0, ueber: 0, entfernt: 0, bereiche: 0, gebaeude: 0 }
 
 /**
  * Führt die Folge nach: wächst ein Verlauf um n Schritte, kommen n Einträge ans Ende; schrumpft er, fallen seine letzten Einträge weg

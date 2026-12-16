@@ -64,7 +64,7 @@ interface Props {
   /** Der obere „Echtes Gebäude laden“-Knopf schickt eine einzelne GLB damit durch denselben Import (ein Upload genügt). */
   registrierePlanUpload?: (fn: ((datei: File) => Promise<void>) | null) => void
   /** Der Startbildschirm der Seite öffnet damit den Umriss-Zeichner. */
-  registriereZeichner?: (fn: (() => void) | null) => void
+  registriereZeichner?: (fn: ((offen?: boolean) => void) | null) => void
   /** Meldet der Seite, dass ein gelesener Import auf Bestätigung wartet (Einheit, Höhen, Werte prüfen). */
   onImportWartet?: (wartet: boolean) => void
   warnings: { type: string; message: string }[]
@@ -820,7 +820,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   }, [importWartet, onImportWartet])
   useEffect(() => {
     if (!registriereZeichner) return
-    registriereZeichner(() => { setActiveTab('gebaeude'); setZeichnerOffen(true) })
+    registriereZeichner((offen = true) => { if (!offen) { setZeichnerOffen(false); return } setActiveTab('gebaeude'); setZeichnerOffen(true) })
     return () => registriereZeichner(null)
   }, [registriereZeichner])
   return (

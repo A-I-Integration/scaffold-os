@@ -233,9 +233,20 @@ ${options.include2D ? `
 </html>`
 }
 
+/**
+ * Öffnet die Dokumentation als Druckansicht in einem neuen Tab und ruft den Druckdialog auf („Als PDF sichern“ im Browser).
+ * Vorher wurde eine .html-Datei heruntergeladen, obwohl der Knopf „PDF“ hieß. Blockiert der Browser das neue Fenster,
+ * wird die .html-Datei wie bisher gespeichert (Rückfall), damit nichts verloren geht.
+ */
 export function downloadPDF(html: string, filename: string) {
-  const blob = new Blob([html], { type: 'text/html' })
+  const mitDruck = html.includes('</body>')
+    ? html.replace('</body>', '<script>window.addEventListener("load",function(){setTimeout(function(){window.print()},400)})</script></body>')
+    : html
+  const blob = new Blob([mitDruck], { type: 'text/html' })
   const url = URL.createObjectURL(blob)
+  let fenster: Window | null = null
+  try { fenster = window.open(url, '_blank') } catch { fenster = null }
+  if (fenster) { setTimeout(() => URL.revokeObjectURL(url), 60_000); return }
   const a = document.createElement('a')
   a.href = url
   a.download = filename.replace('.pdf', '.html')
