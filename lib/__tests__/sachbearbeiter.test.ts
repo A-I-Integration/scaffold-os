@@ -30,3 +30,15 @@ describe('Sachbearbeiter-Zeilen', () => {
     expect(anzeigeName({ email: 'info@y.de' })).toBe('info')
   })
 })
+
+describe('Belegvorlage mit kleiner Schreibweise und leeren Beschriftungen', () => {
+  it('ersetzt „kfm. Sachbearbeiter:“ (klein, leer) statt eine zweite Zeile anzuhängen; leere Projektleiter-Zeile fällt weg', async () => {
+    const { setzeZeile, leseZeile, ZEILE_KFM, ZEILE_PL } = await import('@/lib/sachbearbeiter')
+    const vorlage = 'kfm. Sachbearbeiter:\nProjektleiter:'
+    const a = setzeZeile(vorlage, ZEILE_KFM, 'Petra Spanier')
+    expect(a).toBe('Kfm. Sachbearbeiter: Petra Spanier')
+    const b = setzeZeile(a, ZEILE_PL, 'Jeanette Spanier-Stark & Sebastian Bichler')
+    expect(b).toBe('Kfm. Sachbearbeiter: Petra Spanier\nProjektleiter: Jeanette Spanier-Stark & Sebastian Bichler')
+    expect(leseZeile('kfm. sachbearbeiter:   Petra', ZEILE_KFM)).toBe('Petra')
+  })
+})

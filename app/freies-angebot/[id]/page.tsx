@@ -4,6 +4,7 @@ import { use, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import FreiesAngebotAbrechnung from '@/components/FreiesAngebotAbrechnung'
 import { useRouter } from 'next/navigation'
+import { normalisiereKatalog, type LeistungKatalogEintrag } from '@/lib/leistungskatalog'
 import { entwurfLohntSich, entwurfSchluessel, entwurfText, leseEntwurf, type EntwurfStand } from '@/lib/freies-angebot-entwurf'
 import AbsenderWahl from '@/components/AbsenderWahl'
 import { absenderFeld } from '@/lib/mail-absender-wahl'
@@ -15,7 +16,7 @@ import { abArt, setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-make
 import { generateAbPdf } from '@/lib/ab-pdf'
 import { briefanrede, ersetzeStandardAnrede } from '@/lib/briefanrede'
 import {
-  EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, abMailEntwurf, abPdfName, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
+  EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, zeitEinheit, zeitraumAus, tageZwischen, zeitFaktor, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, abMailEntwurf, abPdfName, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
   type AngebotStatus, type FreiePosition,
 } from '@/lib/freies-angebot'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
@@ -29,7 +30,7 @@ import FormatTextarea, { type Baustein } from '@/components/freies-angebot/Forma
 
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; anrede?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null }
-interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean }
+interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean; /** Mietdauer bei Zeit-Einheiten (Stk/Tag, Stk/Wo, Stk/Monat) */ zeitraum?: string; zeitraumVon?: string; zeitraumBis?: string }
 interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null }
 /** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
 const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [], anlage_name: (a.anlage_name as string) ?? null })
@@ -52,6 +53,21 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [arbeit, setArbeit] = useState('')
   const [lvOffen, setLvOffen] = useState(false)
   const [bausteine, setBausteine] = useState<Baustein[]>([])
+  // Leistungskatalog der Firma: eine Auswahl füllt eine neue Position mit Bezeichnung, Einheit und Preis (ohne die Tabelle bleibt die Liste leer)
+  const [katalog, setKatalog] = useState<LeistungKatalogEintrag[]>([])
+  useEffect(() => {
+    let aktuell = true
+    fetch('/api/leistungskatalog', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (aktuell && j?.success) setKatalog(normalisiereKatalog(j.eintraege).filter((k) => k.is_active !== false)) }).catch(() => {})
+    return () => { aktuell = false }
+  }, [])
+  const ausKatalog = (id: string) => {
+    const k = katalog.find((x) => x.id === id)
+    if (!k) return
+    const text = [k.bezeichnung, k.beschreibung].filter((t) => t && t.trim()).join('\n')
+    const ze = zeitEinheit(k.einheit)
+    setZeilen((l) => [...l, { text, menge: '1', einheit: k.einheit || 'Stk', ep: k.preis === null ? '' : String(k.preis).replace('.', ','), eventual: false, ...(ze ? { zeitraum: '' } : {}) }])
+    setGeaendert(true)
+  }
   // Anlage aus den Dokumenten der Baustelle wählen: null = Liste nicht geladen/zu
   const [baustellenDocs, setBaustellenDocs] = useState<{ liste: { id: string; name: string; bezeichnung: string }[]; ohneBaustelle: boolean } | null>(null)
   // Büro-Logins für die Auswahl Sachbearbeiter / Projektleiter
@@ -67,6 +83,35 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [kundenSuche, setKundenSuche] = useState('')
   const [neuerKunde, setNeuerKunde] = useState<null | { name: string; kundentyp: string; contact_person: string; street: string; zip: string; city: string; email: string }>(null)
   const [mail, setMail] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
+  // Ansprechpartner des Kunden (Kundenstamm + weitere Kontakte): im Versand wählbar, setzt Empfänger und Anrede der Mail
+  const [kontakte, setKontakte] = useState<{ id: string; anrede: string; name: string; email: string }[]>([])
+  const [kontaktWahl, setKontaktWahl] = useState('')
+  useEffect(() => {
+    const kid = kopf.kundeId
+    let aktuell = true
+    // ohne Kunden: Liste leeren (asynchron, damit der Effekt selbst keinen Zustand setzt)
+    const lauf = kid ? fetch(`/api/kunden-kontakte?customer_id=${kid}`, { cache: 'no-store' }).then((r) => r.json()) : Promise.resolve({ success: true, contacts: [] })
+    lauf.then((j) => {
+      if (!aktuell || !j?.success) return
+      setKontakte(((j.contacts || []) as { id: string; anrede?: string | null; name: string; email?: string | null }[]).filter((k) => k.name).map((k) => ({ id: k.id, anrede: k.anrede || '', name: k.name, email: k.email || '' })))
+    }).catch(() => {})
+    return () => { aktuell = false }
+  }, [kopf.kundeId])
+  /** Alle wählbaren Ansprechpartner: zuerst der aus dem Kundenstamm, dann die weiteren Kontakte */
+  const ansprechpartnerListe = useMemo(() => {
+    const k = kunden.find((x) => x.id === kopf.kundeId)
+    const stamm = k?.contact_person?.trim() ? [{ id: 'stamm', anrede: k.anrede || '', name: k.contact_person.trim(), email: k.email || '' }] : []
+    return [...stamm, ...kontakte.filter((x) => !stamm.some((s) => s.name === x.name))]
+  }, [kunden, kopf.kundeId, kontakte])
+  const waehleAnsprechpartner = (id: string) => {
+    setKontaktWahl(id)
+    const a = ansprechpartnerListe.find((x) => x.id === id)
+    const k = kunden.find((x) => x.id === kopf.kundeId)
+    if (!a || !mail || !k || !gespeichert) return
+    const anrede = briefanrede({ anrede: a.anrede || k.anrede, ansprechpartner: a.name, name: k.name, kundentyp: k.kundentyp })
+    const neu = mailEntwurf({ nummer: gespeichert.nummer, objekt: kopf.objekt, ansprechpartner: a.name, briefanrede: anrede, firmenname: String(firma?.company_name || '') })
+    setMail({ to: a.email || k.email || '', betreff: mail.betreff, nachricht: neu.nachricht })
+  }
   // Auftragsbestätigung: Dialog nach „angenommen“ (Bestellnummer, Mail an den Kunden)
   const [abDialog, setAbDialog] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
   // Position, bei der „Andere Anzahl“ gewählt wurde, solange noch keine Zahl im Text steht
@@ -168,7 +213,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           setGespeichert(alsGespeichert(a)); setBestellnummer(a.bestellnummer || '')
           setKopf({ nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis || '', kundeId: a.customer_id || '', projektId: a.project_id || '', objekt: a.objekt || '', sachbearbeiter: a.sachbearbeiter || '', einleitung: a.einleitung || '', schlusstext: a.schlusstext || '', zahlungsbedingung: a.zahlungsbedingung || '', ust: String(a.ust_satz).replace('.', ',') })
           const pos = (a.positionen || []) as FreiePosition[]
-          setZeilen(pos.length ? pos.map((p) => (p.titel ? { text: p.text, menge: '', einheit: '', ep: '', eventual: false, titel: true } : { text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), eventual: p.eventual })) : [leereZeile()])
+          setZeilen(pos.length ? pos.map((p) => (p.titel ? { text: p.text, menge: '', einheit: '', ep: '', eventual: false, titel: true } : { text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), ...(p.zeitraum ? { zeitraum: String(p.zeitraum) } : {}), ...(p.zeitraumVon ? { zeitraumVon: p.zeitraumVon } : {}), ...(p.zeitraumBis ? { zeitraumBis: p.zeitraumBis } : {}), eventual: p.eventual })) : [leereZeile()])
         }
         setBereit(true)
         // Nicht gespeicherten Entwurf von diesem Gerät anbieten (wird erst nach dem Laden geprüft, damit er nicht mit leeren Feldern verglichen wird)
@@ -532,9 +577,22 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
                   <label className="text-xs md:col-span-2">Menge<input className={feld} inputMode="decimal" value={z.menge} onChange={(e) => setzeZeile(i, { menge: e.target.value })} /></label>
                   <label className="text-xs md:col-span-2">Einheit<input className={feld} maxLength={20} list="fa-einheiten" value={z.einheit} onChange={(e) => setzeZeile(i, { einheit: e.target.value })} /></label>
                   <label className="text-xs md:col-span-3">Einzelpreis netto €<input className={feld} inputMode="decimal" placeholder="z. B. 4.960,80" value={z.ep} onChange={(e) => setzeZeile(i, { ep: e.target.value })} /></label>
-                  <div className="text-xs md:col-span-3">Gesamt<p className="px-1 py-2 text-sm font-semibold">{menge !== null && ep !== null ? `${eur(Math.round(menge * ep * 100))} €` : '–'}{z.eventual && <span className="block text-xs font-normal text-amber-800">nicht in der Summe</span>}</p></div>
+                  <div className="text-xs md:col-span-3">Gesamt<p className="px-1 py-2 text-sm font-semibold">{menge !== null && ep !== null ? `${eur(Math.round(menge * zeitFaktor({ einheit: z.einheit, zeitraum: Number(z.zeitraum) || 0 }) * ep * 100))} €` : '–'}{z.eventual && <span className="block text-xs font-normal text-amber-800">nicht in der Summe</span>}</p></div>
                   {reihe}
                 </div>
+                {(() => {
+                  const ze = zeitEinheit(z.einheit)
+                  if (!ze) return null
+                  const tage = z.zeitraumVon && z.zeitraumBis ? tageZwischen(z.zeitraumVon, z.zeitraumBis) : null
+                  const setzeZeitraum = (von: string, bis: string) => { const n = von && bis ? zeitraumAus(von, bis, z.einheit) : null; setzeZeile(i, { zeitraumVon: von, zeitraumBis: bis, ...(n ? { zeitraum: String(n) } : {}) }) }
+                  return (
+                    <div className="mt-2 grid grid-cols-2 gap-2 rounded border border-sky-200 bg-sky-50 p-2 md:grid-cols-12" data-testid="fa-mietdauer">
+                      <label className="text-xs md:col-span-2">Mietdauer ({ze.mehrzahl})<input className={feld} inputMode="numeric" value={z.zeitraum ?? ''} placeholder="z. B. 35" onChange={(e) => setzeZeile(i, { zeitraum: e.target.value })} data-testid="fa-zeitraum" /></label>
+                      <label className="text-xs md:col-span-3">Mietbeginn<input type="date" className={feld} value={z.zeitraumVon ?? ''} onChange={(e) => setzeZeitraum(e.target.value, z.zeitraumBis ?? '')} /></label>
+                      <label className="text-xs md:col-span-3">Mietende (Rückgabetag)<input type="date" className={feld} value={z.zeitraumBis ?? ''} onChange={(e) => setzeZeitraum(z.zeitraumVon ?? '', e.target.value)} /></label>
+                      <p className="text-xs text-slate-700 md:col-span-4 md:self-center">Gesamt = Menge × Mietdauer × Einzelpreis, ab dem ersten Tag (keine Grundstandzeit).{tage !== null ? ` Der Zeitraum hat ${tage} Tage${ze.tage > 1 ? `, aufgerundet ${Math.max(1, Math.ceil(tage / ze.tage))} ${ze.mehrzahl}` : ''}.` : ''}</p>
+                    </div>)
+                })()}
                 <label className="mt-2 block text-xs">Beschreibung{!z.text.trim() && z.ep.trim() !== '' && <span className="ml-2 font-semibold text-red-700">fehlt: Ohne Beschreibung kann die Position nicht gespeichert werden.</span>}<textarea rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} placeholder="z. B. Auf-/Abbau eines Arbeits- und Schutzgerüsts … Grundstandzeit: 4 Wochen" value={z.text} onChange={(e) => setzeZeile(i, { text: e.target.value })} /></label>
                 {!z.eventual && (() => {
                   const gz = leseGrundstandzeit(z.text)
@@ -588,10 +646,18 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             }}
           />
         )}
-        <datalist id="fa-einheiten">{['Stk', 'psch', 'm²', 'm', 'lfm', 'Std', 'Wo.', 'Stk/Wo.', 'm²/Wo.', 'Tag', 't'].map((e) => <option key={e} value={e} />)}</datalist>
+        <datalist id="fa-einheiten">{['Stk', 'Stk/Tag', 'Stk/Wo', 'Stk/Monat', 'psch', 'm²', 'm', 'lfm', 'Std', 'Wo.', 'm²/Wo.', 'Tag', 't'].map((e) => <option key={e} value={e} />)}</datalist>
         <div className="mt-3 flex flex-wrap gap-3">
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leererTitel()]); setGeaendert(true) }} data-testid="fa-titel-neu">Titel hinzufügen</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leereZeile()]); setGeaendert(true) }} data-testid="fa-zeile-neu">Position hinzufügen</button>
+          {katalog.length > 0 && (
+            <select className={`${feld} w-auto max-w-sm`} value="" aria-label="Aus Leistungskatalog hinzufügen" onChange={(e) => { ausKatalog(e.target.value); e.target.value = '' }} data-testid="fa-katalog">
+              <option value="">Aus Leistungskatalog hinzufügen …</option>
+              {[...new Set(katalog.map((k) => k.kategorie || 'Sonstiges'))].map((kat) => (
+                <optgroup key={kat} label={kat}>{katalog.filter((k) => (k.kategorie || 'Sonstiges') === kat).map((k) => <option key={k.id} value={k.id}>{k.bezeichnung}{k.einheit ? ` (${k.einheit}` : ''}{k.preis !== null && k.preis !== undefined ? `${k.einheit ? ', ' : ' ('}${k.preis.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €)` : k.einheit ? ')' : ''}</option>)}</optgroup>
+              ))}
+            </select>
+          )}
           <button type="button" className="rounded-md border border-orange-600 bg-orange-500 px-3 py-2 text-sm font-semibold text-white hover:bg-orange-600" onClick={() => setLvOffen(true)} data-testid="fa-lv-einlesen">LV aus PDF einlesen</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, { text: 'Miete nach der Grundstandzeit', menge: '1,00', einheit: 'Stk/Wo.', ep: '', eventual: true }]); setGeaendert(true) }} data-testid="fa-miete-neu">Miete nach Grundstandzeit hinzufügen</button>
         </div>
@@ -717,6 +783,12 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-lg bg-white p-4 shadow-xl" data-testid="fa-versand-dialog">
             <h2 className="mb-3 text-base font-semibold">Angebot {gespeichert?.nummer} versenden</h2>
             <AbsenderWahl zweck="angebot" className="mb-3" />
+            {ansprechpartnerListe.length > 0 && (
+              <label className="mb-2 block text-sm">Ansprechpartner<select className={feld} value={kontaktWahl} onChange={(e) => waehleAnsprechpartner(e.target.value)} data-testid="fa-ansprechpartner">
+                <option value="">– Firma allgemein –</option>
+                {ansprechpartnerListe.map((a) => <option key={a.id} value={a.id}>{[a.anrede, a.name].filter(Boolean).join(' ')}{a.email ? ` (${a.email})` : ' (ohne E-Mail)'}</option>)}
+              </select><span className="block text-xs text-slate-500">Die Auswahl setzt Empfänger und Anrede der Mail; der Ansprechpartner steht auch im Angebot.</span></label>
+            )}
             <label className="mb-2 block text-sm">An<input type="email" className={feld} value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Betreff<input className={feld} maxLength={200} value={mail.betreff} onChange={(e) => setMail({ ...mail, betreff: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Nachricht<textarea rows={9} className={feld} maxLength={6000} value={mail.nachricht} onChange={(e) => setMail({ ...mail, nachricht: e.target.value })} /></label>

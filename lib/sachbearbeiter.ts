@@ -12,21 +12,25 @@ export const ZEILE_PL = 'Projektleiter: '
 export interface Buerokraft { id: string; name: string }
 
 const zeilen = (text: string) => String(text ?? '').split('\n')
+/** Gleicher Zeilenanfang, egal ob „Kfm.“ oder „kfm.“, mit oder ohne Leerzeichen nach dem Doppelpunkt (Belegvorlagen tragen die Zeile oft klein und leer). */
+const passt = (zeile: string, anfang: string) => zeile.trim().toLowerCase().replace(/\s+/g, ' ').startsWith(anfang.trim().toLowerCase())
+/** Leere Beschriftungszeilen („kfm. Sachbearbeiter:“ ohne Namen) fallen weg, damit sie im Dokument nicht als Doppelzeile stehen. */
+const leereBeschriftung = (zeile: string) => [ZEILE_KFM, ZEILE_PL].some((a) => passt(zeile, a) && zeile.trim().length <= a.trim().length)
 
 /** Name aus der Zeile mit diesem Anfang, sonst leer. */
 export function leseZeile(text: string, anfang: string): string {
-  const z = zeilen(text).find((l) => l.startsWith(anfang))
-  return z ? z.slice(anfang.length).trim() : ''
+  const z = zeilen(text).find((l) => passt(l, anfang))
+  return z ? z.trim().slice(anfang.trim().length).trim() : ''
 }
 
 /** Setzt (ersetzt oder ergänzt) die Zeile mit diesem Anfang; leerer Name entfernt sie. Reihenfolge: kfm. Sachbearbeiter vor Projektleiter. */
 export function setzeZeile(text: string, anfang: string, name: string): string {
-  const rest = zeilen(text).filter((l) => !l.startsWith(anfang))
+  const rest = zeilen(text).filter((l) => !passt(l, anfang) && !leereBeschriftung(l))
   const n = name.trim()
   if (!n) return rest.join('\n').replace(/^\n+|\n+$/g, '')
   const neu = `${anfang}${n}`
-  const kfmIndex = rest.findIndex((l) => l.startsWith(ZEILE_KFM))
-  const plIndex = rest.findIndex((l) => l.startsWith(ZEILE_PL))
+  const kfmIndex = rest.findIndex((l) => passt(l, ZEILE_KFM))
+  const plIndex = rest.findIndex((l) => passt(l, ZEILE_PL))
   if (anfang === ZEILE_KFM) {
     // kfm. Sachbearbeiter vor den Projektleiter, sonst nach vorn
     rest.splice(plIndex >= 0 ? plIndex : 0, 0, neu)

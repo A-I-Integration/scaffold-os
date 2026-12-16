@@ -1,7 +1,7 @@
 import { umbrechen, zeichneZeile } from '@/lib/rich-text'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { EVENTUAL_TEXT, eur, rechne, type FreiePosition } from '@/lib/freies-angebot'
+import { EVENTUAL_TEXT, eur, rechne, type FreiePosition, mietdauerText } from '@/lib/freies-angebot'
 import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout } from '@/lib/dokument-layout-pdf'
 import { zeichneKopfName } from '@/lib/invoice-pdf'
 
@@ -111,7 +111,9 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
       body.push([{ content: z.nr, styles: { fontStyle: 'bold', fillColor: GRAU } }, { content: p.text, colSpan: 5, styles: { fontStyle: 'bold', halign: 'left', fillColor: GRAU } }])
       return
     }
-    body.push([z.nr, mengeText(p.menge), p.einheit, p.eventual ? `${EVENTUAL_TEXT}\n${p.text}` : p.text, eur(z.epCent), z.gesamtCent === null ? 'nur EP' : eur(z.gesamtCent)])
+    const md = mietdauerText(p)
+    const beschreibung = `${p.eventual ? `${EVENTUAL_TEXT}\n${p.text}` : p.text}${md ? `\n${md}` : ''}`
+    body.push([z.nr, mengeText(p.menge), p.einheit, beschreibung, eur(z.epCent), z.gesamtCent === null ? 'nur EP' : eur(z.gesamtCent)])
   })
   if (titelNr >= 0) body.push(summenZeile(s.titel[titelNr]))
   autoTable(doc, {
