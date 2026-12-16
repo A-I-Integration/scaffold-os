@@ -7,7 +7,7 @@ const firma = (o: Partial<{ name: string; email: string; phone: string }> = {}) 
 describe('neuerKundeDaten', () => {
   it('Firma ohne Ansprechpartner: kein Kontakt', () => {
     const r = neuerKundeDaten(firma({ email: 'info@zeller.de', phone: '0731' }), LEERER_KONTAKT())
-    expect(r).toEqual({ kunde: { name: 'Zeller Bäderbau GmbH', contact_person: null, email: 'info@zeller.de', phone: '0731' }, kontakt: null })
+    expect(r).toEqual({ kunde: { name: 'Zeller Bäderbau GmbH', contact_person: null, email: 'info@zeller.de', phone: '0731', street: null, zip: null, city: null }, kontakt: null })
   })
   it('Ansprechpartner wird als eigener Kontakt zurückgegeben', () => {
     const r = neuerKundeDaten(firma({ email: 'info@zeller.de' }), { ...LEERER_KONTAKT(), name: ' Benedict Czaia ', email: 'bf@zeller.de', bezeichnung: 'Baustellenkoordinator' })
@@ -24,5 +24,15 @@ describe('neuerKundeDaten', () => {
     expect(neuerKundeDaten(firma(), { ...LEERER_KONTAKT(), phone: '0170' })).toEqual({ fehler: 'Bitte beim Ansprechpartner den Namen eintragen.' })
     expect(neuerKundeDaten(firma({ email: 'kaputt' }), LEERER_KONTAKT())).toHaveProperty('fehler')
     expect(neuerKundeDaten(firma(), { ...LEERER_KONTAKT(), name: 'Anna', email: 'kaputt' })).toHaveProperty('fehler')
+  })
+})
+
+describe('Anschrift des neuen Kunden', () => {
+  it('Straße, PLZ und Ort werden beim Kunden hinterlegt', () => {
+    const r = neuerKundeDaten({ name: 'Trevera Immobilien GmbH', email: '', phone: '', street: ' St. Margarethenstr. 3 ', zip: '54344', city: 'Kenn' }, LEERER_KONTAKT())
+    expect(r).toMatchObject({ kunde: { street: 'St. Margarethenstr. 3', zip: '54344', city: 'Kenn' } })
+  })
+  it('ungültige PLZ wird abgelehnt', () => {
+    expect(neuerKundeDaten({ name: 'X', email: '', phone: '', zip: '54$44' }, LEERER_KONTAKT())).toEqual({ fehler: 'Die Postleitzahl der Firma ist ungültig.' })
   })
 })
