@@ -15,7 +15,7 @@ const VORHER: Record<string, string[]> = {
   '/cad': BAU, '/cad/maker': BAU, '/cad/bruecke': BAU, '/cad/traggeruest': BAU, '/cad/pylon': BAU,
   '/mj-katalog': ['admin', 'disponent', 'bauleiter', 'lager'],
   // „Leistungsverzeichnis“ (/gaeb) steht nicht mehr im Menü: an seiner Stelle steht das Ausschreibungsmanagement, das dorthin verlinkt; die Seite bleibt erreichbar
-  '/disposition': BAU, '/kolonnen': BAU, '/nachunternehmer': BUERO, '/dokumentation': ALLE,
+  '/terminplan': ALLE, '/disposition': BAU, '/kolonnen': BAU, '/nachunternehmer': BUERO, '/dokumentation': ALLE,
   '/regiebericht': ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],
   '/monatsabrechnung': BUERO, '/auftragsliste': BUERO, '/anfragen-angebote': BUERO, '/rechnung-erfassen': BUERO, '/herstellerverkauf': BUERO, '/buchhaltung': BUERO,
   '/lager': ['admin', 'disponent', 'bauleiter', 'lager'], '/materialmanager': ['admin', 'disponent', 'bauleiter', 'lager'],
@@ -101,7 +101,7 @@ describe('Zuordnung der Bereiche', () => {
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
     expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/kunden', '/auftragsliste', '/meine-email'])
     expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/ausschreibungen', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/freies-angebot'])
-    expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
+    expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/terminplan', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
     expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/herstellerverkauf', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/rwe', '/buchhaltung'])
