@@ -69,3 +69,15 @@ describe('Ansprechpartner der Baustelle', () => {
     expect(baustellenAnsprechpartner(undefined)).toBeNull()
   })
 })
+
+describe('Empfänger-Vorschlag für Angebot und Auftragsbestätigung', () => {
+  it('Baustelle vor Bauleiter vor Hauptkontakt, nur mit E-Mail; sonst kein Vorschlag', async () => {
+    const { empfaengerVorschlag } = await import('../freies-angebot')
+    const k = (id: string, email: string, rolle = '', primaer = false) => ({ id, anrede: '', name: id, email, rolle, primaer })
+    expect(empfaengerVorschlag([k('a', 'a@x.de', '', true), k('b', 'b@x.de', 'Bauleiter'), k('baustelle', 'c@x.de')])?.id).toBe('baustelle')
+    expect(empfaengerVorschlag([k('a', 'a@x.de', '', true), k('b', 'b@x.de', 'Bauleiter')])?.id).toBe('b')
+    expect(empfaengerVorschlag([k('a', 'a@x.de', '', true), k('b', '', 'Bauleiter')])?.id).toBe('a')
+    expect(empfaengerVorschlag([k('a', 'a@x.de')])).toBeNull()
+    expect(empfaengerVorschlag([])).toBeNull()
+  })
+})
