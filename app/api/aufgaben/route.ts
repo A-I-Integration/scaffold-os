@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
-import { bereinigeErledigtNotiz, pruefeAufgabe, aufgabeStatus, sortiereAufgaben, bezugLink, sollBenachrichtigen, zuweisungsMail } from '@/lib/aufgaben';
+import { bereinigeErledigtNotiz, pruefeAufgabe, aufgabeStatus, sortiereAufgaben, bezugLink, sollBenachrichtigen, zuweisungsMail, aufgabenAmpel } from '@/lib/aufgaben';
 import { istTerminAufgabe, pruefeTermin } from '@/lib/fahrzeug-termine';
 import { speichereTermin } from '@/lib/fahrzeug-termine-server';
 import { mailClient } from '@/lib/mail-versand';
@@ -59,6 +59,12 @@ export async function GET(req: NextRequest) {
     const verantwortlich = VERANTWORTLICH.includes(u.rolle);
     const heute = heuteIso();
     if (p.get('personen') === '1') return NextResponse.json({ success: true, personen: verantwortlich ? await personen() : [], ich: u.userId, verantwortlich });
+    // Ampel für das Menü: Zahl der eigenen offenen Aufgaben je Farbe (rot seit 3 Tagen überfällig, orange seit 1 Tag, grün im Plan)
+    if (p.get('ampel') === '1') {
+      const r = await fetch(`${url}/rest/v1/aufgaben?select=erledigt,faellig&zugewiesen_an=eq.${u.userId}&erledigt=eq.false&limit=5000`, { headers });
+      if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return NextResponse.json({ success: true, ampel: { rot: 0, orange: 0, gruen: 0 } }); throw new Error(t); }
+      return NextResponse.json({ success: true, ampel: aufgabenAmpel((await r.json()) as { erledigt: boolean; faellig: string | null }[], heute) });
+    }
     let filter = '';
     if (p.get('faellig') === '1') {
       const grenze = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
