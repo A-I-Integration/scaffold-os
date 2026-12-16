@@ -1,5 +1,7 @@
 'use client'
 
+import { MENGEN_CA_TEXT } from '@/lib/freies-angebot'
+
 import { use, useEffect, useState } from 'react'
 import RichText from '@/components/RichText'
 
@@ -10,7 +12,7 @@ import RichText from '@/components/RichText'
 interface Position { nr: string; text: string; menge: number; einheit: string; epCent: number; gesamtCent: number | null; titel?: boolean }
 interface TitelSumme { nr: string; text: string; summeCent: number }
 interface Angebot {
-  nummer: string; datum: string; gueltigBis: string | null; objekt: string | null; kunde: string | null; einleitung: string | null; zahlungsbedingung: string | null; schlusstext: string | null
+  nummer: string; datum: string; gueltigBis: string | null; objekt: string | null; kunde: string | null; einleitung: string | null; zahlungsbedingung: string | null; schlusstext: string | null; mengenCa?: boolean
   positionen: Position[]; titelSummen?: TitelSumme[]; nettoCent: number; ustCent: number; bruttoCent: number; ustSatz: number; lage: 'offen' | 'angenommen' | 'abgelehnt'; angenommenAm: string | null; angenommenVon: string | null
 }
 interface Firma { company_name?: string | null; street?: string | null; zip?: string | null; city?: string | null; phone?: string | null; email?: string | null }
@@ -93,6 +95,7 @@ export default function FreiesAngebotOeffentlich({ params }: { params: Promise<{
           <div className="flex justify-between border-t border-slate-300 pt-1 font-bold"><span>Bruttosumme</span><span>{eur(a.bruttoCent)}</span></div>
         </div>
         {a.zahlungsbedingung && <p className="mt-4 whitespace-pre-wrap text-sm">{a.zahlungsbedingung}</p>}
+        {a.mengenCa && <p className="mt-3 text-sm text-slate-700">{MENGEN_CA_TEXT}</p>}
         {a.schlusstext && <details className="mt-3 text-sm"><summary className="cursor-pointer text-blue-700">Bedingungen und Hinweise anzeigen</summary><p className="mt-2 whitespace-pre-wrap text-slate-700"><RichText text={a.schlusstext} /></p></details>}
         <p className="mt-3 text-xs text-slate-500">Das vollständige Angebot liegt als PDF im Anhang der E-Mail.</p>
 

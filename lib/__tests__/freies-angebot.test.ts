@@ -266,3 +266,17 @@ describe('Grundstandzeit je Position', () => {
     expect(a).toBe(text)
   })
 })
+
+describe('Mengen als ca.-Angaben', () => {
+  it('der Hinweistext nennt ca.-Angaben, Aufmaß vor Ort und die ATV 18451', async () => {
+    const { MENGEN_CA_TEXT } = await import('@/lib/freies-angebot')
+    expect(MENGEN_CA_TEXT).toMatch(/ca\.-Angaben/)
+    expect(MENGEN_CA_TEXT).toMatch(/Aufmaß erfolgt vor Ort/)
+    expect(MENGEN_CA_TEXT).toMatch(/18451/)
+  })
+  it('das PDF zeigt den Hinweis nur mit gesetztem Haken', () => {
+    const basis = { nummer: 'AN26/1', datum: '2026-12-08', gueltigBis: null, kundeName: 'Muster', kundeAnschrift: [], kundennummer: null, objekt: null, sachbearbeiter: null, einleitung: null, positionen: [{ text: 'Fassadengerüst', menge: 300, einheit: 'm²', ep: '10', eventual: false }] as never, ustSatz: 19, zahlungsbedingung: null, schlusstext: null, firma: { company_name: 'Muster Gerüstbau' } }
+    expect(erzeugeFreiesAngebotPdf({ ...basis, mengenCa: true }).output()).toContain('ca.-Angaben')
+    expect(erzeugeFreiesAngebotPdf(basis).output()).not.toContain('ca.-Angaben')
+  })
+})

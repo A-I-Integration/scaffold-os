@@ -1,6 +1,6 @@
 'use client'
 
-import { use, useEffect, useMemo, useState } from 'react'
+import { use, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import FreiesAngebotAbrechnung from '@/components/FreiesAngebotAbrechnung'
 import { useRouter } from 'next/navigation'
@@ -84,6 +84,9 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [geaendert, setGeaendert] = useState(false)
 
   const [kopf, setKopf] = useState({ nummer: '', datum: heuteIso(), gueltigBis: '', kundeId: '', projektId: '', objekt: '', sachbearbeiter: '', einleitung: '', schlusstext: '', zahlungsbedingung: '', ust: '19' })
+  // Mengen nur ca.-Angaben (Angebot ohne Aufmaß); die Spalte wird nur gesendet, wenn sie gebraucht wird oder schon da ist
+  const [mengenCa, setMengenCa] = useState(false)
+  const hatMengenCaSpalte = useRef(false)
   const [zeilen, setZeilen] = useState<Zeile[]>([leereZeile()])
   const [kundenSuche, setKundenSuche] = useState('')
   const [neuerKunde, setNeuerKunde] = useState<null | { name: string; kundentyp: string; contact_person: string; street: string; zip: string; city: string; email: string }>(null)
@@ -232,6 +235,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           const a = aj.angebot
           setGespeichert(alsGespeichert(a)); setBestellnummer(a.bestellnummer || '')
           setKopf({ nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis || '', kundeId: a.customer_id || '', projektId: a.project_id || '', objekt: a.objekt || '', sachbearbeiter: a.sachbearbeiter || '', einleitung: a.einleitung || '', schlusstext: a.schlusstext || '', zahlungsbedingung: a.zahlungsbedingung || '', ust: String(a.ust_satz).replace('.', ',') })
+          setMengenCa(a.mengen_ca === true); hatMengenCaSpalte.current = 'mengen_ca' in a
           const pos = (a.positionen || []) as FreiePosition[]
           setZeilen(pos.length ? pos.map((p) => (p.titel ? { text: p.text, menge: '', einheit: '', ep: '', eventual: false, titel: true } : { text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), ...(p.zeitraum ? { zeitraum: String(p.zeitraum) } : {}), ...(p.zeitraumVon ? { zeitraumVon: p.zeitraumVon } : {}), ...(p.zeitraumBis ? { zeitraumBis: p.zeitraumBis } : {}), eventual: p.eventual })) : [leereZeile()])
         }
@@ -309,7 +313,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     try {
       const daten = {
         nummer: kopf.nummer.trim(), datum: kopf.datum, gueltig_bis: kopf.gueltigBis, customer_id: kopf.kundeId || null, project_id: kopf.projektId || null, objekt: kopf.objekt, sachbearbeiter: kopf.sachbearbeiter,
-        einleitung: kopf.einleitung, schlusstext: kopf.schlusstext, zahlungsbedingung: kopf.zahlungsbedingung, ust_satz: ustSatz, positionen: positionen.positionen, ...extra,
+        einleitung: kopf.einleitung, schlusstext: kopf.schlusstext, zahlungsbedingung: kopf.zahlungsbedingung, ust_satz: ustSatz, positionen: positionen.positionen, ...(mengenCa || hatMengenCaSpalte.current ? { mengen_ca: mengenCa } : {}), ...extra,
       }
       const r = await fetch('/api/freie-angebote', { method: gespeichert ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(gespeichert ? { id: gespeichert.id, ...daten } : daten) })
       const j = await r.json().catch(() => ({}))
@@ -329,7 +333,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     return erzeugeFreiesAngebotPdf({
       nummer, datum: kopf.datum, gueltigBis: kopf.gueltigBis || null, kundeName: kunde?.name || '', kundeAnschrift: anschrift(kunde), kundennummer: kunde?.kundennummer || null,
       objekt: kopf.objekt.trim() || null, sachbearbeiter: kopf.sachbearbeiter.trim() || null, einleitung: kopf.einleitung.trim() || null, positionen: positionen.ok ? positionen.positionen : [],
-      ustSatz, zahlungsbedingung: kopf.zahlungsbedingung.trim() || null, schlusstext: kopf.schlusstext.trim() || null, firma,
+      ustSatz, zahlungsbedingung: kopf.zahlungsbedingung.trim() || null, schlusstext: kopf.schlusstext.trim() || null, mengenCa, firma,
     })
   }
   /** Vorschau des aktuellen Stands, ohne zu speichern. Ohne Nummer steht „Entwurf“ im Dokument. */
@@ -687,6 +691,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         <div className="mt-3 flex flex-wrap gap-3">
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leererTitel()]); setGeaendert(true) }} data-testid="fa-titel-neu">Titel hinzufügen</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leereZeile()]); setGeaendert(true) }} data-testid="fa-zeile-neu">Position hinzufügen</button>
+          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={mengenCa} onChange={(e) => { setMengenCa(e.target.checked); setGeaendert(true) }} data-testid="fa-mengen-ca" />Mengen sind ca.-Angaben (Aufmaß folgt vor Ort)</label>
           {katalog.length > 0 && (
             <select className={`${feld} w-auto max-w-sm`} value="" aria-label="Aus Leistungskatalog hinzufügen" onChange={(e) => { ausKatalog(e.target.value); e.target.value = '' }} data-testid="fa-katalog">
               <option value="">Aus Leistungskatalog hinzufügen …</option>

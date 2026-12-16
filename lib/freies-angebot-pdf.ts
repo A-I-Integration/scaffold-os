@@ -1,7 +1,7 @@
 import { umbrechen, zeichneZeile } from '@/lib/rich-text'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { EVENTUAL_TEXT, eur, rechne, type FreiePosition, mietdauerText } from '@/lib/freies-angebot'
+import { EVENTUAL_TEXT, MENGEN_CA_TEXT, eur, rechne, type FreiePosition, mietdauerText } from '@/lib/freies-angebot'
 import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout } from '@/lib/dokument-layout-pdf'
 import { zeichneKopfName } from '@/lib/invoice-pdf'
 
@@ -23,6 +23,8 @@ export interface FreiesAngebotPdfEingabe {
   sachbearbeiter: string | null
   einleitung: string | null
   positionen: FreiePosition[]
+  /** Mengen sind ca.-Angaben: Hinweis unter der Summe */
+  mengenCa?: boolean
   ustSatz: number
   zahlungsbedingung: string | null
   schlusstext: string | null
@@ -146,6 +148,11 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
   if (e.positionen.some((p) => p.eventual)) {
     platz(8); doc.setFontSize(8); doc.setTextColor(100, 116, 139)
     doc.text('Positionen „nur EP“ kommen nur bei Bedarf zur Ausführung und sind in der Angebotssumme nicht enthalten.', 14, z); z += 7
+  }
+  if (e.mengenCa) {
+    doc.setFontSize(9); doc.setTextColor(15, 23, 42)
+    for (const zeile of doc.splitTextToSize(MENGEN_CA_TEXT, B - 28) as string[]) { platz(5); doc.text(zeile, 14, z); z += 4.6 }
+    z += 3
   }
   doc.setTextColor(15, 23, 42); doc.setFontSize(9.5)
   for (const text of [e.zahlungsbedingung, e.schlusstext]) {
