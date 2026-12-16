@@ -5,6 +5,7 @@ import Link from 'next/link'
 import AufgabeErledigtDialog, { type TerminAngabe } from '@/components/AufgabeErledigtDialog'
 import { istTerminAufgabe } from '@/lib/fahrzeug-termine'
 import { useSearchParams } from 'next/navigation'
+import { AUFGABEN_MENUE_ALLE, AUFGABEN_MENUE_EVENT, alleAufgabenImMenue } from '@/components/shell/menue-zaehler'
 import { abrechnungLink, abrechnungsAufgaben, type AbrechnungsAufgabe, leseErwaehnung, BEZUG_ARTEN, BEZUG_LABEL, type AufgabeStatus } from '@/lib/aufgaben'
 
 // ============================================================
@@ -30,6 +31,8 @@ function AufgabenInhalt() {
   const [ich, setIch] = useState('')
   const [scope, setScope] = useState<'meine' | 'alle'>('meine')
   const [nurOffen, setNurOffen] = useState(true)
+  const [menueAlle, setMenueAlle] = useState(false)
+  useEffect(() => { setMenueAlle(alleAufgabenImMenue()) }, [])
   const [fehler, setFehler] = useState('')
   const [warnung, setWarnung] = useState('')
   const [laedt, setLaedt] = useState(true)
@@ -186,6 +189,10 @@ function AufgabenInhalt() {
           <div className="flex gap-1" role="group" aria-label="Ansicht">
             <button type="button" className={`${knopf} ${scope === 'meine' ? 'border-amber-500 bg-amber-50' : ''}`} onClick={() => setScope('meine')}>Meine Aufgaben</button>
             <button type="button" className={`${knopf} ${scope === 'alle' ? 'border-amber-500 bg-amber-50' : ''}`} onClick={() => setScope('alle')}>Alle Aufgaben</button>
+            <label className="flex items-center gap-1.5 text-xs text-slate-600" title="Standard: Die Zahlen im Menü zählen nur Ihre eigenen Aufgaben">
+              <input type="checkbox" checked={menueAlle} onChange={(e) => { setMenueAlle(e.target.checked); try { window.localStorage.setItem(AUFGABEN_MENUE_ALLE, e.target.checked ? '1' : '0') } catch {} window.dispatchEvent(new Event(AUFGABEN_MENUE_EVENT)) }} data-testid="aufgaben-menue-alle" />
+              Menü-Zahlen: alle Aufgaben zählen
+            </label>
           </div>
         )}
         <label className="flex items-center gap-2"><input type="checkbox" checked={nurOffen} onChange={(e) => setNurOffen(e.target.checked)} />Nur offene</label>
