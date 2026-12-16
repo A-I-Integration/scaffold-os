@@ -18,6 +18,7 @@ import { briefanrede, ersetzeStandardAnrede } from '@/lib/briefanrede'
 import {
   EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, zeitEinheit, zeitraumAus, tageZwischen, zeitFaktor, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, abMailEntwurf, abPdfName, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
   type AngebotStatus, type FreiePosition,
+  baustellenAnsprechpartner,
 } from '@/lib/freies-angebot'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
 import { ZEILE_KFM, ZEILE_PL, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
@@ -29,7 +30,7 @@ import FormatTextarea, { type Baustein } from '@/components/freies-angebot/Forma
 // ============================================================
 
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; anrede?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
-interface Projekt { id: string; name: string; adresse?: string | null }
+interface Projekt { id: string; name: string; adresse?: string | null; ap_name?: string | null; ap_email?: string | null; ap_tel?: string | null }
 interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean; /** Mietdauer bei Zeit-Einheiten (Stk/Tag, Stk/Wo, Stk/Monat) */ zeitraum?: string; zeitraumVon?: string; zeitraumBis?: string }
 interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null }
 /** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
@@ -101,8 +102,10 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const ansprechpartnerListe = useMemo(() => {
     const k = kunden.find((x) => x.id === kopf.kundeId)
     const stamm = k?.contact_person?.trim() ? [{ id: 'stamm', anrede: k.anrede || '', name: k.contact_person.trim(), email: k.email || '' }] : []
-    return [...stamm, ...kontakte.filter((x) => !stamm.some((s) => s.name === x.name))]
-  }, [kunden, kopf.kundeId, kontakte])
+    const bau = baustellenAnsprechpartner((kopf.kundeId && projektStand.kundeId === kopf.kundeId ? projektStand.liste : []).find((x) => x.id === kopf.projektId))
+    const vorn = bau ? [bau] : []
+    return [...vorn, ...stamm.filter((x) => x.name !== bau?.name), ...kontakte.filter((x) => !stamm.some((s) => s.name === x.name) && x.name !== bau?.name)]
+  }, [kunden, kopf.kundeId, kopf.projektId, kontakte, projektStand])
   const waehleAnsprechpartner = (id: string) => {
     setKontaktWahl(id)
     const a = ansprechpartnerListe.find((x) => x.id === id)
@@ -331,7 +334,10 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     if (!kunde) { setMeldung({ ok: false, text: 'Bitte zuerst einen Kunden wählen.' }); return }
     const g = await speichere()
     if (!g) return
-    setMail({ to: kunde.email || '', ...mailEntwurf({ nummer: g.nummer, objekt: kopf.objekt, ansprechpartner: null, briefanrede: briefanrede({ anrede: kunde.anrede, ansprechpartner: kunde.contact_person, name: kunde.name, kundentyp: kunde.kundentyp }), firmenname: String(firma?.company_name || '') }) })
+    // Ist an der Baustelle ein Ansprechpartner hinterlegt, ist er die Vorauswahl (Empfänger + Anrede); sonst wie bisher der Kunde
+    const bau = ansprechpartnerListe.find((a) => a.id === 'baustelle')
+    setKontaktWahl(bau ? 'baustelle' : '')
+    setMail({ to: (bau && bau.email) || kunde.email || '', ...mailEntwurf({ nummer: g.nummer, objekt: kopf.objekt, ansprechpartner: bau ? bau.name : null, briefanrede: briefanrede({ anrede: bau ? undefined : kunde.anrede, ansprechpartner: bau ? bau.name : kunde.contact_person, name: kunde.name, kundentyp: kunde.kundentyp }), firmenname: String(firma?.company_name || '') }) })
   }
   /** Legt die PDF-Anlage beim gespeicherten Angebot ab (höchstens 3 MB, eine je Angebot). */
   async function ladeAnlageHoch(datei: File | undefined) {
@@ -786,7 +792,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             {ansprechpartnerListe.length > 0 && (
               <label className="mb-2 block text-sm">Ansprechpartner<select className={feld} value={kontaktWahl} onChange={(e) => waehleAnsprechpartner(e.target.value)} data-testid="fa-ansprechpartner">
                 <option value="">– Firma allgemein –</option>
-                {ansprechpartnerListe.map((a) => <option key={a.id} value={a.id}>{[a.anrede, a.name].filter(Boolean).join(' ')}{a.email ? ` (${a.email})` : ' (ohne E-Mail)'}</option>)}
+                {ansprechpartnerListe.map((a) => <option key={a.id} value={a.id}>{a.id === 'baustelle' ? 'Baustelle: ' : ''}{[a.anrede, a.name].filter(Boolean).join(' ')}{a.email ? ` (${a.email})` : ' (ohne E-Mail)'}</option>)}
               </select><span className="block text-xs text-slate-500">Die Auswahl setzt Empfänger und Anrede der Mail; der Ansprechpartner steht auch im Angebot.</span></label>
             )}
             <label className="mb-2 block text-sm">An<input type="email" className={feld} value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} /></label>
