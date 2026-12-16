@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
-import { darfAendern, istBuero, istLaufendeBaustelle, pruefeTermin, sichtbar, zeitAusText, type AutoEintrag, type KalenderTermin } from '@/lib/terminplan';
+import { darfAendern, istAntwort, istBuero, istLaufendeBaustelle, pruefeTermin, sichtbar, zeitAusText, type Antwort, type AutoEintrag, type KalenderTermin } from '@/lib/terminplan';
 
 // ============================================================
 // SCAFFOLD OS – Terminplan (Phase 217)
@@ -19,8 +19,9 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-const tabelleFehlt = (t: string) => /kalender_/.test(t) && /(does not exist|schema cache|PGRST205|42P01)/i.test(t);
+const tabelleFehlt = (t: string) => /kalender_/.test(t) && !/antwort/.test(t) && /(does not exist|schema cache|PGRST205|42P01)/i.test(t);
 const fehlt = () => NextResponse.json({ success: false, code: 'TABELLE_FEHLT', error: 'Für den Terminplan fehlt noch die Datenbank-Phase 217. Bitte supabase/phase-217-terminplan.sql im Supabase SQL-Editor ausführen.' }, { status: 503 });
+const antwortFehlt = () => NextResponse.json({ success: false, code: 'ANTWORT_FEHLT', error: 'Für Zu- und Absagen fehlt noch die Datenbank-Phase 218. Bitte supabase/phase-218-terminplan-antworten.sql im Supabase SQL-Editor ausführen.' }, { status: 503 });
 const nein = (error: string, status = 400) => NextResponse.json({ success: false, error }, { status });
 
 type Zeile = Omit<KalenderTermin, 'teilnehmer'>;
@@ -32,9 +33,19 @@ async function rest(pfad: string, init?: RequestInit) {
 async function mitTeilnehmern(zeilen: Zeile[]): Promise<KalenderTermin[]> {
   if (!zeilen.length) return [];
   const ids = zeilen.map((z) => z.id);
-  const t: { termin_id: string; user_id: string }[] = [];
-  for (let i = 0; i < ids.length; i += 100) t.push(...(await (await rest(`kalender_teilnehmer?termin_id=in.(${ids.slice(i, i + 100).join(',')})&select=termin_id,user_id&limit=5000`)).json()));
-  return zeilen.map((z) => ({ ...z, teilnehmer: t.filter((x) => x.termin_id === z.id).map((x) => x.user_id) }));
+  const t: { termin_id: string; user_id: string; antwort?: Antwort | null }[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const teil = ids.slice(i, i + 100).join(',');
+    // Spalte „antwort“ gibt es erst ab Phase 218; ohne sie läuft der Kalender weiter, nur ohne Zu- und Absagen
+    const res = await rest(`kalender_teilnehmer?termin_id=in.(${teil})&select=termin_id,user_id,antwort&limit=5000`).catch(() => rest(`kalender_teilnehmer?termin_id=in.(${teil})&select=termin_id,user_id&limit=5000`));
+    t.push(...(await res.json()));
+  }
+  return zeilen.map((z) => {
+    const mine = t.filter((x) => x.termin_id === z.id);
+    const antworten: Record<string, Antwort> = {};
+    for (const x of mine) if (istAntwort(x.antwort)) antworten[x.user_id] = x.antwort;
+    return { ...z, teilnehmer: mine.map((x) => x.user_id), antworten };
+  });
 }
 const alsFehler = (err: unknown) => (err instanceof Error && (err as { roh?: boolean }).roh && tabelleFehlt(err.message) ? fehlt() : null);
 
@@ -62,14 +73,20 @@ export async function GET(req: NextRequest) {
 
     let baustellen: { id: string; name: string; adresse: string | null; phase: string | null; naechster: string | null }[] = [];
     const namen = new Map<string, string>();
+    const zeitraum = new Map<string, { von: string; bis: string }>();
     if (bau) {
       const projekte: { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null }[] = await (await rest('projects?select=id,name,adresse,status,dispo_phase&limit=5000')).json();
       const laufend = projekte.filter(istLaufendeBaustelle);
       laufend.forEach((p) => namen.set(p.id, p.name || 'Baustelle'));
       const heute = new Date().toISOString().slice(0, 10);
-      const kommende: { project_id: string; datum: string }[] = await (await rest(`dispo_einsaetze?select=project_id,datum&datum=gte.${heute}&status=not.in.(abgesagt,erledigt,verschoben)&order=datum.asc&limit=5000`)).json();
+      const alleEinsaetze: { project_id: string; datum: string }[] = await (await rest('dispo_einsaetze?select=project_id,datum&status=not.in.(abgesagt,verschoben)&order=datum.asc&limit=20000')).json();
       const erster = new Map<string, string>();
-      for (const e of kommende) if (!erster.has(e.project_id)) erster.set(e.project_id, e.datum);
+      for (const e of alleEinsaetze) {
+        if (e.datum >= heute && !erster.has(e.project_id)) erster.set(e.project_id, e.datum);
+        const z = zeitraum.get(e.project_id);
+        if (!z) zeitraum.set(e.project_id, { von: e.datum, bis: e.datum });
+        else { if (e.datum < z.von) z.von = e.datum; if (e.datum > z.bis) z.bis = e.datum; }
+      }
       baustellen = laufend.map((p) => ({ id: p.id, name: p.name || 'Ohne Namen', adresse: p.adresse, phase: p.dispo_phase, naechster: erster.get(p.id) ?? null })).sort((a, b) => (a.naechster ?? '9999').localeCompare(b.naechster ?? '9999') || a.name.localeCompare(b.name, 'de'));
     }
 
@@ -85,6 +102,22 @@ export async function GET(req: NextRequest) {
       return liste.filter((e) => namen.has(e.project_id) && (bau || (ichEmployee && (e.dispo_einsatz_ressourcen || []).some((x) => x.employee_id === ichEmployee))));
     });
     for (const e of einsaetze) automatisch.push({ id: e.id, quelle: 'einsatz', titel: `${namen.get(e.project_id)} · ${e.art}`, von: e.datum, bis: e.datum, von_zeit: e.start_zeit, bis_zeit: e.ende_zeit, ort: null, link: '/disposition?bereich=plan' });
+    // 1b. Baustellen-Zeitraum: von der ersten bis zur letzten geplanten Einsatzzeit einer laufenden Baustelle (nur Büro und Bauleitung)
+    if (bau) for (const b of baustellen) {
+      const z = zeitraum.get(b.id);
+      if (z && z.von <= bis && z.bis >= von) automatisch.push({ id: b.id, quelle: 'baustelle', titel: `Baustelle ${b.name}`, von: z.von, bis: z.bis, von_zeit: null, bis_zeit: null, ort: b.adresse, link: '/disposition?bereich=baustellen' });
+    }
+    // 1c. RWE-Termine (nur Büro; ohne RWE-Modul gibt es die Tabelle nicht, dann bleibt es leer)
+    if (buero) {
+      const rwe = await sicher(async () => (await (await rest(`rwe_termine?select=id,aufbau_start,aufbau_ende,kraftwerk,massnahme,bezeichnung&aufbau_start=lte.${bis}&order=aufbau_start.asc&limit=3000`)).json()) as { id: string; aufbau_start: string | null; aufbau_ende: string | null; kraftwerk: string | null; massnahme: string | null; bezeichnung: string | null }[]);
+      for (const t of rwe) {
+        if (!t.aufbau_start) continue;
+        const ende = t.aufbau_ende && t.aufbau_ende >= t.aufbau_start ? t.aufbau_ende : t.aufbau_start;
+        if (ende < von) continue;
+        const was = [t.kraftwerk, t.massnahme || t.bezeichnung].filter(Boolean).join(' · ');
+        automatisch.push({ id: t.id, quelle: 'rwe', titel: `RWE: ${was || 'Termin'}`, von: t.aufbau_start, bis: ende, von_zeit: null, bis_zeit: null, ort: t.kraftwerk, link: '/rwe' });
+      }
+    }
     // 2. Aufgaben (offen, mit Fälligkeit): Büro alle, sonst die eigenen
     const aufgaben = await sicher(async () => (await (await rest(`aufgaben?select=id,titel,zugewiesen_an,faellig&erledigt=eq.false&faellig=gte.${von}&faellig=lte.${bis}${buero ? '' : `&zugewiesen_an=eq.${r.userId}`}&order=faellig.asc&limit=3000`)).json()) as { id: string; titel: string; zugewiesen_an: string | null; faellig: string }[]);
     for (const a of aufgaben) automatisch.push({ id: a.id, quelle: 'aufgabe', titel: `Aufgabe: ${a.titel}${buero && a.zugewiesen_an ? ` (${nameVon.get(a.zugewiesen_an) ?? ''})` : ''}`, von: a.faellig, bis: a.faellig, von_zeit: null, bis_zeit: null, ort: null, link: '/aufgaben' });
@@ -118,6 +151,19 @@ export async function POST(req: NextRequest) {
       await rest(`kalender_termine?id=eq.${body.id}`, { method: 'DELETE' });
       return NextResponse.json({ success: true });
     }
+    if (body?.aktion === 'antworten') {
+      if (!UUID.test(String(body.id ?? ''))) return nein('Termin fehlt.');
+      if (!istAntwort(body.antwort)) return nein('Antwort ungültig.');
+      const eigene: { user_id: string }[] = await (await rest(`kalender_teilnehmer?termin_id=eq.${body.id}&user_id=eq.${r.userId}&select=user_id&limit=1`)).json();
+      if (!eigene.length) return nein('Du bist zu diesem Termin nicht eingeladen.', 403);
+      try {
+        await rest(`kalender_teilnehmer?termin_id=eq.${body.id}&user_id=eq.${r.userId}`, { method: 'PATCH', body: JSON.stringify({ antwort: body.antwort, antwort_am: new Date().toISOString() }) });
+      } catch (err) {
+        if (err instanceof Error && /antwort/i.test(err.message) && /(column|schema cache|PGRST)/i.test(err.message)) return antwortFehlt();
+        throw err;
+      }
+      return NextResponse.json({ success: true });
+    }
     if (body?.aktion === 'speichern') {
       const p = pruefeTermin(body, r.role, r.userId);
       if (!p.ok) return nein(p.fehler);
@@ -134,8 +180,11 @@ export async function POST(req: NextRequest) {
         const neu: Zeile[] = await (await rest('kalender_termine', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...feld, erstellt_von: r.userId }) })).json();
         id = neu[0].id;
       }
-      await rest(`kalender_teilnehmer?termin_id=eq.${id}`, { method: 'DELETE' });
-      if (teilnehmer.length) await rest('kalender_teilnehmer', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(teilnehmer.map((u) => ({ termin_id: id, user_id: u }))) });
+      // Bisherige Teilnehmer (samt Zu-/Absage) bleiben, nur Entfernte werden gelöscht und Neue eingetragen
+      const vorher: { user_id: string }[] = await (await rest(`kalender_teilnehmer?termin_id=eq.${id}&select=user_id&limit=500`)).json();
+      for (const v of vorher) if (!teilnehmer.includes(v.user_id)) await rest(`kalender_teilnehmer?termin_id=eq.${id}&user_id=eq.${v.user_id}`, { method: 'DELETE' });
+      const neue = teilnehmer.filter((u) => !vorher.some((v) => v.user_id === u));
+      if (neue.length) await rest('kalender_teilnehmer', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(neue.map((u) => ({ termin_id: id, user_id: u }))) });
       return NextResponse.json({ success: true, id });
     }
     return nein('Unbekannte Aktion.');

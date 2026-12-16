@@ -12,10 +12,16 @@
 import { projektGruppe } from '@/lib/projekt-phasen'
 
 export type TerminArt = 'persoenlich' | 'betrieblich'
+export type Antwort = 'zugesagt' | 'vorbehalt' | 'abgesagt'
+export const ANTWORTEN: readonly Antwort[] = ['zugesagt', 'vorbehalt', 'abgesagt']
+export const ANTWORT_TEXT: Record<Antwort, string> = { zugesagt: 'Zugesagt', vorbehalt: 'Vielleicht', abgesagt: 'Abgesagt' }
+export const istAntwort = (a: unknown): a is Antwort => typeof a === 'string' && (ANTWORTEN as readonly string[]).includes(a)
 export interface KalenderTermin {
   id: string; titel: string; beschreibung: string | null; ort: string | null
   von: string; bis: string; ganztaegig: boolean; von_zeit: string | null; bis_zeit: string | null
   art: TerminArt; project_id: string | null; erstellt_von: string; teilnehmer: string[]
+  /** Rückmeldungen der Eingeladenen (Benutzer-ID → Antwort); fehlt, wer noch nicht geantwortet hat */
+  antworten?: Record<string, Antwort>
 }
 export interface TerminEingabe {
   titel?: unknown; beschreibung?: unknown; ort?: unknown; von?: unknown; bis?: unknown
@@ -95,7 +101,7 @@ export function istLaufendeBaustelle(p: { dispo_phase?: string | null; status?: 
   return g === 'vorlauf' || g === 'geruest_steht'
 }
 
-export type Quelle = 'einsatz' | 'aufgabe' | 'fahrzeug'
+export type Quelle = 'einsatz' | 'aufgabe' | 'fahrzeug' | 'baustelle' | 'rwe'
 /** Automatisch eingeblendete Einträge (aus Disposition, Aufgaben, Fahrzeugen). Nur zum Anzeigen, nicht im Terminplan änderbar. */
 export interface AutoEintrag { id: string; quelle: Quelle; titel: string; von: string; bis: string; von_zeit: string | null; bis_zeit: string | null; ort: string | null; link: string }
 
