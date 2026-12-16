@@ -19,7 +19,7 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
   const [art, setArt] = useState<'neu' | 'bestehend'>('neu')
   const [kunden, setKunden] = useState<KundeKurz[]>([])
   const [kundeId, setKundeId] = useState('')
-  const [k, setK] = useState({ name: '', email: '', phone: '' })
+  const [k, setK] = useState({ name: '', email: '', phone: '', street: '', zip: '', city: '' })
   const [ap, setAp] = useState<KontaktEntwurf>(LEERER_KONTAKT())
   const [b, setB] = useState(LEERE_BAUSTELLE())
   const [dateien, setDateien] = useState<File[]>([])
@@ -88,6 +88,11 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
             <input value={k.name} onChange={e => setK({ ...k, name: e.target.value })} placeholder="Name / Firma *" className={inputCls + ' md:col-span-2'} data-testid="anfrage-kunde-name" />
             <input value={k.phone} onChange={e => setK({ ...k, phone: e.target.value })} placeholder="Telefon der Firma" className={inputCls} />
             <input value={k.email} onChange={e => setK({ ...k, email: e.target.value })} placeholder="E-Mail der Firma" className={inputCls} />
+            <input value={k.street} onChange={e => setK({ ...k, street: e.target.value })} placeholder="Straße und Hausnummer der Firma" className={inputCls + ' md:col-span-2'} data-testid="anfrage-kunde-strasse" />
+            <div className="md:col-span-2 grid grid-cols-3 gap-2">
+              <input value={k.zip} onChange={e => setK({ ...k, zip: e.target.value })} placeholder="PLZ" className={inputCls} data-testid="anfrage-kunde-plz" />
+              <input value={k.city} onChange={e => setK({ ...k, city: e.target.value })} placeholder="Ort" className={inputCls + ' col-span-2'} data-testid="anfrage-kunde-ort" />
+            </div>
             <h3 className="md:col-span-2 mt-2 text-sm font-semibold text-[#424245]">Ansprechpartner <span className="font-normal text-[#86868b]">(wird beim Kunden als Hauptkontakt angelegt)</span></h3>
             <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-2 rounded-xl bg-[#f5f5f7] p-3" data-testid="anfrage-ansprechpartner">
               <div className="grid grid-cols-[7rem_1fr] gap-2">
