@@ -54,13 +54,20 @@ export function freigabenAusAntwort(q: ZaehlerQuelle, j: unknown): string[] {
   return a.success === true && a.cockpit === true ? ['cockpit'] : []
 }
 
+/** Gewählte Zählweise der Aufgaben-Ampel im Menü: nur die eigenen (Standard) oder alle offenen (bewusst umgestellt, nur Admin/Disposition/Bauleitung). */
+export const AUFGABEN_MENUE_ALLE = 'scaffold-aufgaben-menue-alle'
+export const AUFGABEN_MENUE_EVENT = 'scaffold-aufgaben-menue'
+export function alleAufgabenImMenue(): boolean {
+  try { return typeof window !== 'undefined' && window.localStorage.getItem(AUFGABEN_MENUE_ALLE) === '1' } catch { return false }
+}
+
 export function useMenueZaehler(rolle: Rolle, pathname: string | null): { zahlen: Record<string, MenueZaehler>; freigaben: string[] } {
   const [zahlen, setZahlen] = useState<Record<string, number>>({})
   const [ampeln, setAmpeln] = useState<Record<string, { rot: number; orange: number; gruen: number }>>({})
   const [freigaben, setFreigaben] = useState<string[]>([])
   const [rweAktiv, setRweAktiv] = useState(false)
   const lade = (q: ZaehlerQuelle, lebt: () => boolean) =>
-    fetch(q.url, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+    fetch(q.href === '/aufgaben' && alleAufgabenImMenue() ? `${q.url}&scope=alle` : q.url, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
       if (!lebt()) return
       setZahlen((z) => ({ ...z, [q.href]: zahlAusAntwort(q, j) }))
       if (q.ampel) setAmpeln((a) => ({ ...a, [q.href]: ampelAusAntwort(q, j) }))
@@ -80,6 +87,14 @@ export function useMenueZaehler(rolle: Rolle, pathname: string | null): { zahlen
     let lebt = true
     fetch('/api/rwe?aktiv=1', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (lebt) setRweAktiv(j?.success === true && j.aktiv === true) }).catch(() => {})
     return () => { lebt = false }
+  }, [rolle])
+
+  // Zählweise der Aufgaben-Ampel umgestellt: sofort neu laden
+  useEffect(() => {
+    let lebt = true
+    const neu = () => { for (const q of quellenFuer(rolle)) if (q.href === '/aufgaben') void lade(q, () => lebt) }
+    window.addEventListener(AUFGABEN_MENUE_EVENT, neu)
+    return () => { lebt = false; window.removeEventListener(AUFGABEN_MENUE_EVENT, neu) }
   }, [rolle])
 
   // leichte Quellen zusätzlich nach jedem Seitenwechsel (z. B. Aufgabe abgehakt → Zahl stimmt gleich wieder)
