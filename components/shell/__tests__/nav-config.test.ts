@@ -51,7 +51,7 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
     const neu = NAV_GRUPPEN.flatMap((g) => g.eintraege).filter((e) => !(e.href in VORHER))
     expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/freies-angebot', '/genehmigungen', '/rechnungen', '/rwe'])
     expect(neu.filter((e) => e.href.includes('?')).map((e) => e.href).sort()).toEqual(
-      ['/disposition?bereich=baustellen', '/disposition?bereich=plan', '/disposition?bereich=ressourcen', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
+      ['/disposition?bereich=baustellen', '/disposition?bereich=ressourcen', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
   })
 
   it('Abkürzungen auf Reiter: die Seite steht selbst im Menü, und die Abkürzung zeigt niemand, den die Seitensperre abweist', () => {
@@ -93,15 +93,15 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
 })
 
 describe('Zuordnung der Bereiche', () => {
-  it('Arbeitsplatz: Aufgaben und Tagesplanung; Tagesplanung nur für die, die disponieren dürfen', () => {
-    expect(gruppe('arbeitsplatz')).toEqual(['/aufgaben', '/disposition?bereich=plan'])
-    expect(alleLinks('mitarbeiter')).not.toContain('/disposition?bereich=plan')
-    expect(alleLinks('bauleiter')).toContain('/disposition?bereich=plan')
+  it('Arbeitsplatz: Aufgaben und Tagesplanung (Terminplan-Kalender für alle Rollen)', () => {
+    expect(gruppe('arbeitsplatz')).toEqual(['/aufgaben', '/terminplan'])
+    expect(alleLinks('mitarbeiter')).toContain('/terminplan')
+    expect(alleLinks('bauleiter')).toContain('/terminplan')
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
     expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/kunden', '/auftragsliste', '/meine-email'])
     expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/ausschreibungen', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/freies-angebot'])
-    expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/terminplan', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
+    expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
     expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/herstellerverkauf', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/rwe', '/buchhaltung'])

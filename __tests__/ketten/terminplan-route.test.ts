@@ -21,6 +21,10 @@ beforeEach(() => {
     profiles: [{ id: U1, full_name: 'Jeanette', email: 'j@x.de', role: 'admin' }, { id: U2, full_name: 'Sebastian', email: 's@x.de', role: 'disponent' }, { id: U3, full_name: 'Max', email: 'm@x.de', role: 'mitarbeiter' }],
     projects: [{ id: P1, name: 'Brücke Nord', adresse: 'Weg 1', status: 'active', dispo_phase: 'standzeit' }, { id: P2, name: 'Angebot Süd', adresse: null, status: 'active', dispo_phase: 'angebot' }],
     dispo_einsaetze: [{ id: 'e1', project_id: P1, datum: '2099-03-05', art: 'aufbau', status: 'geplant', start_zeit: null, ende_zeit: null }],
+    employees: [{ id: 'emp3', user_id: U3 }],
+    aufgaben: [{ id: 'a1', titel: 'Gerüst prüfen', zugewiesen_an: U3, faellig: '2099-03-06', erledigt: false }, { id: 'a2', titel: 'Fremd', zugewiesen_an: U2, faellig: '2099-03-06', erledigt: false }, { id: 'a3', titel: 'Fertig', zugewiesen_an: U3, faellig: '2099-03-06', erledigt: true }],
+    fahrzeug_fristen: [{ id: 'f1', fahrzeug_id: 'v1', art: 'tuev', bezeichnung: 'TÜV', termin_datum: '2099-03-07', termin_uhrzeit: '9.30 Uhr', termin_ort: 'Dekra', termin_fahrer_id: 'emp3' }, { id: 'f2', fahrzeug_id: 'v1', art: 'uvv', bezeichnung: 'UVV', termin_datum: '2099-03-08', termin_uhrzeit: null, termin_ort: null, termin_fahrer_id: null }],
+    fahrzeuge: [{ id: 'v1', kennzeichen: 'BOR-AB 12', bezeichnung: 'Sprinter' }],
     kalender_termine: [], kalender_teilnehmer: [],
   }
   vi.stubGlobal('fetch', baueFakeRest(db))
@@ -40,7 +44,7 @@ describe('Terminplan-API', () => {
     als('admin', U1)
     const g = await (await get()).json()
     expect(g.termine).toHaveLength(1)
-    expect(g.einsaetze).toHaveLength(1)
+    expect(g.automatisch.filter((a: { quelle: string }) => a.quelle === 'einsatz')).toHaveLength(1)
   })
   it('Mitarbeiter darf keinen betrieblichen Termin anlegen', async () => {
     als('mitarbeiter', U3)
@@ -53,7 +57,7 @@ describe('Terminplan-API', () => {
     const g = await (await get()).json()
     expect(g.termine.map((t: { titel: string }) => t.titel)).toEqual(['Jour fixe'])
     expect(g.baustellen).toEqual([])
-    expect(g.personen.map((p: { name: string }) => p.name).sort()).toEqual(['Jeanette', 'Max'])
+    expect(g.personen.map((p: { name: string }) => p.name).sort()).toEqual(['Jeanette', 'Max', 'Sebastian'])
     als('lager', U2)
     expect((await (await get()).json()).termine).toHaveLength(0)
   })
@@ -72,6 +76,21 @@ describe('Terminplan-API', () => {
     als('mitarbeiter', U3)
     expect((await post({ aktion: 'loeschen', id: P2 })).status).toBe(200)
     expect(id).toBeTruthy(); expect(db.kalender_termine).toHaveLength(0)
+  })
+  it('Automatische Einträge: Büro alles, Mitarbeiter nur Eigenes (Aufgaben, Fahrzeugtermine als Fahrer)', async () => {
+    const a = (await (await get()).json()).automatisch as { quelle: string; titel: string; von_zeit: string | null }[]
+    expect(a.filter((x) => x.quelle === 'aufgabe').map((x) => x.titel).sort()).toEqual(['Aufgabe: Fremd (Sebastian)', 'Aufgabe: Gerüst prüfen (Max)'])
+    expect(a.filter((x) => x.quelle === 'fahrzeug')).toHaveLength(2)
+    als('mitarbeiter', U3)
+    const m = (await (await get()).json()).automatisch as { quelle: string; titel: string; von_zeit: string | null }[]
+    expect(m.map((x) => x.titel)).toEqual(['Aufgabe: Gerüst prüfen', 'BOR-AB 12: TÜV'])
+    expect(m.find((x) => x.quelle === 'fahrzeug')?.von_zeit).toBe('09:30')
+  })
+  it('Jeder darf zu eigenen Terminen Personen einladen', async () => {
+    als('mitarbeiter', U3)
+    expect((await (await post({ aktion: 'speichern', titel: 'Absprache', von: '2099-03-10', teilnehmer: [U2] })).json()).success).toBe(true)
+    als('lager', U2)
+    expect((await (await get()).json()).termine.map((t: { titel: string }) => t.titel)).toEqual(['Absprache'])
   })
   it('Zeitraum ungültig → 400', async () => {
     const r = await (await import('@/app/api/terminplan/route')).GET(new NextRequest('http://x/api/terminplan?von=2099-02-23&bis=kaputt'))

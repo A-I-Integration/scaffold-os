@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { darfAendern, istLaufendeBaustelle, pruefeTermin, sichtbar, tageVon, zeitText } from '@/lib/terminplan'
+import { zeitAusText, darfAendern, istLaufendeBaustelle, pruefeTermin, sichtbar, tageVon, zeitText } from '@/lib/terminplan'
 
 const ME = '11111111-1111-4111-8111-111111111111', ANDERER = '22222222-2222-4222-8222-222222222222', DRITTER = '33333333-3333-4333-8333-333333333333'
 
@@ -38,8 +38,8 @@ describe('Termin prüfen', () => {
     expect(pruefeTermin({ ...basis, art: 'betrieblich' }, 'mitarbeiter', ME)).toMatchObject({ ok: false })
     const r = pruefeTermin({ ...basis, art: 'betrieblich', teilnehmer: [ANDERER, ANDERER, ME, 'kaputt', DRITTER] }, 'disponent', ME)
     expect(r.ok && r.wert.teilnehmer).toEqual([ANDERER, DRITTER])
-    const p = pruefeTermin({ ...basis, art: 'persoenlich', teilnehmer: [ANDERER] }, 'admin', ME)
-    expect(p.ok && p.wert.teilnehmer).toEqual([])
+    const p = pruefeTermin({ ...basis, art: 'persoenlich', teilnehmer: [ANDERER] }, 'mitarbeiter', ME)
+    expect(p.ok && p.wert.teilnehmer).toEqual([ANDERER])
   })
   it('Baustelle muss eine UUID sein', () => {
     expect(pruefeTermin({ ...basis, project_id: 'abc' }, 'admin', ME)).toMatchObject({ ok: false })
@@ -55,5 +55,14 @@ describe('Hilfen', () => {
     expect(istLaufendeBaustelle({ dispo_phase: 'angebot' })).toBe(false)
     expect(istLaufendeBaustelle({ dispo_phase: 'abgeschlossen' })).toBe(false)
     expect(istLaufendeBaustelle({ dispo_phase: 'standzeit', status: 'completed' })).toBe(false)
+  })
+})
+
+describe('Zeit aus Text (Fahrzeugtermine)', () => {
+  it('erkennt Uhrzeiten', () => {
+    expect(zeitAusText('09:30')).toEqual({ von: '09:30', bis: null })
+    expect(zeitAusText('9.30 Uhr')).toEqual({ von: '09:30', bis: null })
+    expect(zeitAusText('8:00 – 10:15')).toEqual({ von: '08:00', bis: '10:15' })
+    expect(zeitAusText('vormittags')).toBeNull(); expect(zeitAusText('25:00')).toBeNull(); expect(zeitAusText(null)).toBeNull()
   })
 })
