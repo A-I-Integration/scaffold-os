@@ -310,3 +310,12 @@ describe('Textzeilen (freie Hinweise zwischen den Positionen)', () => {
     expect(pdf.output()).toContain('Genehmigung einholen')
   })
 })
+
+describe('Formatierung in Positionstexten', () => {
+  it('Rechnung/AB-Zeilen enthalten keine Markierungen', async () => {
+    const { rechnungsPositionen, bereinigePositionen } = await import('../freies-angebot')
+    const r = bereinigePositionen([{ text: 'Gerüst [b]fett[/b] und [rot]rot[/rot]', menge: 1, einheit: 'm²', ep: 10 }])
+    if (!r.ok) throw new Error(r.fehler)
+    expect(rechnungsPositionen(r.positionen)[0].bezeichnung).toBe('Gerüst fett und rot')
+  })
+})

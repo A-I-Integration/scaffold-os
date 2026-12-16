@@ -3,6 +3,8 @@
 // z. B. eine Pauschale für Auf- und Abbau und die Miete nach der Grundstandzeit als Eventualposition.
 // Geld wird in Cent gerechnet. Eventualpositionen zeigen nur den Einzelpreis und zählen nicht in die Summe.
 // ============================================================
+import { ohneFormat } from '@/lib/rich-text'
+
 
 export interface FreiePosition {
   text: string
@@ -225,7 +227,7 @@ export function rechnungsPositionen(positionen: FreiePosition[]): { bezeichnung:
     if (p.hinweis) continue
     if (p.eventual) continue
     const md = mietdauerText(p)
-    aus.push({ bezeichnung: md ? `${p.text}\n${md}` : p.text, menge: Math.round(p.menge * zeitFaktor(p) * 1000) / 1000, einheit: p.einheit || 'Stk', einzelpreis: p.ep, ...(titel ? { titel } : {}) })
+    aus.push({ bezeichnung: md ? `${ohneFormat(p.text)}\n${md}` : ohneFormat(p.text), menge: Math.round(p.menge * zeitFaktor(p) * 1000) / 1000, einheit: p.einheit || 'Stk', einzelpreis: p.ep, ...(titel ? { titel } : {}) })
   }
   return aus
 }
@@ -239,7 +241,7 @@ export function abrechnungsZeilen(positionen: FreiePosition[]): AbrechZeile[] {
     if (p.titel) { titel = p.text; continue }
     if (p.hinweis) continue
     const md = mietdauerText(p)
-    aus.push({ text: md ? `${p.text}\n${md}` : p.text, menge: p.eventual ? '' : zahlAnzeige(Math.round(p.menge * zeitFaktor(p) * 1000) / 1000), einheit: p.einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual, ...(titel ? { titel } : {}) })
+    aus.push({ text: md ? `${ohneFormat(p.text)}\n${md}` : ohneFormat(p.text), menge: p.eventual ? '' : zahlAnzeige(Math.round(p.menge * zeitFaktor(p) * 1000) / 1000), einheit: p.einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual, ...(titel ? { titel } : {}) })
   }
   return aus
 }
@@ -295,7 +297,7 @@ export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
   let titelNr = -1
   positionen.forEach((p, i) => {
     const z = s.zeilen[i]
-    if (p.hinweis) { aus.push({ beschreibung: p.text, menge: 0, einheit: '', einzelpreisEur: 0, gesamtpreisEur: 0, nr: '', zeile: 'titel' }); return }
+    if (p.hinweis) { aus.push({ beschreibung: ohneFormat(p.text), menge: 0, einheit: '', einzelpreisEur: 0, gesamtpreisEur: 0, nr: '', zeile: 'titel' }); return }
     if (p.titel) {
       if (titelNr >= 0) summeZeile(s.titel[titelNr])
       titelNr += 1
@@ -303,7 +305,7 @@ export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
       return
     }
     const md = mietdauerText(p)
-    aus.push({ beschreibung: `${p.eventual ? `${EVENTUAL_TEXT} ${p.text}` : p.text}${md ? `\n${md}` : ''}`, menge: Math.round(p.menge * zeitFaktor(p) * 1000) / 1000, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (z.gesamtCent ?? 0) / 100, ...(p.eventual ? { eventual: true } : {}), ...(mitTitel ? { nr: z.nr } : {}) })
+    aus.push({ beschreibung: `${p.eventual ? `${EVENTUAL_TEXT} ${ohneFormat(p.text)}` : ohneFormat(p.text)}${md ? `\n${md}` : ''}`, menge: Math.round(p.menge * zeitFaktor(p) * 1000) / 1000, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (z.gesamtCent ?? 0) / 100, ...(p.eventual ? { eventual: true } : {}), ...(mitTitel ? { nr: z.nr } : {}) })
   })
   if (titelNr >= 0) summeZeile(s.titel[titelNr])
   return { positionen: aus, nettoEur: s.nettoCent / 100, ustEur: s.ustCent / 100, bruttoEur: s.bruttoCent / 100, ustSatz: s.ustSatz }
