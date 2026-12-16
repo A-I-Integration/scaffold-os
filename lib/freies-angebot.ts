@@ -340,3 +340,14 @@ export function baustellenAnsprechpartner(p?: { ap_name?: string | null; ap_emai
   if (!name) return null
   return { id: 'baustelle', anrede: '', name, email: (p?.ap_email || '').trim(), telefon: (p?.ap_tel || '').trim() }
 }
+
+export interface WaehlbarerKontakt { id: string; anrede: string; name: string; email: string; rolle?: string; primaer?: boolean }
+/**
+ * Vorauswahl des Empfängers für Angebot und Auftragsbestätigung: Angebote, AB und Projektbriefe gehen an den Ansprechpartner/Bauleiter
+ * der Firma, nicht an die Rechnungs-Mail des Kundenstamms. Reihenfolge: Ansprechpartner der Baustelle, Kontakt mit Rolle „Bauleiter“,
+ * Hauptkontakt – jeweils nur mit E-Mail-Adresse. Gibt es keinen, bleibt es beim Kunden (leere Rückgabe).
+ */
+export function empfaengerVorschlag(liste: WaehlbarerKontakt[]): WaehlbarerKontakt | null {
+  const mitMail = liste.filter((k) => k.email.trim())
+  return mitMail.find((k) => k.id === 'baustelle') || mitMail.find((k) => /bauleit/i.test(k.rolle || '')) || mitMail.find((k) => k.primaer) || null
+}

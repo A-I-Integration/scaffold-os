@@ -18,7 +18,7 @@ import { briefanrede, ersetzeStandardAnrede } from '@/lib/briefanrede'
 import {
   EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, zeitEinheit, zeitraumAus, tageZwischen, zeitFaktor, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, abMailEntwurf, abPdfName, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
   type AngebotStatus, type FreiePosition,
-  baustellenAnsprechpartner,
+  baustellenAnsprechpartner, empfaengerVorschlag,
 } from '@/lib/freies-angebot'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
 import { ZEILE_KFM, ZEILE_PL, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
@@ -85,7 +85,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [neuerKunde, setNeuerKunde] = useState<null | { name: string; kundentyp: string; contact_person: string; street: string; zip: string; city: string; email: string }>(null)
   const [mail, setMail] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
   // Ansprechpartner des Kunden (Kundenstamm + weitere Kontakte): im Versand wählbar, setzt Empfänger und Anrede der Mail
-  const [kontakte, setKontakte] = useState<{ id: string; anrede: string; name: string; email: string }[]>([])
+  const [kontakte, setKontakte] = useState<{ id: string; anrede: string; name: string; email: string; rolle: string; primaer: boolean }[]>([])
   const [kontaktWahl, setKontaktWahl] = useState('')
   useEffect(() => {
     const kid = kopf.kundeId
@@ -94,7 +94,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     const lauf = kid ? fetch(`/api/kunden-kontakte?customer_id=${kid}`, { cache: 'no-store' }).then((r) => r.json()) : Promise.resolve({ success: true, contacts: [] })
     lauf.then((j) => {
       if (!aktuell || !j?.success) return
-      setKontakte(((j.contacts || []) as { id: string; anrede?: string | null; name: string; email?: string | null }[]).filter((k) => k.name).map((k) => ({ id: k.id, anrede: k.anrede || '', name: k.name, email: k.email || '' })))
+      setKontakte(((j.contacts || []) as { id: string; anrede?: string | null; name: string; email?: string | null; rolle?: string | null; is_primary?: boolean | null }[]).filter((k) => k.name).map((k) => ({ id: k.id, anrede: k.anrede || '', name: k.name, email: k.email || '', rolle: k.rolle || '', primaer: !!k.is_primary })))
     }).catch(() => {})
     return () => { aktuell = false }
   }, [kopf.kundeId])
@@ -116,6 +116,16 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     setMail({ to: a.email || k.email || '', betreff: mail.betreff, nachricht: neu.nachricht })
   }
   // Auftragsbestätigung: Dialog nach „angenommen“ (Bestellnummer, Mail an den Kunden)
+  const [abKontaktWahl, setAbKontaktWahl] = useState('')
+  const waehleAbAnsprechpartner = (id: string) => {
+    setAbKontaktWahl(id)
+    const a = ansprechpartnerListe.find((x) => x.id === id)
+    const k = kunden.find((x) => x.id === kopf.kundeId)
+    if (!a || !abDialog || !k || !gespeichert?.ab_nummer) return
+    const anrede = briefanrede({ anrede: a.anrede || k.anrede, ansprechpartner: a.name, name: k.name, kundentyp: k.kundentyp })
+    const neu = abMailEntwurf({ abNummer: gespeichert.ab_nummer, objekt: kopf.objekt, ansprechpartner: a.name, briefanrede: anrede, firmenname: String(firma?.company_name || '') })
+    setAbDialog({ ...abDialog, to: a.email || k.email || '', nachricht: neu.nachricht })
+  }
   const [abDialog, setAbDialog] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
   // Position, bei der „Andere Anzahl“ gewählt wurde, solange noch keine Zahl im Text steht
   const [andereGrund, setAndereGrund] = useState<number | null>(null)
@@ -335,9 +345,9 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     const g = await speichere()
     if (!g) return
     // Ist an der Baustelle ein Ansprechpartner hinterlegt, ist er die Vorauswahl (Empfänger + Anrede); sonst wie bisher der Kunde
-    const bau = ansprechpartnerListe.find((a) => a.id === 'baustelle')
-    setKontaktWahl(bau ? 'baustelle' : '')
-    setMail({ to: (bau && bau.email) || kunde.email || '', ...mailEntwurf({ nummer: g.nummer, objekt: kopf.objekt, ansprechpartner: bau ? bau.name : null, briefanrede: briefanrede({ anrede: bau ? undefined : kunde.anrede, ansprechpartner: bau ? bau.name : kunde.contact_person, name: kunde.name, kundentyp: kunde.kundentyp }), firmenname: String(firma?.company_name || '') }) })
+    const bau = empfaengerVorschlag(ansprechpartnerListe)
+    setKontaktWahl(bau ? bau.id : '')
+    setMail({ to: (bau && bau.email) || kunde.email || '', ...mailEntwurf({ nummer: g.nummer, objekt: kopf.objekt, ansprechpartner: bau ? bau.name : null, briefanrede: briefanrede({ anrede: bau ? bau.anrede || undefined : kunde.anrede, ansprechpartner: bau ? bau.name : kunde.contact_person, name: kunde.name, kundentyp: kunde.kundentyp }), firmenname: String(firma?.company_name || '') }) })
   }
   /** Legt die PDF-Anlage beim gespeicherten Angebot ab (höchstens 3 MB, eine je Angebot). */
   async function ladeAnlageHoch(datei: File | undefined) {
@@ -436,7 +446,9 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     if (!g) return
     if (!kunde) { setMeldung({ ok: false, text: 'Für die Auftragsbestätigung bitte zuerst einen Kunden wählen.' }); return }
     if (!g.ab_nummer) { setMeldung({ ok: false, text: 'Für die Auftragsbestätigung ist keine Nummer vergeben. Bitte den Nummernkreis für Auftragsbestätigungen in den Einstellungen prüfen.' }); return }
-    setAbDialog({ to: kunde.email || '', ...abMailEntwurf({ abNummer: g.ab_nummer, objekt: kopf.objekt, ansprechpartner: null, briefanrede: briefanrede({ anrede: kunde.anrede, ansprechpartner: kunde.contact_person, name: kunde.name, kundentyp: kunde.kundentyp }), firmenname: String(firma?.company_name || '') }) })
+    const bau = empfaengerVorschlag(ansprechpartnerListe)
+    setAbKontaktWahl(bau ? bau.id : '')
+    setAbDialog({ to: (bau && bau.email) || kunde.email || '', ...abMailEntwurf({ abNummer: g.ab_nummer, objekt: kopf.objekt, ansprechpartner: bau ? bau.name : null, briefanrede: briefanrede({ anrede: bau ? bau.anrede || undefined : kunde.anrede, ansprechpartner: bau ? bau.name : kunde.contact_person, name: kunde.name, kundentyp: kunde.kundentyp }), firmenname: String(firma?.company_name || '') }) })
   }
   /** Erstellt die Auftragsbestätigung und schickt sie per Mail an den Kunden (nur auf ausdrücklichen Klick). */
   async function sendeAb() {
@@ -814,6 +826,12 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <p className="mb-3 text-sm text-slate-600">Das Angebot ist angenommen. Die Auftragsbestätigung wird als PDF angehängt.</p>
             <label className="mb-2 block text-sm">Bestellnummer des Kunden (falls vorhanden)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => setBestellnummer(e.target.value)} data-testid="fa-ab-bestellnr" /></label>
             <AbsenderWahl zweck="angebot" className="mb-3" />
+            {ansprechpartnerListe.length > 0 && (
+              <label className="mb-2 block text-sm">Ansprechpartner<select className={feld} value={abKontaktWahl} onChange={(e) => waehleAbAnsprechpartner(e.target.value)} data-testid="fa-ab-ansprechpartner">
+                <option value="">– Firma allgemein (Rechnungs-E-Mail des Kunden) –</option>
+                {ansprechpartnerListe.map((a) => <option key={a.id} value={a.id}>{a.id === 'baustelle' ? 'Baustelle: ' : ''}{[a.anrede, a.name].filter(Boolean).join(' ')}{a.email ? ` (${a.email})` : ' (ohne E-Mail)'}</option>)}
+              </select></label>
+            )}
             <label className="mb-2 block text-sm">An<input type="email" className={feld} value={abDialog.to} onChange={(e) => setAbDialog({ ...abDialog, to: e.target.value })} data-testid="fa-ab-an" /></label>
             <label className="mb-2 block text-sm">Betreff<input className={feld} maxLength={200} value={abDialog.betreff} onChange={(e) => setAbDialog({ ...abDialog, betreff: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Nachricht<textarea rows={8} className={feld} maxLength={6000} value={abDialog.nachricht} onChange={(e) => setAbDialog({ ...abDialog, nachricht: e.target.value })} /></label>
