@@ -38,6 +38,18 @@ describe('masseAusDreiecken', () => {
     quad(o, [0, 0, 0], [8, 0, 0], [8, 6, 0], [0, 6, 0]); quad(o, [0, 0, 6], [8, 0, 6], [8, 6, 6], [0, 6, 6])
     quad(o, [0, 0, 0], [0, 0, 6], [0, 6, 6], [0, 6, 0]); quad(o, [8, 0, 0], [8, 0, 6], [8, 6, 6], [8, 6, 0])
     const m = masseAusDreiecken(Float32Array.from(o))!
-    expect(m.roofForm).toBe('flachdach'); expect(m.roofHeightM).toBe(0); expect(m.eavesHeightM).toBeGreaterThan(5.7)
+    expect(m.roofForm).toBe('flachdach'); expect(m.roofHeightM).toBe(0)
+    // Oberkante exakt, nicht die Mitte der obersten 25-cm-Scheibe (früher 5,88)
+    expect(m.eavesHeightM).toBe(6); expect(m.heightM).toBe(6)
+  })
+  it('Flachdach 8 m und 30 m: Höhe exakt (keine 12 cm Abzug)', () => {
+    for (const H of [8, 30]) {
+      const o: number[] = []
+      quad(o, [0, 0, 0], [12, 0, 0], [12, H, 0], [0, H, 0]); quad(o, [0, 0, 6], [12, 0, 6], [12, H, 6], [0, H, 6])
+      quad(o, [0, 0, 0], [0, 0, 6], [0, H, 6], [0, H, 0]); quad(o, [12, 0, 0], [12, 0, 6], [12, H, 6], [12, H, 0])
+      quad(o, [0, H, 0], [12, H, 0], [12, H, 6], [0, H, 6])
+      const m = masseAusDreiecken(Float32Array.from(o))!
+      expect([m.heightM, m.eavesHeightM, m.roofHeightM, m.lengthM, m.widthM]).toEqual([H, H, 0, 12, 6])
+    }
   })
 })

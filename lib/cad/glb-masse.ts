@@ -78,13 +78,16 @@ export function masseAusDreiecken(dreiecke: Float32Array, oben: 'x' | 'y' | 'z' 
   for (let s = 0; s < anz; s++) { const e = ext(s); if (e.a >= 0.3 * maxA || e.b >= 0.3 * maxB) firstS = s }
   if (traufeS < 0 || firstS < 0) return null
   const firstH = Math.min(hoehe, ebene(firstS) + SCHEIBE / 2)
-  const traufe = Math.min(firstH, ebene(traufeS))
+  let traufe = Math.min(firstH, ebene(traufeS))
   let dachH = firstH - traufe
   let form: GlbMasse['roofForm'] = 'flachdach'
   if (dachH >= 0.5) {
     const e = ext(Math.min(anz - 1, Math.max(0, Math.round((traufe + 0.7 * dachH) / SCHEIBE - 0.5))))
     form = Math.max(e.a / maxA, e.b / maxB) >= 0.85 ? 'satteldach' : 'walmdach'
-  } else { dachH = 0 }
+  } else {
+    // Flachdach: Traufe = echte Oberkante, nicht die Mitte der obersten Schnittscheibe (sonst fehlen bis zu 12,5 cm)
+    dachH = 0; traufe = firstH
+  }
   const r = (v: number) => Math.round(v * 100) / 100
   // Länge/Breite = Wandmaß (Median der Schnitte unterhalb der Traufe), NICHT Dachüberstand oder Vorbauten
   const med = (w: number[]) => { const t = [...w].sort((x, y) => x - y); return t.length ? t[Math.floor(t.length / 2)] : 0 }
