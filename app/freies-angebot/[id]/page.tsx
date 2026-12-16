@@ -4,6 +4,7 @@ import { use, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import FreiesAngebotAbrechnung from '@/components/FreiesAngebotAbrechnung'
 import { useRouter } from 'next/navigation'
+import { entwurfLohntSich, entwurfSchluessel, entwurfText, leseEntwurf, type EntwurfStand } from '@/lib/freies-angebot-entwurf'
 import AbsenderWahl from '@/components/AbsenderWahl'
 import { absenderFeld } from '@/lib/mail-absender-wahl'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
@@ -83,13 +84,31 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     return () => window.removeEventListener('popstate', zurueck)
   }, [vorschau])
   const schliesseVorschau = () => { if (window.history.state?.faVorschau) window.history.back(); else setVorschau(null) }
-  // Ungespeicherte Änderungen: vor dem Verlassen oder Neuladen der Seite warnen
+  // Ungespeicherte Änderungen: vor dem Verlassen oder Neuladen der Seite warnen – auch beim Klick auf einen Menüpunkt
+  // (Links innerhalb der App lösen kein beforeunload aus, darum werden Klicks auf Links abgefangen)
   useEffect(() => {
     if (!geaendert) return
     const warne = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    const linkKlick = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!a || a.target === '_blank' || a.href.startsWith('blob:') || a.hasAttribute('download')) return
+      const ziel = new URL(a.href, window.location.href)
+      if (ziel.origin !== window.location.origin || ziel.pathname === window.location.pathname) return
+      if (!window.confirm('Das Angebot ist noch nicht gespeichert. Seite trotzdem verlassen? Der Entwurf bleibt auf diesem Gerät erhalten.')) { e.preventDefault(); e.stopPropagation() }
+    }
     window.addEventListener('beforeunload', warne)
-    return () => window.removeEventListener('beforeunload', warne)
+    document.addEventListener('click', linkKlick, true)
+    return () => { window.removeEventListener('beforeunload', warne); document.removeEventListener('click', linkKlick, true) }
   }, [geaendert])
+  // Entwurf im Browser: jede Änderung wird gesichert (kurz verzögert), beim Speichern gelöscht
+  const [entwurf, setEntwurf] = useState<EntwurfStand<typeof kopf, Zeile> | null>(null)
+  useEffect(() => {
+    if (!bereit || !geaendert) return
+    const t = setTimeout(() => { try { localStorage.setItem(entwurfSchluessel(id), JSON.stringify({ kopf, zeilen, ust: kopf.ust, zeit: new Date().toISOString() })) } catch { /* Speicher voll oder gesperrt: dann eben kein Entwurf */ } }, 400)
+    return () => clearTimeout(t)
+  }, [bereit, geaendert, kopf, zeilen, id])
+  const loescheEntwurf = () => { try { localStorage.removeItem(entwurfSchluessel(id)) } catch { /* egal */ } setEntwurf(null) }
+  const stelleEntwurfHer = () => { if (!entwurf) return; setKopf(entwurf.kopf); setZeilen(entwurf.zeilen); setGeaendert(true); setEntwurf(null); setMeldung({ ok: true, text: 'Entwurf wiederhergestellt – bitte prüfen und speichern.' }) }
 
   const setze = (teil: Partial<typeof kopf>) => { setKopf((k) => ({ ...k, ...teil })); setGeaendert(true) }
   const setzeZeile = (i: number, teil: Partial<Zeile>) => { setZeilen((l) => l.map((z, j) => (j === i ? { ...z, ...teil } : z))); setGeaendert(true) }
@@ -152,6 +171,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           setZeilen(pos.length ? pos.map((p) => (p.titel ? { text: p.text, menge: '', einheit: '', ep: '', eventual: false, titel: true } : { text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), eventual: p.eventual })) : [leereZeile()])
         }
         setBereit(true)
+        // Nicht gespeicherten Entwurf von diesem Gerät anbieten (wird erst nach dem Laden geprüft, damit er nicht mit leeren Feldern verglichen wird)
+        setTimeout(() => { if (!aktuell) return; try { const e = leseEntwurf<typeof kopf, Zeile>(localStorage.getItem(entwurfSchluessel(id))); setKopf((k) => { setZeilen((z) => { if (entwurfLohntSich(e, { kopf: k, zeilen: z, ust: k.ust })) setEntwurf(e); return z }); return k }) } catch { /* kein Speicher */ } }, 0)
       } catch (e) { if (aktuell) setLadeFehler((e as Error).message) }
     })()
     return () => { aktuell = false }
@@ -203,7 +224,14 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       if (!r.ok || !j.id) throw new Error(j.error || 'Die Baustelle konnte nicht angelegt werden.')
       setProjektStand((p) => ({ kundeId: kunde.id, liste: [{ id: j.id, name: kunde.name, adresse: kopf.objekt.trim() || null }, ...(p.kundeId === kunde.id ? p.liste : [])] }))
       setze({ projektId: j.id })
-      setMeldung({ ok: true, text: 'Baustelle angelegt und zugeordnet. Bitte das Angebot speichern.' })
+      // Das Angebot gleich mitspeichern, damit es nicht verloren geht (die Baustelle steht sonst ohne Angebot in der Liste)
+      const hatPosition = positionen.ok && positionen.positionen.some((p) => !p.titel)
+      if (hatPosition) {
+        setArbeit('')
+        const g = await speichere({ project_id: j.id })
+        if (g) { setMeldung({ ok: true, text: `Baustelle angelegt und Angebot ${g.nummer} gespeichert.` }); return }
+      }
+      setMeldung({ ok: true, text: hatPosition ? 'Baustelle angelegt und zugeordnet. Das Angebot konnte noch nicht gespeichert werden – bitte „Speichern“ drücken.' : 'Baustelle angelegt und zugeordnet. Bitte eine Position eintragen und das Angebot speichern.' })
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
   }
 
@@ -224,6 +252,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       const a = j.angebot
       const g = alsGespeichert(a)
       setGespeichert(g); setKopf((k) => ({ ...k, nummer: a.nummer })); setGeaendert(false)
+      try { localStorage.removeItem(entwurfSchluessel(id)); if (neu) localStorage.removeItem(entwurfSchluessel(a.id)) } catch { /* egal */ }
+      setEntwurf(null)
       setMeldung({ ok: true, text: `Angebot ${a.nummer} gespeichert.` })
       if (neu) router.replace(`/freies-angebot/${a.id}`)
       return g
@@ -398,6 +428,13 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       </div>
       {gespeichert?.versendet_am && <p className="mb-3 text-sm text-slate-600">Zuletzt versendet am {new Date(gespeichert.versendet_am).toLocaleDateString('de-DE')} an {gespeichert.versendet_an}.</p>}
       {meldung && <div className={`mb-4 rounded-md border px-4 py-2 text-sm ${meldung.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-700'}`} data-testid="fa-meldung">{meldung.text}</div>}
+      {entwurf && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900" data-testid="fa-entwurf">
+          <span>{entwurfText(entwurf.zeit)}</span>
+          <button type="button" className="rounded-md bg-[#e8590c] px-3 py-1 font-semibold text-white hover:bg-[#d9480f]" onClick={stelleEntwurfHer} data-testid="fa-entwurf-herstellen">Entwurf wiederherstellen</button>
+          <button type="button" className="rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-50" onClick={loescheEntwurf} data-testid="fa-entwurf-verwerfen">Verwerfen</button>
+        </div>
+      )}
 
       <section className="mb-4 rounded-lg border border-slate-200 bg-white p-4" data-testid="fa-kunde">
         <h2 className="mb-2 text-base font-semibold">1. Kunde</h2>
