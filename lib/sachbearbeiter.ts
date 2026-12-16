@@ -47,3 +47,12 @@ export function anzeigeName(p: { full_name?: string | null; first_name?: string 
   const emp = [p.first_name, p.last_name].map((x) => String(x ?? '').trim()).filter(Boolean).join(' ')
   return emp || String(p.full_name ?? '').trim() || String(p.email ?? '').split('@')[0] || ''
 }
+
+/**
+ * Einzelne Namen aus einer Zeile, in der die Belegvorlage mehrere nennt („Jeanette Spanier-Stark & Sebastian Bichler“).
+ * Damit lässt sich daraus genau eine Person wählen, auch wenn sie keinen Büro-Login hat. Nur bei mehreren Namen, sonst leer.
+ */
+export function einzelNamen(zeile: string): string[] {
+  const teile = String(zeile ?? '').split(/\s*(?:&|;|\/|,|\bund\b)\s*/i).map((t) => t.trim()).filter(Boolean)
+  return teile.length > 1 ? Array.from(new Set(teile)) : []
+}

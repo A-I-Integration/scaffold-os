@@ -21,7 +21,7 @@ import {
   baustellenAnsprechpartner, empfaengerVorschlag,
 } from '@/lib/freies-angebot'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
-import { ZEILE_KFM, ZEILE_PL, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
+import { ZEILE_KFM, ZEILE_PL, einzelNamen, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
 import FormatTextarea, { type Baustein } from '@/components/freies-angebot/FormatTextarea'
 
 // ============================================================
@@ -73,6 +73,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [baustellenDocs, setBaustellenDocs] = useState<{ liste: { id: string; name: string; bezeichnung: string }[]; ohneBaustelle: boolean } | null>(null)
   // Büro-Logins für die Auswahl Sachbearbeiter / Projektleiter
   const [buero, setBuero] = useState<{ personen: Buerokraft[]; ich: string }>({ personen: [], ich: '' })
+  // Namen, die die Belegvorlage gemeinsam in einer Zeile nennt: bleiben einzeln wählbar, auch nach der Wahl einer Person
+  const [vorlagenNamen, setVorlagenNamen] = useState<string[]>([])
   const [firma, setFirma] = useState<Record<string, unknown> | null>(null)
   const [kunden, setKunden] = useState<Kunde[]>([])
   const [projektStand, setProjektStand] = useState<{ kundeId: string; liste: Projekt[] }>({ kundeId: '', liste: [] })
@@ -552,9 +554,10 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             const meinName = buero.personen.find((p) => p.id === buero.ich)?.name || ''
             return (
               <label key={f.anfang} className="text-sm md:col-span-3 lg:col-span-1">{f.titel}
-                <select className={feld} value={aktuell} data-testid={f.test} onChange={(e) => setze({ sachbearbeiter: setzeBuerozeile(kopf.sachbearbeiter, f.anfang, e.target.value) })}>
+                <select className={feld} value={aktuell} data-testid={f.test} onChange={(e) => { const n = einzelNamen(aktuell); if (n.length) setVorlagenNamen((v) => Array.from(new Set([...v, ...n]))); setze({ sachbearbeiter: setzeBuerozeile(kopf.sachbearbeiter, f.anfang, e.target.value) }) }}>
                   <option value="">– keine Angabe –</option>
                   {aktuell && !buero.personen.some((p) => p.name === aktuell) && <option value={aktuell}>{aktuell}</option>}
+                  {Array.from(new Set([...vorlagenNamen, ...einzelNamen(aktuell)])).filter((n) => !buero.personen.some((p) => p.name === n)).map((n) => <option key={`einzel-${n}`} value={n}>{n}</option>)}
                   {buero.personen.map((p) => <option key={p.id} value={p.name}>{p.name}{p.id === buero.ich ? ' (ich)' : ''}</option>)}
                 </select>
                 {f.anfang === ZEILE_KFM && meinName && aktuell !== meinName && <button type="button" className="mt-1 text-xs text-blue-700 underline" onClick={() => setze({ sachbearbeiter: setzeBuerozeile(kopf.sachbearbeiter, f.anfang, meinName) })} data-testid="fa-kfm-ich">Mich eintragen ({meinName})</button>}
