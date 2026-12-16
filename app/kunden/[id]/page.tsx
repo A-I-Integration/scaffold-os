@@ -52,6 +52,7 @@ import SignaturePad from '@/components/aufmaß/SignaturePad'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import VersionsHistorie from '@/components/VersionsHistorie'
 import KundenKontakte from '@/components/KundenKontakte'
+import KundenUnterlagen from '@/components/KundenUnterlagen'
 import KundeEmails from '@/components/KundeEmails'
 import EmailVerlaufDialog, { type EmailVerlaufEintrag } from '@/components/EmailVerlaufDialog'
 import NeueMailDialog from '@/components/NeueMailDialog'
@@ -1406,6 +1407,7 @@ export default function KundenDetailPage() {
         )}
 
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenKontakte customerId={kunde.id} /></div>}
+        {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenUnterlagen customerId={kunde.id} /></div>}
         {tabAktiv === 'emails' && (
           <div className="max-w-4xl space-y-4">
             {/* Alles, was SCAFFOLD OS an diesen Kunden verschickt hat (Angebote + Rechnungen) – unabhängig von einer Kunden-E-Mail/Postfach */}

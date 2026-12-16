@@ -13,6 +13,8 @@ import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 export interface MappeProjekt { id: string; name: string | null; adresse: string | null }
 interface Medium { id: string; file_name: string; file_type: string | null; created_at: string; url: string; metadata: { kind?: string; kategorie?: string; bezeichnung?: string; lieferschein_id?: string } | null }
 
+interface KundenUnterlage { id: string; bezeichnung: string; file_name: string; url: string | null }
+
 const tag = (d?: string | null) => (d ? new Date(d).toLocaleDateString('de-DE') : '')
 
 export default function BaustellenmappeMitarbeiter({ projekte, vorgewaehlt, onWahl }: { projekte: MappeProjekt[]; vorgewaehlt?: string; onWahl?: (id: string) => void }) {
@@ -21,6 +23,7 @@ export default function BaustellenmappeMitarbeiter({ projekte, vorgewaehlt, onWa
   const projektId = gewaehlt || (vorgewaehlt && projekte.some((p) => p.id === vorgewaehlt) ? vorgewaehlt : '')
   const [stand, setStand] = useState(0)
   const [medien, setMedien] = useState<Medium[]>([])
+  const [kundenUnterlagen, setKundenUnterlagen] = useState<KundenUnterlage[]>([])
   const [meldung, setMeldung] = useState('')
   const [laeuft, setLaeuft] = useState(false)
 
@@ -35,6 +38,19 @@ export default function BaustellenmappeMitarbeiter({ projekte, vorgewaehlt, onWa
     })()
     return () => { aktiv = false }
   }, [projektId, stand])
+
+  // Vom Büro für Mitarbeiter freigegebene Unterlagen des Kunden dieser Baustelle (z. B. Sicherheitsvorgaben des Auftraggebers)
+  useEffect(() => {
+    if (!projektId) return
+    let aktiv = true
+    ;(async () => {
+      try {
+        const j = await fetch(`/api/kunden-unterlagen?project_id=${projektId}`, { cache: 'no-store' }).then((r) => r.json())
+        if (aktiv) setKundenUnterlagen(j.success ? (j.unterlagen ?? []) : [])
+      } catch { if (aktiv) setKundenUnterlagen([]) }
+    })()
+    return () => { aktiv = false }
+  }, [projektId])
 
   const sichtbar = projektId ? medien : []
   const aufbauplan = sichtbar.find((m) => m.metadata?.kategorie === 'Aufbauplan')
@@ -99,6 +115,15 @@ export default function BaustellenmappeMitarbeiter({ projekte, vorgewaehlt, onWa
               </div>
             )}
           </section>
+
+          {kundenUnterlagen.length > 0 && (
+            <section className={kasten} data-testid="mappe-kunden-unterlagen">
+              <h3 className="font-semibold">🦺 Vorgaben des Auftraggebers</h3>
+              <ul className="divide-y divide-black/5 rounded-xl border border-black/10 bg-white text-sm">
+                {kundenUnterlagen.map((u) => <li key={u.id}>{u.url ? <a href={u.url} target="_blank" rel="noreferrer" className="flex justify-between gap-3 px-3 py-2.5"><span>{u.bezeichnung}</span><span className="text-[#e8590c]">Öffnen</span></a> : <span className="block px-3 py-2.5">{u.bezeichnung}</span>}</li>)}
+              </ul>
+            </section>
+          )}
 
           {unterlagen.length > 0 && (
             <section className={kasten}>
