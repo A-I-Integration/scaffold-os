@@ -82,7 +82,7 @@ export default function FreiesAngebotOeffentlich({ params }: { params: Promise<{
                     <td className="py-2 pr-2">{p.nr}</td>
                     <td className="py-2 pr-2 text-right whitespace-nowrap">{p.menge.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}</td>
                     <td className="py-2 pr-2 whitespace-nowrap">{p.einheit}</td>
-                    <td className="py-2 pr-2 whitespace-pre-wrap">{p.gesamtCent === null && <span className="block text-xs text-slate-500">Eventuell kommt zur Ausführung:</span>}{p.text}</td>
+                    <td className="py-2 pr-2 whitespace-pre-wrap">{p.gesamtCent === null && <span className="block text-xs text-slate-500">Eventuell kommt zur Ausführung:</span>}<RichText text={p.text} /></td>
                     <td className="py-2 pr-2 text-right whitespace-nowrap">{eur(p.epCent)}</td>
                     <td className="py-2 text-right whitespace-nowrap">{p.gesamtCent === null ? 'nur Einzelpreis' : eur(p.gesamtCent)}</td>
                   </tr>

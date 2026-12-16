@@ -617,7 +617,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
               return (
                 <div key={i} className="rounded-md border border-dashed border-slate-400 bg-white p-3" data-testid="fa-textzeile">
                   <div className="grid grid-cols-2 gap-2 md:grid-cols-12">
-                    <label className="col-span-2 text-xs font-semibold md:col-span-10">Textzeile (freier Text im Angebot, ohne Menge und Preis)<textarea rows={3} className={feld} maxLength={3000} value={z.text} placeholder="z. B. Hinweis: Genehmigung für die Gerüststellung einholen." onChange={(e) => setzeZeile(i, { text: e.target.value })} data-testid="fa-textzeile-text" /></label>
+                    <div className="col-span-2 text-xs font-semibold md:col-span-10">Textzeile (freier Text im Angebot, ohne Menge und Preis)<FormatTextarea testId="fa-textzeile-text" rows={3} className={feld} maxLength={3000} value={z.text} onChange={(t) => setzeZeile(i, { text: t })} /></div>
                     {reihe}
                   </div>
                 </div>
@@ -656,7 +656,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
                       <p className="text-xs text-slate-700 md:col-span-4 md:self-center">Gesamt = Menge × Mietdauer × Einzelpreis, ab dem ersten Tag (keine Grundstandzeit).{tage !== null ? ` Der Zeitraum hat ${tage} Tage${ze.tage > 1 ? `, aufgerundet ${Math.max(1, Math.ceil(tage / ze.tage))} ${ze.mehrzahl}` : ''}.` : ''}</p>
                     </div>)
                 })()}
-                <label className="mt-2 block text-xs">Beschreibung{!z.text.trim() && z.ep.trim() !== '' && <span className="ml-2 font-semibold text-red-700">fehlt: Ohne Beschreibung kann die Position nicht gespeichert werden.</span>}<textarea rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} placeholder="z. B. Auf-/Abbau eines Arbeits- und Schutzgerüsts … Grundstandzeit: 4 Wochen" value={z.text} onChange={(e) => setzeZeile(i, { text: e.target.value })} /></label>
+                <div className="mt-2 text-xs">Beschreibung{!z.text.trim() && z.ep.trim() !== '' && <span className="ml-2 font-semibold text-red-700">fehlt: Ohne Beschreibung kann die Position nicht gespeichert werden.</span>}<FormatTextarea testId={`fa-pos-text-${i}`} rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} value={z.text} onChange={(t) => setzeZeile(i, { text: t })} /></div>
                 {!z.eventual && (() => {
                   const gz = leseGrundstandzeit(z.text)
                   const wahl = andereGrund === i ? 'x' : gz === null ? '' : gz === 0 ? '0' : gz === 4 ? '4' : 'x'

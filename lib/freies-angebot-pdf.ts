@@ -1,4 +1,4 @@
-import { umbrechen, zeichneZeile } from '@/lib/rich-text'
+import { umbrechen, zeichneZeile, type RichZeile } from '@/lib/rich-text'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { EVENTUAL_TEXT, MENGEN_CA_TEXT, eur, rechne, type FreiePosition, mietdauerText } from '@/lib/freies-angebot'
@@ -104,6 +104,18 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
     { content: `Summe ${t.text}`, colSpan: 5, styles: { fontStyle: 'bold', halign: 'right', fillColor: GRAU } },
     { content: eur(t.summeCent), styles: { fontStyle: 'bold', halign: 'right', fillColor: GRAU } },
   ]
+  // Positionstexte mit Markierungen ([b], [i], [u], Farben): selbst umbrechen (Zellhöhe) und in didDrawCell selbst zeichnen
+  const TAGS = /\[\/?(b|i|u|rot|blau|gruen|orange)\]/
+  const nrB = mitTitel ? 14 : 12
+  const richZellen = new Map<string, RichZeile[]>()
+  const richInhalt = (zeile: number, spalte: number, text: string, breite: number): string => {
+    if (!TAGS.test(text)) return text
+    const zeilen = umbrechen(doc, text, breite - 4)
+    doc.setFont('helvetica', 'normal')
+    richZellen.set(`${zeile}:${spalte}`, zeilen)
+    return zeilen.map(() => ' ').join('\n')
+  }
+  const BESCHR_B = B - 28 - (nrB + 18 + 17 + 26 + 27)
   let titelNr = -1
   e.positionen.forEach((p, i) => {
     const z = s.zeilen[i]
@@ -113,10 +125,10 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
       body.push([{ content: z.nr, styles: { fontStyle: 'bold', fillColor: GRAU } }, { content: p.text, colSpan: 5, styles: { fontStyle: 'bold', halign: 'left', fillColor: GRAU } }])
       return
     }
-    if (p.hinweis) { body.push([{ content: '', styles: {} }, { content: p.text, colSpan: 5, styles: { halign: 'left', fontStyle: 'italic' } }]); return }
+    if (p.hinweis) { body.push([{ content: '', styles: {} }, { content: richInhalt(body.length, 1, p.text, B - 28 - nrB), colSpan: 5, styles: { halign: 'left', fontStyle: 'italic' } }]); return }
     const md = mietdauerText(p)
     const beschreibung = `${p.eventual ? `${EVENTUAL_TEXT}\n${p.text}` : p.text}${md ? `\n${md}` : ''}`
-    body.push([z.nr, mengeText(p.menge), p.einheit, beschreibung, eur(z.epCent), z.gesamtCent === null ? 'nur EP' : eur(z.gesamtCent)])
+    body.push([z.nr, mengeText(p.menge), p.einheit, richInhalt(body.length, 3, beschreibung, BESCHR_B), eur(z.epCent), z.gesamtCent === null ? 'nur EP' : eur(z.gesamtCent)])
   })
   if (titelNr >= 0) body.push(summenZeile(s.titel[titelNr]))
   autoTable(doc, {
@@ -127,6 +139,14 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
     styles: { fontSize: 9, cellPadding: 2, overflow: 'linebreak', valign: 'top' },
     columnStyles: { 0: { cellWidth: mitTitel ? 14 : 12 }, 1: { halign: 'right', cellWidth: 18 }, 2: { cellWidth: 17 }, 3: { cellWidth: 'auto' }, 4: { halign: 'right', cellWidth: 26 }, 5: { halign: 'right', cellWidth: 27 } },
     margin: { top: OBEN, bottom: briefbogen ? 34 : 28 },
+    didDrawCell: (d) => {
+      if (d.section !== 'body') return
+      const zeilen = richZellen.get(`${d.row.index}:${d.column.index}`)
+      if (!zeilen) return
+      const h = d.cell.styles.fontSize * 0.3528 * 1.15
+      doc.setFontSize(d.cell.styles.fontSize)
+      zeilen.forEach((zl, k) => zeichneZeile(doc, zl, d.cell.x + 2, d.cell.y + 2 + h * (k + 0.8)))
+    },
   })
   let z = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) + 8
   const platz = (h: number) => { if (z + h > (briefbogen ? 262 : 268)) { doc.addPage(); z = OBEN } }
