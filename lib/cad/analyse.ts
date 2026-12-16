@@ -3,6 +3,7 @@
 // ============================================================
 
 import type { CADModel } from '@/lib/calculations/cad-engine'
+import { abwicklungText, geruestAbwicklung } from '@/lib/cad/geruest-abwicklung'
 
 export interface AnalyseZeile { label: string; wert: string }
 export interface Analyse { kennzahlen: AnalyseZeile[]; bauteile: { typ: string; anzahl: number }[]; hinweise: string[] }
@@ -17,10 +18,13 @@ export function erzeugeAnalyse(model: CADModel, gewichtKg: number, materialkoste
   const flaeche = model.totalAreaM2
   const obersterBelag = Math.max(0, ...model.levels.map((l) => l.topY))
   const tiefster = Math.min(0, ...model.levels.filter((l) => l.fields.length > 0).map((l) => l.bottomY))
+  const abw = geruestAbwicklung(model)
+  const at = abw ? abwicklungText(abw) : null
   const kennzahlen: AnalyseZeile[] = [
     { label: 'System', wert: model.system ? `${model.system.hersteller} ${model.system.systemName}` : 'unbekannt' },
     { label: 'Gerüstfläche', wert: `${zahl(flaeche)} m²` },
     { label: 'Felder / Lagen', wert: `${model.fieldCount} / ${model.levelCount}` },
+    ...(at ? [{ label: 'Technisch längste Abwicklung – Breite', wert: at.breite }, { label: 'Technisch längste Abwicklung – Höhe', wert: at.hoehe }, { label: 'Gesamte Gerüstabwicklung', wert: at.gesamt }, { label: 'Größte zusammenhängende Gerüstfläche', wert: at.flaeche }] : []),
     { label: 'Oberster Belag', wert: `${zahl(obersterBelag, 2)} m` },
     ...(tiefster < -0.005 ? [{ label: 'Tiefster Gerüstfuß-Bereich (Lage)', wert: `${zahl(tiefster, 2)} m` }] : []),
     { label: 'Anker', wert: String(model.anchors.length) },
