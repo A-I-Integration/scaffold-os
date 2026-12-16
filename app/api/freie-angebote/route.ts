@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { LIMITS, STATUS, bereinigePositionen, naechsteNummer, rechne } from '@/lib/freies-angebot'
 import { naechsteNummerServer } from '@/lib/nummernkreise-server'
+import { setzePhaseBeauftragt } from '@/lib/angebot-annahme'
 
 // ============================================================
 // SCAFFOLD OS – Freie Angebote (Admin + Disposition): Angebot ohne Aufmaß mit frei geschriebenen Positionen
@@ -145,6 +146,8 @@ export async function PATCH(req: NextRequest) {
     }
     const z = await rest(`freie_angebote?id=eq.${id}&select=${MIT}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...f.werte, updated_at: new Date().toISOString() }) })
     if (!z?.[0]) return fehler('Angebot nicht gefunden.', 404)
+    // Angenommen: die Baustelle wird zum Auftrag (Phase „Beauftragt“), damit sie aus der Liste der Anfragen und Angebote in die Projekte wandert
+    if (f.werte.status === 'angenommen' && z[0].project_id) await setzePhaseBeauftragt(String(z[0].project_id))
     return NextResponse.json({ success: true, angebot: z[0] })
   } catch (err) { return antwortFehler(err, 'freie-angebote PATCH') }
 }

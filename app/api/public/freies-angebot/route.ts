@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { serverErrorResponse } from '@/lib/auth'
 import { linkLage, rechne, type FreiePosition } from '@/lib/freies-angebot'
 import { naechsteNummerServer } from '@/lib/nummernkreise-server'
+import { setzePhaseBeauftragt } from '@/lib/angebot-annahme'
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand'
 
 // ============================================================
@@ -78,6 +79,7 @@ export async function POST(req: NextRequest) {
     const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${a.id}&status=in.(entwurf,versendet)`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(upd) })
     if (!p.ok) throw new Error(await p.text())
     if (!(await p.json())[0]) return fehler('Dieses Angebot wurde bereits beantwortet.', 409)
+    if (art === 'annehmen' && (a as { project_id?: string | null }).project_id) await setzePhaseBeauftragt(String((a as { project_id?: string | null }).project_id))
 
     // Nachricht ans Büro (best effort): Die Antwort ist gespeichert, ein Mailfehler ändert daran nichts
     try {
