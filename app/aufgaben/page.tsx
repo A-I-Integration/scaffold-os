@@ -40,7 +40,7 @@ function AufgabenInhalt() {
   const [art, setArt] = useState(BEZUG_ARTEN.includes(sp.get('bezug_art') as any) ? (sp.get('bezug_art') as string) : 'allgemein')
   const [bezugLabel, setBezugLabel] = useState(sp.get('bezug_label') || '')
   const [bezugId, setBezugId] = useState(sp.get('bezug_id') || '')
-  const [optionen, setOptionen] = useState<{ id: string; label: string }[]>([])
+  const [optionen, setOptionen] = useState<{ id: string; label: string; art?: string }[]>([])
   const [suche, setSuche] = useState('')
   const [sendet, setSendet] = useState(false)
   const [hinweis, setHinweis] = useState('')
@@ -96,7 +96,7 @@ function AufgabenInhalt() {
   async function anlegen() {
     setSendet(true); setFehler(''); setHinweis('')
     try {
-      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel: erw.personId ? erw.titel : titel, beschreibung, zugewiesen_an: zu || erw.personId || undefined, faellig: faellig || undefined, bezug_art: art, bezug_id: art !== 'allgemein' ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
+      const j = await (await fetch('/api/aufgaben', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titel: erw.personId ? erw.titel : titel, beschreibung, zugewiesen_an: zu || erw.personId || undefined, faellig: faellig || undefined, bezug_art: art === 'anfrage' ? (optionen.find((o) => o.id === bezugId)?.art || 'anfrage') : art, bezug_id: art !== 'allgemein' ? bezugId || undefined : undefined, bezug_label: bezugLabel }) })).json()
       if (!j.success) { setFehler(j.error || 'Speichern fehlgeschlagen.'); return }
       setHinweis(j.mail ? (j.mail.gesendet ? `Aufgabe angelegt. ${j.mail.an} wurde per Mail benachrichtigt.` : `Aufgabe angelegt, aber die Benachrichtigung per Mail ging nicht raus: ${j.mail.grund || 'unbekannter Grund'}`) : '')
       setTitel(''); setBeschreibung(''); setFaellig(''); setBezugLabel(''); setBezugId(''); setSuche(''); await laden(); ladeAbrechnung()

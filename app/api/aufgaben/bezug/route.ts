@@ -13,6 +13,19 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` };
 const ROLLEN = ['admin', 'disponent', 'bauleiter'];
 
+/** Baustellen in der Phase Anfrage/Angebot (nicht archiviert); fehlen Spalten einer älteren Datenbank, wird schrittweise gelockert. */
+async function liesBaustellenAnfragen(): Promise<{ id: string; name: string | null; adresse: string | null }[]> {
+  const versuche = [
+    'projects?dispo_phase=in.(anfrage,angebot)&archiviert_am=is.null&select=id,name,adresse&order=created_at.desc&limit=1500',
+    'projects?dispo_phase=in.(anfrage,angebot)&select=id,name,adresse&order=created_at.desc&limit=1500',
+  ];
+  for (const pfad of versuche) {
+    const r = await fetch(`${url}/rest/v1/${pfad}`, { headers, cache: 'no-store' });
+    if (r.ok) return (await r.json()) as { id: string; name: string | null; adresse: string | null }[];
+  }
+  return [];
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
@@ -31,8 +44,13 @@ export async function GET(req: NextRequest) {
       pfad = 'customers?select=id,name&order=name.asc&limit=3000';
       zuLabel = (r) => r.name || 'Ohne Namen';
     } else if (art === 'anfrage') {
-      pfad = 'externe_anfragen?select=id,nummer,absender_name,absender_firma&order=created_at.desc&limit=1000';
-      zuLabel = (r) => [r.nummer, r.absender_firma || r.absender_name].filter(Boolean).join(' · ') || 'Anfrage';
+      // „Anfrage“ = die Anfragen aus „Anfragen & Angebote“ (Baustellen in der Phase Anfrage/Angebot) und die Portal-Anfragen.
+      // Die Baustellen kommen zuerst und gelten als Bezug „Projekt“ (Link zur Baustelle); Portal-Anfragen bleiben Bezug „Anfrage“.
+      const bau = await liesBaustellenAnfragen();
+      const portal = await fetch(`${url}/rest/v1/externe_anfragen?select=id,nummer,absender_name,absender_firma&order=created_at.desc&limit=1000`, { headers, cache: 'no-store' });
+      const portalListe = portal.ok ? ((await portal.json()) as any[]).map((x) => ({ id: x.id as string, art: 'anfrage', label: `Portal: ${[x.nummer, x.absender_firma || x.absender_name].filter(Boolean).join(' · ') || 'Anfrage'}` })) : [];
+      const alle = [...bau.map((x) => ({ id: x.id as string, art: 'projekt', label: [x.name, x.adresse].filter(Boolean).join(' · ') || 'Ohne Namen' })), ...portalListe];
+      return NextResponse.json({ success: true, eintraege: alle.filter((x) => !q || x.label.toLowerCase().includes(q)).slice(0, 50) });
     } else return NextResponse.json({ success: false, error: 'Unbekannte Bezugsart.' }, { status: 400 });
 
     const r = await fetch(`${url}/rest/v1/${pfad}`, { headers, cache: 'no-store' });
