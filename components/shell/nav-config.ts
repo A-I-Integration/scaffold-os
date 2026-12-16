@@ -65,8 +65,6 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/cad/pylon', label: 'Geneigter Körper', icon: Triangle, roles: BAU, stichwoerter: 'pylon schräg' },
       { href: '/ausschreibungen', label: 'Ausschreibungsmanagement', icon: FileText, roles: ['admin', 'disponent'], stichwoerter: 'ausschreibung vergabe elvis öffentliche ausschreibung formblatt gaeb lv leistungsverzeichnis x83 x84 angebotsfrist submission' },
       { href: '/aufmass/massenermittlung', label: 'Massenermittlung', icon: Ruler, roles: BAU, stichwoerter: 'massenermittlung aufmass tabelle masse miete wochen vorhaltung kalkulation' },
-      { href: '/aufmass/ki-angebot', label: 'KI-Angebot', icon: Sparkles, roles: BUERO, stichwoerter: 'ki angebot anfrage sprache chat kalkulation' },
-      { href: '/freies-angebot', label: 'Freies Angebot', icon: FileText, roles: BUERO, stichwoerter: 'freies angebot ohne aufmass pauschale pauschal miete eventualposition position angebot schreiben' },
     ],
   },
   {
