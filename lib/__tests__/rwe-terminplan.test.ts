@@ -83,3 +83,15 @@ describe.skipIf(!existsSync(echt))('Originaldatei (nur lokal)', () => {
     expect(r.termine.filter((t) => t.status === 'von_rwe_verschoben').length).toBe(1)
   })
 })
+
+import { terminplanDateiAus } from '@/lib/rwe-terminplan'
+describe('Datei ablegen', () => {
+  it('wählt die Excel-Datei', () => {
+    expect(terminplanDateiAus([{ name: 'bild.png' }, { name: 'Terminplan 2027.XLSX' }])).toEqual({ ok: true, index: 1 })
+    expect(terminplanDateiAus([{ name: 'a.xlsm' }])).toEqual({ ok: true, index: 0 })
+  })
+  it('verständliche Meldung ohne passende Datei', () => {
+    const leer = terminplanDateiAus([]); expect(leer.ok).toBe(false); if (!leer.ok) expect(leer.meldung).toMatch(/herunterladen/)
+    const pdf = terminplanDateiAus([{ name: 'plan.pdf' }]); expect(pdf.ok).toBe(false); if (!pdf.ok) expect(pdf.meldung).toMatch(/plan\.pdf/)
+  })
+})

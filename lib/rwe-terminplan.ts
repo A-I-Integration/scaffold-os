@@ -181,3 +181,12 @@ export function monatsRaster(jahr: number, monat: number): { datum: string; imMo
   }
   return wochen
 }
+
+/** Aus abgelegten/eingefügten Dateien die Excel-Datei für den Terminplan wählen. Meldung, wenn keine passt. */
+export function terminplanDateiAus(dateien: ArrayLike<{ name: string }> & ArrayLike<unknown>): { ok: true; index: number } | { ok: false; meldung: string } {
+  const liste = Array.from(dateien as ArrayLike<{ name: string }>)
+  if (liste.length === 0) return { ok: false, meldung: 'Es kam keine Datei an. Aus der Mail bitte zuerst den Anhang herunterladen und die heruntergeladene Datei hierher ziehen (oder auf „Terminplan einlesen“ klicken).' }
+  const i = liste.findIndex((d) => /\.(xlsx|xlsm)$/i.test(d.name))
+  if (i < 0) return { ok: false, meldung: `„${liste[0].name}“ ist keine Excel-Datei. Erwartet wird der Terminplan als .xlsx oder .xlsm.` }
+  return { ok: true, index: i }
+}

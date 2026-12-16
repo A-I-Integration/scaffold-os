@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { FELD, KNOPF, KNOPF_HAUPT, LABEL } from '@/components/fachtabelle/dicht'
 import {
-  TERMIN_FELD_LABEL, TERMIN_STATUS_LABEL, leseTerminplan, monatsRaster, terminTage,
+  TERMIN_FELD_LABEL, TERMIN_STATUS_LABEL, leseTerminplan, monatsRaster, terminTage, terminplanDateiAus,
   type Termin, type TerminFeld, type TerminMitMarke, type TerminStatus,
 } from '@/lib/rwe-terminplan'
 
@@ -45,6 +45,7 @@ export default function Terminplan({ termine, pruefungen, bereit, aufruf, neuLad
   const [wahl, setWahl] = useState<TerminZeile | null>(null)
   const [datei, setDatei] = useState<{ name: string; termine: TerminMitMarke[]; stand: string | null; warnungen: string[] } | null>(null)
   const [arbeitet, setArbeitet] = useState(false)
+  const [ueberAblage, setUeberAblage] = useState(false)
 
   const raster = useMemo(() => monatsRaster(jahr, monat), [jahr, monat])
   const proTag = useMemo(() => {
@@ -65,6 +66,13 @@ export default function Terminplan({ termine, pruefungen, bereit, aufruf, neuLad
       if (!r.termine.length) throw new Error('In der Datei wurden keine Termine gefunden.')
       setDatei({ name: f.name, termine: r.termine, stand: r.stand, warnungen: r.warnungen })
     } catch (e) { onFehler(e instanceof Error ? `Datei konnte nicht gelesen werden: ${e.message}` : 'Datei konnte nicht gelesen werden.') }
+  }
+  // Datei per Drag & Drop (oder Einfügen) ablegen – gleicher Weg wie die Dateiauswahl
+  const abgelegt = (dateien: FileList | File[] | null | undefined) => {
+    const liste = Array.from(dateien ?? [])
+    const w = terminplanDateiAus(liste)
+    if (!w.ok) { onFehler(w.meldung); return }
+    void dateiWaehlen(liste[w.index])
   }
   const einspielen = async () => {
     if (!datei) return; setArbeitet(true); onFehler('')
@@ -98,8 +106,15 @@ export default function Terminplan({ termine, pruefungen, bereit, aufruf, neuLad
     <div className="space-y-3" data-testid="rwe-terminplan">
       <div className="border bg-white p-3 space-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          <label className={`${KNOPF} inline-flex items-center cursor-pointer`}>
-            Terminplan einlesen (Excel)
+          <label
+            className={`inline-flex items-center gap-2 cursor-pointer border-2 border-dashed px-4 py-3 ${ueberAblage ? 'border-[#d9622b] bg-orange-50' : 'border-gray-300 bg-[#fafbfc]'}`}
+            data-testid="rwe-terminplan-ablage" tabIndex={0}
+            onDragOver={(e) => { e.preventDefault(); setUeberAblage(true) }}
+            onDragLeave={() => setUeberAblage(false)}
+            onDrop={(e) => { e.preventDefault(); setUeberAblage(false); abgelegt(e.dataTransfer.files) }}
+            onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); abgelegt(e.clipboardData.files) } }}>
+            <span className={KNOPF}>Terminplan einlesen (Excel)</span>
+            <span className="text-[12px] text-gray-600">oder Datei hierher ziehen</span>
             <input type="file" accept=".xlsx,.xlsm" className="hidden" data-testid="rwe-terminplan-datei" onChange={(e) => { void dateiWaehlen(e.target.files?.[0]); e.target.value = '' }} />
           </label>
           <span className="text-[12px] text-gray-600">{termine.length ? `${termine.length} Termine im Kalender` : 'Noch keine Termine. Die Datei von RWE einlesen, um zu starten.'}</span>
