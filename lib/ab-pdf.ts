@@ -41,6 +41,9 @@ export interface AbDaten {
   ustSatz: number
   ustEur: number
   bruttoEur: number
+  /** Optional: Auf-/Abschlag vor bzw. nach Steuer in EUR (Abschlag negativ). Ohne Wert erscheinen die Zeilen nicht. */
+  aufAbschlagVorEur?: number | null
+  aufAbschlagNachEur?: number | null
   zahlungsziel: string | null
   rechnungen: AbRechnung[]
   firma: Record<string, any>
@@ -147,12 +150,17 @@ export function generateAbPdf(d: AbDaten): jsPDF {
   }
   platz(34)
   doc.setLineWidth(0.6); doc.line(L, y, R, y); doc.setLineWidth(0.2)
+  const vor = d.aufAbschlagVorEur || 0
+  const nach = d.aufAbschlagNachEur || 0
+  const netto = Math.round((d.nettoEur + vor) * 100) / 100
+  const ust = vor ? Math.round(netto * d.ustSatz) / 100 : d.ustEur
+  const brutto = vor ? Math.round((netto + ust) * 100) / 100 : d.bruttoEur
   summe('Nettosumme', d.nettoEur, true)
-  if (v.schalter.aufAbschlaege) { summe('Auf-/Abschläge vor Steuer', 0); summe('Projektsumme netto', d.nettoEur) }
-  summe(`USt. ${menge(d.ustSatz)}%`, d.ustEur, true, true)
-  summe('Bruttosumme inkl. USt.', d.bruttoEur)
-  if (v.schalter.aufAbschlaege) summe('Auf-/Abschläge nach Steuer', 0)
-  summe('Bruttosumme', d.bruttoEur, true, true)
+  if (vor) { summe('Auf-/Abschläge vor Steuer', vor); summe('Projektsumme netto', netto) }
+  summe(`USt. ${menge(d.ustSatz)}%`, ust, true, true)
+  summe('Bruttosumme inkl. USt.', brutto)
+  if (nach) summe('Auf-/Abschläge nach Steuer', nach)
+  summe('Bruttosumme', Math.round((brutto + nach) * 100) / 100, true, true)
   y += 6
 
   // Rechnungen des Auftrags

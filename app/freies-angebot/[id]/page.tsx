@@ -39,6 +39,8 @@ const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: Strin
 const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
 const knopf = 'rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50'
 const heuteIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
+/** Eingabe wie „-100,50“ oder „1.200“ in Euro; leer oder ungültig = kein Wert */
+const zahl = (t: string): number | null => { const n = Number(t.trim().replace(/\./g, '').replace(',', '.')); return t.trim() && Number.isFinite(n) && n !== 0 ? Math.round(n * 100) / 100 : null }
 const zahlText = (n: number, stellen = 2) => n.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: 3 })
 const leereZeile = (): Zeile => ({ text: '', menge: '1,00', einheit: 'Stk', ep: '', eventual: false })
 const leererTitel = (): Zeile => ({ text: '', menge: '', einheit: '', ep: '', eventual: false, titel: true })
@@ -134,6 +136,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [vorschau, setVorschau] = useState<string | null>(null)
   const [vorschauArt, setVorschauArt] = useState<'angebot' | 'ab'>('angebot')
   const [bestellnummer, setBestellnummer] = useState('')
+  const [aufAbVor, setAufAbVor] = useState('')
+  const [aufAbNach, setAufAbNach] = useState('')
   // Adresse der Vorschau wieder freigeben
   useEffect(() => () => { if (vorschau) URL.revokeObjectURL(vorschau) }, [vorschau])
   // „Zurück“ im Browser schließt die Vorschau, statt die Seite zu verlassen
@@ -420,7 +424,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     return generateAbPdf({
       abNummer, bestellnummer: bestellnummer.trim() || null, kundenNr: kunde.kundennummer || null, objekt: kopf.objekt.trim() || null, datum: heuteIso(), kundenname: kunde.name, ansprechpartner: kunde.contact_person || null, anrede: kunde.anrede || null, kundentyp: kunde.kundentyp || null,
       kundenadresse: [kunde.street || '', [kunde.zip, kunde.city].filter(Boolean).join(' '), kunde.land && kunde.land !== 'Deutschland' ? kunde.land : ''].filter(Boolean),
-      ...abPositionen(positionen.ok ? positionen.positionen : [], ustSatz), zahlungsziel: kopf.zahlungsbedingung.trim() || null, rechnungen: [], firma: f, vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), f), f),
+      ...abPositionen(positionen.ok ? positionen.positionen : [], ustSatz), zahlungsziel: kopf.zahlungsbedingung.trim() || null, rechnungen: [], aufAbschlagVorEur: zahl(aufAbVor), aufAbschlagNachEur: zahl(aufAbNach), firma: f, vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), f), f),
     })
   }
   /** Auftragsbestätigung zum angenommenen Angebot: Vorlage mit/ohne Bestellnummer, Nummer aus dem Nummernkreis. */
@@ -748,6 +752,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           {gespeichert.status === 'angenommen' && (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <label className="text-sm">Bestellnummer des Kunden (falls vorhanden)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => setBestellnummer(e.target.value)} /></label>
+              <label className="text-sm">Auf-/Abschlag vor Steuer in € (optional, Abschlag mit Minus)<input className={feld} inputMode="decimal" value={aufAbVor} onChange={(e) => setAufAbVor(e.target.value)} data-testid="fa-ab-aufab-vor" /></label>
+              <label className="text-sm">Auf-/Abschlag nach Steuer in € (optional)<input className={feld} inputMode="decimal" value={aufAbNach} onChange={(e) => setAufAbNach(e.target.value)} data-testid="fa-ab-aufab-nach" /></label>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde} onClick={() => void erstelleAb()} className={knopf + ' w-full'} data-testid="fa-ab">Auftragsbestätigung erstellen{gespeichert.ab_nummer ? ` (${gespeichert.ab_nummer})` : ''}</button></div>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde} onClick={() => void oeffneAbDialog()} className={knopf + ' w-full'} data-testid="fa-ab-mail">Auftragsbestätigung per E-Mail senden</button></div>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde || !gespeichert.ab_nummer} onClick={() => void zeigeAbVorschau()} className={knopf + ' w-full'} data-testid="fa-ab-vorschau">Auftragsbestätigung ansehen (Vorschau)</button></div>

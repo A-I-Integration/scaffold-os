@@ -27,7 +27,13 @@ describe('AB-PDF', () => {
     const aus = inhalt(basis)
     for (const t of ['Abschl', 'Rechnungs- und Zahlungsaufstellung', 'Unterschrift Auftraggeber', 'RE-2026-0007']) expect(aus).not.toContain(t)
     const an = inhalt({ ...basis, vorlage: { ...basis.vorlage, schalter: { aufAbschlaege: true, abzueglichRechnungen: true, zahlungsaufstellung: true, unterschrift: true } } })
-    for (const t of ['Projektsumme netto', 'Rechnungs- und Zahlungsaufstellung', 'Unterschrift Auftraggeber', 'RE-2026-0007', '690,00 EUR']) expect(an).toContain(t)
+    for (const t of ['Rechnungs- und Zahlungsaufstellung', 'Unterschrift Auftraggeber', 'RE-2026-0007', '690,00 EUR']) expect(an).toContain(t)
+  })
+  it('Auf-/Abschläge stehen nur, wenn ein Betrag eingegeben ist', () => {
+    const aus = inhalt({ ...basis, vorlage: { ...basis.vorlage, schalter: { ...basis.vorlage.schalter, aufAbschlaege: true } } })
+    expect(aus).not.toContain('Auf-/Abschläge')
+    const mit = inhalt({ ...basis, aufAbschlagVorEur: -100, aufAbschlagNachEur: 50 })
+    for (const t of ['Auf-/Abschläge vor Steuer', 'Projektsumme netto', 'Auf-/Abschläge nach Steuer']) expect(mit).toContain(t)
   })
   it('lange Hinweistexte brechen auf weitere Seiten um', () => {
     const lang = Array.from({ length: 160 }, (_, i) => `Zeile ${i} eines langen Hinweistextes.`).join('\n')
