@@ -21,7 +21,7 @@ import {
   baustellenAnsprechpartner, empfaengerVorschlag,
 } from '@/lib/freies-angebot'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
-import { ZEILE_KFM, ZEILE_PL, einzelNamen, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
+import { ZEILE_KFM, ZEILE_PL, einzelNamen, ohneSammelzeilen, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
 import FormatTextarea, { type Baustein } from '@/components/freies-angebot/FormatTextarea'
 
 // ============================================================
@@ -183,7 +183,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     const v = vorlageFuer(art, f)
     const ein = (t: string) => setzeEin(t, { kunde: k?.name || '', anrede: briefanrede({ anrede: k?.anrede, ansprechpartner: k?.contact_person, name: k?.name, kundentyp: k?.kundentyp }), angebot_nummer: nummer, kundennummer: k?.kundennummer || '', datum: heuteIso().split('-').reverse().join('.'), objekt, projekt: objekt, firmenname: String(f?.company_name || '') }).trim()
     const schluss = [...v.hinweise.map((h) => [h.titel, h.text].filter(Boolean).join('\n')), v.schluss, v.hervorgehoben, v.fusshinweis].map((t) => ein(t || '')).filter(Boolean).join('\n\n')
-    return { einleitung: ein(v.einleitung) || ersetzeStandardAnrede(STANDARD_EINLEITUNG, briefanrede({ anrede: k?.anrede, ansprechpartner: k?.contact_person, name: k?.name, kundentyp: k?.kundentyp })), schlusstext: schluss || STANDARD_SCHLUSS, sachbearbeiter: ein(v.sachbearbeiter) }
+    return { einleitung: ein(v.einleitung) || ersetzeStandardAnrede(STANDARD_EINLEITUNG, briefanrede({ anrede: k?.anrede, ansprechpartner: k?.contact_person, name: k?.name, kundentyp: k?.kundentyp })), schlusstext: schluss || STANDARD_SCHLUSS, sachbearbeiter: ohneSammelzeilen(ein(v.sachbearbeiter)) }
   }
   const zahlungFuer = (k: Kunde | null, liste = bedingungen) => { const b = waehleBedingung(liste, k?.zahlungsbedingung_id); return b ? satzAus(b) : 'Zahlbar innerhalb von 14 Tagen ohne Abzug.' }
 

@@ -70,3 +70,13 @@ export function teileMehrfachNamen(liste: Buerokraft[]): Buerokraft[] {
   for (const e of liste) { const n = einzelNamen(e.name); n.forEach((name, i) => nimm({ id: `${e.id}~${i}`, name })) }
   return aus
 }
+
+/**
+ * Entfernt aus einem Vorlagentext die Zeilen „Projektleiter:“ / „Kfm. Sachbearbeiter:“, die mehrere Personen nennen:
+ * in einem Angebot gilt immer nur eine Person, sie wird beim Erstellen gewählt. Andere Zeilen bleiben unverändert.
+ */
+export function ohneSammelzeilen(text: string): string {
+  return zeilen(text)
+    .filter((l) => !([ZEILE_KFM, ZEILE_PL].some((a) => passt(l, a)) && einzelNamen(l.trim().slice(l.indexOf(':') + 1)).length > 0))
+    .join('\n').replace(/^\n+|\n+$/g, '')
+}
