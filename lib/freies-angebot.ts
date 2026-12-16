@@ -351,3 +351,6 @@ export function empfaengerVorschlag(liste: WaehlbarerKontakt[]): WaehlbarerKonta
   const mitMail = liste.filter((k) => k.email.trim())
   return mitMail.find((k) => k.id === 'baustelle') || mitMail.find((k) => /bauleit/i.test(k.rolle || '')) || mitMail.find((k) => k.primaer) || null
 }
+
+/** Hinweis im Angebot, wenn die Mengen nur Circa-Angaben sind (Angebot ohne Aufmaß). */
+export const MENGEN_CA_TEXT = 'Die angegebenen Mengen (m²) sind ca.-Angaben. Ein genaues Aufmaß erfolgt vor Ort und dient zur Abrechnung (lt. neuer ATV 18451).'

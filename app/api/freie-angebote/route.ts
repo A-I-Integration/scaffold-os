@@ -51,6 +51,7 @@ function felder(b: Record<string, unknown>): { werte: Record<string, unknown>; f
   if ('gueltig_bis' in b) { const d = text(b.gueltig_bis, 10); if (d && !istDatum(d)) return { werte: w, fehler: '„Gültig bis“ ist kein gültiges Datum.' }; w.gueltig_bis = d || null }
   if ('ust_satz' in b) { const n = Number(String(b.ust_satz).replace(',', '.')); if (!Number.isFinite(n) || n < 0 || n > 30) return { werte: w, fehler: 'Der Umsatzsteuersatz muss zwischen 0 und 30 % liegen.' }; w.ust_satz = Math.round(n * 100) / 100 }
   if ('status' in b) { if (!(STATUS as readonly string[]).includes(String(b.status))) return { werte: w, fehler: 'Status ungültig.' }; w.status = b.status }
+  if ('mengen_ca' in b) w.mengen_ca = b.mengen_ca === true
   if ('bestellnummer' in b) w.bestellnummer = text(b.bestellnummer, 80) || null
   if (b.ab_erstellt === true) w.ab_erstellt_am = new Date().toISOString()
   if ('positionen' in b) { const p = bereinigePositionen(b.positionen); if (!p.ok) return { werte: w, fehler: p.fehler }; w.positionen = p.positionen; w.netto = rechne(p.positionen, 0).nettoCent / 100 }

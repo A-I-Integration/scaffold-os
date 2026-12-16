@@ -266,3 +266,12 @@ describe('Grundstandzeit je Position', () => {
     expect(a).toBe(text)
   })
 })
+
+describe('Mengen als ca.-Angaben', () => {
+  it('der Hinweistext nennt ca.-Angaben, Aufmaß vor Ort und die ATV 18451', async () => {
+    const { MENGEN_CA_TEXT } = await import('@/lib/freies-angebot')
+    expect(MENGEN_CA_TEXT).toMatch(/ca\.-Angaben/)
+    expect(MENGEN_CA_TEXT).toMatch(/Aufmaß erfolgt vor Ort/)
+    expect(MENGEN_CA_TEXT).toMatch(/18451/)
+  })
+})

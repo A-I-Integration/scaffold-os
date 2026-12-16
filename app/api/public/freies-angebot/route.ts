@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       angebot: {
-        nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis, objekt: a.objekt, kunde: a.customers?.name || null, einleitung: a.einleitung, zahlungsbedingung: a.zahlungsbedingung, schlusstext: a.schlusstext,
+        nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis, objekt: a.objekt, kunde: a.customers?.name || null, einleitung: a.einleitung, zahlungsbedingung: a.zahlungsbedingung, schlusstext: a.schlusstext, mengenCa: a.mengen_ca === true,
         positionen: positionen.map((p, i) => ({ nr: s.zeilen[i].nr, text: p.text, menge: p.menge, einheit: p.einheit, epCent: s.zeilen[i].epCent, gesamtCent: s.zeilen[i].gesamtCent, titel: p.titel === true })),
         titelSummen: s.titel.map((t) => ({ nr: t.nr, text: t.text, summeCent: t.summeCent })),
         nettoCent: s.nettoCent, ustCent: s.ustCent, bruttoCent: s.bruttoCent, ustSatz: s.ustSatz, lage, angenommenAm: a.angenommen_am, angenommenVon: a.angenommen_von,
