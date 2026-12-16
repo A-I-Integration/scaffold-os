@@ -130,6 +130,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   // Position, bei der „Andere Anzahl“ gewählt wurde, solange noch keine Zahl im Text steht
   const [andereGrund, setAndereGrund] = useState<number | null>(null)
   const [vorschau, setVorschau] = useState<string | null>(null)
+  const [vorschauArt, setVorschauArt] = useState<'angebot' | 'ab'>('angebot')
   const [bestellnummer, setBestellnummer] = useState('')
   // Adresse der Vorschau wieder freigeben
   useEffect(() => () => { if (vorschau) URL.revokeObjectURL(vorschau) }, [vorschau])
@@ -330,7 +331,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     setMeldung(null)
     if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
     setArbeit('Vorschau wird erstellt …')
-    try { setVorschau(URL.createObjectURL(await dokumentBlob(await bauePdf(kopf.nummer.trim() || gespeichert?.nummer || 'Entwurf'), 'angebot'))) }
+    try { setVorschauArt('angebot'); setVorschau(URL.createObjectURL(await dokumentBlob(await bauePdf(kopf.nummer.trim() || gespeichert?.nummer || 'Entwurf'), 'angebot'))) }
     catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die Vorschau konnte nicht erstellt werden.' }) } finally { setArbeit('') }
   }
   async function ladePdf() {
@@ -441,6 +442,17 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     if (g && neuerStand === 'angenommen' && vorher !== 'angenommen') await oeffneAbDialog(g)
   }
   /** Bereitet die Mail mit der Auftragsbestätigung vor. Ohne Kunden oder Nummer bleibt es bei einem Hinweis. */
+  /** Vorschau der Auftragsbestätigung (ohne zu senden oder zu speichern); Nummer wie sie beim Versand verwendet wird. */
+  async function zeigeAbVorschau() {
+    setMeldung(null)
+    if (!gespeichert) return
+    if (!kunde) { setMeldung({ ok: false, text: 'Für die Auftragsbestätigung bitte zuerst einen Kunden wählen.' }); return }
+    if (!gespeichert.ab_nummer) { setMeldung({ ok: false, text: 'Für die Auftragsbestätigung ist keine Nummer vergeben. Bitte den Nummernkreis für Auftragsbestätigungen in den Einstellungen prüfen und den Stand noch einmal auf „angenommen“ setzen.' }); return }
+    if (!positionen.ok) { setMeldung({ ok: false, text: positionen.fehler }); return }
+    setArbeit('Vorschau wird erstellt …')
+    try { setVorschauArt('ab'); setVorschau(URL.createObjectURL(await dokumentBlob(await baueAbPdf(gespeichert.ab_nummer), 'auftragsbestaetigung'))) }
+    catch (e) { setMeldung({ ok: false, text: (e as Error).message || 'Die Vorschau konnte nicht erstellt werden.' }) } finally { setArbeit('') }
+  }
   async function oeffneAbDialog(basis?: Gespeichert) {
     const g = basis ?? gespeichert
     if (!g) return
@@ -735,6 +747,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
               <label className="text-sm">Bestellnummer des Kunden (falls vorhanden)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => setBestellnummer(e.target.value)} /></label>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde} onClick={() => void erstelleAb()} className={knopf + ' w-full'} data-testid="fa-ab">Auftragsbestätigung erstellen{gespeichert.ab_nummer ? ` (${gespeichert.ab_nummer})` : ''}</button></div>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde} onClick={() => void oeffneAbDialog()} className={knopf + ' w-full'} data-testid="fa-ab-mail">Auftragsbestätigung per E-Mail senden</button></div>
+              <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde || !gespeichert.ab_nummer} onClick={() => void zeigeAbVorschau()} className={knopf + ' w-full'} data-testid="fa-ab-vorschau">Auftragsbestätigung ansehen (Vorschau)</button></div>
               <div className="flex items-end"><button type="button" disabled={!!arbeit || !kunde || geaendert} onClick={() => setAbrechnen(true)} className={knopf + ' w-full'} data-testid="fa-rechnung">Abrechnen / Rechnung vorbereiten</button></div>
               {!!gespeichert.rechnungen?.length && <p className="text-sm md:col-span-3" data-testid="fa-rechnungen">Erstellte Rechnungen: {gespeichert.rechnungen.map((r) => <Link key={r.id} href={`/rechnungen/${r.id}`} className="mr-2 text-blue-700 underline">{r.nummer}</Link>)}</p>}
               <p className="text-xs text-slate-500 md:col-span-3">{gespeichert.ab_erstellt_am ? `Auftragsbestätigung zuletzt erstellt am ${new Date(gespeichert.ab_erstellt_am).toLocaleDateString('de-DE')}. ` : ''}„Abrechnen“ öffnet eine Auswahl: feste Positionen sind vorausgewählt, bei Eventualpositionen (z. B. Miete) trägst du die tatsächliche Mietzeit ein. Danach öffnet sich das Rechnungsformular; Steuersatz und Steuerfall (z. B. Luxemburg) wählst und prüfst du dort.{geaendert ? ' Bitte zuerst speichern.' : ''}</p>
@@ -785,13 +798,13 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       )}
 
       {vorschau && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Vorschau des Angebots">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label={vorschauArt === 'ab' ? 'Vorschau der Auftragsbestätigung' : 'Vorschau des Angebots'}>
           <div className="flex h-[92vh] w-full max-w-4xl flex-col rounded-lg bg-white shadow-xl" data-testid="fa-vorschau-dialog">
             <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-2">
-              <h2 className="min-w-0 flex-1 text-base font-semibold">Vorschau{geaendert || !gespeichert ? ' (noch nicht gespeichert)' : ''}</h2>
+              <h2 className="min-w-0 flex-1 text-base font-semibold">{vorschauArt === 'ab' ? `Vorschau Auftragsbestätigung ${gespeichert?.ab_nummer || ''}` : 'Vorschau'}{vorschauArt === 'angebot' && (geaendert || !gespeichert) ? ' (noch nicht gespeichert)' : ''}</h2>
               <button type="button" className={knopf} onClick={schliesseVorschau}>Schließen</button>
             </div>
-            <iframe src={vorschau} title="Vorschau des Angebots" className="min-h-0 w-full flex-1" />
+            <iframe src={vorschau} title={vorschauArt === 'ab' ? 'Vorschau der Auftragsbestätigung' : 'Vorschau des Angebots'} className="min-h-0 w-full flex-1" />
           </div>
         </div>
       )}
@@ -838,6 +851,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <p className="mb-3 text-xs text-slate-500">Anhang: {gespeichert?.ab_nummer ? abPdfName(gespeichert.ab_nummer) : 'Auftragsbestätigung.pdf'}. Gesendet wird erst mit „Jetzt senden“. „Später“ schließt das Fenster; die Auftragsbestätigung kannst du jederzeit unter „5. Annahme, Auftragsbestätigung und Rechnung“ senden.</p>
             <div className="flex gap-3">
               <button type="button" disabled={!!arbeit} onClick={() => void sendeAb()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-ab-senden">{arbeit || 'Jetzt senden'}</button>
+              <button type="button" disabled={!!arbeit} className={knopf} onClick={() => void zeigeAbVorschau()} data-testid="fa-ab-dialog-vorschau">Vorschau</button>
               <button type="button" disabled={!!arbeit} className={knopf} onClick={() => setAbDialog(null)}>Später</button>
             </div>
           </div>
