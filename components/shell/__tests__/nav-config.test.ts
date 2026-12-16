@@ -11,7 +11,7 @@ const BUERO = ['admin', 'disponent'], BAU = ['admin', 'disponent', 'bauleiter'],
 const VORHER: Record<string, string[]> = {
   // /aufgaben: Lager seit „Aufgaben zuweisen“ dabei (kann Aufgaben bekommen)
   '/aufgaben': ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'], '/externe-anfragen': BUERO, '/kunden': BUERO, '/meine-email': ALLE,
-  '/aufmass/schritt1': ['admin', 'bauleiter', 'mitarbeiter'], '/aufmass/massenermittlung': ['admin', 'disponent', 'bauleiter'], '/aufmass/ki-angebot': BUERO,
+  '/aufmass/schritt1': ['admin', 'bauleiter', 'mitarbeiter'], '/aufmass/massenermittlung': ['admin', 'disponent', 'bauleiter'],
   '/cad': BAU, '/cad/maker': BAU, '/cad/bruecke': BAU, '/cad/traggeruest': BAU, '/cad/pylon': BAU,
   '/mj-katalog': ['admin', 'disponent', 'bauleiter', 'lager'],
   // „Leistungsverzeichnis“ (/gaeb) steht nicht mehr im Menü: an seiner Stelle steht das Ausschreibungsmanagement, das dorthin verlinkt; die Seite bleibt erreichbar
@@ -49,7 +49,7 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
 
   it('neu im Menü sind nur das Ausschreibungsmanagement, die Genehmigungen und die Rechnungsliste; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
     const neu = NAV_GRUPPEN.flatMap((g) => g.eintraege).filter((e) => !(e.href in VORHER))
-    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/freies-angebot', '/genehmigungen', '/rechnungen', '/rwe'])
+    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/genehmigungen', '/rechnungen', '/rwe'])
     expect(neu.filter((e) => e.href.includes('?')).map((e) => e.href).sort()).toEqual(
       ['/disposition?bereich=baustellen', '/disposition?bereich=ressourcen', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
   })
@@ -100,7 +100,7 @@ describe('Zuordnung der Bereiche', () => {
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
     expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/kunden', '/auftragsliste', '/meine-email'])
-    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/ausschreibungen', '/aufmass/massenermittlung', '/aufmass/ki-angebot', '/freies-angebot'])
+    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/ausschreibungen', '/aufmass/massenermittlung'])
     expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
@@ -120,11 +120,10 @@ describe('aktive Seite', () => {
     expect(findeAktuell('admin', '/cad/bruecke')?.eintrag.href).toBe('/cad/bruecke')
     expect(findeAktuell('admin', '/cad')?.eintrag.href).toBe('/cad')
   })
-  it('alle Aufmaß-Schritte gehören zu Aufmaß, Massenermittlung und KI-Angebot zu sich selbst', () => {
+  it('alle Aufmaß-Schritte gehören zu Aufmaß, Massenermittlung zu sich selbst', () => {
     expect(findeAktuell('admin', '/aufmass/schritt4')?.eintrag.label).toBe('Aufmaß')
     expect(istAktiverPfad('/aufmass/schritt1', '/aufmass/schritt6')).toBe(true)
     expect(findeAktuell('admin', '/aufmass/massenermittlung')?.eintrag.href).toBe('/aufmass/massenermittlung')
-    expect(findeAktuell('admin', '/aufmass/ki-angebot')?.eintrag.href).toBe('/aufmass/ki-angebot')
   })
   it('Rechnungen: Liste und einzelne Rechnung markieren „Rechnungen“, das Erfassen den eigenen Punkt', () => {
     expect(findeAktuell('admin', '/rechnungen')?.eintrag.href).toBe('/rechnungen')
@@ -149,7 +148,7 @@ describe('aktive Seite', () => {
     expect(findeAktuell('admin', '/einstellungen/dokumente')?.eintrag.label).toBe('Dokumente')
     expect(findeAktuell('admin', '/einstellungen')?.eintrag.label).toBe('Einstellungen')
   })
-  it('Umsatz-Cockpit erscheint nur mit persönlicher Freigabe; Freies Angebot nur für das Büro', () => {
+  it('Umsatz-Cockpit erscheint nur mit persönlicher Freigabe; Freies Angebot und KI-Angebot stehen nicht im Menü (nur über „Angebot erstellen“)', () => {
     const c = '/monatsabrechnung?bereich=cockpit#cockpit'
     const links = (r: Rolle, f: string[] = []) => sichtbareGruppen(r, f).flatMap((g) => g.eintraege.map((e) => e.href))
     for (const r of ROLLEN) expect(links(r)).not.toContain(c)
@@ -158,9 +157,7 @@ describe('aktive Seite', () => {
     expect(links('bauleiter', ['cockpit'])).not.toContain(c) // Freigabe ersetzt die Rolle nicht
     // Kalkulation steht nicht mehr im Menü (erreichbar über Einstellungen); dafür das freie Angebot für das Büro
     for (const r of ROLLEN) expect(links(r).some((h) => h.includes('kalkulation'))).toBe(false)
-    expect(links('admin')).toContain('/freies-angebot')
-    expect(links('disponent')).toContain('/freies-angebot')
-    expect(links('bauleiter')).not.toContain('/freies-angebot')
+    for (const r of ROLLEN) { expect(links(r)).not.toContain('/freies-angebot'); expect(links(r)).not.toContain('/aufmass/ki-angebot') }
     expect(findeAktuell('admin', '/genehmigungen')?.eintrag.label).toBe('Genehmigungen')
   })
   it('unbekannte Seite hat keinen aktiven Punkt', () => {
