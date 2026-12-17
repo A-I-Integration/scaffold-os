@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { pruefeRolle } from '@/lib/auth';
+import { ROLLEN } from '@/lib/rollen';
 
 // ============================================================
 // SCAFFOLD OS – Neue Aufträge ohne Team (Phase 43)
@@ -20,6 +22,8 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` };
 
 export async function GET(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO_BAULEITER);
+  if (!rolle.ok) return rolle.response;
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();

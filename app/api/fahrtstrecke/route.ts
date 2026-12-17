@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, unauthorizedResponse, serverErrorResponse } from '@/lib/auth';
 import { distanceMatrixKm } from '@/lib/google-distance';
+import { pruefeRolle } from '@/lib/auth';
+import { ROLLEN } from '@/lib/rollen';
 
 // POST /api/fahrtstrecke  { adresse }  →  Fahrstrecke (einfach) vom Lager der Firma zur Baustelle, in km.
 // Quelle: Google Distance Matrix (lib/google-distance.ts). Ohne Ergebnis wird KEINE Zahl erfunden:
@@ -12,6 +14,8 @@ const headers = { apikey: key, Authorization: `Bearer ${key}` };
 const SINGLETON_ID = '00000000-0000-0000-0000-000000000001';
 
 export async function POST(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO_BAULEITER);
+  if (!rolle.ok) return rolle.response;
   if (!(await requireAuth())) return unauthorizedResponse();
   try {
     const { adresse } = await req.json();

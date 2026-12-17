@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { filterWert } from '@/lib/filter-wert'
+import { pruefeRolle } from '@/lib/auth';
+import { ROLLEN } from '@/lib/rollen';
 
 // ============================================================
 // SCAFFOLD OS – Aufmaß-Versionshistorie (Phase 25)
@@ -32,6 +34,8 @@ async function currentUserId(): Promise<string | null> {
 }
 
 export async function GET(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO_BAULEITER);
+  if (!rolle.ok) return rolle.response;
   const userId = await currentUserId();
   if (!userId) return NextResponse.json({ success: false, error: 'Nicht angemeldet.' }, { status: 401 });
 
@@ -52,6 +56,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO_BAULEITER);
+  if (!rolle.ok) return rolle.response;
   const userId = await currentUserId();
   if (!userId) return NextResponse.json({ success: false, error: 'Nicht angemeldet.' }, { status: 401 });
 

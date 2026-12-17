@@ -10,8 +10,12 @@ import { requireAuth, unauthorizedResponse } from '@/lib/auth';
 import { distanceMatrixKm } from '@/lib/google-distance';
 import { wirksamesMietende } from '@/lib/miete';
 import { ordneZentralbestand, ordneBaustellenbestand, type LagerMitOrt, type BaustellenInfo } from '@/lib/disposition-bestand';
+import { pruefeRolle } from '@/lib/auth';
+import { ROLLEN } from '@/lib/rollen';
 
 export async function POST(request: Request) {
+  const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO_BAULEITER);
+  if (!rolle.ok) return rolle.response;
   if (!(await requireAuth())) return unauthorizedResponse();
   try {
     const body = await request.json();
