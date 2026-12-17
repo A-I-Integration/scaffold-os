@@ -24,3 +24,12 @@ describe('Status Nachunternehmer-Angebot', () => {
     expect(mailEntwurf('freimelden', { bezeichnung: 'X', baustelle: null }).nachricht).toContain('Demontage')
   })
 })
+
+import { nochZuBeauftragen } from '@/lib/fremdangebot-status'
+describe('nochZuBeauftragen', () => {
+  it('liefert nur Angebote im Entwurf, fehlender Status zählt als Entwurf', () => {
+    const l = [{ id: 'a', status: 'entwurf' }, { id: 'b', status: 'beauftragt' }, { id: 'c', status: 'freigemeldet' }, { id: 'd' }, { id: 'e', status: null }]
+    expect(nochZuBeauftragen(l).map((x) => x.id)).toEqual(['a', 'd', 'e'])
+  })
+  it('verträgt leere Eingaben', () => { expect(nochZuBeauftragen(undefined)).toEqual([]); expect(nochZuBeauftragen(null)).toEqual([]) })
+})
