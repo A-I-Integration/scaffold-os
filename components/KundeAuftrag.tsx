@@ -15,6 +15,8 @@ import VorhaltungBlock from '@/components/VorhaltungBlock';
 import LagerAutomatikHinweis from '@/components/LagerAutomatikHinweis';
 import SchlussrechnungDialog from '@/components/SchlussrechnungDialog';
 import EmailVerlaufDialog, { type EmailVerlaufEintrag } from '@/components/EmailVerlaufDialog';
+import MailAblegenDialog from '@/components/MailAblegenDialog';
+import { RICHTUNG_LABEL } from '@/lib/mail-ablegen';
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog';
 import { generateInvoicePDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice-pdf';
 
@@ -36,7 +38,7 @@ interface Project { id: string; name: string | null; adresse: string | null; lan
 interface Kunde { id: string; name: string; email: string | null; street: string | null; zip: string | null; city: string | null; land?: string | null; }
 interface Media { id: string; file_name: string; url: string; created_at: string }
 interface DokEvent { id: string; type: string; text_note: string | null; photos: { url: string; file_name: string }[]; status: string; created_at: string }
-interface EmailLogEintrag { id: string; type: string; to_email: string; subject: string; invoice_number: string | null; sent_at: string; body_html?: string | null; attachment_path?: string | null; attachment_name?: string | null }
+interface EmailLogEintrag { id: string; type: string; to_email: string; subject: string; invoice_number: string | null; sent_at: string; body_html?: string | null; attachment_path?: string | null; attachment_name?: string | null; richtung?: string | null; gegenseite?: string | null; text_inhalt?: string | null }
 
 const EMAIL_TYPE_LABEL: Record<string, string> = {
   angebot: '📄 Angebot', rechnung: '🧾 Rechnung', mahnung: '⏰ Mahnung',
@@ -88,6 +90,7 @@ export default function KundeAuftrag({
   const [dokEintraege, setDokEintraege] = useState<DokEvent[]>([]);
   const [emails, setEmails] = useState<EmailLogEintrag[]>([]);
   const [offeneMail, setOffeneMail] = useState<EmailVerlaufEintrag | null>(null);
+  const [mailAblegen, setMailAblegen] = useState(false);
   const [schlussOffen, setSchlussOffen] = useState(false);
 
   const rechnungen = invoices.filter((i) => i.project_id === project.id);
@@ -409,22 +412,25 @@ export default function KundeAuftrag({
                   </ul>
                 </div>
               )}
-              {emails.length > 0 && (
-                <div>
-                  <p className="text-xs text-[#86868b] mb-1.5">E-Mail-Verlauf (ausgehend)</p>
+              <div data-testid="email-verlauf-block">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <p className="text-xs text-[#86868b]">E-Mail-Verlauf{emails.length > 0 ? ' (aus der App gesendet und abgelegt)' : ''}</p>
+                  <button onClick={() => setMailAblegen(true)} data-testid="mail-ablegen-knopf" className="rounded-lg border border-black/10 px-2.5 py-1 text-xs font-semibold text-[#1d1d1f] hover:bg-black/5">+ Mail ablegen</button>
+                </div>
+                {emails.length > 0 && (
                   <ul className="divide-y divide-black/5 rounded-lg border border-black/10 overflow-hidden">
                     {emails.map((m) => (
-                      <li key={m.id} onClick={() => setOffeneMail(m)} title="Mail ansehen / erneut senden" className="text-xs bg-white px-2.5 py-2 flex flex-wrap items-center gap-2 cursor-pointer hover:bg-black/[0.03]">
-                        <span>{EMAIL_TYPE_LABEL[m.type] || m.type}</span>
+                      <li key={m.id} onClick={() => setOffeneMail(m)} title={m.type === 'abgelegt' ? 'Mail ansehen' : 'Mail ansehen / erneut senden'} className="text-xs bg-white px-2.5 py-2 flex flex-wrap items-center gap-2 cursor-pointer hover:bg-black/5">
+                        <span>{m.type === 'abgelegt' ? (RICHTUNG_LABEL[m.richtung || ''] || 'Abgelegt') : (EMAIL_TYPE_LABEL[m.type] || m.type)}</span>
                         {m.attachment_path && <span title="Mit Anhang">📎</span>}
-                        <span className="text-[#1d1d1f] font-medium">{m.to_email}</span>
+                        <span className="text-[#1d1d1f] font-medium">{m.type === 'abgelegt' ? (m.gegenseite || m.to_email) : m.to_email}</span>
                         <span className="text-[#86868b] truncate flex-1 min-w-[120px]">{m.subject}</span>
                         <span className="text-[#86868b] whitespace-nowrap">{new Date(m.sent_at).toLocaleString('de-DE')}</span>
                       </li>
                     ))}
                   </ul>
-                </div>
-              )}
+                )}
+              </div>
               {fotos.length === 0 && dokEintraege.length === 0 && emails.length === 0 && (
                 <p className="text-xs text-[#86868b]">Noch keine Fotos, Dokumentation oder E-Mails zu diesem Auftrag.</p>
               )}
@@ -441,7 +447,8 @@ export default function KundeAuftrag({
           onCreated={() => onInvoiceCreated()}
         />
       )}
-      {offeneMail && <EmailVerlaufDialog mail={offeneMail} onClose={() => setOffeneMail(null)} />}
+      {offeneMail && <EmailVerlaufDialog mail={offeneMail} onClose={() => setOffeneMail(null)} onEntfernt={() => { setOffeneMail(null); void ladeMedienUndDoku(); }} />}
+      {mailAblegen && <MailAblegenDialog projectId={project.id} customerId={kunde.id} onClose={() => setMailAblegen(false)} onGespeichert={() => void ladeMedienUndDoku()} />}
       {versand.dialog}
     </div>
   );

@@ -152,7 +152,7 @@ interface Media { id: string; file_name: string; url: string; created_at: string
 interface DokEvent { id: string; type: string; text_note: string | null; photos: { url: string; file_name: string }[]; status: string; created_at: string; pruefung_details?: { freigegeben?: boolean } | null }
 
 const EMAIL_TYPE_LABEL: Record<string, string> = {
-  angebot: 'Angebot', rechnung: 'Rechnung', mahnung: 'Mahnung', frei: 'Mail',
+  angebot: 'Angebot', rechnung: 'Rechnung', mahnung: 'Mahnung', frei: 'Mail', abgelegt: 'Abgelegt',
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -2000,7 +2000,7 @@ export default function KundenDetailPage() {
       </div>
 
       {versand.dialog}
-      {offeneMail && <EmailVerlaufDialog mail={offeneMail} onClose={() => setOffeneMail(null)} />}
+      {offeneMail && <EmailVerlaufDialog mail={offeneMail} onClose={() => setOffeneMail(null)} onEntfernt={() => { setOffeneMail(null); void ladeDaten(true) }} />}
       {neueMailOffen && (
         <NeueMailDialog
           kunde={{ id: kunde.id, name: kunde.name, email: kunde.email }}
