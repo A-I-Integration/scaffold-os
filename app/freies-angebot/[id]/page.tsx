@@ -20,6 +20,7 @@ import {
   type AngebotStatus, type FreiePosition,
   baustellenAnsprechpartner, empfaengerVorschlag,
 } from '@/lib/freies-angebot'
+import SchreibenEinlesenDialog from '@/components/freies-angebot/SchreibenEinlesenDialog'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
 import { ZEILE_KFM, ZEILE_PL, einzelNamen, ohneSammelzeilen, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
 import EinplanungFelder, { leereEinplanung, type EinplanungWert } from '@/components/auftrag/EinplanungFelder'
@@ -57,6 +58,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [arbeit, setArbeit] = useState('')
   const [lvOffen, setLvOffen] = useState(false)
+  const [schreibenOffen, setSchreibenOffen] = useState(false)
   const [bausteine, setBausteine] = useState<Baustein[]>([])
   // Leistungskatalog der Firma: eine Auswahl füllt eine neue Position mit Bezeichnung, Einheit und Preis (ohne die Tabelle bleibt die Liste leer)
   const [katalog, setKatalog] = useState<LeistungKatalogEintrag[]>([])
@@ -728,6 +730,16 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             )
           })}
         </div>
+        {schreibenOffen && (
+          <SchreibenEinlesenDialog
+            onSchliessen={() => setSchreibenOffen(false)}
+            onUebernehmen={(neu) => {
+              setZeilen((l) => [...l.filter((z) => z.text.trim() || z.ep.trim() || z.titel || z.hinweis), ...neu.map((z) => (z.hinweis ? leererHinweis(z.text) : z))])
+              setGeaendert(true); setSchreibenOffen(false)
+              setMeldung({ ok: true, text: `${neu.filter((z) => !z.hinweis).length} Positionen aus dem Schreiben übernommen. Bitte Texte, Mengen und Preise noch einmal prüfen.` })
+            }}
+          />
+        )}
         {lvOffen && (
           <LvEinlesenDialog
             onSchliessen={() => setLvOffen(false)}
@@ -766,6 +778,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             </select>
           )}
           <button type="button" className="rounded-md border border-orange-600 bg-orange-500 px-3 py-2 text-sm font-semibold text-white hover:bg-orange-600" onClick={() => setLvOffen(true)} data-testid="fa-lv-einlesen">LV aus PDF einlesen</button>
+          <button type="button" className={knopf} onClick={() => setSchreibenOffen(true)} data-testid="fa-schreiben-einlesen">Bestehendes Schreiben einlesen (PDF)</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, { text: 'Miete nach der Grundstandzeit', menge: '1,00', einheit: 'Stk/Wo.', ep: '', eventual: true }]); setGeaendert(true) }} data-testid="fa-miete-neu">Miete nach Grundstandzeit hinzufügen</button>
         </div>
         {!positionen.ok && <p className="mt-2 text-sm text-red-700">{positionen.fehler}</p>}
