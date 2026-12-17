@@ -452,7 +452,7 @@ export default function KundeAuftrag({
         />
       )}
       {offeneMail && <EmailVerlaufDialog mail={offeneMail} onClose={() => setOffeneMail(null)} onEntfernt={() => { setOffeneMail(null); void ladeMedienUndDoku(); }} />}
-      {mailAblegen && <MailAblegenDialog projectId={project.id} customerId={kunde.id} onClose={() => setMailAblegen(false)} onGespeichert={() => void ladeMedienUndDoku()} />}
+      {mailAblegen && <MailAblegenDialog projectId={project.id} customerId={kunde.id} kontext={{ kundeEmail: kunde.email, kundeName: kunde.name, projektName: project.name, adresse: project.adresse }} onClose={() => setMailAblegen(false)} onGespeichert={() => void ladeMedienUndDoku()} />}
       {versand.dialog}
     </div>
   );

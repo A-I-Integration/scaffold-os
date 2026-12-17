@@ -38,10 +38,10 @@ export default function MicrosoftPostfach() {
     if (m === 'fehler') setFehler(q.get('grund') || 'Die Verbindung mit Microsoft hat nicht geklappt.');
   }, []);
 
-  async function verbinden() {
+  async function verbinden(lesen = false) {
     setFehler(null); setMeldung(null); setArbeitet(true);
     try {
-      const res = await fetch('/api/microsoft/start?geteilt=1&json=1');
+      const res = await fetch(`/api/microsoft/start?geteilt=1&json=1${lesen ? '&lesen=1' : ''}`);
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Start fehlgeschlagen');
       window.location.href = json.url;
@@ -94,11 +94,18 @@ export default function MicrosoftPostfach() {
               ))}
             </ul>
           )}
-          <button onClick={verbinden} disabled={arbeitet} className={konten.length > 0
+          <button onClick={() => verbinden()} disabled={arbeitet} className={konten.length > 0
             ? 'rounded-xl border border-sky-600/40 text-sky-700 hover:bg-sky-500/10 disabled:opacity-50 px-4 py-2 text-sm font-semibold'
             : 'w-full rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 py-3 font-bold text-white transition-colors'} data-testid="microsoft-verbinden">
             {arbeitet ? 'Weiter zu Microsoft…' : konten.length > 0 ? 'Weiteres Microsoft-Postfach verbinden' : 'Mit Microsoft verbinden (Outlook / Microsoft 365)'}
           </button>
+          {konten.length > 0 && (
+            <div className="rounded-xl border border-sky-500/30 p-3 space-y-2" data-testid="microsoft-lesen-block">
+              <p className="text-sm font-semibold text-[#1d1d1f]">Outlook-Mails in Aufträgen anzeigen</p>
+              <p className="text-xs text-[#86868b]">Mit dieser zusätzlichen Freigabe schlägt SCAFFOLD OS bei einem Auftrag passende Mails aus dem Postfach vor. Du legst jede Mail mit einem Klick selbst ab, nichts passiert automatisch. Abgelegte Mails werden in Outlook mit der Kategorie „In SCAFFOLD OS abgelegt“ gekennzeichnet. Dafür fragt Microsoft nach dem Recht „Mails lesen und schreiben“. Dieselbe Adresse dazu bitte noch einmal verbinden.</p>
+              <button onClick={() => verbinden(true)} disabled={arbeitet} className="rounded-xl border border-sky-600/40 text-sky-700 hover:bg-sky-500/10 disabled:opacity-50 px-4 py-2 text-sm font-semibold" data-testid="microsoft-lesen-erlauben">Lesezugriff erlauben (neu verbinden)</button>
+            </div>
+          )}
           {konten.length > 0 && (
             <p className="text-[11px] text-[#86868b]">Zum Erneuern einer Verbindung dieselbe Adresse noch einmal verbinden, sie wird dabei ersetzt. Bei der Microsoft-Anmeldung das gewünschte Konto auswählen.</p>
           )}
@@ -108,7 +115,7 @@ export default function MicrosoftPostfach() {
       {fehler && <p className="text-sm text-red-600" data-testid="microsoft-fehler">{fehler}</p>}
       {meldung && <p className="text-sm text-green-700">{meldung}</p>}
       <p className="text-[11px] text-[#86868b]">
-        Es werden nur die Rechte zum Senden und zum Lesen des Profilnamens angefragt – kein Zugriff auf vorhandene Mails.
+        Standardmäßig werden nur die Rechte zum Senden und zum Lesen des Profilnamens angefragt, ohne Zugriff auf vorhandene Mails. Der Zugriff auf Mails gilt nur, wenn er oben ausdrücklich erlaubt wird.
         Verbinden und Trennen darf nur ein Admin.
       </p>
     </div>
