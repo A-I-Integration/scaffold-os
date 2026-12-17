@@ -9,6 +9,8 @@ import { ANFRAGE_DATEI_ENDUNGEN, LEERE_BAUSTELLE, haengeAnfrageDateienAn, legeAn
 import { dateienAnhaengen, dateienAusDrop } from '@/lib/datei-ablage'
 import { LEERER_KONTAKT, type KontaktEntwurf } from '@/lib/kunden-kontakte'
 import { neuerKundeDaten } from '@/lib/anfrage-kunde'
+import VermittlerWahlFelder from '@/components/VermittlerWahlFelder'
+import { LEERE_VERMITTLER_WAHL, pruefeVermittlerWahl, speichereVermittlerFuerProjekt } from '@/lib/vermittler-client'
 
 interface KundeKurz { id: string; name: string }
 const inputCls = 'w-full px-3 py-2 bg-white border border-black/10 rounded-lg text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]'
@@ -22,6 +24,7 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
   const [k, setK] = useState({ name: '', email: '', phone: '', street: '', zip: '', city: '', privat: false })
   const [ap, setAp] = useState<KontaktEntwurf>(LEERER_KONTAKT())
   const [b, setB] = useState(LEERE_BAUSTELLE())
+  const [vm, setVm] = useState(LEERE_VERMITTLER_WAHL())
   const [dateien, setDateien] = useState<File[]>([])
   const [aufgaben, setAufgaben] = useState<AufgabeEntwurf[]>([])
   const [personen, setPersonen] = useState<{ id: string; name: string }[]>([])
@@ -38,6 +41,8 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
     const neuerKunde = art === 'neu' ? neuerKundeDaten(k, ap) : null
     if (neuerKunde && 'fehler' in neuerKunde) { setFehler(neuerKunde.fehler); return }
     if (!b.name.trim() && !b.adresse.trim()) { setFehler('Bitte Bezeichnung oder Adresse der Baustelle eintragen.'); return }
+    const vmFehler = pruefeVermittlerWahl(vm)
+    if (vmFehler) { setFehler(vmFehler); return }
     setBusy(true)
     try {
       let kunde = { id: kundeId, name: kunden.find(x => x.id === kundeId)?.name || '' }
@@ -54,6 +59,8 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
         }
       }
       const projektId = await legeAnfrageBaustelleAn(b, kunde)
+      const vmHinweis = await speichereVermittlerFuerProjekt(projektId, vm)
+      if (vmHinweis) probleme.push(vmHinweis)
       const ziel = `/kunden/${kunde.id}?baustelle=${projektId}${dateien.length ? '&tab=dokumente' : ''}`
       if (dateien.length) {
         const r = await haengeAnfrageDateienAn(projektId, dateien)
@@ -110,6 +117,10 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
         ) : (
           <select value={kundeId} onChange={e => setKundeId(e.target.value)} className={inputCls} data-testid="anfrage-kunde-wahl"><option value="">Kunde wählen …</option>{kunden.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
         )}
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-[#424245]">Wer fragt an?</h3>
+          <VermittlerWahlFelder wert={vm} onChange={setVm} />
+        </div>
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-[#424245]">Baustelle / Anfrage</h3>
           <AnfrageBaustelleFelder wert={b} onChange={setB} dateien={dateien} onDateien={setDateien} />
