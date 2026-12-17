@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { darlehenPlatzhalter, baueWerte, datumDe, druckHtml, fuelleVorlage, istVorlageArt } from '../vorlagen'
+import { quartalsende, darlehenPlatzhalter, baueWerte, datumDe, druckHtml, fuelleVorlage, istVorlageArt } from '../vorlagen'
 
 describe('Dokumentvorlagen', () => {
   it('füllt Platzhalter, auch mit Leerzeichen und Großschreibung', () => {
@@ -57,10 +57,10 @@ describe('Vorlagenart Anlage zum Arbeitsvertrag', () => {
 describe('Vorlagen: Arbeitgeberdarlehen', () => {
   it('Darlehens-Platzhalter: Beträge deutsch, Rate 0 bleibt Lücke, Zinssatz 0 = zinslos', () => {
     const w = darlehenPlatzhalter({ start_datum: '2026-12-17', start_betrag: 1000, zinssatz: 4.25, rate: 100, rate_ab: '2027-01' })
-    expect(w.darlehen_datum).toBe('17.12.2026'); expect(w.darlehen_rate_ab).toBe('01/2027'); expect(w.darlehen_zins).toBe('4,25 % pro Jahr')
+    expect(w.darlehen_datum).toBe('17.12.2026'); expect(w.darlehen_rate_ab).toBe('01/2027'); expect(w.darlehen_zins).toBe('4,25 %'); expect(w.darlehen_quartalsende).toBe('Dezember')
     expect(String(w.darlehen_betrag).replace(/\s/g, ' ')).toBe('1.000,00 €')
     const z = darlehenPlatzhalter({ start_datum: '2026-12-17', start_betrag: '500', zinssatz: '0', rate: '0', rate_ab: '2027-01' })
-    expect(z.darlehen_zins).toBe('zinslos'); expect(z.darlehen_rate).toBeNull()
+    expect(z.darlehen_zins).toBe('0,00 %'); expect(z.darlehen_rate).toBeNull()
     expect(darlehenPlatzhalter(null)).toEqual({})
   })
   it('Vorlage wird mit Darlehensdaten gefüllt; ohne Darlehen bleibt eine Lücke und wird gemeldet', () => {
@@ -69,5 +69,11 @@ describe('Vorlagen: Arbeitgeberdarlehen', () => {
     expect(r.fehlend).toEqual([]); expect(r.text).toContain('Max Muster')
     const ohne = fuelleVorlage('Betrag {{darlehen_betrag}}', baueWerte({ first_name: 'Max', last_name: 'Muster' }, null, '2026-12-17'))
     expect(ohne.text).toBe('Betrag ________'); expect(ohne.fehlend).toHaveLength(1)
+  })
+})
+
+describe('Quartalsende', () => {
+  it('Monat des Quartalsendes', () => {
+    expect(quartalsende('2026-12-17')).toBe('Dezember'); expect(quartalsende('2026-05-05')).toBe('Juni'); expect(quartalsende('2026-01-01')).toBe('März'); expect(quartalsende('2026-07-31')).toBe('September'); expect(quartalsende('x')).toBeNull()
   })
 })

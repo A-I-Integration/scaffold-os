@@ -39,7 +39,8 @@ export const PLATZHALTER = [
   { key: 'darlehen_datum', label: 'Darlehen: Stichtag / Auszahlung' },
   { key: 'darlehen_rate', label: 'Darlehen: monatliche Rate' },
   { key: 'darlehen_rate_ab', label: 'Darlehen: erste Rate im Monat' },
-  { key: 'darlehen_zins', label: 'Darlehen: Zinssatz' },
+  { key: 'darlehen_zins', label: 'Darlehen: Zinssatz in % (zinslos = 0,00 %)' },
+  { key: 'darlehen_quartalsende', label: 'Darlehen: Monat des Quartalsendes zum Stichtag (z. B. September)' },
 ] as const
 export type PlatzhalterKey = (typeof PLATZHALTER)[number]['key']
 export type PlatzhalterWerte = Partial<Record<PlatzhalterKey, string | null | undefined>>
@@ -73,7 +74,15 @@ export function fuelleVorlage(inhalt: string, werte: PlatzhalterWerte): { text: 
 /** Angaben eines Arbeitgeberdarlehens für die Platzhalter {{darlehen_…}}. */
 export interface DarlehenWerte { start_datum: string; start_betrag: number | string; zinssatz: number | string; rate: number | string; rate_ab: string }
 const eurTxt = (n: number | string) => Number(n).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
-/** Werte für die Darlehens-Platzhalter; Rate 0 bleibt eine Lücke (noch nicht festgelegt), Zinssatz 0 heißt „zinslos“. */
+const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+/** Monatsname des Kalenderquartals-Endes, in dem das Datum liegt (17.12. → Dezember, 05.05. → Juni). */
+export function quartalsende(iso: string): string | null {
+  const m = /^\d{4}-(\d{2})-\d{2}$/.exec(iso)
+  if (!m) return null
+  const n = Number(m[1])
+  return n >= 1 && n <= 12 ? MONATE[Math.ceil(n / 3) * 3 - 1] : null
+}
+/** Werte für die Darlehens-Platzhalter; Rate 0 bleibt eine Lücke (noch nicht festgelegt), Zinssatz 0 ergibt 0,00 %. */
 export function darlehenPlatzhalter(d: DarlehenWerte | null | undefined): PlatzhalterWerte {
   if (!d) return {}
   const rate = Number(d.rate), zins = Number(d.zinssatz)
@@ -81,7 +90,8 @@ export function darlehenPlatzhalter(d: DarlehenWerte | null | undefined): Platzh
   return {
     darlehen_betrag: eurTxt(d.start_betrag), darlehen_datum: datumDe(d.start_datum),
     darlehen_rate: rate > 0 ? eurTxt(rate) : null, darlehen_rate_ab: j && m ? `${m}/${j}` : null,
-    darlehen_zins: zins > 0 ? zins.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' % pro Jahr' : 'zinslos',
+    darlehen_zins: zins.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' %',
+    darlehen_quartalsende: quartalsende(d.start_datum),
   }
 }
 
