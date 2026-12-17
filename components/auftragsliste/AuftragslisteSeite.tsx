@@ -8,6 +8,8 @@ import Link from 'next/link'
 import { angebotWege } from '@/lib/angebot-wege'
 import { STATUS_TEXT as FA_STATUS_TEXT } from '@/lib/freies-angebot'
 import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
+import { NB_GRUENDE, NB_LABEL, pruefeNichtBeauftragt, type NbGrund } from '@/lib/nicht-beauftragt'
+import { ANFRAGE_DATEI_ENDUNGEN, haengeAnfrageDateienAn } from '@/lib/anfrage-neu'
 import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
 import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
 import { filtereZeilen, istAnfragePhase, loeschBestaetigung, startFilterFuer, type ListenModus, sortiereZeilen, summiereListe, zeilenAlsCsv, type AuftragsZeile, type ListenFilter, type SortSchluessel } from '@/lib/auftragsliste'
@@ -48,6 +50,11 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   const [angebotWahlOffen, setAngebotWahlOffen] = useState(false)
   const [anlagen, setAnlagen] = useState<{ id: string; name: string; groesse: number }[]>([])
   const [anlageLaedt, setAnlageLaedt] = useState(false)
+  // Anfrage ohne Auftrag beenden (Absage, kein Angebot, Submissionsergebnis): Grund, Notiz, Unterlagen, dann Archiv
+  const [nbOffen, setNbOffen] = useState(false)
+  const [nbGrund, setNbGrund] = useState<NbGrund | ''>('')
+  const [nbNotiz, setNbNotiz] = useState('')
+  const [nbDateien, setNbDateien] = useState<File[]>([])
 
   const lade = useCallback(async () => {
     setLaedt(true); setFehler('')
@@ -97,7 +104,43 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
     setSpeichert(false)
   }
-  const abgabeOeffnen = () => { if (!aktivZeile) return; setAbgDatum(aktivZeile.abgabedatum); setAbgUhr(aktivZeile.abgabeUhrzeit); setAnlageOffen(false); setAbgabeOffen(true); setMeldung(''); setFehler('') }
+  const nbOeffnen = () => { if (!aktivZeile) return; setNbGrund(''); setNbNotiz(''); setNbDateien([]); setAnlageOffen(false); setAbgabeOffen(false); setNbOffen(true); setMeldung(''); setFehler('') }
+  async function nbSpeichern() {
+    if (!aktivZeile) return
+    const heute = new Date().toISOString().slice(0, 10)
+    const p = pruefeNichtBeauftragt(nbGrund, nbNotiz, heute)
+    if (!p.ok) { setFehler(p.fehler); return }
+    setSpeichert(true); setMeldung(''); setFehler('')
+    try {
+      let hinweis = ''
+      if (nbDateien.length) {
+        const up = await haengeAnfrageDateienAn(aktivZeile.id, nbDateien)
+        if (up.fehlgeschlagen.length) hinweis = ` Nicht hochgeladen: ${up.fehlgeschlagen.map((f) => f.name).join(', ')}.`
+      }
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, data: { nichtBeauftragt: p.wert }, archiviert: true }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+      setMeldung(`„${aktivZeile.name}“ ist als nicht beauftragt abgelegt (${NB_LABEL[p.wert.grund]}) und archiviert.${hinweis}`)
+      setNbOffen(false); setAktiv(null)
+      await lade()
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    setSpeichert(false)
+  }
+  // Wieder öffnen: Vermerk entfernen und aus dem Archiv holen
+  async function nbZurueck() {
+    if (!aktivZeile?.nichtBeauftragt) return
+    setSpeichert(true); setMeldung(''); setFehler('')
+    try {
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, data: { nichtBeauftragt: null }, archiviert: false }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+      setMeldung(`„${aktivZeile.name}“ ist wieder offen.`)
+      setAktiv(null)
+      await lade()
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    setSpeichert(false)
+  }
+  const abgabeOeffnen = () => { if (!aktivZeile) return; setAbgDatum(aktivZeile.abgabedatum); setAbgUhr(aktivZeile.abgabeUhrzeit); setAnlageOffen(false); setNbOffen(false); setAbgabeOffen(true); setMeldung(''); setFehler('') }
   async function abgabeSpeichern(entfernen = false) {
     if (!aktivZeile) return
     setSpeichert(true); setMeldung(''); setFehler('')
@@ -259,6 +302,8 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={() => setAngebotWahlOffen((o) => !o)} disabled={speichert || !aktivZeile} title="Zeile wählen: Freies Angebot, Angebot mit Aufmaß oder KI-Angebot erstellen" data-testid="angebot-erstellen">Angebot erstellen</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={anlageOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: PDFs (z. B. Fremdangebote) als Anlagen zum Angebot ablegen" data-testid="anlage-bearbeiten">Anlagen</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={abgabeOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Abgabetermin (Submission) eintragen" data-testid="abgabe-bearbeiten">Abgabetermin</button>}
+          {modus === 'anfragen' && !aktivZeile?.nichtBeauftragt && <button type="button" className={KNOPF} onClick={nbOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Anfrage ohne Auftrag beenden (Absage, kein Angebot, Submissionsergebnis) und archivieren" data-testid="nb-oeffnen">Nicht beauftragt …</button>}
+          {modus === 'anfragen' && aktivZeile?.nichtBeauftragt && <button type="button" className={KNOPF} onClick={nbZurueck} disabled={speichert} title="Vermerk „nicht beauftragt“ entfernen und wieder in die Liste holen" data-testid="nb-zurueck">Wieder öffnen</button>}
           <button type="button" className={KNOPF} onClick={archivWechsel} disabled={speichert || !aktivZeile} title="Zeile wählen: ins Archiv legen bzw. aus dem Archiv holen" data-testid="archiv-wechsel">{aktivZeile?.archiviert ? 'Wiederherstellen' : 'Archivieren'}</button>
           <button type="button" className={KNOPF} onClick={() => setFilter(startFilterFuer(modus))}>Filter zurücksetzen</button>
           <button type="button" className={KNOPF} onClick={lade}>Aktualisieren</button>
@@ -320,6 +365,35 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
           <span className="text-[12px] text-slate-600">Solange die Anfrage offen ist, kommt eine Erinnerung per E-Mail 14, 7 und 3 Tage vorher sowie am Abgabetag; sie steht auch im Dashboard.</span>
         </div>
       )}
+      {modus === 'anfragen' && nbOffen && aktivZeile && (
+        <div className="flex flex-col gap-2 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="nb-editor">
+          <div className="flex flex-wrap items-end gap-3">
+            <span className="text-[12.5px] font-semibold">„{aktivZeile.name}“ ohne Auftrag beenden</span>
+            <label className="text-[12px] flex flex-col gap-0.5">Grund
+              <select className={FELD} value={nbGrund} onChange={(e) => setNbGrund(e.target.value as NbGrund | '')} data-testid="nb-grund">
+                <option value="">bitte wählen</option>
+                {NB_GRUENDE.map((g) => <option key={g} value={g}>{NB_LABEL[g]}</option>)}
+              </select>
+            </label>
+            <label className="text-[12px] flex flex-col gap-0.5 min-w-[260px] flex-1">Notiz{nbGrund === 'sonstiges' ? ' (nötig)' : ' (optional)'}
+              <input className={FELD} value={nbNotiz} maxLength={2000} onChange={(e) => setNbNotiz(e.target.value)} data-testid="nb-notiz" />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <DateiAblage accept={ANFRAGE_DATEI_ENDUNGEN} deaktiviert={speichert || nbDateien.length >= 5} onDateien={(d) => setNbDateien((alt) => [...alt, ...d].slice(0, 5))} testId="nb-datei" className="min-w-[260px] py-1.5">
+              <span className="text-[12.5px] font-semibold">Unterlagen anhängen (z. B. Absage oder Submissionsergebnis), optional</span>
+            </DateiAblage>
+            {nbDateien.map((d, i) => (
+              <span key={`${d.name}-${i}`} className="text-[12.5px]" data-testid="nb-datei-name">{d.name} <button type="button" className="text-red-600 underline" onClick={() => setNbDateien((alt) => alt.filter((_, k) => k !== i))} disabled={speichert}>Entfernen</button></span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className={KNOPF} onClick={nbSpeichern} disabled={speichert} data-testid="nb-speichern">{speichert ? 'Speichert …' : 'Nicht beauftragt speichern und archivieren'}</button>
+            <button type="button" className={KNOPF} onClick={() => setNbOffen(false)} disabled={speichert}>Abbrechen</button>
+            <span className="text-[12px] text-slate-600">Die Anfrage geht ins Archiv (Filter „Archiv“) und lässt sich dort mit „Wieder öffnen“ zurückholen. Unterlagen liegen im Reiter „Dokumente“ der Baustelle.</span>
+          </div>
+        </div>
+      )}
       {fehler && <Fehlerzeile>{fehler}</Fehlerzeile>}
       {meldung && <p className="text-[12.5px] my-1" style={{ color: '#1a7f37' }} data-testid="liste-meldung">{meldung}</p>}
       <div className="border bg-white" style={{ borderColor: '#b8b8b8' }}>
@@ -355,7 +429,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
                   <td className={TD_TEXT} style={{ maxWidth: 280 }} title={z.name}>{z.name}{z.freiesAngebot && <Link href={`/freies-angebot/${z.freiesAngebot.id}`} onClick={(e) => e.stopPropagation()} className="ml-2 underline" style={{ color: '#1d4ed8' }} data-testid="zeile-freies-angebot">Angebot {z.freiesAngebot.nummer} ({FA_STATUS[z.freiesAngebot.status] ?? z.freiesAngebot.status})</Link>}{z.fremdAngebot && (z.fremdAngebot.kundeId ? <Link href={`/kunden/${z.fremdAngebot.kundeId}?baustelle=${z.id}&tab=subangebote`} onClick={(e) => e.stopPropagation()} className="ml-2 underline" style={{ color: '#1d4ed8' }} data-testid="zeile-fremd-angebot">Angebot {z.fremdAngebot.nummer || z.fremdAngebot.bezeichnung}{z.fremdAngebot.anzahl > 1 ? ` (+${z.fremdAngebot.anzahl - 1})` : ''}</Link> : <span className="ml-2 text-slate-500">Angebot {z.fremdAngebot.nummer || z.fremdAngebot.bezeichnung}</span>)}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.kunde}>{z.kunde}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.einsatzort}>{z.einsatzort}</td>
-                  <td className={TD_TEXT}>{STATUS[z.status]}</td>
+                  <td className={TD_TEXT} title={z.nichtBeauftragt ? `${z.nichtBeauftragt.text}${z.nichtBeauftragt.notiz ? ': ' + z.nichtBeauftragt.notiz : ''}` : undefined} data-testid="zeile-status">{z.nichtBeauftragt ? 'Nicht beauftragt' : STATUS[z.status]}</td>
                   <td className={TD_TEXT} data-testid="zeile-phase">{PHASEN_LABEL[z.phase] ?? z.phase}</td>
                   {HAKEN.map((h) => <td key={h.key} className={`${TD_TEXT} text-center`}>{z[h.key] ? '■' : ''}</td>)}
                   {modus === 'anfragen' && (() => {
