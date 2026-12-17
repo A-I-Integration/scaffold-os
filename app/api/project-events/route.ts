@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Projekt-Ereignisse API (Phase 18)
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'project_id erforderlich' }, { status: 400 });
     }
 
-    const endpoint = `${url}/rest/v1/project_events?project_id=eq.${projectId}&select=*,employee:employee_id(id,first_name,last_name)&order=created_at.desc`;
+    const endpoint = `${url}/rest/v1/project_events?project_id=eq.${filterWert(projectId)}&select=*,employee:employee_id(id,first_name,last_name)&order=created_at.desc`;
     const res = await fetch(endpoint, { headers });
     if (!res.ok) throw new Error(await res.text());
     return NextResponse.json({ success: true, events: await res.json() });

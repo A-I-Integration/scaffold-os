@@ -16,6 +16,7 @@ import { aenderungenZwischenaufmasse } from '@/lib/zwischenaufmass';
 import { schreibeHistorie } from '@/lib/abrechnung-historie';
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand';
 import { pruefeLand } from '@/lib/land';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Projekte API
@@ -74,7 +75,7 @@ export async function GET(req: NextRequest) {
     const id = searchParams.get('id');
     const res = await fetch(
       id
-        ? `${url}/rest/v1/projects?id=eq.${id}&select=*`
+        ? `${url}/rest/v1/projects?id=eq.${filterWert(id)}&select=*`
         : `${url}/rest/v1/projects?select=*&order=created_at.desc&limit=3000`,
       { headers }
     );
@@ -229,8 +230,8 @@ export async function PATCH(req: NextRequest) {
 
     if (data && typeof data === 'object') {
       // aufmass_version (Phase 126) mitlesen: ein veralteter Schreibzugriff darf eine inzwischen gesetzte Reservierung/Abrechnung nicht überschreiben
-      let cur = await fetch(`${url}/rest/v1/projects?id=eq.${id}&select=data,name,adresse,status,aufmass_version`, { headers });
-      if (!cur.ok) cur = await fetch(`${url}/rest/v1/projects?id=eq.${id}&select=data,name,adresse,status`, { headers });
+      let cur = await fetch(`${url}/rest/v1/projects?id=eq.${filterWert(id)}&select=data,name,adresse,status,aufmass_version`, { headers });
+      if (!cur.ok) cur = await fetch(`${url}/rest/v1/projects?id=eq.${filterWert(id)}&select=data,name,adresse,status`, { headers });
       if (!cur.ok) throw new Error(await cur.text());
       const curRows = await cur.json();
       if (!curRows?.length) {
@@ -279,7 +280,7 @@ export async function PATCH(req: NextRequest) {
       // Auto-Save-Entwürfe (data.entwurf) werden bei jedem "Weiter" überschrieben
       // und erzeugen keine Versionen – sonst entstünden Dutzende Zwischenstände.
       if (!autosave && bisher.data && Object.keys(bisher.data).length > 0 && !bisher.data.entwurf) {
-        const cntRes = await fetch(`${url}/rest/v1/project_versions?project_id=eq.${id}&select=version_number&order=version_number.desc&limit=1`, { headers });
+        const cntRes = await fetch(`${url}/rest/v1/project_versions?project_id=eq.${filterWert(id)}&select=version_number&order=version_number.desc&limit=1`, { headers });
         const cntRows = cntRes.ok ? await cntRes.json() : [];
         const naechsteNummer = (cntRows?.[0]?.version_number || 0) + 1;
         await fetch(`${url}/rest/v1/project_versions`, {
@@ -379,13 +380,13 @@ export async function PATCH(req: NextRequest) {
     const landRoh = body.land !== undefined ? body.land : patch.data?.step1?.land;
     const landP = landRoh === undefined ? null : pruefeLand(landRoh);
     const landPatch = landP && landP.ok ? { land: landP.land || null } : {};
-    let res = await fetch(`${url}/rest/v1/projects?id=eq.${id}${bedingung}`, {
+    let res = await fetch(`${url}/rest/v1/projects?id=eq.${filterWert(id)}${bedingung}`, {
       method: 'PATCH',
       headers: { ...headers, 'Prefer': 'return=representation' },
       body: JSON.stringify({ ...patch, ...landPatch }),
     });
     if (!res.ok && 'land' in landPatch) {
-      res = await fetch(`${url}/rest/v1/projects?id=eq.${id}${bedingung}`, {
+      res = await fetch(`${url}/rest/v1/projects?id=eq.${filterWert(id)}${bedingung}`, {
         method: 'PATCH',
         headers: { ...headers, 'Prefer': 'return=representation' },
         body: JSON.stringify(patch),
@@ -448,7 +449,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
     }
 
-    const res = await fetch(`${url}/rest/v1/projects?id=eq.${id}`, {
+    const res = await fetch(`${url}/rest/v1/projects?id=eq.${filterWert(id)}`, {
       method: 'DELETE',
       headers,
     });

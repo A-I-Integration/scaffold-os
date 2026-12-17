@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { baueWerte, istVorlageArt } from '@/lib/vorlagen'
 import { notifyDokumentFreigabe } from '@/lib/notify'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Dokumentvorlagen und erstellte Dokumente (nur Chef: enthält Personaldaten)
@@ -37,12 +38,12 @@ export async function GET(req: NextRequest) {
   try {
     const [vorlagen, erstellt] = await Promise.all([
       rest('dokument_vorlagen?select=art,inhalt'),
-      rest(`employee_erstellte_dokumente?employee_id=eq.${id}&select=id,art,titel,inhalt,created_at,fuer_mitarbeiter,gesendet_am,unterschrift_noetig,unterschrieben_am,unterschrift,unterschrift_hash&order=created_at.desc`)
-        .catch(() => rest(`employee_erstellte_dokumente?employee_id=eq.${id}&select=id,art,titel,inhalt,created_at&order=created_at.desc`)),
+      rest(`employee_erstellte_dokumente?employee_id=eq.${filterWert(id)}&select=id,art,titel,inhalt,created_at,fuer_mitarbeiter,gesendet_am,unterschrift_noetig,unterschrieben_am,unterschrift,unterschrift_hash&order=created_at.desc`)
+        .catch(() => rest(`employee_erstellte_dokumente?employee_id=eq.${filterWert(id)}&select=id,art,titel,inhalt,created_at&order=created_at.desc`)),
     ])
-    let ma = (await rest(`employees?id=eq.${id}&select=first_name,last_name,weekly_hours,personalnummer`).catch(() => rest(`employees?id=eq.${id}&select=first_name,last_name`))) as { first_name: string; last_name: string; weekly_hours?: number; personalnummer?: string }[]
+    let ma = (await rest(`employees?id=eq.${filterWert(id)}&select=first_name,last_name,weekly_hours,personalnummer`).catch(() => rest(`employees?id=eq.${filterWert(id)}&select=first_name,last_name`))) as { first_name: string; last_name: string; weekly_hours?: number; personalnummer?: string }[]
     if (!ma?.[0]) return fehler('Mitarbeiter nicht gefunden', 404)
-    const p = (await rest(`employee_personal?employee_id=eq.${id}&select=geburtsname,geburtsdatum,geburtsort,staatsangehoerigkeit,strasse,plz,ort,eintrittsdatum,austrittsdatum,taetigkeit`).catch(() => [])) as Record<string, string | null>[]
+    const p = (await rest(`employee_personal?employee_id=eq.${filterWert(id)}&select=geburtsname,geburtsdatum,geburtsort,staatsangehoerigkeit,strasse,plz,ort,eintrittsdatum,austrittsdatum,taetigkeit`).catch(() => [])) as Record<string, string | null>[]
     return NextResponse.json({ success: true, vorlagen: vorlagen || [], erstellt: erstellt || [], werte: baueWerte(ma[0], p?.[0] ?? null, heuteIso()) })
   } catch (err) { return antwort(err, 'dokument-vorlagen/GET') }
 }
@@ -104,9 +105,9 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || ''
   if (!UUID.test(id)) return fehler('id ungültig')
   try {
-    const u = (await rest(`employee_erstellte_dokumente?id=eq.${id}&select=unterschrieben_am`).catch(() => [])) as { unterschrieben_am: string | null }[]
+    const u = (await rest(`employee_erstellte_dokumente?id=eq.${filterWert(id)}&select=unterschrieben_am`).catch(() => [])) as { unterschrieben_am: string | null }[]
     if (u?.[0]?.unterschrieben_am) return fehler('Unterschriebene Dokumente können nicht gelöscht werden.', 409)
-    await rest(`employee_erstellte_dokumente?id=eq.${id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }); return NextResponse.json({ success: true })
+    await rest(`employee_erstellte_dokumente?id=eq.${filterWert(id)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }); return NextResponse.json({ success: true })
   }
   catch (err) { return antwort(err, 'dokument-vorlagen/DELETE') }
 }

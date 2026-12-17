@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ABGABEN, AUSGEFUELLT_ENDUNGEN, AUSGEFUELLT_MAX, AUSSCHREIBUNG_STATUS, BEHANDLUNGEN, DATEI_STATUS, KATEGORIEN, LIMITS, endung, ordneEin } from '@/lib/ausschreibung'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Ausschreibungsmanagement, Paket 1 (Admin + Disposition)
@@ -108,9 +109,9 @@ export async function GET(req: NextRequest) {
     const id = p.get('id') || ''
     if (id) {
       if (!UUID.test(id)) return fehler('Ausschreibung ungültig.')
-      const a = (await rest(`ausschreibungen?id=eq.${id}&select=*`))[0]
+      const a = (await rest(`ausschreibungen?id=eq.${filterWert(id)}&select=*`))[0]
       if (!a) return fehler('Ausschreibung nicht gefunden.', 404)
-      const dateien = await rest(`ausschreibung_dateien?ausschreibung_id=eq.${id}&select=*&order=sortierung.asc,name.asc`)
+      const dateien = await rest(`ausschreibung_dateien?ausschreibung_id=eq.${filterWert(id)}&select=*&order=sortierung.asc,name.asc`)
       return NextResponse.json({ success: true, ausschreibung: a, dateien, rolle: rolle.role }, { headers: { 'Cache-Control': 'no-store' } })
     }
     const liste = await rest('ausschreibungen?select=*&order=created_at.desc&limit=500')
@@ -225,7 +226,7 @@ export async function POST(req: NextRequest) {
     if (body.aktion === 'beleg' || body.aktion === 'beleg_fertig') {
       const id = String(body.id || '')
       if (!UUID.test(id)) return fehler('Ausschreibung ungültig.')
-      const a = (await rest(`ausschreibungen?id=eq.${id}&select=id,beleg_pfad,abgegeben_am`))[0]
+      const a = (await rest(`ausschreibungen?id=eq.${filterWert(id)}&select=id,beleg_pfad,abgegeben_am`))[0]
       if (!a) return fehler('Ausschreibung nicht gefunden.', 404)
       const name = kurz(body.name, LIMITS.name), e = endung(name)
       if (!name || !BELEG_ENDUNGEN.includes(e)) return fehler('Der Abgabebeleg muss eine PDF- oder Bilddatei sein (PDF, PNG, JPG).')
@@ -245,7 +246,7 @@ export async function POST(req: NextRequest) {
       // liegt die Datei wirklich im Speicher?
       try { await signiere(pfad) } catch { return fehler('Der Abgabebeleg wurde nicht vollständig hochgeladen. Bitte erneut versuchen.', 409) }
       const jetzt = new Date().toISOString()
-      const z = await rest(`ausschreibungen?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ beleg_pfad: pfad, beleg_name: name, status: 'abgegeben', abgegeben_am: a.abgegeben_am || jetzt, updated_at: jetzt }) })
+      const z = await rest(`ausschreibungen?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ beleg_pfad: pfad, beleg_name: name, status: 'abgegeben', abgegeben_am: a.abgegeben_am || jetzt, updated_at: jetzt }) })
       // ein ersetzter Beleg wird aus dem Speicher entfernt
       if (a.beleg_pfad && a.beleg_pfad !== pfad) await fetch(`${url}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers, body: JSON.stringify({ prefixes: [a.beleg_pfad] }) }).catch(() => undefined)
       return NextResponse.json({ success: true, ausschreibung: z[0] })
@@ -371,14 +372,14 @@ export async function DELETE(req: NextRequest) {
   try {
     const id = new URL(req.url).searchParams.get('id') || ''
     if (!UUID.test(id)) return fehler('Ausschreibung ungültig.')
-    const dateien: { pfad: string }[] = await rest(`ausschreibung_dateien?ausschreibung_id=eq.${id}&select=pfad`)
-    const beleg = (await rest(`ausschreibungen?id=eq.${id}&select=*`).catch(() => []))?.[0]?.beleg_pfad
+    const dateien: { pfad: string }[] = await rest(`ausschreibung_dateien?ausschreibung_id=eq.${filterWert(id)}&select=pfad`)
+    const beleg = (await rest(`ausschreibungen?id=eq.${filterWert(id)}&select=*`).catch(() => []))?.[0]?.beleg_pfad
     if (beleg) dateien.push({ pfad: beleg })
     // erst die Dateien im Speicher, dann die Zeilen (die Dateizeilen fallen mit der Ausschreibung weg)
     for (let i = 0; i < dateien.length; i += 100) {
       await fetch(`${url}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers, body: JSON.stringify({ prefixes: dateien.slice(i, i + 100).map((d) => d.pfad) }) }).catch(() => undefined)
     }
-    await rest(`ausschreibungen?id=eq.${id}`, { method: 'DELETE' })
+    await rest(`ausschreibungen?id=eq.${filterWert(id)}`, { method: 'DELETE' })
     return NextResponse.json({ success: true })
   } catch (err) { return migrationOder(err, 'ausschreibungen DELETE') }
 }

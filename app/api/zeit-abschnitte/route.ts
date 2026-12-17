@@ -2,6 +2,7 @@ import { REST_FILTER_ZEITERFASSUNG } from '@/lib/personal-planung';
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeAbschnitt, ueberschneidet } from '@/lib/zeit-abschnitte';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Tagesabschnitte (Baustelle, Fahrt vom Hof, Pause, Schlechtwetter, Fortbildung)
@@ -29,8 +30,8 @@ export async function GET(req: NextRequest) {
   try {
     const [emp, ent, abs, lauf] = await Promise.all([
       fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,status&${REST_FILTER_ZEITERFASSUNG}&order=last_name.asc,first_name.asc`, { headers }),
-      fetch(`${url}/rest/v1/time_entries?select=id,employee_id,project_id,start_time,end_time,hours,break_minutes,note,project:project_id(id,name)&work_date=eq.${datum}&order=start_time.asc`, { headers }),
-      fetch(`${url}/rest/v1/zeit_abschnitte?select=*,project:project_id(id,name)&work_date=eq.${datum}&order=start_time.asc`, { headers }),
+      fetch(`${url}/rest/v1/time_entries?select=id,employee_id,project_id,start_time,end_time,hours,break_minutes,note,project:project_id(id,name)&work_date=eq.${filterWert(datum)}&order=start_time.asc`, { headers }),
+      fetch(`${url}/rest/v1/zeit_abschnitte?select=*,project:project_id(id,name)&work_date=eq.${filterWert(datum)}&order=start_time.asc`, { headers }),
       fetch(`${url}/rest/v1/zeit_lauf?select=employee_id,art,start_time,project_id,project:project_id(id,name)`, { headers }),
     ]);
     if (!emp.ok || !ent.ok) throw new Error(await (emp.ok ? ent : emp).text());
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest) {
     // Mitarbeiter, die an dem Tag in einer Tour eingeteilt sind, erscheinen auch ohne Stempel (für die Vorschläge aus der Ortung).
     let tourMitarbeiter: string[] = [];
     try {
-      const rt = await fetch(`${url}/rest/v1/tours?select=driver_id,team_ids&planned_date=eq.${datum}`, { headers });
+      const rt = await fetch(`${url}/rest/v1/tours?select=driver_id,team_ids&planned_date=eq.${filterWert(datum)}`, { headers });
       if (rt.ok) {
         const ids = new Set<string>();
         for (const t of await rt.json()) { if (t.driver_id) ids.add(t.driver_id); if (Array.isArray(t.team_ids)) for (const i of t.team_ids) if (typeof i === 'string') ids.add(i); }
@@ -101,7 +102,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/zeit_abschnitte?id=eq.${id}`, { method: 'DELETE', headers });
+    const r = await fetch(`${url}/rest/v1/zeit_abschnitte?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) {

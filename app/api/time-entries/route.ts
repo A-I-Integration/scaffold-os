@@ -3,6 +3,7 @@ import { computeNetHours } from '@/lib/worktime';
 import { serverErrorResponse, requireOwnEmployeeOrAdmin, forbiddenResponse, pruefeRolle } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
 import { pruefeZeitFelder } from '@/lib/zeit-validierung';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Zeiterfassung API (Stempeln)
@@ -41,9 +42,9 @@ export async function GET(req: Request) {
     const to = searchParams.get('to');
 
     let endpoint = `${url}/rest/v1/time_entries?select=*,employee:employee_id(id,first_name,last_name)&order=work_date.desc,start_time.desc`;
-    if (employeeId) endpoint += `&employee_id=eq.${employeeId}`;
-    if (from) endpoint += `&work_date=gte.${from}`;
-    if (to) endpoint += `&work_date=lte.${to}`;
+    if (employeeId) endpoint += `&employee_id=eq.${filterWert(employeeId)}`;
+    if (from) endpoint += `&work_date=gte.${filterWert(from)}`;
+    if (to) endpoint += `&work_date=lte.${filterWert(to)}`;
 
     const res = await fetch(endpoint, { headers });
     if (!res.ok) throw new Error(await res.text());

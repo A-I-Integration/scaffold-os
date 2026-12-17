@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { berechneSpesen, EINSATZARTEN, satzAm, auszahlungsMonat } from '@/lib/spesen';
 import { istIsoDatum } from '@/lib/personalstamm';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Spesen je Mitarbeiter und Tag (Tarif Gerüstbauer-Handwerk, steuerliche Pauschale als Vergleich)
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     let tabelleFehlt = false;
     try {
       saetze = await lesen('spesen_saetze?select=regelwerk,schluessel,wert,gueltig_ab,bemerkung,id&order=regelwerk.asc,schluessel.asc,gueltig_ab.desc');
-      if (istIsoDatum(datum)) tage = await lesen(`spesen_tage?select=*&work_date=eq.${datum}`);
+      if (istIsoDatum(datum)) tage = await lesen(`spesen_tage?select=*&work_date=eq.${filterWert(datum)}`);
       else if (/^\d{4}-\d{2}$/.test(monat)) {
         const [y, m] = monat.split('-').map(Number);
         const bis = `${monat}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest) {
   try {
     const [saetze, eintraege] = await Promise.all([
       lesen('spesen_saetze?select=regelwerk,schluessel,wert,gueltig_ab'),
-      lesen(`time_entries?select=start_time,end_time&employee_id=eq.${b.employee_id}&work_date=eq.${datum}`),
+      lesen(`time_entries?select=start_time,end_time&employee_id=eq.${b.employee_id}&work_date=eq.${filterWert(datum)}`),
     ]);
     // Standard für die Abwesenheit: Stempelzeit von Beginn bis Ende. Die Anfahrt von zu Hause ist darin nicht enthalten, deshalb von Hand änderbar.
     let stunden: number;
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
       stunden = Math.round(stunden * 100) / 100;
     }
     let fortbildung = false;
-    try { fortbildung = (await lesen(`zeit_abschnitte?select=id&employee_id=eq.${b.employee_id}&work_date=eq.${datum}&art=eq.fortbildung`)).length > 0; } catch { /* Tabelle fehlt noch */ }
+    try { fortbildung = (await lesen(`zeit_abschnitte?select=id&employee_id=eq.${b.employee_id}&work_date=eq.${filterWert(datum)}&art=eq.fortbildung`)).length > 0; } catch { /* Tabelle fehlt noch */ }
     const erg = berechneSpesen({ datum, einsatzart, abwesenheitStunden: stunden, fruehstueck: !!b.fruehstueck, mittag: !!b.mittag, abend: !!b.abend, fortbildung }, saetze);
     if (!erg.ok) return fehler(erg.fehler);
     const zeile = {
@@ -108,7 +109,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/spesen_tage?id=eq.${id}`, { method: 'DELETE', headers });
+    const r = await fetch(`${url}/rest/v1/spesen_tage?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) {

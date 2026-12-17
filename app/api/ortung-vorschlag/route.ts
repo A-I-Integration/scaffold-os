@@ -3,6 +3,7 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { leiteVorschlaegeAb } from '@/lib/ortung-server';
 import { pruefeAbschnitt, ueberschneidet } from '@/lib/zeit-abschnitte';
 import { istIsoDatum } from '@/lib/personalstamm';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Abschnitts-Vorschläge aus Tour und Fahrzeug-Ortung
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest) {
   if (!UUID.test(employeeId) || !istIsoDatum(datum)) return fehler('employee_id und work_date erforderlich');
   try {
     const { touren } = await leiteVorschlaegeAb(employeeId, datum);
-    const r0 = await fetch(`${url}/rest/v1/zeit_abschnitte?select=id,start_time,end_time&employee_id=eq.${employeeId}&work_date=eq.${datum}`, { headers });
+    const r0 = await fetch(`${url}/rest/v1/zeit_abschnitte?select=id,start_time,end_time&employee_id=eq.${filterWert(employeeId)}&work_date=eq.${datum}`, { headers });
     if (!r0.ok) throw new Error(await r0.text());
     const belegt: { id?: string; start_time: string; end_time: string }[] = await r0.json();
     let angelegt = 0, uebersprungen = 0;

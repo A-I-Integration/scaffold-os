@@ -4,6 +4,7 @@ import {
   normStunden, normMaterial, normFotos, naechsteNummer, aenderbar, preiseUebernehmen, MAX_UNTERSCHRIFT_ZEICHEN, REGIE_STATUS,
 } from '@/lib/regiebericht';
 import { BETRIEB_ROLLEN, BUERO_ROLLEN, PREIS_ROLLEN, UUID, ladeBericht, fuerRolle, sbHeaders, sbUrl, tabelleFehlt } from '@/lib/regiebericht-server';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Regie-/Rapportberichte (Paket 10)
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, offen: z.ok ? ((await z.json()) as unknown[]).length : 0 });
     }
     let q = 'select=*&order=created_at.desc&limit=500';
-    if (id) { if (!UUID.test(id)) return fehler('Ungültige id'); q = `id=eq.${id}&select=*`; }
+    if (id) { if (!UUID.test(id)) return fehler('Ungültige id'); q = `id=eq.${filterWert(id)}&select=*`; }
     else if (projectId) { if (!UUID.test(projectId)) return fehler('Ungültige project_id'); q = `project_id=eq.${projectId}&${p.get('offen') === '1' ? 'rechnung_id=is.null&' : ''}${q}`; }
     else if (!BUERO_ROLLEN.includes(rolle.role)) return fehler('project_id erforderlich');
     const r = await fetch(`${sbUrl()}/rest/v1/regieberichte?${q}`, { headers: sbHeaders() });
@@ -140,7 +141,7 @@ export async function DELETE(req: NextRequest) {
     if (rolle.role === 'mitarbeiter' && alt.erstellt_von !== rolle.userId) return fehler('Du kannst nur eigene Entwürfe löschen.', 403);
     const a = aenderbar(alt);
     if (!a.ok) return fehler(a.fehler.replace('geändert', 'gelöscht').replace('Bitte einen neuen anlegen.', ''), 409);
-    const r = await fetch(`${sbUrl()}/rest/v1/regieberichte?id=eq.${id}&status=eq.entwurf&rechnung_id=is.null`, { method: 'DELETE', headers: sbHeaders() });
+    const r = await fetch(`${sbUrl()}/rest/v1/regieberichte?id=eq.${filterWert(id)}&status=eq.entwurf&rechnung_id=is.null`, { method: 'DELETE', headers: sbHeaders() });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) { return serverErrorResponse(err, 'regieberichte/DELETE'); }

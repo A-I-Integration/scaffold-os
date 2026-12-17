@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Beleg zur Auftragserteilung (Admin + Disposition)
@@ -30,7 +31,7 @@ export function belegName(roh: unknown): { name: string; endung: string } | null
 }
 
 async function angebot(id: string) {
-  const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id,annahme_beleg_pfad,annahme_beleg_name`, { headers, cache: 'no-store' })
+  const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${filterWert(id)}&select=id,annahme_beleg_pfad,annahme_beleg_name`, { headers, cache: 'no-store' })
   if (!g.ok) { const t = await g.text(); if (spalteFehlt(t)) return 'migration' as const; throw new Error(t) }
   return (await g.json())[0] as { id: string; annahme_beleg_pfad: string | null; annahme_beleg_name: string | null } | undefined
 }
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest) {
     if (a.annahme_beleg_pfad && a.annahme_beleg_pfad !== pfad) await fetch(`${url}/storage/v1/object/project-media/${a.annahme_beleg_pfad}`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => null)
     const up = await fetch(`${url}/storage/v1/object/project-media/${pfad}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': ERLAUBT[n.endung], 'x-upsert': 'true' }, body: daten })
     if (!up.ok) throw new Error(`Speichern des Belegs fehlgeschlagen: ${await up.text()}`)
-    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ annahme_beleg_pfad: pfad, annahme_beleg_name: n.name }) })
+    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${filterWert(id)}`, { method: 'PATCH', headers, body: JSON.stringify({ annahme_beleg_pfad: pfad, annahme_beleg_name: n.name }) })
     if (!p.ok) throw new Error(await p.text())
     return NextResponse.json({ success: true, name: n.name })
   } catch (err) { return serverErrorResponse(err, 'freie-angebote/annahme-beleg') }
@@ -88,7 +89,7 @@ export async function DELETE(req: NextRequest) {
     const a = await angebot(id)
     if (a === 'migration') return fehler(MIGRATION, 503)
     if (!a) return fehler('Angebot nicht gefunden.', 404)
-    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ annahme_beleg_pfad: null, annahme_beleg_name: null }) })
+    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${filterWert(id)}`, { method: 'PATCH', headers, body: JSON.stringify({ annahme_beleg_pfad: null, annahme_beleg_name: null }) })
     if (!p.ok) throw new Error(await p.text())
     if (a.annahme_beleg_pfad) await fetch(`${url}/storage/v1/object/project-media/${a.annahme_beleg_pfad}`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => null)
     return NextResponse.json({ success: true })

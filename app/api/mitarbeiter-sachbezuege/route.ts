@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeSachbezug } from '@/lib/sachbezuege';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Dauerhafte monatliche Sachbezüge je Mitarbeiter (z. B. Tankgutschein). NUR Chef (admin).
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('employee_id') || '';
   if (!UUID.test(id)) return fehler('employee_id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/employee_sachbezuege?employee_id=eq.${id}&select=id,bezeichnung,betrag,ab_monat,bis_monat,notiz&order=ab_monat.desc`, { headers });
+    const r = await fetch(`${url}/rest/v1/employee_sachbezuege?employee_id=eq.${filterWert(id)}&select=id,bezeichnung,betrag,ab_monat,bis_monat,notiz&order=ab_monat.desc`, { headers });
     if (!r.ok) {
       const t = await r.text();
       if (TABELLE_FEHLT.test(t)) return fehler(MELDUNG_TABELLE, 503);
@@ -72,12 +73,12 @@ export async function PATCH(req: NextRequest) {
   const bis = b?.bis_monat === null || b?.bis_monat === '' || b?.bis_monat === undefined ? null : String(b.bis_monat);
   if (bis !== null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(bis)) return fehler('Der Monat bei „bis“ ist ungültig.');
   try {
-    const alt = await fetch(`${url}/rest/v1/employee_sachbezuege?id=eq.${id}&select=ab_monat`, { headers });
+    const alt = await fetch(`${url}/rest/v1/employee_sachbezuege?id=eq.${filterWert(id)}&select=ab_monat`, { headers });
     if (!alt.ok) throw new Error(await alt.text());
     const zeile = (await alt.json())[0];
     if (!zeile) return fehler('Eintrag nicht gefunden', 404);
     if (bis !== null && bis < zeile.ab_monat) return fehler('„Bis Monat“ liegt vor „ab Monat“.');
-    const r = await fetch(`${url}/rest/v1/employee_sachbezuege?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ bis_monat: bis }) });
+    const r = await fetch(`${url}/rest/v1/employee_sachbezuege?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ bis_monat: bis }) });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) {
@@ -91,7 +92,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/employee_sachbezuege?id=eq.${id}`, { method: 'DELETE', headers });
+    const r = await fetch(`${url}/rest/v1/employee_sachbezuege?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) {

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeKonditionen, pruefeSonderzahlung, pruefeUrlaubsanspruch } from '@/lib/konditionen';
 import { pruefePfaendung, pruefePfaendungMonat, STANDARD_GRENZEN, type Grenze } from '@/lib/pfaendung';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Lohn-Konditionen je Mitarbeiter (Reiter „Lohn & Konditionen“). NUR Chef (admin).
@@ -34,14 +35,14 @@ export async function GET(req: NextRequest) {
     // Neue Tabellen (SQL phase-140) sind optional: fehlen sie noch, bleibt der Rest der Seite nutzbar.
     const optional = async (pfad: string) => { try { const r = await fetch(`${url}/rest/v1/${pfad}`, { headers }); return r.ok ? await r.json() : null; } catch { return null; } };
     const [pers, kond, urlaub, sonder] = await Promise.all([
-      lies(`employee_personal?employee_id=eq.${id}&select=eintrittsdatum`),
-      lies(`employee_konditionen?employee_id=eq.${id}&select=kuendigungsfrist,probezeit_ende,notiz`),
-      lies(`employee_urlaubsanspruch?employee_id=eq.${id}&select=id,tage_pro_jahr,gueltig_ab,notiz`),
-      lies(`employee_sonderzahlungen?employee_id=eq.${id}&select=id,art,bezeichnung,betrag,monat,notiz,created_at,menge,satz`).catch(() => lies(`employee_sonderzahlungen?employee_id=eq.${id}&select=id,art,bezeichnung,betrag,monat,notiz,created_at`)),
+      lies(`employee_personal?employee_id=eq.${filterWert(id)}&select=eintrittsdatum`),
+      lies(`employee_konditionen?employee_id=eq.${filterWert(id)}&select=kuendigungsfrist,probezeit_ende,notiz`),
+      lies(`employee_urlaubsanspruch?employee_id=eq.${filterWert(id)}&select=id,tage_pro_jahr,gueltig_ab,notiz`),
+      lies(`employee_sonderzahlungen?employee_id=eq.${filterWert(id)}&select=id,art,bezeichnung,betrag,monat,notiz,created_at,menge,satz`).catch(() => lies(`employee_sonderzahlungen?employee_id=eq.${filterWert(id)}&select=id,art,bezeichnung,betrag,monat,notiz,created_at`)),
     ]);
     const [pfaendungen, pfMonate, grenzenDb, saetze, behandlungSaetze] = await Promise.all([
-      optional(`employee_pfaendungen?employee_id=eq.${id}&select=*&order=rang.asc,gueltig_ab.asc`),
-      optional(`pfaendung_monate?employee_id=eq.${id}&select=*&order=monat.desc`),
+      optional(`employee_pfaendungen?employee_id=eq.${filterWert(id)}&select=*&order=rang.asc,gueltig_ab.asc`),
+      optional(`pfaendung_monate?employee_id=eq.${filterWert(id)}&select=*&order=monat.desc`),
       optional('pfaendung_grenzen?select=*&order=gueltig_ab.asc'),
       optional('lohn_saetze?schluessel=eq.kilometergeld&select=wert,gueltig_ab&order=gueltig_ab.desc'),
       optional(`lohn_saetze?schluessel=eq.${FAHRTGELD_BEHANDLUNG_SCHLUESSEL}&select=wert,gueltig_ab&order=gueltig_ab.desc`),
@@ -156,7 +157,7 @@ export async function DELETE(req: NextRequest) {
   if (!tabelle) return fehler('Unbekannter Typ');
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/${tabelle}?id=eq.${id}`, { method: 'DELETE', headers });
+    const r = await fetch(`${url}/rest/v1/${tabelle}?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) {

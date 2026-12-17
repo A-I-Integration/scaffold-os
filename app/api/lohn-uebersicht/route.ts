@@ -5,6 +5,7 @@ import { KOSTENSTELLE_LABEL } from '@/lib/personalstamm';
 import { sachbezuegeImMonat } from '@/lib/sachbezuege';
 import { fahrtgeldFuerMonat } from '@/lib/fahrtgeld-server';
 import { berechnePfaendung, STANDARD_GRENZEN, type Grenze, type PfaendungEintrag } from '@/lib/pfaendung';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Lohnübersicht eines Monats (nur Chef): Zulagen, Gutscheine, Kilometergeld usw. und Pfändungs-Einbehalt je Mitarbeiter.
@@ -28,10 +29,10 @@ export async function GET(req: NextRequest) {
     };
     const [emp, sonderRoh, sachRoh, pf, pfm, gr] = await Promise.all([
       lies('employees?select=id,first_name,last_name&order=last_name.asc,first_name.asc'),
-      lies(`employee_sonderzahlungen?monat=eq.${monat}&select=employee_id,art,bezeichnung,betrag,monat,notiz,menge,satz`).catch(() => lies(`employee_sonderzahlungen?monat=eq.${monat}&select=employee_id,art,bezeichnung,betrag,monat,notiz`)),
+      lies(`employee_sonderzahlungen?monat=eq.${filterWert(monat)}&select=employee_id,art,bezeichnung,betrag,monat,notiz,menge,satz`).catch(() => lies(`employee_sonderzahlungen?monat=eq.${filterWert(monat)}&select=employee_id,art,bezeichnung,betrag,monat,notiz`)),
       lies('employee_sachbezuege?select=employee_id,bezeichnung,betrag,ab_monat,bis_monat,notiz', false),
       lies('employee_pfaendungen?select=*&order=rang.asc', false),
-      lies(`pfaendung_monate?monat=eq.${monat}&select=*`, false),
+      lies(`pfaendung_monate?monat=eq.${filterWert(monat)}&select=*`, false),
       lies('pfaendung_grenzen?select=*&order=gueltig_ab.asc', false),
     ]);
     // Kostenstelle kommt per SQL (phase-201); fehlt sie noch, bleibt die Spalte leer

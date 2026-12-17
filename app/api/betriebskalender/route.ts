@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeKalenderEintrag } from '@/lib/betriebskalender';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Betriebskalender (zusätzliche freie Tage, Betriebsferien)
@@ -51,7 +52,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/betriebskalender?id=eq.${id}`, { method: 'DELETE', headers });
+    const r = await fetch(`${url}/rest/v1/betriebskalender?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) {

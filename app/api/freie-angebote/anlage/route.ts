@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Anlage zum Freien Angebot (Admin + Disposition)
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || ''
   if (!UUID.test(id)) return fehler('Angebot ungültig.')
   try {
-    const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id,project_id`, { headers, cache: 'no-store' })
+    const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${filterWert(id)}&select=id,project_id`, { headers, cache: 'no-store' })
     if (!g.ok) throw new Error(await g.text())
     const ang = (await g.json())[0]
     if (!ang) return fehler('Angebot nicht gefunden.', 404)
@@ -67,13 +68,13 @@ export async function POST(req: NextRequest) {
   if (daten.subarray(0, 5).toString('latin1') !== '%PDF-') return fehler('Die Datei ist keine PDF.')
   const name = sauberDateiname(b.name)
   try {
-    const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id`, { headers, cache: 'no-store' })
+    const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${filterWert(id)}&select=id`, { headers, cache: 'no-store' })
     if (!g.ok) throw new Error(await g.text())
     if (!(await g.json())[0]) return fehler('Angebot nicht gefunden.', 404)
     const pfad = pfadVon(id)
     const up = await fetch(`${url}/storage/v1/object/project-media/${pfad}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/pdf', 'x-upsert': 'true' }, body: daten })
     if (!up.ok) throw new Error(`Speichern der Anlage fehlgeschlagen: ${await up.text()}`)
-    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ anlage_pfad: pfad, anlage_name: name }) })
+    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${filterWert(id)}`, { method: 'PATCH', headers, body: JSON.stringify({ anlage_pfad: pfad, anlage_name: name }) })
     if (!p.ok) { const t = await p.text(); if (spalteFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
     return NextResponse.json({ success: true, anlage_name: name })
   } catch (err) { return serverErrorResponse(err, 'freie-angebote/anlage') }
@@ -83,7 +84,7 @@ export async function POST(req: NextRequest) {
 async function uebernehmeAusBaustelle(id: string, mediaId: string) {
   if (!UUID.test(mediaId)) return fehler('Dokument ungültig.')
   try {
-    const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id,project_id`, { headers, cache: 'no-store' })
+    const g = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${filterWert(id)}&select=id,project_id`, { headers, cache: 'no-store' })
     if (!g.ok) throw new Error(await g.text())
     const ang = (await g.json())[0]
     if (!ang) return fehler('Angebot nicht gefunden.', 404)
@@ -103,7 +104,7 @@ async function uebernehmeAusBaustelle(id: string, mediaId: string) {
     const pfad = pfadVon(id)
     const up = await fetch(`${url}/storage/v1/object/project-media/${pfad}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/pdf', 'x-upsert': 'true' }, body: daten })
     if (!up.ok) throw new Error(`Speichern der Anlage fehlgeschlagen: ${await up.text()}`)
-    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ anlage_pfad: pfad, anlage_name: name }) })
+    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${filterWert(id)}`, { method: 'PATCH', headers, body: JSON.stringify({ anlage_pfad: pfad, anlage_name: name }) })
     if (!p.ok) { const t = await p.text(); if (spalteFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
     return NextResponse.json({ success: true, anlage_name: name })
   } catch (err) { return serverErrorResponse(err, 'freie-angebote/anlage Baustelle') }
@@ -115,7 +116,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || ''
   if (!UUID.test(id)) return fehler('Angebot ungültig.')
   try {
-    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ anlage_pfad: null, anlage_name: null }) })
+    const p = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${filterWert(id)}`, { method: 'PATCH', headers, body: JSON.stringify({ anlage_pfad: null, anlage_name: null }) })
     if (!p.ok) { const t = await p.text(); if (spalteFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
     await fetch(`${url}/storage/v1/object/project-media/${pfadVon(id)}`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => null)
     return NextResponse.json({ success: true })

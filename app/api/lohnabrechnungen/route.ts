@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOwnEmployeeOrAdmin, forbiddenResponse, serverErrorResponse } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Lohnabrechnungen (Mitarbeiter-Bereich, Reiter 4)
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const res = await fetch(
-      `${url}/rest/v1/payroll_documents?employee_id=eq.${employeeId}&select=id,month,file_name,uploaded_at,sent_at&order=month.desc`,
+      `${url}/rest/v1/payroll_documents?employee_id=eq.${filterWert(employeeId)}&select=id,month,file_name,uploaded_at,sent_at&order=month.desc`,
       { headers }
     );
     if (!res.ok) throw new Error(await res.text());
@@ -130,7 +131,7 @@ export async function DELETE(req: NextRequest) {
     const id = new URL(req.url).searchParams.get('id');
     if (!id) return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
 
-    const getRes = await fetch(`${url}/rest/v1/payroll_documents?id=eq.${id}&select=file_path`, { headers });
+    const getRes = await fetch(`${url}/rest/v1/payroll_documents?id=eq.${filterWert(id)}&select=file_path`, { headers });
     if (!getRes.ok) throw new Error(await getRes.text());
     const rows = await getRes.json();
     if (!rows?.[0]) return NextResponse.json({ success: false, error: 'Nicht gefunden.' }, { status: 404 });
@@ -140,7 +141,7 @@ export async function DELETE(req: NextRequest) {
       headers: { apikey: key, Authorization: `Bearer ${key}` },
     }).catch(() => {}); // Datei-Löschung ist best effort, Datensatz wird trotzdem entfernt
 
-    const delRes = await fetch(`${url}/rest/v1/payroll_documents?id=eq.${id}`, { method: 'DELETE', headers });
+    const delRes = await fetch(`${url}/rest/v1/payroll_documents?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!delRes.ok) throw new Error(await delRes.text());
 
     return NextResponse.json({ success: true });

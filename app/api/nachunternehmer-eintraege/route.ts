@@ -8,6 +8,7 @@ import {
   nachunternehmerStatusPatchSchema,
   nachunternehmerEintragDeleteSchema,
 } from '@/lib/validation';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Nachunternehmer-Leistungserfassung
@@ -96,7 +97,7 @@ export async function GET(req: NextRequest) {
     if (!uuid.safeParse(sub).success) {
       return NextResponse.json({ success: false, error: 'sub muss eine gültige UUID sein.' }, { status: 400 });
     }
-    let query = `subcontractor_id=eq.${sub}&select=*&order=datum.desc`;
+    let query = `subcontractor_id=eq.${filterWert(sub)}&select=*&order=datum.desc`;
     const monat = searchParams.get('monat');
     if (monat) {
       const g = monatsGrenzen(monat);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { pruefeFirmenDokument, pruefeMitarbeiterAnzahl } from '@/lib/firmen-dokumente'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Unternehmensdokumente (Admin + Disposition)
@@ -101,11 +102,11 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || ''
   if (!UUID.test(id)) return fehler('id erforderlich')
   try {
-    const sel = await fetch(`${url}/rest/v1/firmen_dokumente?id=eq.${id}&select=file_path`, { headers })
+    const sel = await fetch(`${url}/rest/v1/firmen_dokumente?id=eq.${filterWert(id)}&select=file_path`, { headers })
     if (!sel.ok) throw new Error(await sel.text())
     const zeile = (await sel.json())[0]
     if (!zeile) return fehler('Nicht gefunden', 404)
-    const del = await fetch(`${url}/rest/v1/firmen_dokumente?id=eq.${id}`, { method: 'DELETE', headers })
+    const del = await fetch(`${url}/rest/v1/firmen_dokumente?id=eq.${filterWert(id)}`, { method: 'DELETE', headers })
     if (!del.ok) throw new Error(await del.text())
     await loescheDatei(zeile.file_path)
     return NextResponse.json({ success: true })

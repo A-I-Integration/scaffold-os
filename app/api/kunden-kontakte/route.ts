@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Mehrere Kunden-Ansprechpartner (Phase 28)
@@ -44,7 +45,7 @@ export async function GET(req: NextRequest) {
     if (!customerId) return NextResponse.json({ success: false, error: 'customer_id erforderlich' }, { status: 400 });
 
     const res = await fetch(
-      `${url}/rest/v1/customer_contacts?customer_id=eq.${customerId}&select=*&order=is_primary.desc,created_at.asc`,
+      `${url}/rest/v1/customer_contacts?customer_id=eq.${filterWert(customerId)}&select=*&order=is_primary.desc,created_at.asc`,
       { headers }
     );
     if (!res.ok) throw new Error(await res.text());
@@ -92,7 +93,7 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get('id');
     if (!id) return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
 
-    const res = await fetch(`${url}/rest/v1/customer_contacts?id=eq.${id}`, { method: 'DELETE', headers });
+    const res = await fetch(`${url}/rest/v1/customer_contacts?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!res.ok) throw new Error(await res.text());
     return NextResponse.json({ success: true });
   } catch (err: any) {

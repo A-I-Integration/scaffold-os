@@ -5,6 +5,7 @@ import { pruefePersonalEingabe } from '@/lib/personalstamm';
 import { sammleStammFristen } from '@/lib/personal-fristen';
 import { FUEHRERSCHEIN_KLASSEN } from '@/lib/touren/fuehrerschein';
 import { istIsoDatum, KOSTENSTELLEN } from '@/lib/personalstamm';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Personalstamm (Reiter „Mitarbeiter“)
@@ -66,9 +67,9 @@ export async function GET(req: NextRequest) {
     }
     if (!UUID.test(id)) return fehler('employee_id ungültig');
     const [m, p, sk] = await Promise.all([
-      mitKonto((f) => `${url}/rest/v1/employees?id=eq.${id}&select=${f}`),
-      fetch(`${url}/rest/v1/employee_personal?employee_id=eq.${id}&select=*`, { headers }),
-      fetch(`${url}/rest/v1/employee_skills?employee_id=eq.${id}&select=id,skill_name,level`, { headers }),
+      mitKonto((f) => `${url}/rest/v1/employees?id=eq.${filterWert(id)}&select=${f}`),
+      fetch(`${url}/rest/v1/employee_personal?employee_id=eq.${filterWert(id)}&select=*`, { headers }),
+      fetch(`${url}/rest/v1/employee_skills?employee_id=eq.${filterWert(id)}&select=id,skill_name,level`, { headers }),
     ]);
     if (!m.ok) throw new Error(await m.text());
     if (!p.ok) throw new Error(await p.text());

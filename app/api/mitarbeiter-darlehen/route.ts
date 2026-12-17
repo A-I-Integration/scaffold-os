@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeDarlehen, pruefeDarlehenEreignis } from '@/lib/darlehen';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Arbeitgeberdarlehen je Mitarbeiter (Reiter „Lohn & Konditionen“). NUR Chef (admin).
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('employee_id') || '';
   if (!UUID.test(id)) return fehler('employee_id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/employee_darlehen?employee_id=eq.${id}&select=*&order=start_datum.asc`, { headers });
+    const r = await fetch(`${url}/rest/v1/employee_darlehen?employee_id=eq.${filterWert(id)}&select=*&order=start_datum.asc`, { headers });
     if (!r.ok) {
       const t = await r.text();
       if (tabelleFehlt(t)) return NextResponse.json({ success: true, darlehen: [], tabellenFehlen: true });
@@ -99,7 +100,7 @@ export async function DELETE(req: NextRequest) {
   if (!tabelle) return fehler('Unbekannter Typ');
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/${tabelle}?id=eq.${id}`, { method: 'DELETE', headers });
+    const r = await fetch(`${url}/rest/v1/${tabelle}?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) {

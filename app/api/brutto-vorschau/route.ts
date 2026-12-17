@@ -9,6 +9,7 @@ import { SONDERZAHLUNG_LABEL } from '@/lib/konditionen';
 import { sachbezuegeImMonat } from '@/lib/sachbezuege';
 import { fahrtgeldFuerMonat } from '@/lib/fahrtgeld-server';
 import { bruttoVorschau } from '@/lib/brutto-vorschau';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Brutto-Vorschau (nur Chef): GET ?monat=JJJJ-MM
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest) {
     const [emp, wages, sonderRoh, sachRoh, abw] = await Promise.all([
       lies('employees?select=id,first_name,last_name,weekly_hours&order=last_name.asc,first_name.asc'),
       (async () => (await lies('employee_wages?select=employee_id,lohnart,stundenlohn,monatsgehalt,gueltig_ab', false)) ?? lies('employee_wages?select=employee_id,stundenlohn,gueltig_ab'))(), // ältere Datenbank ohne Gehaltsspalten
-      lies(`employee_sonderzahlungen?monat=eq.${monat}&select=employee_id,art,bezeichnung,betrag`, false),
+      lies(`employee_sonderzahlungen?monat=eq.${filterWert(monat)}&select=employee_id,art,bezeichnung,betrag`, false),
       lies('employee_sachbezuege?select=employee_id,bezeichnung,betrag,ab_monat,bis_monat', false),
       lies(`absences?end_date=gte.${g.von}&start_date=lte.${g.bis}&select=employee_id,start_date,end_date,type,status`, false),
     ]);

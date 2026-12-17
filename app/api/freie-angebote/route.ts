@@ -3,6 +3,7 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { LIMITS, STATUS, bereinigePositionen, naechsteNummer, rechne } from '@/lib/freies-angebot'
 import { naechsteNummerServer } from '@/lib/nummernkreise-server'
 import { setzePhaseBeauftragt } from '@/lib/angebot-annahme'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Freie Angebote (Admin + Disposition): Angebot ohne Aufmaß mit frei geschriebenen Positionen
@@ -82,7 +83,7 @@ export async function GET(req: NextRequest) {
     const id = p.get('id') || ''
     if (id) {
       if (!UUID.test(id)) return fehler('Angebot ungültig.')
-      const a = (await rest(`freie_angebote?id=eq.${id}&select=${MIT}`))[0]
+      const a = (await rest(`freie_angebote?id=eq.${filterWert(id)}&select=${MIT}`))[0]
       if (!a) return fehler('Angebot nicht gefunden.', 404)
       return NextResponse.json({ success: true, angebot: a }, { headers: { 'Cache-Control': 'no-store' } })
     }
@@ -130,7 +131,7 @@ export async function PATCH(req: NextRequest) {
     const rh = b.rechnung_hinzu as { id?: unknown; nummer?: unknown } | undefined
     if (rh) {
       if (!UUID.test(String(rh.id || ''))) return fehler('Rechnung ungültig.')
-      const alt = (await rest(`freie_angebote?id=eq.${id}&select=rechnungen`))[0]
+      const alt = (await rest(`freie_angebote?id=eq.${filterWert(id)}&select=rechnungen`))[0]
       if (!alt) return fehler('Angebot nicht gefunden.', 404)
       const liste = Array.isArray(alt.rechnungen) ? alt.rechnungen as { id: string; nummer: string; datum: string }[] : []
       if (!liste.some((r) => r.id === String(rh.id))) liste.push({ id: String(rh.id), nummer: text(rh.nummer, 40), datum: new Date().toISOString().slice(0, 10) })
@@ -143,7 +144,7 @@ export async function PATCH(req: NextRequest) {
     }
     if (f.werte.status === 'angenommen') {
       // Annahme im Büro gesetzt: Zeitpunkt festhalten und die Nummer der Auftragsbestätigung vergeben (vor Phase 176 ohne beides)
-      const alt = (await rest(`freie_angebote?id=eq.${id}&select=*`))[0]
+      const alt = (await rest(`freie_angebote?id=eq.${filterWert(id)}&select=*`))[0]
       if (alt && 'angenommen_am' in alt) {
         if (!alt.angenommen_am) {
           const art = ({ email: 'per E-Mail', telefon: 'telefonisch', persoenlich: 'persönlich', schriftlich: 'schriftlich' } as Record<string, string>)[String(f.werte.annahme_art || '')]
@@ -154,7 +155,7 @@ export async function PATCH(req: NextRequest) {
         if (!alt.ab_nummer) { const nr = await naechsteNummerServer('order_confirm'); if (nr) f.werte.ab_nummer = nr }
       }
     }
-    const patch = (werte: Record<string, unknown>) => rest(`freie_angebote?id=eq.${id}&select=${MIT}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...werte, updated_at: new Date().toISOString() }) })
+    const patch = (werte: Record<string, unknown>) => rest(`freie_angebote?id=eq.${filterWert(id)}&select=${MIT}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...werte, updated_at: new Date().toISOString() }) })
     let z
     try { z = await patch(f.werte) } catch (e) {
       // Spalten für die Auftragserteilung fehlen (SQL phase-212 noch nicht ausgeführt): ohne sie speichern, die Annahme selbst geht trotzdem durch
@@ -174,7 +175,7 @@ export async function DELETE(req: NextRequest) {
   try {
     const id = new URL(req.url).searchParams.get('id') || ''
     if (!UUID.test(id)) return fehler('Angebot ungültig.')
-    await rest(`freie_angebote?id=eq.${id}`, { method: 'DELETE' })
+    await rest(`freie_angebote?id=eq.${filterWert(id)}`, { method: 'DELETE' })
     // Anlage (phase-200) mit aufräumen; ein Fehler hier ändert am Löschen nichts
     await fetch(`${url}/storage/v1/object/project-media/freie-angebote-anlagen/${id}.pdf`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => null)
     return NextResponse.json({ success: true })

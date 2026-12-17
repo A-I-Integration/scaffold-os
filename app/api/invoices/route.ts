@@ -24,6 +24,7 @@ import { bereinigePosition } from '@/lib/rechnung-position';
 import { notizMitSteuerHinweis } from '@/lib/ust-hinweis';
 import { steuerFall, pruefe13b, pruefeIgLieferung, pruefeLuTva, TVA_LUXEMBURG, type Steuerbehandlung } from '@/lib/rechnung-steuer';
 import { abschlagOhneAuftrag, ABSCHLAG_OHNE_AUFTRAG_FEHLER } from '@/lib/rechnung-regeln';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Rechnungen API (Phase 13: Rechnungsmodul)
@@ -780,7 +781,7 @@ export async function PATCH(req: NextRequest) {
       }
       delete patch.status;
       if (Object.keys(patch).length <= 1) {
-        const ir = await fetch(`${url}/rest/v1/invoices?id=eq.${id}&select=*`, { headers });
+        const ir = await fetch(`${url}/rest/v1/invoices?id=eq.${filterWert(id)}&select=*`, { headers });
         const zeile = ir.ok ? (await ir.json())?.[0] : null;
         return NextResponse.json({ success: true, invoice: zeile, status_ergebnis: erg });
       }
@@ -789,7 +790,7 @@ export async function PATCH(req: NextRequest) {
     // Faktura F6: Stand vor der Änderung merken, damit der Verlauf „von → auf“ zeigen kann
     let vorher: { invoice_number?: string; project_id?: string | null; status?: string; paid_amount?: number | null } | null = null;
     try {
-      const vr = await fetch(`${url}/rest/v1/invoices?id=eq.${id}&select=invoice_number,project_id,status,paid_amount`, { headers });
+      const vr = await fetch(`${url}/rest/v1/invoices?id=eq.${filterWert(id)}&select=invoice_number,project_id,status,paid_amount`, { headers });
       if (vr.ok) vorher = (await vr.json())?.[0] || null;
     } catch { /* Verlauf ist best effort */ }
 
@@ -807,7 +808,7 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    const res = await fetch(`${url}/rest/v1/invoices?id=eq.${id}`, {
+    const res = await fetch(`${url}/rest/v1/invoices?id=eq.${filterWert(id)}`, {
       method: 'PATCH',
       headers: { ...headers, 'Prefer': 'return=representation' },
       body: JSON.stringify(patch),
@@ -861,7 +862,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     // Stornieren statt Löschen, sobald gebucht/versendet (GoBD!)
-    const check = await fetch(`${url}/rest/v1/invoices?id=eq.${id}&select=status,invoice_number,project_id,invoice_type,reference_invoice_number`, { headers });
+    const check = await fetch(`${url}/rest/v1/invoices?id=eq.${filterWert(id)}&select=status,invoice_number,project_id,invoice_type,reference_invoice_number`, { headers });
     if (!check.ok) throw new Error(await check.text());
     const rows = await check.json();
     if (!rows?.length) {
@@ -888,7 +889,7 @@ export async function DELETE(req: NextRequest) {
       }
     }
 
-    const res = await fetch(`${url}/rest/v1/invoices?id=eq.${id}`, {
+    const res = await fetch(`${url}/rest/v1/invoices?id=eq.${filterWert(id)}`, {
       method: 'DELETE',
       headers,
     });
