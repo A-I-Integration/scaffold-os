@@ -14,6 +14,8 @@ import type { AuftragsKontext } from '@/lib/outlook-mails';
 // ============================================================
 
 interface Nu { id: string; firma: string; email: string | null }
+interface Verm { id: string; name: string; art: string; email: string | null; ansprechpartner: string | null }
+const VERM_ART: Record<string, string> = { architekt: 'Architekt', behoerde: 'Behörde', planer: 'Planer', generalunternehmer: 'Generalunternehmer', sonstige: 'Sonstige' };
 
 const dateiZuBase64 = (f: File) => new Promise<string>((ok, nein) => {
   const r = new FileReader();
@@ -39,6 +41,7 @@ export default function MailAblegenDialog({ projectId, customerId, kontext, onCl
   const [datum, setDatum] = useState(lokalesDatumZeit(new Date()));
   const [datei, setDatei] = useState<File | null>(null);
   const [nus, setNus] = useState<Nu[]>([]);
+  const [verm, setVerm] = useState<Verm[]>([]);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [liest, setLiest] = useState(false);
   const [speichert, setSpeichert] = useState(false);
@@ -49,6 +52,7 @@ export default function MailAblegenDialog({ projectId, customerId, kontext, onCl
     fetch('/api/nachunternehmer').then((r) => r.json()).then((j) => {
       if (j?.success) setNus((j.nachunternehmer || []).filter((n: any) => n.is_active !== false).map((n: any) => ({ id: n.id, firma: n.firma, email: n.email })));
     }).catch(() => undefined);
+    fetch('/api/vermittler').then((r) => r.json()).then((j) => { if (j?.success) setVerm((j.vermittler || []).map((v: any) => ({ id: v.id, name: v.name, art: v.art, email: v.email, ansprechpartner: v.ansprechpartner }))); }).catch(() => undefined);
   }, []);
 
   async function dateiWaehlen(f: File | undefined | null) {
@@ -78,9 +82,10 @@ export default function MailAblegenDialog({ projectId, customerId, kontext, onCl
     } finally { setLiest(false); }
   }
 
-  function nuWaehlen(id: string) {
-    const n = nus.find((x) => x.id === id);
-    if (n) { setGegenseite(n.firma); if (n.email) setAdresse(n.email); }
+  function gegenseiteWaehlen(wert: string) {
+    const [art, id] = wert.split(':');
+    if (art === 'nu') { const n = nus.find((x) => x.id === id); if (n) { setGegenseite(n.firma); if (n.email) setAdresse(n.email); } }
+    if (art === 'v') { const v = verm.find((x) => x.id === id); if (v) { setGegenseite(v.name); if (v.email) setAdresse(v.email); } }
   }
 
   async function speichern() {
@@ -136,19 +141,20 @@ export default function MailAblegenDialog({ projectId, customerId, kontext, onCl
           ))}
         </div>
 
-        {nus.length > 0 && (
+        {(nus.length > 0 || verm.length > 0) && (
           <div>
-            <label className="block text-xs text-[#86868b] mb-1">Nachunternehmer als Gegenseite wählen (optional)</label>
-            <select className={feld} defaultValue="" onChange={(e) => nuWaehlen(e.target.value)} data-testid="mail-nu">
+            <label className="block text-xs text-[#86868b] mb-1">Gegenseite aus der Liste wählen (optional; einen Lieferanten bitte unten eintragen)</label>
+            <select className={feld} defaultValue="" onChange={(e) => gegenseiteWaehlen(e.target.value)} data-testid="mail-nu">
               <option value="">– nicht gewählt –</option>
-              {nus.map((n) => <option key={n.id} value={n.id}>{n.firma}</option>)}
+              {nus.length > 0 && <optgroup label="Nachunternehmer">{nus.map((n) => <option key={n.id} value={`nu:${n.id}`}>{n.firma}</option>)}</optgroup>}
+              {verm.length > 0 && <optgroup label="Architekt, Behörde, Planer">{verm.map((v) => <option key={v.id} value={`v:${v.id}`}>{v.name} ({VERM_ART[v.art] || v.art})</option>)}</optgroup>}
             </select>
           </div>
         )}
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-xs text-[#86868b] mb-1">Gegenseite (Name)</label>
+            <label className="block text-xs text-[#86868b] mb-1">Gegenseite (Name, z. B. Lieferant)</label>
             <input className={feld} value={gegenseite} onChange={(e) => setGegenseite(e.target.value)} data-testid="mail-gegenseite" />
           </div>
           <div>

@@ -29,6 +29,7 @@ import AngebotBlock from '@/components/aufmaß/AngebotBlock'
 import MaterialBlock from '@/components/aufmaß/MaterialBlock'
 import ProjektAufgaben from '@/components/aufmaß/ProjektAufgaben'
 import NachunternehmerAngebote from '@/components/aufmaß/NachunternehmerAngebote'
+import ProjektKorrespondenz from '@/components/aufmaß/ProjektKorrespondenz'
 import { fassadenAusUmriss, uebernimmFassaden } from '@/lib/aufmass-plan-fassaden'
 import type { PlanImport } from '@/lib/cad/plan-import'
 import FassadenAnsicht from '@/components/aufmaß/FassadenAnsicht'
@@ -604,6 +605,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       {/* Angebote ohne Aufmaß (Pauschalen, Miete, Fremdleistungen) gehören zum Projekt und stehen deshalb hier oben */}
       <FreieAngeboteBlock projectId={projektId} />
       {(rolle === 'admin' || rolle === 'disponent') && <NachunternehmerAngebote projectId={projektId} customerId={(projekt as { customer_id?: string | null } | null)?.customer_id} />}
+      {projekt && (rolle === 'admin' || rolle === 'disponent') && <ProjektKorrespondenz projectId={projektId} customerId={(projekt as { customer_id?: string | null }).customer_id} projekt={projekt as { name?: unknown; adresse?: unknown }} />}
       {/* Aufmaß als Positionsliste (schneller Weg ins Angebot); die Erfassung nach Fassaden steht darunter */}
       <div id='cockpit-aufmass' className='scroll-mt-4'>{projekt && <Schnellaufmass projektId={projektId} projektName={c.projekt} customerId={(projekt as { customer_id?: string | null }).customer_id} gespeichert={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} darfAngebot={rolle === 'admin' || rolle === 'disponent'} fassaden={c.art === 'bruecke' ? [] : c.fassaden.map((f) => ({ name: f.name, laengeM: f.laengeM, hoeheM: f.hoeheM }))} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), schnellaufmass: wert } } : p))} />}</div>
       {/* Nachaufmaß nach dem Aufbau: zweiter Stand neben dem Angebots-Aufmaß, ersetzt es oder bleibt daneben */}
