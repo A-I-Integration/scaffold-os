@@ -15,13 +15,16 @@
 //   4. Instanz: /api/microsoft/abschluss tauscht den Code gegen Tokens,
 //      speichert den Refresh-Token verschlüsselt in email_accounts.
 //
-// Rechte: User.Read, Mail.Send, offline_access (kein Lesezugriff auf Mails).
+// Rechte standardmäßig: User.Read, Mail.Send, offline_access (kein Lesezugriff auf Mails).
+// Nur mit ausdrücklicher Freigabe des Büros zusätzlich Mail.ReadWrite (Outlook-Mails am Auftrag vorschlagen/ablegen).
 // ============================================================
 
 import crypto from 'crypto'
 import { entschluesseln, verschluesseln } from './email-crypto'
 
 export const MS_SCOPES = 'offline_access User.Read Mail.Send'
+/** Erweiterte Freigabe: zusätzlich Mails lesen und kennzeichnen (Mail.ReadWrite). Nur, wenn das Büro es ausdrücklich erlaubt. */
+export const MS_SCOPES_LESEN = 'offline_access User.Read Mail.Send Mail.ReadWrite'
 const MS_AUTH = 'https://login.microsoftonline.com/common/oauth2/v2.0'
 const GRAPH = 'https://graph.microsoft.com/v1.0'
 /** Grenze für Anhänge im sendMail-Aufruf (Base64 bläht um ~1/3 auf, Graph-Anfragen sind begrenzt) */
@@ -50,7 +53,7 @@ export function hostErlaubt(host: string): boolean {
 }
 
 // ─── signierter state ───────────────────────────────────────
-export interface MsState { h: string; n: string; u: string; g: boolean; t: number }
+export interface MsState { h: string; n: string; u: string; g: boolean; t: number; /** Lesezugriff (Mail.ReadWrite) angefragt */ l?: boolean }
 
 function b64u(s: string | Buffer): string {
   return Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -82,13 +85,13 @@ export function stateLesen(state: string, secret: string, jetzt = Date.now()): M
   } catch { return null }
 }
 
-export function authUrl(state: string, loginHint?: string): string {
+export function authUrl(state: string, loginHint?: string, lesen = false): string {
   const p = new URLSearchParams({
     client_id: msClientId()!,
     response_type: 'code',
     redirect_uri: msRedirectUri(),
     response_mode: 'query',
-    scope: MS_SCOPES,
+    scope: lesen ? MS_SCOPES_LESEN : MS_SCOPES,
     state,
     prompt: 'select_account',
   })
@@ -99,11 +102,11 @@ export function authUrl(state: string, loginHint?: string): string {
 // ─── Token ──────────────────────────────────────────────────
 interface TokenAntwort { access_token: string; refresh_token?: string; expires_in?: number }
 
-async function tokenAnfrage(form: Record<string, string>): Promise<TokenAntwort> {
+async function tokenAnfrage(form: Record<string, string>, scope: string = MS_SCOPES): Promise<TokenAntwort> {
   const res = await fetch(`${MS_AUTH}/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: msClientId()!, client_secret: msClientSecret()!, scope: MS_SCOPES, ...form }).toString(),
+    body: new URLSearchParams({ client_id: msClientId()!, client_secret: msClientSecret()!, scope, ...form }).toString(),
   })
   const j: any = await res.json().catch(() => ({}))
   if (!res.ok || !j.access_token) {
@@ -116,8 +119,8 @@ export function codeTauschen(code: string): Promise<TokenAntwort> {
   return tokenAnfrage({ grant_type: 'authorization_code', code, redirect_uri: msRedirectUri() })
 }
 
-export function tokenErneuern(refreshToken: string): Promise<TokenAntwort> {
-  return tokenAnfrage({ grant_type: 'refresh_token', refresh_token: refreshToken })
+export function tokenErneuern(refreshToken: string, scope: string = MS_SCOPES): Promise<TokenAntwort> {
+  return tokenAnfrage({ grant_type: 'refresh_token', refresh_token: refreshToken }, scope)
 }
 
 export async function profilLesen(accessToken: string): Promise<{ adresse: string; name: string }> {
@@ -219,4 +222,22 @@ export async function sendeUeberMicrosoft(konto: MsKonto, n: MailNachricht): Pro
   } catch (e: any) {
     return { data: null, error: { message: e?.message || 'Microsoft-Versand fehlgeschlagen' } }
   }
+}
+
+
+/**
+ * Zugriffstoken zum LESEN des Postfachs (Mail.ReadWrite). Wirft einen deutschen Fehlertext, wenn die Verbindung
+ * nur zum Senden freigegeben wurde oder abgelaufen ist. Der rotierte Refresh-Token wird sofort abgelegt.
+ */
+export async function lesetokenHolen(konto: MsKonto): Promise<string> {
+  const alt = entschluesseln(konto.ms_refresh_token!)
+  let token: TokenAntwort
+  try { token = await tokenErneuern(alt, MS_SCOPES_LESEN) }
+  catch { throw new Error('LESEN_NICHT_FREIGEGEBEN') }
+  if (token.refresh_token && token.refresh_token !== alt) {
+    await fetch(`${sbUrl()}/rest/v1/email_accounts?id=eq.${konto.id}`, {
+      method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ ms_refresh_token: verschluesseln(token.refresh_token) }),
+    }).catch(() => {})
+  }
+  return token.access_token
 }

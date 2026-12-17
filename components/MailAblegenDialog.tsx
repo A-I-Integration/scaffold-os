@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Upload } from 'lucide-react';
 import { ABLAGE_MAX_BYTE, endungVon, type Richtung } from '@/lib/mail-ablegen';
+import OutlookMailsPanel from '@/components/OutlookMailsPanel';
+import type { AuftragsKontext } from '@/lib/outlook-mails';
 
 // ============================================================
 // SCAFFOLD OS – Mail ablegen: eine außerhalb der App geschriebene oder empfangene Mail
@@ -26,8 +28,8 @@ const lokalesDatumZeit = (iso: string | Date) => {
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
 };
 
-export default function MailAblegenDialog({ projectId, customerId, onClose, onGespeichert }: {
-  projectId: string; customerId?: string | null; onClose: () => void; onGespeichert: () => void;
+export default function MailAblegenDialog({ projectId, customerId, kontext, onClose, onGespeichert }: {
+  projectId: string; customerId?: string | null; kontext?: AuftragsKontext; onClose: () => void; onGespeichert: () => void;
 }) {
   const [richtung, setRichtung] = useState<Richtung>('gesendet');
   const [gegenseite, setGegenseite] = useState('');
@@ -109,6 +111,8 @@ export default function MailAblegenDialog({ projectId, customerId, onClose, onGe
           <button onClick={onClose} aria-label="Schließen" className="p-1 rounded-lg hover:bg-black/5"><X className="h-4 w-4" /></button>
         </div>
         <p className="text-xs text-[#86868b]">Hält eine Mail fest, die du außerhalb der App geschrieben oder bekommen hast, zum Beispiel die Anfrage an einen Nachunternehmer. Sie steht dann bei diesem Auftrag im E-Mail-Verlauf.</p>
+
+        {kontext && <OutlookMailsPanel projectId={projectId} customerId={customerId} kontext={kontext} onAbgelegt={onGespeichert} />}
 
         <div
           onDragOver={(e) => { e.preventDefault(); setUeber(true); }}
