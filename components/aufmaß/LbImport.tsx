@@ -28,6 +28,7 @@ export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k
   const [laedt, setLaedt] = useState(false);
   const [fehler, setFehler] = useState<string | null>(null);
   const [quelle, setQuelle] = useState('');
+  const [spracheHinweis, setSpracheHinweis] = useState('');
   const [erg, setErg] = useState<LbErgebnis | null>(null);
   const [funde, setFunde] = useState<LbFund[]>([]);
   const [an, setAn] = useState<Record<number, boolean>>({});
@@ -40,7 +41,7 @@ export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k
     await lvLesen(datei);
   }
   async function lvLesen(datei: File) {
-    setLaedt(true); setFehler(null); setErg(null); setHinweis(null);
+    setLaedt(true); setFehler(null); setErg(null); setHinweis(null); setSpracheHinweis('');
     try {
       let res: Response;
       if (datei.size > LV_DIREKT_AB_BYTES) {
@@ -62,7 +63,7 @@ export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k
       if (!j) throw new Error(`Der Server hat nicht lesbar geantwortet (Status ${res.status}). Bitte später erneut versuchen.`);
       if (!res.ok || !j.success) throw new Error(j.error || 'Auslesen fehlgeschlagen');
       const r: LbErgebnis = j.ergebnis;
-      setErg(r); setQuelle(j.quelle); setFunde(r.funde);
+      setErg(r); setQuelle(j.quelle); setSpracheHinweis(typeof j.hinweis === 'string' ? j.hinweis : ''); setFunde(r.funde);
       setAn(Object.fromEntries(r.funde.map((f, i) => [i, !f.abgeleitet])));
     } catch (err) {
       setFehler(err instanceof Error ? err.message : 'Auslesen fehlgeschlagen');
@@ -151,6 +152,7 @@ export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k
       {erg && (
         <div className="mt-4 space-y-4">
           <p className="text-xs text-[#86868b]">Quelle: {quelle}</p>
+          {spracheHinweis && <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2" data-testid="lv-sprach-hinweis">{spracheHinweis}</p>}
 
           {funde.length > 0 ? (
             <div className="space-y-2">
@@ -184,11 +186,14 @@ export default function LbImport({ onKlassen, onLvPositionen }: { onKlassen?: (k
           )}
 
           {erg.positionen.length > 0 && (
-            <details className="text-sm">
+            <details className="text-sm" open={!!spracheHinweis}>
               <summary className="cursor-pointer">{erg.positionen.length} Position(en) mit Menge im LV, {erg.positionen.filter((p) => (p.einzelpreis ?? 0) > 0).length} davon mit Preis</summary>
               <ul className="mt-2 space-y-1">
                 {erg.positionen.slice(0, 40).map((p, i) => (
-                  <li key={i}>{p.nr} · {p.text} · {p.menge.toLocaleString('de-DE')} {p.einheit}{(p.einzelpreis ?? 0) > 0 ? ` · EP ${p.einzelpreis!.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €` : ' · kein LV-Preis'}</li>
+                  <li key={i}>
+                    <span className="whitespace-pre-line">{p.nr} · {p.text}</span> · {p.menge.toLocaleString('de-DE')} {p.einheit}{(p.einzelpreis ?? 0) > 0 ? ` · EP ${p.einzelpreis!.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €` : ' · kein LV-Preis'}
+                    {p.textOriginal && <span className="block text-xs text-[#86868b]">Original: {p.textOriginal}{p.pruefen ? ' · bitte prüfen (nicht übersetzt)' : ''}</span>}
+                  </li>
                 ))}
               </ul>
             </details>
