@@ -7,7 +7,8 @@ import { lieferscheinAusVermietung, positionAusKatalog, katalogGewichtKg, katalo
 import { generateLieferscheinPDF } from '@/lib/lieferschein-pdf'
 import MietPreislistePicker from '@/components/kunden/MietPreislistePicker'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
-import { bereinigePositionen, centZuEuro, mietTage, PREISMODELL_LABEL, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
+import { generateMietangebotPdfDatei } from '@/components/kunden/mietangebot-erzeugen'
+import { bereinigePositionen, centZuEuro, mietTage, positionNettoCent, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
 // SCAFFOLD OS – Kundenakte, Reiter „Materialvermietung“ (Bundle 1 von 5)
@@ -57,7 +58,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const [ziel, setZiel] = useState('14')
   const [bemerkung, setBemerkung] = useState('')
   const [ustSatz, setUstSatz] = useState(19)
-  const [zeilen, setZeilen] = useState<(VermietungPosition & { preisText: string; mengeText: string })[]>([])
+  const [zeilen, setZeilen] = useState<(VermietungPosition & { preisText: string; mengeText: string; satzText?: string })[]>([])
 
   const lade = useCallback(async () => {
     setLaedt(true)
@@ -86,11 +87,11 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     if (!v) return
     setId(v.id); setStatus(v.status); setNummer(v.nummer)
     setBeginn(v.mietbeginn); setEnde(v.mietende_vorgesehen ?? ''); setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setBemerkung(v.bemerkung ?? ''); setUstSatz(v.tax_rate)
-    setZeilen(v.positions.map((p) => ({ ...p, preisText: String(p.einzelpreis).replace('.', ','), mengeText: String(p.menge).replace('.', ',') })))
+    setZeilen(v.positions.map((p) => ({ ...p, preisText: String(p.einzelpreis).replace('.', ','), mengeText: String(p.menge).replace('.', ','), ...(p.preismodell === 'listenanteil' ? { satzText: String(p.satz ?? STANDARD_MIETSATZ).replace('.', ',') } : {}) })))
   }, [offen, liste])
 
   const tage = useMemo(() => mietTage(beginn, ende || null), [beginn, ende])
-  const positionen: VermietungPosition[] = useMemo(() => zeilen.map((z) => ({ ...z, menge: Number(z.mengeText.replace(',', '.')) || 0, einzelpreis: Number(z.preisText.replace(',', '.')) || 0 })), [zeilen])
+  const positionen: VermietungPosition[] = useMemo(() => zeilen.map((z) => ({ ...z, menge: Number(z.mengeText.replace(',', '.')) || 0, einzelpreis: Number(z.preisText.replace(',', '.')) || 0, ...(z.preismodell === 'listenanteil' ? { satz: Number((z.satzText ?? '').replace(',', '.')) } : { satz: undefined }) })), [zeilen])
   const summen = useMemo(() => vermietungSummen(positionen, tage, ustSatz), [positionen, tage, ustSatz])
 
   const bearbeitbar = status === 'entwurf'
@@ -151,6 +152,20 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       setMeldung({ ok: true, text: `Lieferschein erstellt (${t.zeilen.length} Positionen${t.gesamtKg > 0 ? `, ${t.gesamtKg.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg` : ''}).${t.ohneGewicht > 0 ? ` Bei ${t.ohneGewicht} Positionen ist kein Gewicht bekannt; sie fehlen im Gesamtgewicht.` : ''}` })
     } catch (e) {
       setMeldung({ ok: false, text: 'Lieferschein konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) })
+    }
+  }
+
+  // Mietangebot (PDF): Positionen mit Art.-Nr., Stück, Kurztext, Mietzeitraum und Miete
+  async function mietangebotErzeugen() {
+    try {
+      const fehler = pruefeVermietung({ customer_name: einbettung.kunde.name, mietbeginn: beginn, mietende_vorgesehen: ende || null, tax_rate: ustSatz, positions: bereinigePositionen(positionen) }, true)
+      if (fehler.length) { setMeldung({ ok: false, text: fehler[0] }); return }
+      const firma = await fetch('/api/company').then((r) => r.json()).then((j) => (j?.success ? j.company : null)).catch(() => null)
+      await stelleLayoutSicher()
+      const dateiname = generateMietangebotPdfDatei({ nummer: nummer || 'Entwurf', kunde: einbettung.kunde, beginn, ende: ende || null, ustSatz, positionen: bereinigePositionen(positionen), bemerkung, firma })
+      setMeldung({ ok: true, text: `Mietangebot erstellt (${dateiname}).${ende ? '' : ' Ohne Mietende steht die Summe als „offen“ im Angebot – bitte das Mietende eintragen.'}` })
+    } catch (e) {
+      setMeldung({ ok: false, text: 'Mietangebot konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) })
     }
   }
 
@@ -269,9 +284,9 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
                         )}
                       </td>
                       <td className="py-1.5 pr-2"><input className={feld + ' w-20 text-right'} value={z.mengeText} inputMode="decimal" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { mengeText: e.target.value })} /></td>
-                      <td className="py-1.5 pr-2"><select className={feld} value={z.preismodell} disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { preismodell: e.target.value as Preismodell })}>{(['woche', 'monat', 'tag', 'pauschale'] as const).map((m) => <option key={m} value={m}>{PREISMODELL_LABEL[m]}</option>)}</select></td>
-                      <td className="py-1.5 pr-2"><input className={feld + ' w-24 text-right'} value={z.preisText} inputMode="decimal" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { preisText: e.target.value })} /></td>
-                      <td className="py-1.5 pr-2 text-right tabular-nums text-slate-700">{(() => { const n = positionen[i] ? (tage !== null || z.preismodell === 'pauschale' ? (positionen[i].menge * (z.preismodell === 'pauschale' ? 1 : z.preismodell === 'tag' ? (tage ?? 0) : z.preismodell === 'woche' ? Math.ceil((tage ?? 0) / 7) : Math.ceil((tage ?? 0) / 30)) * positionen[i].einzelpreis) : null) : 0; return n === null ? <span className="text-amber-700">offen</span> : eur(n || 0) })()}</td>
+                      <td className="py-1.5 pr-2"><select className={feld} value={z.preismodell} disabled={!bearbeitbar} onChange={(e) => { const m = e.target.value as Preismodell; zeileAendern(i, { preismodell: m, ...(m === 'listenanteil' && !z.satzText ? { satzText: String(STANDARD_MIETSATZ).replace('.', ',') } : {}) }) }} data-testid="vermietung-preismodell">{PREISMODELLE.map((m) => <option key={m} value={m}>{PREISMODELL_LABEL[m]}</option>)}</select>{z.preismodell === 'listenanteil' && <label className="mt-1 flex items-center gap-1 text-[11px] text-slate-600">Satz je Woche<input className={feld + ' w-16 text-right'} value={z.satzText ?? ''} inputMode="decimal" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { satzText: e.target.value })} data-testid="vermietung-satz" />%</label>}</td>
+                      <td className="py-1.5 pr-2"><input className={feld + ' w-24 text-right'} value={z.preisText} inputMode="decimal" placeholder={z.preismodell === 'listenanteil' ? 'Listenpreis' : undefined} disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { preisText: e.target.value })} /></td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums text-slate-700">{(() => { const c = positionen[i] ? positionNettoCent(positionen[i], tage) : 0; return c === null ? <span className="text-amber-700">offen</span> : eur(centZuEuro(c)) })()}</td>
                       <td className="py-1.5 text-right">{bearbeitbar && <button type="button" onClick={() => zeileWeg(i)} className="text-xs text-red-700">entfernen</button>}</td>
                     </tr>
                   ))}
@@ -289,7 +304,8 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
             {bearbeitbar && <button type="button" disabled={laedt} onClick={() => void speichern()} className="h-10 rounded-lg px-4 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-speichern">Entwurf speichern</button>}
             {bearbeitbar && id && <button type="button" disabled={laedt} onClick={() => void verwerfen()} className="h-10 rounded-lg border border-red-200 px-3 text-sm text-red-700" data-testid="vermietung-verwerfen">Entwurf verwerfen</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void lieferscheinErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-lieferschein">Lieferschein mit Teileliste (PDF)</button>}
-            <p className="text-xs text-slate-500">Mietangebot (PDF), Lager-Reservierung und Rechnung folgen in den nächsten Bundles.</p>
+            {id && <button type="button" disabled={laedt} onClick={() => void mietangebotErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-angebot-pdf">Mietangebot (PDF)</button>}
+            <p className="text-xs text-slate-500">Lager-Reservierung und Rechnung folgen in den nächsten Bundles.</p>
           </div>
         </div>
       )}

@@ -56,4 +56,27 @@ describe('Materialvermietung – reine Logik', () => {
       { kategorie: 'lager', inventory_id: uuid, sku: 'X', bezeichnung: 'Rahmen', einheit: 'Stk.', menge: 20, preismodell: 'woche', einzelpreis: 1.2 },
     ] }, true)).toEqual([])
   })
+  it('Listenanteil: 0,625 % vom Listenpreis je Woche, Rundung je Position (Beispielangebot einer Gerüstbaufirma)', () => {
+    const p = (menge: number, lp: number) => ({ menge, einzelpreis: lp, preismodell: 'listenanteil' as const, satz: 0.625 })
+    // eine Woche
+    expect(positionNettoCent(p(11, 64.6), 7)).toBe(444)
+    expect(positionNettoCent(p(6, 48.5), 7)).toBe(182)
+    expect(positionNettoCent(p(2, 292.2), 7)).toBe(365)
+    expect(positionNettoCent(p(16, 16.1), 7)).toBe(161)
+    // 12.03.–21.12.2026 = 285 Tage = 41 Wochen (angefangene Woche zählt voll)
+    const tage = mietTage('2026-03-12', '2026-12-21')
+    expect(tage).toBe(285); expect(mietWochen(tage as number)).toBe(41)
+    expect(positionNettoCent(p(11, 64.6), tage)).toBe(Math.round(11 * 41 * 6460 * 0.625 / 100))
+    // ohne Mietende offen; ohne satz gilt der Standardsatz
+    expect(positionNettoCent(p(1, 100), null)).toBeNull()
+    expect(positionNettoCent({ menge: 1, einzelpreis: 100, preismodell: 'listenanteil' }, 7)).toBe(63)
+  })
+  it('Bereinigung Listenanteil: Satz mit Komma, ungültig → Standard, bei anderen Modellen kein Satz', () => {
+    const r = bereinigePositionen([
+      { kategorie: 'fremd', bezeichnung: 'A', menge: 1, einzelpreis: 10, preismodell: 'listenanteil', satz: '0,5' },
+      { kategorie: 'fremd', bezeichnung: 'B', menge: 1, einzelpreis: 10, preismodell: 'listenanteil', satz: 'x' },
+      { kategorie: 'fremd', bezeichnung: 'C', menge: 1, einzelpreis: 10, preismodell: 'woche', satz: 3 },
+    ])
+    expect(r[0].satz).toBe(0.5); expect(r[1].satz).toBe(0.625); expect(r[2].satz).toBeUndefined()
+  })
 })

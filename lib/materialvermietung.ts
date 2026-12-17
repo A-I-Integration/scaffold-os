@@ -13,8 +13,11 @@ export const STATUS_LABEL: Record<VermietungStatus, string> = {
 export const UST_SAETZE = [19, 7, 0] as const
 
 export type VermietungKategorie = 'lager' | 'fremd'
-export type Preismodell = 'woche' | 'monat' | 'tag' | 'pauschale'
-export const PREISMODELL_LABEL: Record<Preismodell, string> = { woche: 'je Woche', monat: 'je Monat', tag: 'je Tag', pauschale: 'Pauschale' }
+export type Preismodell = 'woche' | 'monat' | 'tag' | 'pauschale' | 'listenanteil'
+export const PREISMODELL_LABEL: Record<Preismodell, string> = { woche: 'je Woche', monat: 'je Monat', tag: 'je Tag', pauschale: 'Pauschale', listenanteil: '% vom Listenpreis je Woche' }
+export const PREISMODELLE: Preismodell[] = ['woche', 'monat', 'tag', 'pauschale', 'listenanteil']
+/** Üblicher Mietsatz bei „% vom Listenpreis je Woche“ (im Angebot je Position änderbar). */
+export const STANDARD_MIETSATZ = 0.625
 
 export interface VermietungPosition {
   kategorie: VermietungKategorie
@@ -26,8 +29,10 @@ export interface VermietungPosition {
   /** Menge (ganze Zahl bei Lager, auch Dezimalzahlen bei Fremdmaterial wie Länge) */
   menge: number
   preismodell: Preismodell
-  /** Preis je Einheit und Zeitperiode bzw. Pauschalpreis je Einheit */
+  /** Preis je Einheit und Zeitperiode bzw. Pauschalpreis je Einheit; bei „% vom Listenpreis“ der Listenpreis je Einheit */
   einzelpreis: number
+  /** Nur Preismodell „listenanteil“: Mietsatz in Prozent des Listenpreises je Woche (z. B. 0,625) */
+  satz?: number
   /** Gewicht je Einheit in kg (z. B. aus der Teileliste des Herstellers); fehlt = unbekannt */
   gewicht_kg?: number
 }
@@ -56,18 +61,24 @@ export function zeitFaktor(modell: Preismodell, tage: number | null): number | n
   if (modell === 'pauschale') return 1
   if (tage === null) return null
   if (modell === 'tag') return Math.max(0, tage)
-  if (modell === 'woche') return mietWochen(tage)
+  if (modell === 'woche' || modell === 'listenanteil') return mietWochen(tage)
   return mietMonate(tage)
 }
 
 /** Netto je Position (Cent). null = offen (Mietzeit fehlt und das Modell braucht sie). */
-export function positionNettoCent(p: Pick<VermietungPosition, 'menge' | 'einzelpreis' | 'preismodell'>, tage: number | null): number | null {
+/** Mietpreis je Einheit und Woche in Euro bei „% vom Listenpreis“ (ungerundet, 4 Nachkommastellen genügen für die Anzeige). */
+export const wochenmieteJeEinheit = (listenpreis: number, satz: number) => (listenpreis * satz) / 100
+
+export function positionNettoCent(p: Pick<VermietungPosition, 'menge' | 'einzelpreis' | 'preismodell'> & { satz?: number }, tage: number | null): number | null {
   const f = zeitFaktor(p.preismodell, tage)
-  return f === null ? null : Math.round(p.menge * f * euroZuCent(p.einzelpreis))
+  if (f === null) return null
+  // Listenanteil: Menge × Wochen × Listenpreis × Satz %, erst am Ende auf Cent gerundet (wie im bisherigen Angebot der Firma)
+  if (p.preismodell === 'listenanteil') return Math.round(p.menge * f * euroZuCent(p.einzelpreis) * (p.satz ?? STANDARD_MIETSATZ) / 100 + 1e-9)
+  return Math.round(p.menge * f * euroZuCent(p.einzelpreis))
 }
 
 /** Vorschau-Summen. offenePositionen = Positionen ohne feste Mietzeit. */
-export function vermietungSummen(positionen: Pick<VermietungPosition, 'menge' | 'einzelpreis' | 'preismodell'>[], tage: number | null, ustSatz: number): VermietungSummen {
+export function vermietungSummen(positionen: (Pick<VermietungPosition, 'menge' | 'einzelpreis' | 'preismodell'> & { satz?: number })[], tage: number | null, ustSatz: number): VermietungSummen {
   let netto = 0, offen = 0
   for (const p of positionen) {
     const n = positionNettoCent(p, tage)
@@ -83,9 +94,10 @@ export function bereinigePositionen(roh: unknown): VermietungPosition[] {
   return roh.slice(0, 200).map((p) => {
     const o = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>
     const kat: VermietungKategorie = o.kategorie === 'fremd' ? 'fremd' : 'lager'
-    const modell = (['woche', 'monat', 'tag', 'pauschale'] as const).includes(o.preismodell as Preismodell) ? (o.preismodell as Preismodell) : 'woche'
+    const modell = PREISMODELLE.includes(o.preismodell as Preismodell) ? (o.preismodell as Preismodell) : 'woche'
     const menge = Number(o.menge)
     const preis = Number(typeof o.einzelpreis === 'string' ? o.einzelpreis.replace(',', '.') : o.einzelpreis)
+    const satzRoh = Number(typeof o.satz === 'string' ? o.satz.replace(',', '.') : o.satz)
     const gew = Number(typeof o.gewicht_kg === 'string' ? o.gewicht_kg.replace(',', '.') : o.gewicht_kg)
     return {
       kategorie: kat,
@@ -96,6 +108,7 @@ export function bereinigePositionen(roh: unknown): VermietungPosition[] {
       menge: Number.isFinite(menge) ? menge : 0,
       preismodell: modell,
       einzelpreis: Number.isFinite(preis) ? Math.round(preis * 100) / 100 : -1,
+      ...(modell === 'listenanteil' ? { satz: Number.isFinite(satzRoh) && satzRoh >= 0 && satzRoh <= 100 ? Math.round(satzRoh * 10000) / 10000 : STANDARD_MIETSATZ } : {}),
       ...(Number.isFinite(gew) && gew > 0 ? { gewicht_kg: Math.round(gew * 1000) / 1000 } : {}),
     }
   })
@@ -128,6 +141,7 @@ export function pruefeVermietung(
       if (!(p.menge > 0)) f.push(`${n}: Die Menge muss größer als 0 sein.`)
     }
     if (!(p.einzelpreis >= 0)) f.push(`${n}: Bitte einen Preis eintragen (0 ist erlaubt).`)
+    if (p.preismodell === 'listenanteil' && !(p.satz !== undefined && p.satz >= 0 && p.satz <= 100)) f.push(`${n}: Der Mietsatz muss zwischen 0 und 100 % liegen.`)
   })
   return f
 }
