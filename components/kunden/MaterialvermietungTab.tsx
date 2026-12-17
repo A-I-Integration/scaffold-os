@@ -7,6 +7,7 @@ import { lieferscheinAusVermietung, positionAusKatalog, katalogGewichtKg, katalo
 import { generateLieferscheinPDF } from '@/lib/lieferschein-pdf'
 import MietPreislistePicker from '@/components/kunden/MietPreislistePicker'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
+import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
 import { generateMietangebotPdfDatei } from '@/components/kunden/mietangebot-erzeugen'
 import { bereinigePositionen, centZuEuro, mietTage, positionNettoCent, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
 
@@ -95,6 +96,32 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const summen = useMemo(() => vermietungSummen(positionen, tage, ustSatz), [positionen, tage, ustSatz])
 
   const bearbeitbar = status === 'entwurf'
+
+  // Mietrechnungen: je Zeitraum eine Rechnung, das Bis-Datum ist frei wählbar
+  type Abr = { id: string; von: string; bis: string; wochen: number; netto: number; invoice_number: string | null }
+  const [abrListe, setAbrListe] = useState<Abr[]>([])
+  const [abrBis, setAbrBis] = useState('')
+  const [abrSicher, setAbrSicher] = useState(false)
+  useEffect(() => {
+    setAbrListe([]); setAbrSicher(false)
+    if (!id) return
+    fetch(`/api/materialvermietung?abrechnungen=${id}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j?.success) setAbrListe(j.abrechnungen) }).catch(() => {})
+  }, [id])
+  const letztesBis = abrListe.length ? abrListe[abrListe.length - 1].bis : null
+  const abrVon = naechsterBeginn(beginn, letztesBis)
+  useEffect(() => { setAbrBis((b) => b || ende || '') }, [ende, id])
+  const abrFehler = abrBis ? pruefeZeitraum(abrVon, abrBis, beginn, letztesBis) : []
+  const abrVorschau = useMemo(() => (abrBis && abrFehler.length === 0 ? abrechnungsvorschau(bereinigePositionen(positionen), abrVon, abrBis, abrListe.length === 0) : null), [abrBis, abrFehler.length, positionen, abrVon, abrListe.length])
+  async function mietrechnungErstellen() {
+    setLaedt(true)
+    try {
+      const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'abrechnen', id, von: abrVon, bis: abrBis }) }).then((x) => x.json())
+      if (!r.success) { setMeldung({ ok: false, text: r.error || 'Die Rechnung konnte nicht erstellt werden.' }); return }
+      setMeldung({ ok: !r.warnung, text: r.warnung || `Rechnung ${r.rechnung?.invoice_number ?? ''} für ${datum(abrVon)} – ${datum(abrBis)} erstellt. Sie steht unter Rechnungen.` })
+      if (Array.isArray(r.abrechnungen)) setAbrListe(r.abrechnungen)
+      setAbrBis(''); setAbrSicher(false); void lade()
+    } catch (e) { setMeldung({ ok: false, text: 'Die Rechnung konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) }) } finally { setLaedt(false) }
+  }
   const dateiRef = useRef<HTMLInputElement>(null)
 
   // Herstellerkatalog (Layher, MJ …): Artikel suchen und als Position übernehmen – mit Art.-Nr. und Gewicht aus der Preisliste
@@ -299,6 +326,30 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
             <p className="text-xs" style={{ color: '#cbd5e1' }}>Mietzeit {tage !== null ? `${tage} Tage` : 'offen'}{summen.offenePositionen > 0 ? ` · ${summen.offenePositionen} Positionen ohne Zeit` : ''}</p>
             <p className="text-sm font-semibold tabular-nums" data-testid="vermietung-netto">Netto Vorschau: {eur(centZuEuro(summen.nettoCent))}</p>
           </div>
+
+          {id && status !== 'abgerechnet' && (
+            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2" data-testid="vermietung-abrechnung">
+              <p className="text-sm font-semibold text-slate-900">Mietrechnung</p>
+              {abrListe.length > 0 && (
+                <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white text-xs" data-testid="vermietung-abrechnungen">
+                  {abrListe.map((a) => <li key={a.id} className="flex justify-between gap-2 px-2 py-1"><span>{datum(a.von)} – {datum(a.bis)} · {a.wochen} {a.wochen === 1 ? 'Woche' : 'Wochen'}</span><span className="tabular-nums">{a.invoice_number ?? ''} · {eur(Number(a.netto))} netto</span></li>)}
+                </ul>
+              )}
+              <div className="flex flex-wrap items-end gap-2">
+                <p className="text-xs text-slate-700">Von <span className="font-semibold">{datum(abrVon)}</span></p>
+                <label className="block text-xs font-medium text-slate-600">Bis<input type="date" className={feld} value={abrBis} onChange={(e) => { setAbrBis(e.target.value); setAbrSicher(false) }} data-testid="vermietung-abr-bis" /></label>
+              </div>
+              {abrFehler.length > 0 && <p className="text-xs text-red-700" role="alert">{abrFehler[0]}</p>}
+              {abrVorschau && (
+                <p className="text-xs text-slate-700" data-testid="vermietung-abr-vorschau">{abrVorschau.wochen} {abrVorschau.wochen === 1 ? 'Woche' : 'Wochen'} · Netto {eur(centZuEuro(abrVorschau.nettoCent))} · {abrVorschau.zeilen.length} Positionen{abrVorschau.nettoCent <= 0 ? ' – nichts abzurechnen' : ''}</p>
+              )}
+              {!abrSicher ? (
+                <button type="button" disabled={laedt || !abrVorschau || abrVorschau.nettoCent <= 0} onClick={() => setAbrSicher(true)} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 disabled:opacity-50" data-testid="vermietung-abr-erstellen">Mietrechnung erstellen</button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 text-xs"><span className="text-slate-800">Rechnung über {abrVorschau ? eur(centZuEuro(abrVorschau.nettoCent)) : ''} netto für {datum(abrVon)} – {datum(abrBis)} jetzt erstellen? Das lässt sich nicht zurücknehmen.</span><button type="button" disabled={laedt} onClick={() => void mietrechnungErstellen()} className="h-9 rounded-lg px-3 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-abr-bestaetigen">Ja, erstellen</button><button type="button" onClick={() => setAbrSicher(false)} className="text-slate-600 underline">Abbrechen</button></div>
+              )}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             {bearbeitbar && <button type="button" disabled={laedt} onClick={() => void speichern()} className="h-10 rounded-lg px-4 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-speichern">Entwurf speichern</button>}

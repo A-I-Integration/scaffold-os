@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
+import { POST as rechnungAnlegen } from '@/app/api/invoices/route'
+import { faelligAm } from '@/lib/materialverkauf'
+import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
 import { bereinigePositionen, centZuEuro, mietTage, pruefeVermietung, vermietungSummen, STATUS_LABEL, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
@@ -9,6 +12,8 @@ import { bereinigePositionen, centZuEuro, mietTage, pruefeVermietung, vermietung
 // GET    ?kunde=…             → Liste je Kunde (neueste zuerst)
 // POST   { aktion: 'speichern', id?, customer_id?, customer_name, …, positions }
 // POST   { aktion: 'verwerfen', id }   (nur Entwürfe)
+// GET    ?abrechnungen=<id>   → bisherige Mietrechnungen (Zeitraum, Rechnung)
+// POST   { aktion: 'abrechnen', id, von, bis }   → Mietrechnung für den Zeitraum (Bis-Datum frei wählbar)
 // ============================================================
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -18,13 +23,22 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DATUM = /^\d{4}-\d{2}-\d{2}$/
 const SPALTEN = 'id,nummer,status,customer_id,customer_name,customer_address,ansprechpartner,mietbeginn,mietende_vorgesehen,mietende_tatsaechlich,lagerort_id,uebergabe,zahlungsziel_tage,bemerkung,tax_rate,positions,netto_vorschau,invoice_id,invoice_number,angebot_path,angeboten_am,aktiviert_am,zurueckgegeben_am,abgerechnet_am,created_at,updated_at'
 const fehler = (m: string, status = 400, extra: object = {}) => NextResponse.json({ success: false, error: m, ...extra }, { status })
-const tabelleFehlt = (t: string) => /material_rentals|materialvermietung|PGRST205|42P01|does not exist|schema cache/i.test(t)
+const tabelleFehlt = (t: string) => /material_rentals|material_rental_abrechnungen|materialvermietung|PGRST205|42P01|does not exist|schema cache/i.test(t)
+const MIGRATION_ABR = 'Die Datenbank-Erweiterung für die Mietrechnungen fehlt noch (supabase/phase-165-vermietung-abrechnung.sql im Supabase SQL-Editor ausführen).'
 const MIGRATION = 'Die Datenbank-Erweiterung für die Materialvermietung fehlt noch (supabase/phase-164-materialvermietung.sql im Supabase SQL-Editor ausführen).'
 
 const alsFehler = (err: unknown) => {
   const t = err instanceof Error ? err.message : String(err)
+  if (/material_rental_abrechnungen/.test(t) && /PGRST205|42P01|does not exist|schema cache/i.test(t)) return fehler(MIGRATION_ABR, 503)
   if (tabelleFehlt(t)) return fehler(MIGRATION, 503)
   return null
+}
+
+const ABR_SPALTEN = 'id,created_at,rental_id,von,bis,wochen,netto,invoice_id,invoice_number'
+async function abrechnungen(rentalId: string) {
+  const r = await fetch(`${url}/rest/v1/material_rental_abrechnungen?rental_id=eq.${rentalId}&select=${ABR_SPALTEN}&order=bis.asc`, { headers, cache: 'no-store' })
+  if (!r.ok) throw Object.assign(new Error(await r.text()), { roh: true })
+  return (await r.json()) as { id: string; von: string; bis: string; wochen: number; netto: number; invoice_id: string | null; invoice_number: string | null }[]
 }
 
 async function lade(id: string) {
@@ -37,6 +51,11 @@ export async function GET(req: NextRequest) {
   const r = await pruefeRolle(ROLLEN.ADMIN_DISPO)
   if (!r.ok) return r.response
   try {
+    const abrId = req.nextUrl.searchParams.get('abrechnungen')
+    if (abrId) {
+      if (!UUID.test(abrId)) return fehler('Vermietung ungültig.')
+      return NextResponse.json({ success: true, abrechnungen: await abrechnungen(abrId) }, { headers: { 'Cache-Control': 'no-store' } })
+    }
     const id = req.nextUrl.searchParams.get('id')
     if (id) {
       if (!UUID.test(id)) return fehler('Vermietung ungültig.')
@@ -102,6 +121,44 @@ export async function POST(req: NextRequest) {
       const res = await fetch(`${url}/rest/v1/material_rentals?id=eq.${id}`, { method: 'DELETE', headers })
       if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true })
       return NextResponse.json({ success: true })
+    }
+    if (aktion === 'abrechnen') {
+      const id = String(body.id || '')
+      if (!UUID.test(id)) return fehler('Vermietung ungültig.')
+      const v = await lade(id)
+      if (!v) return fehler('Vermietung nicht gefunden.', 404)
+      if ((v.status as VermietungStatus) === 'abgerechnet') return fehler('Diese Vermietung ist schon abgerechnet.', 409)
+      if (!v.customer_id) return fehler('Die Vermietung hat keinen Kunden aus der Kundenakte – bitte aus der Kundenakte heraus anlegen.', 422)
+      const bisheri = await abrechnungen(id)
+      const letztesBis = bisheri.length ? bisheri[bisheri.length - 1].bis : null
+      const von = body.von ? String(body.von) : naechsterBeginn(v.mietbeginn, letztesBis)
+      const bis = String(body.bis || '')
+      const f = pruefeZeitraum(von, bis, v.mietbeginn, letztesBis)
+      if (f.length) return fehler(f[0], 400, { fehler: f })
+      const positions = bereinigePositionen(v.positions)
+      const vor = abrechnungsvorschau(positions, von, bis, bisheri.length === 0)
+      if (vor.zeilen.length === 0 || vor.nettoCent <= 0) return fehler('Für diesen Zeitraum gibt es nichts abzurechnen.', 422)
+      const heute = new Date().toISOString().slice(0, 10)
+      const rechnungBody = {
+        customer_id: v.customer_id, customer_name: v.customer_name, customer_address: v.customer_address ?? undefined,
+        positions: vor.zeilen.map((z) => ({ bezeichnung: z.bezeichnung, menge: z.menge, einheit: z.einheit, einzelpreis: z.einzelpreis })),
+        tax_rate: Number(v.tax_rate), invoice_date: heute, due_date: faelligAm(heute, Number(v.zahlungsziel_tage)), leistungsdatum: bis, leistung_von: von,
+        notes: `Abschlag Miete ${v.nummer}, Zeitraum ${von.split('-').reverse().join('.')} – ${bis.split('-').reverse().join('.')}${v.bemerkung ? ` – ${v.bemerkung}` : ''}`,
+        invoice_type: 'standard', grundstuecksbezug: false, steuerfall: 'regel',
+      }
+      const rq = new NextRequest(new URL('/api/invoices', req.url), {
+        method: 'POST', body: JSON.stringify(rechnungBody),
+        headers: { 'content-type': 'application/json', 'idempotency-key': `mietabrechnung-${v.id}-${von}-${bis}`, cookie: req.headers.get('cookie') ?? '' },
+      })
+      let rechnung: { success?: boolean; error?: string; invoice?: { id: string; invoice_number: string; gross_amount?: number } } = {}
+      let st = 500
+      try { const res = await rechnungAnlegen(rq); st = res.status; rechnung = await res.json() } catch { rechnung = {} }
+      if (!rechnung.success || !rechnung.invoice?.id) return fehler(rechnung.error || 'Die Rechnung konnte nicht erstellt werden.', st >= 400 && st < 600 ? st : 500)
+      const ins = await fetch(`${url}/rest/v1/material_rental_abrechnungen`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ rental_id: v.id, von, bis, wochen: vor.wochen, netto: vor.nettoCent / 100, invoice_id: rechnung.invoice.id, invoice_number: rechnung.invoice.invoice_number, created_by: r.userId }) })
+      if (!ins.ok) return NextResponse.json({ success: true, rechnung: rechnung.invoice, warnung: `Rechnung ${rechnung.invoice.invoice_number} ist erstellt, der Zeitraum konnte aber nicht vermerkt werden: ${(await ins.text()).slice(0, 200)}` })
+      // Ab der ersten Rechnung ist die Vermietung kein Entwurf mehr (Positionen und Preise bleiben unverändert)
+      if ((v.status as VermietungStatus) === 'entwurf') await fetch(`${url}/rest/v1/material_rentals?id=eq.${v.id}`, { method: 'PATCH', headers, body: JSON.stringify({ status: 'aktiv', aktiviert_am: new Date().toISOString() }) }).catch(() => null)
+      return NextResponse.json({ success: true, rechnung: rechnung.invoice, abrechnungen: await abrechnungen(id) })
     }
     return fehler('Aktion unbekannt.')
   } catch (err) { return alsFehler(err) ?? serverErrorResponse(err, 'materialvermietung POST') }
