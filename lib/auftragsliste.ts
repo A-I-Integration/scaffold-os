@@ -12,6 +12,7 @@
 //   Werte       = Angebot netto, fakturiert netto (ohne stornierte Rechnungen, Vorhaltungsrechnungen getrennt), noch offen
 // Nachträge sind hier nicht eingerechnet (siehe Auftragsstand im Kundenordner).
 // ============================================================
+import { nichtBeauftragtAusData, NB_LABEL, type NbGrund } from '@/lib/nicht-beauftragt'
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand'
 import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
 import { istIso, kostenpflichtigAb, normalisiereVereinbarung, plusTage } from '@/lib/vorhaltung'
@@ -97,6 +98,8 @@ export interface AuftragsZeile {
   /** Abgabetermin der Anfrage (ISO, '' = keiner) und Uhrzeit */
   abgabedatum: string
   abgabeUhrzeit: string
+  /** Anfrage ohne Auftrag beendet (Grund, Notiz); leer = nicht so beendet */
+  nichtBeauftragt?: { grund: NbGrund; text: string; notiz: string; am: string }
   angebotNetto: number
   /** Kunde der Anfrage (für die Vorbelegung eines neuen Angebots) */
   kundeId?: string
@@ -171,6 +174,7 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       abgabedatum: istIso(text(p.abgabedatum)) ? text(p.abgabedatum) : '',
       abgabeUhrzeit: text(p.abgabe_uhrzeit),
       angebotNetto,
+      ...((nb) => (nb ? { nichtBeauftragt: { grund: nb.grund, text: NB_LABEL[nb.grund], notiz: nb.notiz, am: nb.am } } : {}))(nichtBeauftragtAusData(data)),
       kundeId: text(p.customer_id),
       ...(fa ? { freiesAngebot: { id: fa.id, nummer: text(fa.nummer), status: text(fa.status) } } : {}),
       ...(fr ? { fremdAngebot: { id: fr.id, bezeichnung: text(fr.bezeichnung), nummer: text(fr.angebotsnummer), anzahl: fr.anzahl, kundeId: text(p.customer_id) } } : {}),
