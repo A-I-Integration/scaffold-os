@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { validiere, wochenplanungEinsatzSchema } from '@/lib/validation';
 import { wirksamesMietende } from '@/lib/miete';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Wochenplanung (Phase 54)
@@ -64,8 +65,8 @@ export async function GET(req: NextRequest) {
 
     const [empRes, einsatzRes, absenceRes, projRes] = await Promise.all([
       fetch(`${url}/rest/v1/employees?select=id,first_name,last_name,status,kolonne_id&status=eq.active&${REST_FILTER_PLANBAR}&order=last_name.asc,first_name.asc${mitarbeiterFilter}`, { headers }),
-      fetch(`${url}/rest/v1/taeglicher_einsatz?einsatz_datum=gte.${start}&einsatz_datum=lte.${end}&select=*,project:project_id(id,name)`, { headers }),
-      fetch(`${url}/rest/v1/absences?or=(status.eq.approved,type.eq.sick)&start_date=lte.${end}&end_date=gte.${start}&select=*`, { headers }),
+      fetch(`${url}/rest/v1/taeglicher_einsatz?einsatz_datum=gte.${filterWert(start)}&einsatz_datum=lte.${filterWert(end)}&select=*,project:project_id(id,name)`, { headers }),
+      fetch(`${url}/rest/v1/absences?or=(status.eq.approved,type.eq.sick)&start_date=lte.${filterWert(end)}&end_date=gte.${filterWert(start)}&select=*`, { headers }),
       fetch(`${url}/rest/v1/projects?status=eq.active&select=id,name,data`, { headers }),
     ]);
     if (!empRes.ok) throw new Error(await empRes.text());
@@ -266,24 +267,24 @@ export async function DELETE(req: NextRequest) {
     // Projekt betroffen war, damit danach eine verwaiste automatische
     // Team-Zuweisung entfernt werden kann.
     const altRes = await fetch(
-      `${url}/rest/v1/taeglicher_einsatz?employee_id=eq.${employeeId}&einsatz_datum=eq.${datum}&select=project_id`,
+      `${url}/rest/v1/taeglicher_einsatz?employee_id=eq.${filterWert(employeeId)}&einsatz_datum=eq.${filterWert(datum)}&select=project_id`,
       { headers }
     );
     const altRows = altRes.ok ? await altRes.json() : [];
     const altesProjectId: string | null = altRows?.[0]?.project_id || null;
 
-    const res = await fetch(`${url}/rest/v1/taeglicher_einsatz?employee_id=eq.${employeeId}&einsatz_datum=eq.${datum}`, { method: 'DELETE', headers });
+    const res = await fetch(`${url}/rest/v1/taeglicher_einsatz?employee_id=eq.${filterWert(employeeId)}&einsatz_datum=eq.${filterWert(datum)}`, { method: 'DELETE', headers });
     if (!res.ok) throw new Error(await res.text());
 
     if (altesProjectId) {
       const nochEingeplantRes = await fetch(
-        `${url}/rest/v1/taeglicher_einsatz?employee_id=eq.${employeeId}&project_id=eq.${altesProjectId}&select=einsatz_datum&limit=1`,
+        `${url}/rest/v1/taeglicher_einsatz?employee_id=eq.${filterWert(employeeId)}&project_id=eq.${altesProjectId}&select=einsatz_datum&limit=1`,
         { headers }
       );
       const nochEingeplant = nochEingeplantRes.ok ? await nochEingeplantRes.json() : [];
       if (nochEingeplant.length === 0) {
         await fetch(
-          `${url}/rest/v1/project_assignments?project_id=eq.${altesProjectId}&employee_id=eq.${employeeId}&created_by=is.null`,
+          `${url}/rest/v1/project_assignments?project_id=eq.${altesProjectId}&employee_id=eq.${filterWert(employeeId)}&created_by=is.null`,
           { method: 'DELETE', headers }
         ).catch(() => { /* nicht kritisch */ });
       }

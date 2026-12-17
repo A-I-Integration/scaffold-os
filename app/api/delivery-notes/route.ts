@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { pruefeUnterschrift } from '@/lib/lieferschein-unterschrift';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Lieferscheine (Phase 37)
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const projectId = searchParams.get('project_id');
     const query = projectId
-      ? `project_id=eq.${projectId}&select=*&order=created_at.desc`
+      ? `project_id=eq.${filterWert(projectId)}&select=*&order=created_at.desc`
       : `select=*&order=created_at.desc`;
     const res = await fetch(`${url}/rest/v1/delivery_notes?${query}`, { headers });
     if (!res.ok) throw new Error(await res.text());

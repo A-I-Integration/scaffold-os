@@ -4,6 +4,7 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
 import { validiere, uuid } from '@/lib/validation'
 import { abschnitteSchema } from '@/lib/materialmanager-api'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Materialmanager: Bauabschnitte der Stückliste speichern/laden
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest) {
   try {
     const id = new URL(req.url).searchParams.get('project_id') || ''
     if (!uuid.safeParse(id).success) return NextResponse.json({ success: false, error: 'Ungültige Projekt-ID.' }, { status: 400 })
-    const res = await fetch(`${url}/rest/v1/material_abschnitte?project_id=eq.${id}&select=abschnitte,updated_at`, { headers })
+    const res = await fetch(`${url}/rest/v1/material_abschnitte?project_id=eq.${filterWert(id)}&select=abschnitte,updated_at`, { headers })
     if (!res.ok) throw new Error(await res.text())
     const rows = await res.json()
     return NextResponse.json({ success: true, abschnitte: rows?.[0]?.abschnitte ?? [], updated_at: rows?.[0]?.updated_at ?? null })

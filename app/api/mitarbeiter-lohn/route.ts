@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeLohnEingabe, lohnVerlauf, stundensatzAusGehalt } from '@/lib/stundenlohn';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Stundenlohn je Mitarbeiter (Bereich Personal)
@@ -26,11 +27,11 @@ export async function GET(req: NextRequest) {
   if (!UUID.test(employeeId)) return fehler('employee_id erforderlich');
   try {
     // Neue Spalten (SQL phase-206) sind optional: fehlen sie noch, läuft die Seite mit reinem Stundenlohn weiter.
-    let res = await fetch(`${url}/rest/v1/employee_wages?employee_id=eq.${employeeId}&select=id,employee_id,lohnart,stundenlohn,monatsgehalt,gueltig_ab,notiz,created_at`, { headers });
+    let res = await fetch(`${url}/rest/v1/employee_wages?employee_id=eq.${filterWert(employeeId)}&select=id,employee_id,lohnart,stundenlohn,monatsgehalt,gueltig_ab,notiz,created_at`, { headers });
     const gehaltSpalten = res.ok;
-    if (!res.ok) res = await fetch(`${url}/rest/v1/employee_wages?employee_id=eq.${employeeId}&select=id,employee_id,stundenlohn,gueltig_ab,notiz,created_at`, { headers });
+    if (!res.ok) res = await fetch(`${url}/rest/v1/employee_wages?employee_id=eq.${filterWert(employeeId)}&select=id,employee_id,stundenlohn,gueltig_ab,notiz,created_at`, { headers });
     if (!res.ok) throw new Error(await res.text());
-    const er = await fetch(`${url}/rest/v1/employees?id=eq.${employeeId}&select=weekly_hours`, { headers });
+    const er = await fetch(`${url}/rest/v1/employees?id=eq.${filterWert(employeeId)}&select=weekly_hours`, { headers });
     const wochenstunden = er.ok ? Number(((await er.json())[0] ?? {}).weekly_hours) || null : null;
     const loehne = lohnVerlauf(await res.json()).map((l: Record<string, unknown>) => ({ ...l, lohnart: l.lohnart === 'gehalt' ? 'gehalt' : 'stunde', stundenwert: l.lohnart === 'gehalt' ? stundensatzAusGehalt(l.monatsgehalt, wochenstunden) : null }));
     return NextResponse.json({ success: true, loehne, wochenstunden, gehaltMoeglich: gehaltSpalten });
@@ -72,7 +73,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const res = await fetch(`${url}/rest/v1/employee_wages?id=eq.${id}`, { method: 'DELETE', headers });
+    const res = await fetch(`${url}/rest/v1/employee_wages?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!res.ok) throw new Error(await res.text());
     return NextResponse.json({ success: true });
   } catch (err) {

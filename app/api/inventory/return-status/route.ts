@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Material-Rückgabe-Status je Projekt (Phase 42)
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
     if (!projectId) return NextResponse.json({ success: false, error: 'project_id erforderlich' }, { status: 400 });
 
     const res = await fetch(
-      `${url}/rest/v1/inventory_transactions?project_id=eq.${projectId}&reference_type=in.(demontage_rueckgabe,demontage_verlust)&select=reference_id`,
+      `${url}/rest/v1/inventory_transactions?project_id=eq.${filterWert(projectId)}&reference_type=in.(demontage_rueckgabe,demontage_verlust)&select=reference_id`,
       { headers }
     );
     if (!res.ok) throw new Error(await res.text());

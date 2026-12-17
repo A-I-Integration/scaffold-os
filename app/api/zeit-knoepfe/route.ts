@@ -3,6 +3,7 @@ import { pruefeRolle, serverErrorResponse, requireOwnEmployeeOrAdmin } from '@/l
 import { ROLLEN } from '@/lib/rollen';
 import { berlinDatum, ueberschneidet, pruefeAbschnitt } from '@/lib/zeit-abschnitte';
 import { uebergang, verfuegbareKnoepfe, pruefeNachtrag, type Aktion, type Lauf } from '@/lib/zeit-knoepfe';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Zeit-Knöpfe der Mitarbeiter (Vom Hof gefahren, Baustelle, Pause, Fahrt zum Hof, Stoppen, Nachtragen)
@@ -130,11 +131,11 @@ export async function DELETE(req: NextRequest) {
     if (m.verboten) return fehler(m.verboten, 403);
     const emp = m.emp;
     if (!emp) return fehler('Kein Mitarbeiter gewählt.', 403);
-    const z = await lesen(`zeit_abschnitte?select=id,quelle,start_time&id=eq.${id}&employee_id=eq.${emp.id}&limit=1`);
+    const z = await lesen(`zeit_abschnitte?select=id,quelle,start_time&id=eq.${filterWert(id)}&employee_id=eq.${emp.id}&limit=1`);
     if (!z[0]) return fehler('Abschnitt nicht gefunden.', 404);
     if (!['knopf', 'mitarbeiter'].includes(z[0].quelle)) return fehler('Diesen Abschnitt haben Chef oder Disposition eingetragen. Bitte dort ändern lassen.', 403);
     if (Date.now() - Date.parse(z[0].start_time) > 7 * 24 * 3600 * 1000) return fehler('Älter als 7 Tage: bitte Chef oder Disposition fragen.', 403);
-    const r = await fetch(`${url}/rest/v1/zeit_abschnitte?id=eq.${id}&employee_id=eq.${emp.id}`, { method: 'DELETE', headers });
+    const r = await fetch(`${url}/rest/v1/zeit_abschnitte?id=eq.${filterWert(id)}&employee_id=eq.${emp.id}`, { method: 'DELETE', headers });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) { return serverErrorResponse(err, 'zeit-knoepfe/DELETE'); }

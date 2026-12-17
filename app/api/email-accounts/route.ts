@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { verschluesseln } from '@/lib/email-crypto';
 import { ImapFlow } from 'imapflow';
 import { serverErrorResponse } from '@/lib/auth';
+import { filterWert } from '@/lib/filter-wert'
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -98,7 +99,7 @@ export async function DELETE(req: NextRequest) {
     if (id) {
       const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
       if (profile?.role !== 'admin') return NextResponse.json({ success: false, error: 'Nur Admin darf gemeinsame Postfächer trennen.' }, { status: 403 });
-      ziel = `id=eq.${id}`;
+      ziel = `id=eq.${filterWert(id)}`;
     }
     const res = await fetch(`${url}/rest/v1/email_accounts?${ziel}`, { method: 'DELETE', headers });
     if (!res.ok) throw new Error(await res.text());

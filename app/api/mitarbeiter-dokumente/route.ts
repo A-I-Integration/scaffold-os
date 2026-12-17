@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeDokumentEingabe, istGutscheinKategorie } from '@/lib/personal-dokumente';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Mitarbeiter-Dokumente (Reiter „Dokumente“)
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
   const empId = new URL(req.url).searchParams.get('employee_id');
   if (empId && !UUID.test(empId)) return fehler('employee_id ungültig');
   try {
-    const filter = empId ? `&employee_id=eq.${empId}` : '';
+    const filter = empId ? `&employee_id=eq.${filterWert(empId)}` : '';
     // fuer_mitarbeiter gibt es erst nach dem SQL phase-mitarbeiter-dokumente-sichtbar; davor ohne die Spalte lesen
     // Geschenk-Felder gibt es erst nach dem SQL phase-179; davor ohne diese Spalten lesen
     const lese = (felder: string) => fetch(`${url}/rest/v1/employee_documents?select=${felder}${filter}&order=created_at.desc`, { headers });
@@ -128,11 +129,11 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const sel = await fetch(`${url}/rest/v1/employee_documents?id=eq.${id}&select=file_path`, { headers });
+    const sel = await fetch(`${url}/rest/v1/employee_documents?id=eq.${filterWert(id)}&select=file_path`, { headers });
     if (!sel.ok) throw new Error(await sel.text());
     const zeile = (await sel.json())[0];
     if (!zeile) return fehler('Nicht gefunden', 404);
-    const del = await fetch(`${url}/rest/v1/employee_documents?id=eq.${id}`, { method: 'DELETE', headers });
+    const del = await fetch(`${url}/rest/v1/employee_documents?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!del.ok) throw new Error(await del.text());
     if (zeile.file_path) {
       // Datei-Löschung ist nachrangig: der Eintrag ist weg, ein Rest im Bucket ist ohne Eintrag nicht mehr abrufbar.

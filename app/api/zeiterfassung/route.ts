@@ -7,6 +7,7 @@ import { computeNetHours } from '@/lib/worktime';
 import { serverErrorResponse } from '@/lib/auth';
 import { pruefeZeitFelder, leseAlleZeilen } from '@/lib/zeit-validierung';
 import { wendeKuerzungAn } from '@/lib/zeit-kuerzung';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Monatsübersicht Zeiterfassung (Nr. 6)
@@ -69,7 +70,7 @@ export async function GET(req: NextRequest) {
       }
       const [employees, entries] = await Promise.all([
         leseAlleZeilen(`${url}/rest/v1/employees?select=id,first_name,last_name,status&${REST_FILTER_ZEITERFASSUNG}&order=last_name.asc,first_name.asc,id.asc`, headers),
-        leseAlleZeilen(`${url}/rest/v1/time_entries?select=*&project_id=eq.${projectId}&order=work_date.desc,start_time.desc,id.asc`, headers),
+        leseAlleZeilen(`${url}/rest/v1/time_entries?select=*&project_id=eq.${filterWert(projectId)}&order=work_date.desc,start_time.desc,id.asc`, headers),
       ]);
       return NextResponse.json({ success: true, employees, entries });
     }
@@ -91,14 +92,14 @@ export async function GET(req: NextRequest) {
     }
 
     let empEndpoint = `${url}/rest/v1/employees?select=id,first_name,last_name,weekly_hours,status`;
-    if (employeeId) empEndpoint += `&id=eq.${employeeId}`;
+    if (employeeId) empEndpoint += `&id=eq.${filterWert(employeeId)}`;
     else empEndpoint += `&${REST_FILTER_ZEITERFASSUNG}`;
     empEndpoint += '&order=last_name.asc,first_name.asc,id.asc';
 
     // Mit Land der Baustelle (Spalte projects.land, SQL phase-139); fehlt sie noch, läuft die Abfrage ohne Land.
     const entEndpointFuer = (felder: string) => {
       let e = `${url}/rest/v1/time_entries?select=*,project:project_id(${felder})&work_date=gte.${from}&work_date=lte.${to}`;
-      if (employeeId) e += `&employee_id=eq.${employeeId}`;
+      if (employeeId) e += `&employee_id=eq.${filterWert(employeeId)}`;
       return e + '&order=work_date.asc,start_time.asc,id.asc';
     };
 
@@ -172,7 +173,7 @@ export async function PUT(req: NextRequest) {
       updates.break_minutes = break_minutes ?? 0; // manuelle Stunden = Netto, Pause nur wenn angegeben
     } else if (start_time || end_time) {
       const existing = await fetch(
-        `${url}/rest/v1/time_entries?id=eq.${id}&select=start_time,end_time`,
+        `${url}/rest/v1/time_entries?id=eq.${filterWert(id)}&select=start_time,end_time`,
         { headers }
       );
       if (existing.ok) {
@@ -197,7 +198,7 @@ export async function PUT(req: NextRequest) {
     if (kuerzung_stunden !== undefined) {
       let basis: number | null = typeof updates.hours === 'number' ? updates.hours : null;
       if (basis === null) {
-        const r = await fetch(`${url}/rest/v1/time_entries?id=eq.${id}&select=hours,kuerzung_stunden`, { headers });
+        const r = await fetch(`${url}/rest/v1/time_entries?id=eq.${filterWert(id)}&select=hours,kuerzung_stunden`, { headers });
         if (!r.ok) throw new Error(await r.text());
         const z = (await r.json())?.[0];
         if (!z) return NextResponse.json({ success: false, error: 'Eintrag nicht gefunden.' }, { status: 404 });
@@ -208,7 +209,7 @@ export async function PUT(req: NextRequest) {
       updates.hours = k.hours; updates.kuerzung_stunden = k.kuerzung_stunden; updates.kuerzung_grund = k.kuerzung_grund;
     }
 
-    const res = await fetch(`${url}/rest/v1/time_entries?id=eq.${id}`, {
+    const res = await fetch(`${url}/rest/v1/time_entries?id=eq.${filterWert(id)}`, {
       method: 'PATCH',
       headers: { ...headers, Prefer: 'return=representation' },
       body: JSON.stringify(updates),
@@ -309,7 +310,7 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
   }
   try {
-    const r = await fetch(`${url}/rest/v1/time_entries?id=eq.${id}`, { method: 'DELETE', headers: { ...headers, Prefer: 'return=representation' } });
+    const r = await fetch(`${url}/rest/v1/time_entries?id=eq.${filterWert(id)}`, { method: 'DELETE', headers: { ...headers, Prefer: 'return=representation' } });
     if (!r.ok) throw new Error(await r.text());
     const geloescht = (await r.json()) as unknown[];
     if (!geloescht.length) return NextResponse.json({ success: false, error: 'Die Stempelzeit wurde nicht gefunden.' }, { status: 404 });

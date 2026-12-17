@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { geocodeAddress, buildTable } from '@/lib/routing';
 import { baueFahrten, strecke, mautSchaetzung, type FahrtEinsatz } from '@/lib/disposition/fahrten';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Disposition: Fahrtenplan eines Tages
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) return NextResponse.json({ success: false, error: 'datum (JJJJ-MM-TT) erforderlich' }, { status: 400 });
   try {
     const [rows, fahrzeuge, firma] = await Promise.all([
-      rest(`dispo_einsaetze?select=id,art,start_zeit,ende_zeit,project_id,tour_id,projects(name,adresse,lat,lng,zufahrt_max_hoehe_m,zufahrt_max_breite_m,zufahrt_max_laenge_m,zufahrt_max_gewicht_t),dispo_einsatz_ressourcen(typ,employee_id,vehicle_id,rolle)&datum=eq.${datum}&status=not.in.(abgesagt,verschoben)`),
+      rest(`dispo_einsaetze?select=id,art,start_zeit,ende_zeit,project_id,tour_id,projects(name,adresse,lat,lng,zufahrt_max_hoehe_m,zufahrt_max_breite_m,zufahrt_max_laenge_m,zufahrt_max_gewicht_t),dispo_einsatz_ressourcen(typ,employee_id,vehicle_id,rolle)&datum=eq.${filterWert(datum)}&status=not.in.(abgesagt,verschoben)`),
       rest('vehicles?select=id,name,license_plate,zulaessiges_gesamtgewicht_kg,hoehe_m,breite_m,laenge_m,achslast_kg,maut_pro_km_cent&limit=500'),
       rest('company_settings?select=street,zip,city&limit=1').catch(() => []),
     ]);

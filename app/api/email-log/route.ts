@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { serverErrorResponse, pruefeRolle } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – E-Mail-Verlauf abrufen (Phase 20)
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
     }
 
     const filter = customerId
-      ? `customer_id=eq.${customerId}`
+      ? `customer_id=eq.${filterWert(customerId)}`
       : projectId
       ? `project_id=eq.${encodeURIComponent(projectId)}`
       : `invoice_number=in.(${encodeURIComponent(rechnungsNummern.map((n) => `"${n}"`).join(','))})`;

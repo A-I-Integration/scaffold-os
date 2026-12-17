@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Aufmaß-Versionshistorie (Phase 25)
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
     if (!projectId) return NextResponse.json({ success: false, error: 'project_id erforderlich' }, { status: 400 });
 
     const res = await fetch(
-      `${url}/rest/v1/project_versions?project_id=eq.${projectId}&select=id,version_number,name,adresse,created_at&order=version_number.desc`,
+      `${url}/rest/v1/project_versions?project_id=eq.${filterWert(projectId)}&select=id,version_number,name,adresse,created_at&order=version_number.desc`,
       { headers }
     );
     if (!res.ok) throw new Error(await res.text());

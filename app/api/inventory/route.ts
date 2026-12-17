@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { aktuellerPlan, UPGRADE_HINWEIS } from '@/lib/plan-limits';
 import { serverErrorResponse, pruefeRolle } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
+import { filterWert } from '@/lib/filter-wert'
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -90,7 +91,7 @@ export async function PUT(req: Request) {
     const { id, ...updates } = body;
     // Lagergrenze auch bei Bestands-Erhöhung prüfen
     if (updates.quantity !== undefined) {
-      const altRes = await fetch(`${url}/rest/v1/inventory?id=eq.${id}&select=quantity`, { headers });
+      const altRes = await fetch(`${url}/rest/v1/inventory?id=eq.${filterWert(id)}&select=quantity`, { headers });
       if (altRes.ok) {
         const alt = (await altRes.json())?.[0];
         const delta = (parseInt(updates.quantity) || 0) - (Number(alt?.quantity) || 0);
@@ -100,7 +101,7 @@ export async function PUT(req: Request) {
         }
       }
     }
-    const res = await fetch(`${url}/rest/v1/inventory?id=eq.${id}`, {
+    const res = await fetch(`${url}/rest/v1/inventory?id=eq.${filterWert(id)}`, {
       method: 'PATCH',
       headers: { ...headers, Prefer: 'return=representation' },
       body: JSON.stringify(updates),
@@ -120,7 +121,7 @@ export async function DELETE(req: Request) {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     if (!id) throw new Error('ID fehlt');
-    const res = await fetch(`${url}/rest/v1/inventory?id=eq.${id}`, {
+    const res = await fetch(`${url}/rest/v1/inventory?id=eq.${filterWert(id)}`, {
       method: 'PATCH',
       headers,
       body: JSON.stringify({ is_active: false }),

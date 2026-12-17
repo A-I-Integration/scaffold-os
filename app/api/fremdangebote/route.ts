@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { aufschlagWert, bereinigeHinweise, bereinigePositionen } from '@/lib/fremdangebot'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Angebote von Nachunternehmern je Baustelle (Admin + Disposition)
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest) {
     const id = p.get('id') || ''
     if (id) {
       if (!UUID.test(id)) return fehler('id ungültig')
-      const r = await fetch(`${url}/rest/v1/fremd_angebote?id=eq.${id}&select=file_path,file_name`, { headers })
+      const r = await fetch(`${url}/rest/v1/fremd_angebote?id=eq.${filterWert(id)}&select=file_path,file_name`, { headers })
       if (!r.ok) throw new Error(await r.text())
       const d = (await r.json())[0]
       if (!d?.file_path) return fehler('Zu diesem Angebot ist keine Datei gespeichert.', 404)
@@ -123,7 +124,7 @@ export async function PATCH(req: NextRequest) {
   if ('zahlungsbedingung' in b) upd.zahlungsbedingung = kurz(b.zahlungsbedingung, 500) || null
   if ('gueltig_bis' in b) { const g = kurz(b.gueltig_bis, 10); if (g && !istDatum(g)) return fehler('„Gültig bis“ ist kein gültiges Datum.'); upd.gueltig_bis = g || null }
   try {
-    const r = await fetch(`${url}/rest/v1/fremd_angebote?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(upd) })
+    const r = await fetch(`${url}/rest/v1/fremd_angebote?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(upd) })
     if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return fehler(MIGRATION, 503); throw new Error(t) }
     const zeile = (await r.json())[0]
     if (!zeile) return fehler('Nicht gefunden.', 404)
@@ -137,11 +138,11 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || ''
   if (!UUID.test(id)) return fehler('id erforderlich')
   try {
-    const sel = await fetch(`${url}/rest/v1/fremd_angebote?id=eq.${id}&select=file_path`, { headers })
+    const sel = await fetch(`${url}/rest/v1/fremd_angebote?id=eq.${filterWert(id)}&select=file_path`, { headers })
     if (!sel.ok) throw new Error(await sel.text())
     const zeile = (await sel.json())[0]
     if (!zeile) return fehler('Nicht gefunden.', 404)
-    const del = await fetch(`${url}/rest/v1/fremd_angebote?id=eq.${id}`, { method: 'DELETE', headers })
+    const del = await fetch(`${url}/rest/v1/fremd_angebote?id=eq.${filterWert(id)}`, { method: 'DELETE', headers })
     if (!del.ok) throw new Error(await del.text())
     await loescheDatei(zeile.file_path)
     return NextResponse.json({ success: true })

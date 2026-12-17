@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse, pruefeRolle } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Mitarbeiter-Auftrags-Zuordnung (Phase 28)
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest) {
     if (!projectId) return NextResponse.json({ success: false, error: 'project_id erforderlich' }, { status: 400 });
 
     const res = await fetch(
-      `${url}/rest/v1/project_assignments?project_id=eq.${projectId}&select=id,rolle,created_at,employee:employee_id(id,first_name,last_name)&order=created_at.asc`,
+      `${url}/rest/v1/project_assignments?project_id=eq.${filterWert(projectId)}&select=id,rolle,created_at,employee:employee_id(id,first_name,last_name)&order=created_at.asc`,
       { headers }
     );
     if (!res.ok) throw new Error(await res.text());
@@ -106,14 +107,14 @@ export async function DELETE(req: NextRequest) {
 
     if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ success: false, error: 'Ungültige id' }, { status: 400 });
     if (pruefung.role === 'bauleiter') {
-      const zRes = await fetch(`${url}/rest/v1/project_assignments?id=eq.${id}&select=employee_id`, { headers });
+      const zRes = await fetch(`${url}/rest/v1/project_assignments?id=eq.${filterWert(id)}&select=employee_id`, { headers });
       const zRows = zRes.ok ? await zRes.json() : [];
       if (!zRows?.[0]) return NextResponse.json({ success: false, error: 'Nicht gefunden.' }, { status: 404 });
       if (!(await bauleiterDarfMitarbeiter(pruefung.userId, zRows[0].employee_id))) {
         return NextResponse.json({ success: false, error: 'Dieser Mitarbeiter gehört nicht zu deiner Kolonne.' }, { status: 403 });
       }
     }
-    const res = await fetch(`${url}/rest/v1/project_assignments?id=eq.${id}`, { method: 'DELETE', headers });
+    const res = await fetch(`${url}/rest/v1/project_assignments?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!res.ok) throw new Error(await res.text());
     return NextResponse.json({ success: true });
   } catch (err: any) {

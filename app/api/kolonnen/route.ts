@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { validiere, kolonneAnlegenSchema, kolonneMitgliedSchema } from '@/lib/validation';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Kolonnen-Verwaltung (Phase 55)
@@ -132,7 +133,7 @@ export async function DELETE(req: NextRequest) {
   try {
     const id = new URL(req.url).searchParams.get('id');
     if (!id) return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
-    const res = await fetch(`${url}/rest/v1/kolonnen?id=eq.${id}`, { method: 'DELETE', headers });
+    const res = await fetch(`${url}/rest/v1/kolonnen?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!res.ok) throw new Error(await res.text());
     return NextResponse.json({ success: true });
   } catch (err: any) {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Projekt-Dateien (Fotos & Dokumente)
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest) {
     }
 
     const res = await fetch(
-      `${url}/rest/v1/project_media?project_id=eq.${projectId}&select=*&order=created_at.desc`,
+      `${url}/rest/v1/project_media?project_id=eq.${filterWert(projectId)}&select=*&order=created_at.desc`,
       { headers }
     );
     if (!res.ok) throw new Error(await res.text());

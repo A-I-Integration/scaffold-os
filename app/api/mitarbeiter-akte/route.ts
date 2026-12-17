@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { pruefeAkteInfo, pruefeNotiz } from '@/lib/akte'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Mitarbeiterakte (Chef und Disposition)
@@ -32,12 +33,12 @@ export async function GET(req: NextRequest) {
   if (!UUID.test(id)) return fehler('employee_id ungültig')
   try {
     const [notizen, info] = await Promise.all([
-      rest(`employee_notes?employee_id=eq.${id}&select=id,text,created_at&order=created_at.desc`),
-      rest(`employee_akte_info?employee_id=eq.${id}&select=probezeit_monate,kuendigung_am,kuendigung_durch,beendigung_zum,kuendigung_notiz`),
+      rest(`employee_notes?employee_id=eq.${filterWert(id)}&select=id,text,created_at&order=created_at.desc`),
+      rest(`employee_akte_info?employee_id=eq.${filterWert(id)}&select=probezeit_monate,kuendigung_am,kuendigung_durch,beendigung_zum,kuendigung_notiz`),
     ]) as [unknown[], unknown[]]
     let eintritt: string | null = null
     if (rolle.role === 'admin') {
-      const p = (await rest(`employee_personal?employee_id=eq.${id}&select=eintrittsdatum`).catch(() => [])) as { eintrittsdatum: string | null }[]
+      const p = (await rest(`employee_personal?employee_id=eq.${filterWert(id)}&select=eintrittsdatum`).catch(() => [])) as { eintrittsdatum: string | null }[]
       eintritt = p?.[0]?.eintrittsdatum ?? null
     }
     return NextResponse.json({ success: true, notizen: notizen || [], info: info?.[0] ?? null, eintritt, rolle: rolle.role })
@@ -80,7 +81,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('notiz_id') || ''
   if (!UUID.test(id)) return fehler('notiz_id ungültig')
   try {
-    await rest(`employee_notes?id=eq.${id}`, { method: 'DELETE' })
+    await rest(`employee_notes?id=eq.${filterWert(id)}`, { method: 'DELETE' })
     return NextResponse.json({ success: true })
   } catch (err) { return antwort(err, 'mitarbeiter-akte/DELETE') }
 }

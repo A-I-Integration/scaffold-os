@@ -7,6 +7,7 @@ import { SONDERZAHLUNG_LABEL } from '@/lib/konditionen';
 import { sachbezuegeImMonat } from '@/lib/sachbezuege';
 import { fahrtgeldFuerMonat } from '@/lib/fahrtgeld-server';
 import { satzAm, auszahlungsMonat } from '@/lib/spesen';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Monatspaket für den Steuerberater (nur Chef)
@@ -100,7 +101,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/steuerberater_pakete?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ widerrufen_am: new Date().toISOString() }) });
+    const r = await fetch(`${url}/rest/v1/steuerberater_pakete?id=eq.${filterWert(id)}`, { method: 'PATCH', headers, body: JSON.stringify({ widerrufen_am: new Date().toISOString() }) });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) { return serverErrorResponse(err, 'steuerberater-paket/DELETE'); }

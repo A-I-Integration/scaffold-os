@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { pruefeUebertrag, URLAUB_RUNDUNG_SCHLUESSEL } from '@/lib/urlaub-uebertrag';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Resturlaub (Übertrag) und Rundung des Urlaubsanspruchs (nur Chef)
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
   if (!UUID.test(id)) return fehler('employee_id erforderlich');
   try {
     const [r, s] = await Promise.all([
-      fetch(`${url}/rest/v1/employee_urlaubsuebertrag?employee_id=eq.${id}&select=id,jahr,tage,notiz&order=jahr.desc`, { headers }),
+      fetch(`${url}/rest/v1/employee_urlaubsuebertrag?employee_id=eq.${filterWert(id)}&select=id,jahr,tage,notiz&order=jahr.desc`, { headers }),
       fetch(`${url}/rest/v1/lohn_saetze?schluessel=eq.${URLAUB_RUNDUNG_SCHLUESSEL}&select=wert,gueltig_ab&order=gueltig_ab.desc&limit=1`, { headers }),
     ]);
     const ganz = s.ok ? Number((await s.json())[0]?.wert ?? 0) === 1 : false;
@@ -79,7 +80,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('id erforderlich');
   try {
-    const r = await fetch(`${url}/rest/v1/employee_urlaubsuebertrag?id=eq.${id}`, { method: 'DELETE', headers });
+    const r = await fetch(`${url}/rest/v1/employee_urlaubsuebertrag?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!r.ok) throw new Error(await r.text());
     return NextResponse.json({ success: true });
   } catch (err) {

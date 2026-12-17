@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { naechsteNummer } from '@/lib/kundennummer';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Kunden-API (Kundenstamm, Phase 18-Tabelle)
@@ -127,7 +128,7 @@ export async function GET(req: NextRequest) {
     const id = searchParams.get('id');
     const sortiert = searchParams.get('sort') === 'neueste' ? 'created_at.desc' : 'name';
     const query = id
-      ? `id=eq.${id}&select=id,name,contact_person,email,phone,street,zip,city,notes,is_active,datev_konto,kundentyp,ust_id,leitweg_id,bauleister_nachweis_bis,preis_modus,festpreis_m2,festpreis_pauschale,fahrt_nach_km,fahrt_satz_pro_km,created_at`
+      ? `id=eq.${filterWert(id)}&select=id,name,contact_person,email,phone,street,zip,city,notes,is_active,datev_konto,kundentyp,ust_id,leitweg_id,bauleister_nachweis_bis,preis_modus,festpreis_m2,festpreis_pauschale,fahrt_nach_km,fahrt_satz_pro_km,created_at`
       : `select=id,name,contact_person,email,phone,street,zip,city,notes,is_active,datev_konto,kundentyp,ust_id,leitweg_id,bauleister_nachweis_bis,preis_modus,festpreis_m2,festpreis_pauschale,fahrt_nach_km,fahrt_satz_pro_km,created_at&order=${sortiert}`;
     // Mit Land (SQL phase-142); fehlt die Spalte noch, läuft die Abfrage ohne Land.
     // Mit Kundenart (SQL phase-148) und Land; fehlen Spalten noch, läuft die Abfrage ohne sie (Kundenart dann überall 'bau').
@@ -292,7 +293,7 @@ export async function PATCH(req: NextRequest) {
     if (clean.zahlungsbedingung_id !== undefined) clean.zahlungsbedingung_id = /^[a-z0-9-]{1,40}$/.test(String(clean.zahlungsbedingung_id || '')) ? String(clean.zahlungsbedingung_id) : null;
     clean.updated_at = new Date().toISOString();
 
-    let res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, {
+    let res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, {
       method: 'PATCH',
       headers: { ...headers, 'Prefer': 'return=representation' },
       body: JSON.stringify(clean),
@@ -305,7 +306,7 @@ export async function PATCH(req: NextRequest) {
         const ohne = ohneZusatz(clean);
         for (const f of ZUSATZ_FELDER) delete clean[f];
         if (Object.keys(ohne).filter((k) => k !== 'updated_at').length === 0) return NextResponse.json({ success: false, error: ZUSATZ_FEHLT }, { status: 409 });
-        res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
+        res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
         landWarnung = ZUSATZ_FEHLT;
       } else res = new Response(t, { status: 400 });
     }
@@ -313,7 +314,7 @@ export async function PATCH(req: NextRequest) {
       const t = await res.text();
       if (/zahlungsbedingung_id/i.test(t)) {
         delete clean.zahlungsbedingung_id;
-        res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+        res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
         landWarnung = 'Die Zahlungsbedingung konnte nicht gespeichert werden: bitte phase-170-zahlungsbedingungen-liste.sql in Supabase ausführen.';
       } else res = new Response(t, { status: 400 });
     }
@@ -327,14 +328,14 @@ export async function PATCH(req: NextRequest) {
       const t = await res.text();
       if (!t.includes('kundenart')) throw new Error(t);
       const { kundenart: _k, ...ohne } = clean;
-      res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
+      res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
       landWarnung = 'Die Kundenart konnte nicht gespeichert werden: bitte phase-148-kundenart.sql in Supabase ausführen.';
     }
     if (!res.ok && 'land' in clean) {
       const t = await res.text();
       if (!t.includes('land')) throw new Error(t);
       const { land: _l, ...ohne } = clean;
-      res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
+      res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohne) });
       landWarnung = 'Das Land konnte nicht gespeichert werden: bitte phase-142-land.sql in Supabase ausführen.';
     }
     if (!res.ok) throw new Error(await res.text());
@@ -364,9 +365,9 @@ export async function DELETE(req: NextRequest) {
     if (!id) return NextResponse.json({ success: false, error: 'id erforderlich' }, { status: 400 });
 
     const [projRes, invRes, kontakteRes] = await Promise.all([
-      fetch(`${url}/rest/v1/projects?customer_id=eq.${id}&select=id&limit=1`, { headers }),
-      fetch(`${url}/rest/v1/invoices?customer_id=eq.${id}&select=id&limit=1`, { headers }),
-      fetch(`${url}/rest/v1/customer_contacts?customer_id=eq.${id}&select=id&limit=1`, { headers }).catch(() => null),
+      fetch(`${url}/rest/v1/projects?customer_id=eq.${filterWert(id)}&select=id&limit=1`, { headers }),
+      fetch(`${url}/rest/v1/invoices?customer_id=eq.${filterWert(id)}&select=id&limit=1`, { headers }),
+      fetch(`${url}/rest/v1/customer_contacts?customer_id=eq.${filterWert(id)}&select=id&limit=1`, { headers }).catch(() => null),
     ]);
     const hatProjekte = projRes.ok && (await projRes.json()).length > 0;
     const hatRechnungen = invRes.ok && (await invRes.json()).length > 0;
@@ -380,7 +381,7 @@ export async function DELETE(req: NextRequest) {
       }, { status: 409 });
     }
 
-    const res = await fetch(`${url}/rest/v1/customers?id=eq.${id}`, { method: 'DELETE', headers });
+    const res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, { method: 'DELETE', headers });
     if (!res.ok) throw new Error(await res.text());
     return NextResponse.json({ success: true });
   } catch (err: any) {

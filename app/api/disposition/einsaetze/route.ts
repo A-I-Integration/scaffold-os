@@ -3,6 +3,7 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { naechsteNummerServer } from '@/lib/nummernkreise-server';
 import { pruefeEinsatz, hatKonflikt, wirksamesEnde, type AndererEinsatz, type RessourceZeile } from '@/lib/disposition/konflikte';
 import { planeFahrzeugAbgleich, type QuelleFahrzeug, type DispoFahrzeug } from '@/lib/disposition/fahrzeug-abgleich';
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Disposition: Einsätze (Datenmodell Phase 150)
@@ -184,7 +185,7 @@ export async function PATCH(req: NextRequest) {
   try { b = await req.json(); } catch { return fehler('Ungültige Anfrage'); }
   const id = text(b.id, 60); if (!UUID.test(id)) return fehler('Einsatz fehlt.');
   try {
-    const alt = (await rest(`dispo_einsaetze?select=*,dispo_einsatz_ressourcen(*)&id=eq.${id}&limit=1`).then((r) => r.json()))[0];
+    const alt = (await rest(`dispo_einsaetze?select=*,dispo_einsatz_ressourcen(*)&id=eq.${filterWert(id)}&limit=1`).then((r) => r.json()))[0];
     if (!alt) return fehler('Einsatz nicht gefunden.', 404);
     const felder: Record<string, unknown> = {};
     if (b.art !== undefined) { if (!ARTEN.includes(text(b.art, 20))) return fehler('Unbekannte Einsatzart.'); felder.art = text(b.art, 20); }
@@ -210,7 +211,7 @@ export async function PATCH(req: NextRequest) {
       if (pr.antwort) return pr.antwort;
       warn = pr.befunde;
     }
-    if (Object.keys(felder).length > 0) await rest(`dispo_einsaetze?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ...felder, updated_at: new Date().toISOString() }) });
+    if (Object.keys(felder).length > 0) await rest(`dispo_einsaetze?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ...felder, updated_at: new Date().toISOString() }) });
     if (b.ressourcen !== undefined) await setzeRessourcen(id, ressourcen);
     if (warn.length > 0) await rest('dispo_ausnahmen', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(warn.map((w) => ({ einsatz_id: id, regel: w.regel, begruendung, user_id: auth.userId }))) });
     const altMa = (alt.dispo_einsatz_ressourcen as { typ: string; employee_id: string | null }[]).filter((r) => r.typ === 'mitarbeiter' && r.employee_id).map((r) => r.employee_id as string);
@@ -226,8 +227,8 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!UUID.test(id)) return fehler('Einsatz fehlt.');
   try {
-    const vorher = (await rest(`dispo_einsaetze?select=datum,dispo_einsatz_ressourcen(typ,employee_id)&id=eq.${id}&limit=1`).then((r) => r.json()))[0];
-    await rest(`dispo_einsaetze?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'abgesagt', updated_at: new Date().toISOString() }) });
+    const vorher = (await rest(`dispo_einsaetze?select=datum,dispo_einsatz_ressourcen(typ,employee_id)&id=eq.${filterWert(id)}&limit=1`).then((r) => r.json()))[0];
+    await rest(`dispo_einsaetze?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'abgesagt', updated_at: new Date().toISOString() }) });
     if (vorher) await spiegleTagesprojekt(vorher.datum, (vorher.dispo_einsatz_ressourcen as { typ: string; employee_id: string | null }[]).filter((r) => r.typ === 'mitarbeiter' && r.employee_id).map((r) => r.employee_id as string));
     await protokoll([{ einsatz_id: id, aktion: 'abgesagt', user_id: auth.userId }]);
     return NextResponse.json({ success: true });

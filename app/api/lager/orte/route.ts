@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
+import { filterWert } from '@/lib/filter-wert'
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
     const artikel = new URL(req.url).searchParams.get('artikel');
     if (artikel) {
       if (!/^[0-9a-f-]{36}$/i.test(artikel)) return NextResponse.json({ success: false, error: 'Artikel ungültig.' }, { status: 400 });
-      const r = await fetch(`${url}/rest/v1/bestand?inventory_id=eq.${artikel}&menge=gt.0&select=lagerort_id,zustand,menge&order=lagerort_id`, { headers });
+      const r = await fetch(`${url}/rest/v1/bestand?inventory_id=eq.${filterWert(artikel)}&menge=gt.0&select=lagerort_id,zustand,menge&order=lagerort_id`, { headers });
       if (!r.ok) throw new Error(await r.text());
       return NextResponse.json({ success: true, bestand: await r.json() });
     }

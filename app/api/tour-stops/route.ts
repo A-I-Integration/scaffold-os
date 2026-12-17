@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAuth, unauthorizedResponse, serverErrorResponse, forbiddenResponse } from '@/lib/auth';
 import { bestaetigeAnlieferung } from '@/lib/inventory/buchung';
 import { darfStoppAendern } from '@/lib/touren/berechtigung';
+import { filterWert } from '@/lib/filter-wert'
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
     const tourId = searchParams.get('tour_id');
 
     let endpoint = `${url}/rest/v1/tour_stops?select=*,transport_order:transport_order_id(*,inventory:inventory_id(name),from_project:from_project_id(id,name,adresse))&order=stop_order.asc`;
-    if (tourId) endpoint += `&tour_id=eq.${tourId}`;
+    if (tourId) endpoint += `&tour_id=eq.${filterWert(tourId)}`;
 
     const res = await fetch(endpoint, { headers });
     if (!res.ok) throw new Error(await res.text());

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ANLAGE_MIGRATION, MAX_ANLAGEN, MAX_ANLAGEN_GESAMT_BYTE, UUID, leseAnlagen, pfadVon, pruefeAnlage, sauberDateiname, spalteFehlt } from '@/lib/projekt-anlage'
+import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
 // SCAFFOLD OS – Anlagen zum Angebot bei Projekten / Anfragen & Angebote (Admin + Disposition)
@@ -18,13 +19,13 @@ const ausgabe = (liste: ReturnType<typeof leseAnlagen>) => liste.map(({ id, name
 
 /** Liste des Projekts; null = Projekt nicht gefunden; spalteFehlt = SQL fehlt noch. */
 async function liesListe(id: string): Promise<{ liste: ReturnType<typeof leseAnlagen> } | 'nicht-gefunden' | 'spalte-fehlt'> {
-  const r = await fetch(`${url}/rest/v1/projects?id=eq.${id}&select=anlagen`, { headers, cache: 'no-store' })
+  const r = await fetch(`${url}/rest/v1/projects?id=eq.${filterWert(id)}&select=anlagen`, { headers, cache: 'no-store' })
   if (!r.ok) { const t = await r.text(); if (spalteFehlt(t)) return 'spalte-fehlt'; throw new Error(t) }
   const zeile = ((await r.json()) as { anlagen?: unknown }[])[0]
   return zeile ? { liste: leseAnlagen(zeile.anlagen) } : 'nicht-gefunden'
 }
 async function schreibeListe(id: string, liste: ReturnType<typeof leseAnlagen>) {
-  const p = await fetch(`${url}/rest/v1/projects?id=eq.${id}`, { method: 'PATCH', headers, body: JSON.stringify({ anlagen: liste }) })
+  const p = await fetch(`${url}/rest/v1/projects?id=eq.${filterWert(id)}`, { method: 'PATCH', headers, body: JSON.stringify({ anlagen: liste }) })
   if (!p.ok) { const t = await p.text(); if (spalteFehlt(t)) return false; throw new Error(t) }
   return true
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAuth, unauthorizedResponse, serverErrorResponse, forbiddenResponse } from '@/lib/auth';
 import { istAdminOderDispo, standortErfassungAktiv } from '@/lib/touren/berechtigung';
+import { filterWert } from '@/lib/filter-wert'
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -54,7 +55,7 @@ export async function GET(req: Request) {
     const limit = parseInt(searchParams.get('limit') || '50');
 
     let endpoint = `${url}/rest/v1/gps_tracking?select=*,vehicle:vehicle_id(name,license_plate)&order=created_at.desc&limit=${limit}`;
-    if (vehicleId) endpoint += `&vehicle_id=eq.${vehicleId}`;
+    if (vehicleId) endpoint += `&vehicle_id=eq.${filterWert(vehicleId)}`;
 
     const res = await fetch(endpoint, { headers });
     if (!res.ok) throw new Error(await res.text());
