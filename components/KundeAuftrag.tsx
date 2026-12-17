@@ -16,6 +16,7 @@ import LagerAutomatikHinweis from '@/components/LagerAutomatikHinweis';
 import SchlussrechnungDialog from '@/components/SchlussrechnungDialog';
 import EmailVerlaufDialog, { type EmailVerlaufEintrag } from '@/components/EmailVerlaufDialog';
 import MailAblegenDialog from '@/components/MailAblegenDialog';
+import ProjektVermittler from '@/components/ProjektVermittler';
 import { RICHTUNG_LABEL } from '@/lib/mail-ablegen';
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog';
 import { generateInvoicePDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice-pdf';
@@ -357,6 +358,9 @@ export default function KundeAuftrag({
           </div>
         )}
       </div>
+
+      {/* ─── Angefragt über Architekt / Behörde ─── */}
+      <ProjektVermittler projectId={project.id} />
 
       {/* ─── Fotos & Dokumentation ─── */}
       <button onClick={toggleMedien} className="w-full px-5 py-3 border-t border-black/5 flex items-center justify-between text-sm font-semibold text-[#1d1d1f] hover:bg-black/5 transition-colors">
