@@ -32,6 +32,11 @@ export interface LbPosition {
   nr: string; text: string; menge: number; einheit: string; fundstelle: string
   /** Einheitspreis netto, nur wenn er im LV ausdrücklich steht (und bei Text-Quellen durch Menge × EP = GP bestätigt ist) */
   einzelpreis?: number | null
+  /** Nur bei fremdsprachigem LV: Titel im Original, Abschnitt, ob ins Deutsche übersetzt und ob die Übersetzung geprüft werden soll */
+  textOriginal?: string
+  abschnitt?: string
+  uebersetzt?: boolean
+  pruefen?: boolean
 }
 
 export interface LbErgebnis {

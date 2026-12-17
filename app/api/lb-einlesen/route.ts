@@ -11,6 +11,8 @@ import {
   leseLb, lbTypVonName, blockAusPdfText, bloeckeAusBlaettern, bloeckeAusGaebPositionen, type LbTextBlock,
 } from '@/lib/lb-einlesen';
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { erkenneSprache, positionenAusFranzoesisch, type LvSprache } from '@/lib/lb-franzoesisch'
+import { uebersetzePositionen } from '@/lib/lb-uebersetzen'
 
 // ============================================================
 // SCAFFOLD OS – LV hochladen und auslesen
@@ -110,7 +112,36 @@ export async function POST(req: NextRequest) {
     }
 
     if (!bloecke.length) return NextResponse.json({ success: false, error: 'Es wurde kein lesbarer Text gefunden.' }, { status: 422 });
-    return NextResponse.json({ success: true, typ, quelle, ergebnis: leseLb(bloecke, { gaebPositionen, dateiname }) });
+    const ergebnis = leseLb(bloecke, { gaebPositionen, dateiname });
+    // Fremdsprachige Ausschreibung (z. B. Luxemburg): Positionen aus dem französischen Bordereau lesen und Titel ins Deutsche übersetzen.
+    // Das Original bleibt bei jeder Position erhalten; nur lesen, nichts erfinden.
+    let sprache: LvSprache = 'de';
+    let hinweis: string | undefined;
+    if (typ !== 'gaeb') {
+      sprache = erkenneSprache(bloecke.map((b) => b.text).join('\n'));
+      if (sprache === 'fr') {
+        const fr = positionenAusFranzoesisch(bloecke);
+        if (fr.length && ergebnis.positionen.length === 0) {
+          const rl = await kiRateLimitPruefen(req, user.id);
+          if (!rl.ok) return rl.response;
+          const ue = await uebersetzePositionen(fr.map((p) => ({ nr: p.nr, text: p.text })), 'fr');
+          ergebnis.positionen = fr.map((p, i) => {
+            const t = ue.ok ? ue.ergebnis[i] : null;
+            const titel = t?.uebersetzt ? t.text : p.text;
+            return {
+              ...p, textOriginal: p.text, uebersetzt: !!t?.uebersetzt, pruefen: ue.ok ? !!t?.pruefen : true,
+              text: p.abschnitt ? `${titel}\n(${p.abschnitt})` : titel,
+            };
+          });
+          hinweis = ue.ok
+            ? 'Französische Ausschreibung: Positionstitel wurden ins Deutsche übersetzt, das Original bleibt bei jeder Position erhalten. Bitte die Übersetzung prüfen.'
+            : `Französische Ausschreibung: Positionen gelesen, aber nicht übersetzt (${ue.fehler}). Die Titel stehen im Original.`;
+        } else if (!fr.length) {
+          hinweis = 'Die Ausschreibung ist auf Französisch. Positionen mit Menge konnten nicht erkannt werden (anderes Format).';
+        }
+      }
+    }
+    return NextResponse.json({ success: true, typ, quelle, sprache, hinweis, ergebnis });
     } finally {
       if (tempPfad) await dateiLoeschen(tempPfad);
     }
