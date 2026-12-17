@@ -4,6 +4,8 @@ import { serverErrorResponse } from '@/lib/auth';
 import { kiRateLimitPruefen } from '@/lib/rate-limit';
 import { validiere, uuid } from '@/lib/validation';
 import { z } from 'zod';
+import { pruefeRolle } from '@/lib/auth';
+import { ROLLEN } from '@/lib/rollen';
 import {
   IFC_IMPORT_BUCKET, IFC_IMPORT_MAX_BYTES, KOPF_BYTES, ENDE_BYTES, speicherPfadGueltig, pruefeKopfUndEnde,
 } from '@/lib/cad/ifc-import';
@@ -56,6 +58,8 @@ async function leseKopfUndEnde(pfad: string): Promise<{ kopf: Uint8Array; ende: 
 }
 
 export async function POST(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO_BAULEITER);
+  if (!rolle.ok) return rolle.response;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ success: false, error: 'Nicht eingeloggt' }, { status: 401 });
@@ -117,6 +121,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO_BAULEITER);
+  if (!rolle.ok) return rolle.response;
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
