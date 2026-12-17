@@ -8,6 +8,8 @@
 //  • Neue Rate und neuer Zinssatz gelten ab dem Monat ihres Datums.
 //  • Raten werden erst ab „erste Rate im Monat“ abgezogen. Davor bleibt der Restbetrag unverändert.
 //  • Zinsen je Raten-Monat = Restbetrag am Monatsanfang × Zinssatz ÷ 12. Zinssatz 0 = zinsloses Darlehen.
+//  • Aussetzung: In dem Monat des Datums wird keine Rate gezahlt. Der Restbetrag bleibt unverändert, für diesen Monat fallen keine Zinsen an,
+//    die Laufzeit verlängert sich um einen Monat. Mehrere Aussetzungen sind möglich.
 //  • Tilgung = Rate − Zinsen. Die letzte Rate ist so hoch wie der Rest samt Zinsen. Der Restbetrag wird nie negativ.
 // ============================================================
 import { istIsoDatum } from './personalstamm';
@@ -18,9 +20,10 @@ export const EREIGNIS_ARTEN = [
   { value: 'sondertilgung', label: 'Sondertilgung (Einmalzahlung)' },
   { value: 'rate', label: 'Neue monatliche Rate' },
   { value: 'zinssatz', label: 'Neuer Zinssatz' },
+  { value: 'aussetzung', label: 'Rate aussetzen (einen Monat keine Rate)' },
 ] as const;
 export type EreignisArt = (typeof EREIGNIS_ARTEN)[number]['value'];
-export const EREIGNIS_LABEL: Record<string, string> = { aufstockung: 'Aufstockung', sondertilgung: 'Sondertilgung', rate: 'Neue Rate', zinssatz: 'Neuer Zinssatz' };
+export const EREIGNIS_LABEL: Record<string, string> = { aufstockung: 'Aufstockung', sondertilgung: 'Sondertilgung', rate: 'Neue Rate', zinssatz: 'Neuer Zinssatz', aussetzung: 'Rate ausgesetzt' };
 
 export interface Darlehen { start_datum: string; start_betrag: number; zinssatz: number; rate: number; rate_ab: string }
 export interface Ereignis { art: string; datum: string; wert: number }
@@ -45,10 +48,11 @@ export function darlehenPlan(d: Darlehen, ereignisse: Ereignis[], bisMonat: stri
       else if (e.art === 'rate') rate = w;
       else if (e.art === 'zinssatz') satz = w;
     }
+    const ausgesetzt = sortiert.some(x => x.art === 'aussetzung' && monatVon(x.datum) === m);
     const anfang = rest;
     if (anfang <= 0) { zeilen.push({ monat: m, anfang: 0, zinsen: 0, rate: 0, tilgung: 0, rest: 0 }); if (!sortiert.some(x => monatVon(x.datum) > m && x.art === 'aufstockung')) break; continue; }
     let zinsen = 0, zahlung = 0;
-    if (m >= d.rate_ab) {
+    if (m >= d.rate_ab && !ausgesetzt) {
       zinsen = r2(anfang * (satz / 100) / 12);
       zahlung = r2(Math.min(rate, anfang + zinsen));
     }
@@ -111,7 +115,9 @@ export function pruefeDarlehenEreignis(e: { art?: unknown; datum?: unknown; wert
   if (!istIsoDatum(String(e.datum ?? ''))) return { ok: false, fehler: 'Bitte angeben, ab wann die Änderung gilt.' };
   if (String(e.datum).slice(0, 7) < startDatum.slice(0, 7)) return { ok: false, fehler: 'Die Änderung kann nicht vor dem Darlehensbeginn liegen.' };
   let wert: number;
-  if (art === 'zinssatz') {
+  if (art === 'aussetzung') {
+    wert = 0;
+  } else if (art === 'zinssatz') {
     const z = zahlAusEingabeStreng(e.wert);
     if (!Number.isFinite(z) || z < 0 || z > 25) return { ok: false, fehler: 'Zinssatz: bitte eine Zahl zwischen 0 und 25 eingeben (z. B. 3,99).' };
     wert = Math.round(z * 100) / 100;
