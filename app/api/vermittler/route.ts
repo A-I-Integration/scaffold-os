@@ -34,6 +34,10 @@ export async function POST(req: NextRequest) {
   try {
     const p = pruefeVermittler(await req.json().catch(() => ({})))
     if (!p.ok) return fehler(p.fehler)
+    // Gleichen Namen nicht doppelt anlegen: Gibt es schon einen aktiven Eintrag mit demselben Namen, wird dieser zurückgegeben
+    const nameFilter = p.zeile.name.replace(/[%_*\\]/g, (c) => '\\' + c)
+    const da = await fetch(`${sbUrl()}/rest/v1/vermittler?is_active=eq.true&name=ilike.${encodeURIComponent(nameFilter)}&select=*&limit=1`, { headers: sbHeaders() })
+    if (da.ok) { const z = await da.json(); if (Array.isArray(z) && z.length) return NextResponse.json({ success: true, vermittler: z[0], vorhanden: true }) }
     const res = await fetch(`${sbUrl()}/rest/v1/vermittler`, { method: 'POST', headers: { ...sbHeaders(), Prefer: 'return=representation' }, body: JSON.stringify(p.zeile) })
     if (!res.ok) { const t = await res.text(); return /does not exist|schema cache|relation/i.test(t) ? fehler(TABELLE_FEHLT, 409) : serverErrorResponse(new Error(t)) }
     return NextResponse.json({ success: true, vermittler: (await res.json())[0] })

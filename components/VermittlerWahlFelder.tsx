@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { sucheVermittlerUndKunden, type KundeFuerVermittler } from '@/lib/vermittler-suche'
 import { VERMITTLER_ARTEN, VERMITTLER_ART_LABEL, vermittlerLabel, type Vermittler, type VermittlerArt } from '@/lib/vermittler'
 import type { VermittlerWahl } from '@/lib/vermittler-client'
 
@@ -10,12 +11,20 @@ const inputCls = 'w-full px-3 py-2 bg-white border border-black/10 rounded-lg te
 export default function VermittlerWahlFelder({ wert, onChange }: { wert: VermittlerWahl; onChange: (w: VermittlerWahl) => void }) {
   const [liste, setListe] = useState<Vermittler[]>([])
   const [ladefehler, setLadefehler] = useState('')
+  const [kunden, setKunden] = useState<KundeFuerVermittler[]>([])
+  const [suche, setSuche] = useState('')
+  useEffect(() => {
+    // Kunden als Vorschlag: Wurde der Architekt als Kunde angelegt, kann er von dort übernommen werden (kein zweiter Eintrag nötig)
+    fetch('/api/kunden').then((r) => r.json()).then((j) => setKunden((j?.kunden || j?.customers || []).filter((x: { is_active?: boolean }) => x.is_active !== false))).catch(() => undefined)
+  }, [])
   useEffect(() => {
     fetch('/api/vermittler').then((r) => r.json()).then((j) => { if (j?.success) setListe(j.vermittler || []); else setLadefehler(j?.error || '') }).catch(() => undefined)
   }, [])
   const set = (t: Partial<VermittlerWahl>) => onChange({ ...wert, ...t })
   const setNeu = (t: Partial<VermittlerWahl['neu']>) => onChange({ ...wert, neu: { ...wert.neu, ...t } })
   const ueber = wert.modus !== 'kunde'
+  const treffer = useMemo(() => sucheVermittlerUndKunden(liste, kunden, suche), [liste, kunden, suche])
+  const ausKunde = (k: KundeFuerVermittler) => { onChange({ ...wert, modus: 'neu', id: '', neu: { art: 'architekt', name: k.name, ansprechpartner: k.contact_person || '', email: k.email || '', phone: k.phone || '' } }); setSuche('') }
 
   return (
     <div className="space-y-2" data-testid="vermittler-wahl">
@@ -25,6 +34,14 @@ export default function VermittlerWahlFelder({ wert, onChange }: { wert: Vermitt
       </div>
       {ueber && (
         <div className="space-y-2 rounded-xl bg-[#f5f5f7] p-3">
+          <input value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Architekt oder Behörde suchen …" className={inputCls} aria-label="Suchen" data-testid="vermittler-suche" />
+          {suche.trim() && (
+            <ul className="max-h-48 divide-y divide-black/5 overflow-y-auto rounded-lg border border-black/10 bg-white text-sm" data-testid="vermittler-treffer">
+              {treffer.vermittler.map((v) => <li key={v.id}><button type="button" className="w-full px-3 py-1.5 text-left hover:bg-[#f5f5f7]" onClick={() => { set({ modus: 'vorhanden', id: v.id }); setSuche('') }} data-testid="vermittler-treffer-vorhanden">{vermittlerLabel(v)}</button></li>)}
+              {treffer.kunden.map((k) => <li key={k.id}><button type="button" className="w-full px-3 py-1.5 text-left hover:bg-[#f5f5f7]" onClick={() => ausKunde(k)} data-testid="vermittler-treffer-kunde">{k.name} <span className="text-xs text-[#86868b]">(aus den Kunden übernehmen)</span></button></li>)}
+              {treffer.vermittler.length === 0 && treffer.kunden.length === 0 && <li className="px-3 py-1.5 text-[#86868b]">Nichts gefunden. Unten „+ Neu anlegen“ wählen.</li>}
+            </ul>
+          )}
           <select
             value={wert.modus === 'neu' ? '__neu' : wert.id}
             onChange={(e) => e.target.value === '__neu' ? set({ modus: 'neu', id: '' }) : set({ modus: 'vorhanden', id: e.target.value })}
