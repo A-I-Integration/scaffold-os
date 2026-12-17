@@ -8,7 +8,7 @@ import { generateLieferscheinPDF } from '@/lib/lieferschein-pdf'
 import MietPreislistePicker from '@/components/kunden/MietPreislistePicker'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
-import { generateMietangebotPdfDatei } from '@/components/kunden/mietangebot-erzeugen'
+import { baueMietangebotPdf } from '@/components/kunden/mietangebot-erzeugen'
 import { bereinigePositionen, centZuEuro, mietTage, positionNettoCent, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
@@ -45,6 +45,8 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [offen, setOffen] = useState<string | 'neu' | null>(einbettung.vermietungId)
   const [laedt, setLaedt] = useState(false)
+  // Vorschau des Mietangebots (PDF) vor dem Herunterladen bzw. Versenden
+  const [vorschau, setVorschau] = useState<{ url: string; name: string; endeOffen: boolean } | null>(null)
   const [bereit, setBereit] = useState(false)
   const [migration, setMigration] = useState<string | null>(null)
 
@@ -182,6 +184,14 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     }
   }
 
+  function schliesseVorschau() { setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return null }) }
+  function ladeVorschauHerunter() {
+    if (!vorschau) return
+    const a = document.createElement('a'); a.href = vorschau.url; a.download = vorschau.name
+    document.body.appendChild(a); a.click(); a.remove()
+    setMeldung({ ok: true, text: `Mietangebot heruntergeladen (${vorschau.name}).` })
+  }
+
   // Mietangebot (PDF): Positionen mit Art.-Nr., Stück, Kurztext, Mietzeitraum und Miete
   async function mietangebotErzeugen() {
     try {
@@ -189,8 +199,10 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       if (fehler.length) { setMeldung({ ok: false, text: fehler[0] }); return }
       const firma = await fetch('/api/company').then((r) => r.json()).then((j) => (j?.success ? j.company : null)).catch(() => null)
       await stelleLayoutSicher()
-      const dateiname = generateMietangebotPdfDatei({ nummer: nummer || 'Entwurf', kunde: einbettung.kunde, beginn, ende: ende || null, ustSatz, positionen: bereinigePositionen(positionen), bemerkung, firma })
-      setMeldung({ ok: true, text: `Mietangebot erstellt (${dateiname}).${ende ? '' : ' Ohne Mietende steht die Summe als „offen“ im Angebot – bitte das Mietende eintragen.'}` })
+      const { doc, name } = baueMietangebotPdf({ nummer: nummer || 'Entwurf', kunde: einbettung.kunde, beginn, ende: ende || null, ustSatz, positionen: bereinigePositionen(positionen), bemerkung, firma })
+      const url = URL.createObjectURL(doc.output('blob'))
+      setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return { url, name, endeOffen: !ende } })
+      setMeldung(null)
     } catch (e) {
       setMeldung({ ok: false, text: 'Mietangebot konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) })
     }
@@ -232,6 +244,21 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
 
   return (
     <div className="space-y-3" data-testid="materialvermietung">
+      {vorschau && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={schliesseVorschau} data-testid="mietangebot-vorschau">
+          <div className="flex h-[92vh] w-full max-w-4xl flex-col rounded-xl bg-white p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">Vorschau: Mietangebot</h3>
+              {vorschau.endeOffen && <span className="text-xs text-amber-700">Ohne Mietende steht die Summe als „offen“ im Angebot – bitte das Mietende eintragen.</span>}
+              <div className="ml-auto flex gap-2">
+                <button type="button" onClick={ladeVorschauHerunter} className="h-9 rounded-lg px-3 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="mietangebot-herunterladen">Herunterladen</button>
+                <button type="button" onClick={schliesseVorschau} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="mietangebot-schliessen">Schließen</button>
+              </div>
+            </div>
+            <iframe src={vorschau.url} title="Vorschau Mietangebot" className="w-full flex-1 rounded border border-slate-200" />
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-900">Materialvermietung an {einbettung.kunde.name}</h2>
         {offen !== 'neu' && <button type="button" onClick={() => setOffen('neu')} className="h-9 rounded-lg px-3 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-neu">+ Neue Vermietung</button>}
