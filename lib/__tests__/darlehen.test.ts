@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { darlehenPlan, darlehenStand, darlehenHinweis, pruefeDarlehen, pruefeDarlehenEreignis, type Darlehen } from '../darlehen'
+import { darlehenPlan, ereignisVorBeginn, darlehenStand, darlehenHinweis, pruefeDarlehen, pruefeDarlehenEreignis, type Darlehen } from '../darlehen'
 
 const zinslos: Darlehen = { start_datum: '2026-01-15', start_betrag: 1000, zinssatz: 0, rate: 100, rate_ab: '2026-02' }
 
@@ -70,5 +70,20 @@ describe('Arbeitgeberdarlehen: Prüfung', () => {
     expect(pruefeDarlehenEreignis({ art: 'zinssatz', datum: '2027-02-01', wert: '4,5' }, '2026-12-15')).toMatchObject({ ok: true, wert: 4.5 })
     expect(pruefeDarlehenEreignis({ art: 'aufstockung', datum: '2026-10-01', wert: '300' }, '2026-12-15').ok).toBe(false)
     expect(pruefeDarlehenEreignis({ art: 'egal', datum: '2027-02-01', wert: '300' }, '2026-12-15').ok).toBe(false)
+  })
+})
+
+describe('Arbeitgeberdarlehen: Darlehen ändern', () => {
+  it('neuer Beginn darf nicht nach einer eingetragenen Änderung liegen', () => {
+    expect(ereignisVorBeginn('2026-12-17', [{ datum: '2027-01-01' }, { datum: '2026-12-20' }])).toBeNull()
+    expect(ereignisVorBeginn('2027-02-01', [{ datum: '2027-01-15' }])).toContain('Änderung')
+    expect(ereignisVorBeginn('2027-01-31', [{ datum: '2027-01-02' }])).toBeNull()
+    expect(ereignisVorBeginn('2026-12-17', [])).toBeNull()
+  })
+  it('geänderte Rate wirkt im Plan: 1.000 € ab 12/2026 mit Rate 100 € ab 01/2027 → letzte Rate 10/2027', () => {
+    const d = { start_datum: '2026-12-17', start_betrag: 1000, zinssatz: 0, rate: 100, rate_ab: '2027-01' }
+    const plan = darlehenPlan(d, [], '2099-12')
+    const mitRate = plan.filter(z => z.rate > 0)
+    expect(mitRate).toHaveLength(10); expect(mitRate[mitRate.length - 1].monat).toBe('2027-10'); expect(mitRate[mitRate.length - 1].rest).toBe(0)
   })
 })

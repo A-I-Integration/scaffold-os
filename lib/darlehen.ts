@@ -122,3 +122,9 @@ export function pruefeDarlehenEreignis(e: { art?: unknown; datum?: unknown; wert
   }
   return { ok: true, art, datum: String(e.datum), wert, notiz: leer(e.notiz) ? null : String(e.notiz).trim().slice(0, 300) };
 }
+
+/** Beim Ändern des Darlehensbeginns: keine Änderung (Aufstockung, Rate …) darf vor den neuen Beginn fallen. */
+export function ereignisVorBeginn(startDatum: string, ereignisse: { datum: string }[]): string | null {
+  const zu = ereignisse.filter(e => e.datum.slice(0, 7) < startDatum.slice(0, 7));
+  return zu.length ? 'Der neue Beginn liegt nach einer eingetragenen Änderung. Bitte zuerst diese Änderung anpassen oder löschen.' : null;
+}
