@@ -23,6 +23,7 @@ import {
 import SchreibenEinlesenDialog from '@/components/freies-angebot/SchreibenEinlesenDialog'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
 import { ZEILE_KFM, ZEILE_PL, einzelNamen, ohneSammelzeilen, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
+import NachunternehmerBeauftragen from '@/components/NachunternehmerBeauftragen'
 import EinplanungFelder, { leereEinplanung, type EinplanungWert } from '@/components/auftrag/EinplanungFelder'
 import FormatTextarea, { type Baustein } from '@/components/freies-angebot/FormatTextarea'
 
@@ -943,6 +944,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             </div>
             <label className="mb-2 block text-sm">Notiz (z. B. was besprochen wurde)<textarea rows={3} className={feld} maxLength={1000} value={annahme.notiz} onChange={(e) => setAnnahme({ ...annahme, notiz: e.target.value })} data-testid="fa-annahme-notiz" /></label>
             <label className="mb-3 block text-sm">{annahme.art === 'email' ? 'Auftrags-Mail ablegen (als PDF, .eml oder .msg gespeichert, höchstens 3 MB)' : 'Datei ablegen (optional, höchstens 3 MB)'}<input type="file" accept=".pdf,.eml,.msg,.png,.jpg,.jpeg,.txt" className="mt-1 block w-full text-sm" onChange={(e) => setAnnahme({ ...annahme, datei: e.target.files?.[0] ?? null })} data-testid="fa-annahme-datei" /></label>
+            {kopf.projektId && <NachunternehmerBeauftragen projectId={kopf.projektId} baustelle={kopf.objekt || null} />}
             <EinplanungFelder wert={annahme.plan} onChange={(plan) => setAnnahme({ ...annahme, plan })} ohneBaustelle={!kopf.projektId} />
             <div className="flex gap-3">
               <button type="button" className="rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={!!arbeit} onClick={() => void bestaetigeAnnahme()} data-testid="fa-annahme-ok">Als angenommen speichern</button>

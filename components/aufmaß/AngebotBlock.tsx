@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Check, Download, Eye, FileText, Mail, Pencil, X } from 'lucide-react'
 import AbsenderWahl from '@/components/AbsenderWahl'
 import AbMailFormular from '@/components/aufmaß/AbMailFormular'
+import NachunternehmerBeauftragen from '@/components/NachunternehmerBeauftragen'
 import LagerAutomatikHinweis from '@/components/LagerAutomatikHinweis'
 import { absenderFeld } from '@/lib/mail-absender-wahl'
 import { angebotStandAusProjekt, angebotDateiname, angebotVorschau, mitVorgaben, ANGEBOT_STATUS_TEXT, PREISBASIS_TEXT, type AngebotStatus } from '@/lib/angebot-aus-projekt'
@@ -264,6 +265,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
       {annahmeOffen && (
         <div className='mt-3 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3' data-testid='angebot-annahme-frage'>
           <p className='text-sm text-slate-800'>Auftrag erteilen? Das Angebot wird auf „angenommen“ gesetzt, das Projekt auf „Beauftragt“. Material aus der Berechnung wird im Lager reserviert und die Fahrt angelegt, sobald der Projektbeginn eingetragen ist. Das lässt sich nicht automatisch zurücknehmen.</p>
+          <NachunternehmerBeauftragen projectId={projektId} baustelle={typeof projekt?.name === 'string' ? projekt.name : null} />
           <div className='flex gap-2'>
             <button type='button' onClick={annehmen} disabled={laeuft !== ''} className='inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='angebot-annehmen-ja'>{laeuft === 'annahme' ? 'Speichert …' : 'Ja, Auftrag erteilen'}</button>
             <button type='button' onClick={() => setAnnahmeOffen(false)} className={knopf}>Abbrechen</button>

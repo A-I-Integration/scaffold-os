@@ -38,3 +38,8 @@ export function mailEntwurf(aktion: 'beauftragen' | 'freimelden', e: { bezeichnu
 }
 
 export const MAIL_PRUEFUNG = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** Nachunternehmer-Angebote, die noch beauftragt werden können (Status „Entwurf“), neueste zuerst wie geliefert. */
+export function nochZuBeauftragen<T extends { status?: string | null }>(liste: readonly T[] | null | undefined): T[] {
+  return (liste ?? []).filter((x) => (x.status || 'entwurf') === 'entwurf')
+}
