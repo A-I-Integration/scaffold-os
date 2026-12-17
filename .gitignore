@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Texterkennung: wird von scripts/kopiere-tesseract.mjs erzeugt
 /public/tesseract/
+
+# Lieferpakete (git bundles) gehören nicht ins Repo
+*.bundle
