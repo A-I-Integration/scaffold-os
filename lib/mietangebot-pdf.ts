@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { centZuEuro, mietTage, mietWochen, positionNettoCent, STANDARD_MIETSATZ, vermietungSummen, wochenmieteJeEinheit, type VermietungPosition } from '@/lib/materialvermietung'
-import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout } from '@/lib/dokument-layout-pdf'
+import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout, fussPlatzMm } from '@/lib/dokument-layout-pdf'
 
 // ============================================================
 // SCAFFOLD OS – Mietangebot (PDF) zur Materialvermietung
@@ -86,6 +86,8 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   if (e.objekt) { doc.setFont('helvetica', 'bold'); doc.text(`Objekt: ${e.objekt}`, 14, y); doc.setFont('helvetica', 'normal'); y += 6 }
   doc.text(`Mietzeitraum: ${zeitraum}${wochen !== null ? ` (${wochen} ${wochen === 1 ? 'Woche' : 'Wochen'}, jede angefangene Woche zählt voll)` : ''}`, 14, y); y += 6
 
+  // Unterer Rand: mindestens wie bisher, bei langer Fußzeile (mehrere Bankverbindungen) entsprechend mehr – sonst läuft die Tabelle in die Fußzeile
+  const randUnten = layout ? Math.max(briefbogen ? 34 : 28, fussPlatzMm(doc, f)) : 0
   const mitListe = positionen.some((p) => p.preismodell === 'listenanteil')
   const gesamt = (p: VermietungPosition) => { const n = positionNettoCent(p, tage); return n === null ? 'offen' : eur(centZuEuro(n)) }
   autoTable(doc, {
@@ -98,14 +100,15 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
     }),
     headStyles: { fillColor: akzent() },
     styles: { fontSize: 8.5 },
-    ...(layout ? { margin: { top: OBEN, bottom: briefbogen ? 34 : 28 } } : {}),
+    rowPageBreak: 'avoid',
+    ...(layout ? { margin: { top: OBEN, bottom: randUnten } } : {}),
     didParseCell: (d) => { if (d.section === 'head' && d.column.index >= (mitListe ? 4 : 4)) d.cell.styles.halign = 'right'; if (d.section === 'head' && d.column.index === 2) d.cell.styles.halign = 'right' },
     columnStyles: mitListe
       ? { 0: { cellWidth: 10 }, 1: { cellWidth: 22 }, 2: { halign: 'right', cellWidth: 14 }, 4: { halign: 'right', cellWidth: 22 }, 5: { halign: 'right', cellWidth: 18 }, 6: { halign: 'right', cellWidth: 24 }, 7: { halign: 'right', cellWidth: 24 } }
       : { 0: { cellWidth: 10 }, 1: { cellWidth: 24 }, 2: { halign: 'right', cellWidth: 16 }, 4: { halign: 'right', cellWidth: 34 }, 5: { halign: 'right', cellWidth: 28 } },
   })
   let z = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) + 8
-  const unten = layout ? (briefbogen ? 262 : 268) : 250
+  const unten = layout ? doc.internal.pageSize.getHeight() - randUnten : 250
   const neueSeite = () => { doc.addPage(); z = layout ? OBEN : 20 }
   if (z > unten - 30) neueSeite()
   doc.setFontSize(9); doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'normal')
