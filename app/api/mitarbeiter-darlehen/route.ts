@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
-import { pruefeDarlehen, pruefeDarlehenEreignis } from '@/lib/darlehen';
+import { ereignisVorBeginn, pruefeDarlehen, pruefeDarlehenEreignis } from '@/lib/darlehen';
 import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
@@ -10,6 +10,8 @@ import { filterWert } from '@/lib/filter-wert'
 // GET    ?employee_id=…  → Darlehen des Mitarbeiters, je mit Verlauf (Aufstockung, Sondertilgung, Rate, Zinssatz)
 // POST   { typ: 'darlehen', employee_id, bezeichnung?, start_datum, start_betrag, zinssatz?, rate?, rate_ab 'JJJJ-MM', notiz? }
 //        { typ: 'ereignis', employee_id, darlehen_id, art, datum, wert, notiz? }
+// PATCH  { typ: 'darlehen', employee_id, id, bezeichnung?, start_datum, start_betrag, zinssatz?, rate?, rate_ab, notiz? }   → Darlehen ändern
+//        { typ: 'ereignis', employee_id, id, art, datum, wert, notiz? }   → eine Änderung im Verlauf ändern
 // DELETE ?typ=darlehen|ereignis&id=…
 // ============================================================
 
@@ -105,5 +107,53 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: true });
   } catch (err) {
     return serverErrorResponse(err, 'mitarbeiter-darlehen/DELETE');
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const rolle = await pruefeRolle(['admin']);
+  if (!rolle.ok) return rolle.response;
+  let b: Record<string, unknown>;
+  try { b = await req.json(); } catch { return fehler('Ungültige Anfrage'); }
+  if (!b || typeof b !== 'object') return fehler('Ungültige Anfrage');
+  const employeeId = String(b.employee_id || '');
+  const id = String(b.id || '');
+  if (!UUID.test(employeeId) || !UUID.test(id)) return fehler('employee_id und id erforderlich');
+  try {
+    const hole = async (pfad: string) => {
+      const r = await fetch(`${url}/rest/v1/${pfad}`, { headers });
+      if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) throw Object.assign(new Error(t), { sqlFehlt: true }); throw new Error(t); }
+      return (await r.json()) as Record<string, unknown>[];
+    };
+    const patch = async (tabelle: string, body: unknown) => {
+      const r = await fetch(`${url}/rest/v1/${tabelle}?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(await r.text());
+      return (await r.json())[0];
+    };
+    if (b.typ === 'darlehen') {
+      const zeilen = await hole(`employee_darlehen?id=eq.${filterWert(id)}&employee_id=eq.${employeeId}&select=id`);
+      if (!zeilen.length) return fehler('Darlehen nicht gefunden', 404);
+      const p = pruefeDarlehen(b);
+      if (!p.ok) return fehler(p.fehler);
+      const ereignisse = await hole(`employee_darlehen_ereignisse?darlehen_id=eq.${filterWert(id)}&select=datum`);
+      const f = ereignisVorBeginn(p.start_datum, ereignisse.map(e => ({ datum: String(e.datum) })));
+      if (f) return fehler(f);
+      const d = await patch('employee_darlehen', { bezeichnung: p.bezeichnung, start_datum: p.start_datum, start_betrag: p.start_betrag, zinssatz: p.zinssatz, rate: p.rate, rate_ab: p.rate_ab, notiz: p.notiz });
+      return NextResponse.json({ success: true, darlehen: d });
+    }
+    if (b.typ === 'ereignis') {
+      const e = await hole(`employee_darlehen_ereignisse?id=eq.${filterWert(id)}&select=id,darlehen_id`);
+      if (!e.length) return fehler('Änderung nicht gefunden', 404);
+      const dl = await hole(`employee_darlehen?id=eq.${filterWert(String(e[0].darlehen_id))}&employee_id=eq.${employeeId}&select=id,start_datum`);
+      if (!dl.length) return fehler('Darlehen nicht gefunden', 404);
+      const p = pruefeDarlehenEreignis(b, String(dl[0].start_datum));
+      if (!p.ok) return fehler(p.fehler);
+      const neu = await patch('employee_darlehen_ereignisse', { art: p.art, datum: p.datum, wert: p.wert, notiz: p.notiz });
+      return NextResponse.json({ success: true, ereignis: neu });
+    }
+    return fehler('Unbekannter Typ');
+  } catch (err) {
+    if ((err as { sqlFehlt?: boolean })?.sqlFehlt) return fehler(SQL_FEHLT, 409);
+    return serverErrorResponse(err, 'mitarbeiter-darlehen/PATCH');
   }
 }

@@ -27,6 +27,10 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
   const [laeuft, setLaeuft] = useState(false);
   const [neu, setNeu] = useState(false);
   const [offen, setOffen] = useState<string | null>(null);
+  const [bearbeiteD, setBearbeiteD] = useState<string | null>(null);
+  const [bearbeiteE, setBearbeiteE] = useState<string | null>(null);
+  const [fD, setFD] = useState({ bez: '', datum: '', betrag: '', zins: '', rate: '', rateAb: '', notiz: '' });
+  const [fE, setFE] = useState({ art: 'rate', datum: '', wert: '', notiz: '' });
 
   const [bez, setBez] = useState('');
   const [datum, setDatum] = useState(heute());
@@ -65,6 +69,25 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
       await laden(); setMeldung({ ok: true, text: okText }); return true;
     } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Fehler beim Speichern' }); return false; }
     finally { setLaeuft(false); }
+  }
+  async function aendern(body: Record<string, unknown>, okText: string): Promise<boolean> {
+    setLaeuft(true); setMeldung(null);
+    try {
+      const res = await fetch('/api/mitarbeiter-darlehen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ employee_id: employeeId, ...body }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Speichern fehlgeschlagen' }); return false; }
+      await laden(); setMeldung({ ok: true, text: okText }); return true;
+    } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Fehler beim Speichern' }); return false; }
+    finally { setLaeuft(false); }
+  }
+  const zahlText = (n: number) => String(n).replace('.', ',');
+  function darlehenBearbeitenOeffnen(d: DarlehenZeile) {
+    setBearbeiteE(null); setBearbeiteD(d.id);
+    setFD({ bez: d.bezeichnung ?? '', datum: d.start_datum, betrag: zahlText(d.start_betrag), zins: d.zinssatz > 0 ? zahlText(d.zinssatz) : '', rate: d.rate > 0 ? zahlText(d.rate) : '', rateAb: d.rate_ab, notiz: d.notiz ?? '' });
+  }
+  function ereignisBearbeitenOeffnen(e: EreignisZeile) {
+    setBearbeiteD(null); setBearbeiteE(e.id);
+    setFE({ art: e.art, datum: e.datum, wert: zahlText(e.wert), notiz: e.notiz ?? '' });
   }
   async function loeschen(typ: 'darlehen' | 'ereignis', id: string) {
     if (typ === 'darlehen' && !window.confirm('Dieses Darlehen mit seinem ganzen Verlauf löschen?')) return;
@@ -118,8 +141,30 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
           <div key={d.id} className="border-t border-black/5 pt-3 space-y-2" data-testid="darlehen-karte">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="font-medium">{d.bezeichnung || 'Darlehen'} <span className="text-sm text-[#86868b] font-normal">ab {de(d.start_datum)}: {eur(d.start_betrag)}{d.zinssatz > 0 ? `, ${prozent(d.zinssatz)}` : ', zinslos'}</span></p>
-              <button type="button" onClick={() => loeschen('darlehen', d.id)} className="text-xs text-red-600 hover:underline" data-testid="darlehen-loeschen">Darlehen löschen</button>
+              <span className="flex gap-3">
+                <button type="button" onClick={() => (bearbeiteD === d.id ? setBearbeiteD(null) : darlehenBearbeitenOeffnen(d))} className="text-xs text-[#e8590c] hover:underline" data-testid="darlehen-bearbeiten">{bearbeiteD === d.id ? 'Bearbeiten schließen' : 'Darlehen bearbeiten'}</button>
+                <button type="button" onClick={() => loeschen('darlehen', d.id)} className="text-xs text-red-600 hover:underline" data-testid="darlehen-loeschen">Darlehen löschen</button>
+              </span>
             </div>
+            {bearbeiteD === d.id && (
+              <div className="rounded-xl bg-[#f5f5f7] p-3 space-y-2" data-testid="darlehen-bearbeiten-formular">
+                <p className="text-sm text-[#86868b]">Hier lassen sich Restbetrag, Rate, Zinssatz und die übrigen Angaben des Darlehens ändern. Bei einer Ratenänderung ab einem bestimmten Monat bitte unten „Änderung eintragen“ mit „Neue Rate“ nutzen, damit der bisherige Verlauf stimmt.</p>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  <div><label className="block text-xs text-[#86868b] mb-1">Restbetrag in € *</label><input value={fD.betrag} onChange={e => setFD({ ...fD, betrag: e.target.value })} inputMode="decimal" className={inputCls} data-testid="darlehen-b-betrag" /></div>
+                  <div><label className="block text-xs text-[#86868b] mb-1">Restbetrag gilt am *</label><input type="date" value={fD.datum} onChange={e => setFD({ ...fD, datum: e.target.value })} className={inputCls} data-testid="darlehen-b-datum" /></div>
+                  <div><label className="block text-xs text-[#86868b] mb-1">Monatliche Rate in €</label><input value={fD.rate} onChange={e => setFD({ ...fD, rate: e.target.value })} inputMode="decimal" className={inputCls} data-testid="darlehen-b-rate" /></div>
+                  <div><label className="block text-xs text-[#86868b] mb-1">Erste Rate im Monat *</label><input type="month" value={fD.rateAb} onChange={e => setFD({ ...fD, rateAb: e.target.value })} className={inputCls} data-testid="darlehen-b-rate-ab" /></div>
+                  <div><label className="block text-xs text-[#86868b] mb-1">Zinssatz % pro Jahr (leer = zinslos)</label><input value={fD.zins} onChange={e => setFD({ ...fD, zins: e.target.value })} inputMode="decimal" className={inputCls} data-testid="darlehen-b-zins" /></div>
+                  <div><label className="block text-xs text-[#86868b] mb-1">Bezeichnung (optional)</label><input value={fD.bez} onChange={e => setFD({ ...fD, bez: e.target.value })} className={inputCls} /></div>
+                </div>
+                <input value={fD.notiz} onChange={e => setFD({ ...fD, notiz: e.target.value })} placeholder="Notiz (optional)" className={inputCls} />
+                <div className="flex gap-2">
+                  <button type="button" disabled={laeuft} data-testid="darlehen-b-speichern" className="rounded-lg bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                    onClick={async () => { if (await aendern({ typ: 'darlehen', id: d.id, bezeichnung: fD.bez, start_datum: fD.datum, start_betrag: fD.betrag, zinssatz: fD.zins, rate: fD.rate, rate_ab: fD.rateAb, notiz: fD.notiz }, 'Darlehen geändert.')) setBearbeiteD(null); }}>Speichern</button>
+                  <button type="button" onClick={() => setBearbeiteD(null)} className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 text-sm font-medium">Abbrechen</button>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
               <div><p className="text-xs text-[#86868b]">Restbetrag aktuell ({monatDe(stand.monat)})</p><p className="text-lg font-semibold" data-testid="darlehen-rest">{stand.fertig ? 'abbezahlt' : eur(stand.restbetrag)}</p></div>
               <div><p className="text-xs text-[#86868b]">Rate in diesem Monat</p><p className="font-semibold" data-testid="darlehen-rate-aktuell">{stand.fertig ? '–' : eur(stand.naechsteRate)}</p></div>
@@ -127,6 +172,7 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
             </div>
             {d.notiz && <p className="text-sm text-[#86868b]">{d.notiz}</p>}
             {hinweis && <p className="text-sm text-amber-700" data-testid="darlehen-hinweis">{hinweis}</p>}
+            {d.rate === 0 && !d.ereignisse.some(e => e.art === 'rate' && e.wert > 0) && !stand.fertig && <p className="text-sm text-[#86868b]" data-testid="darlehen-keine-rate">Es ist noch keine Monatsrate eingetragen. Über „Darlehen bearbeiten“ lässt sie sich ergänzen.</p>}
 
             <h4 className="text-sm font-semibold pt-1">Änderung eintragen</h4>
             <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
@@ -141,10 +187,26 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
             </div>
             {d.ereignisse.length > 0 && (
               <ul className="text-sm space-y-1" data-testid="darlehen-verlauf">
-                {d.ereignisse.map(e => (
+                {d.ereignisse.map(e => bearbeiteE === e.id ? (
+                  <li key={e.id} className="border-t border-black/5 pt-1" data-testid="darlehen-e-bearbeiten-formular">
+                    <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
+                      <select value={fE.art} onChange={ev => setFE({ ...fE, art: ev.target.value })} className={inputCls} aria-label="Art der Änderung">{EREIGNIS_ARTEN.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}</select>
+                      <input type="date" value={fE.datum} onChange={ev => setFE({ ...fE, datum: ev.target.value })} className={inputCls} aria-label="Gilt ab" />
+                      <input value={fE.wert} onChange={ev => setFE({ ...fE, wert: ev.target.value })} inputMode="decimal" className={inputCls} aria-label="Wert" data-testid="darlehen-e-b-wert" />
+                      <input value={fE.notiz} onChange={ev => setFE({ ...fE, notiz: ev.target.value })} placeholder="Notiz (optional)" className={inputCls} />
+                      <span className="flex items-center gap-2">
+                        <button type="button" disabled={laeuft || !fE.wert.trim()} data-testid="darlehen-e-b-speichern" className="rounded-lg bg-[#e8590c] px-3 py-2 text-sm font-semibold text-white disabled:opacity-60" onClick={async () => { if (await aendern({ typ: 'ereignis', id: e.id, art: fE.art, datum: fE.datum, wert: fE.wert, notiz: fE.notiz }, 'Änderung geändert.')) setBearbeiteE(null); }}>Speichern</button>
+                        <button type="button" onClick={() => setBearbeiteE(null)} className="text-xs text-[#86868b] hover:underline">Abbrechen</button>
+                      </span>
+                    </div>
+                  </li>
+                ) : (
                   <li key={e.id} className="flex justify-between border-t border-black/5 pt-1">
                     <span>ab {de(e.datum)}: {EREIGNIS_LABEL[e.art] || e.art} {e.art === 'zinssatz' ? prozent(e.wert) : eur(e.wert)}{e.art === 'sondertilgung' ? ' (abgezogen)' : e.art === 'aufstockung' ? ' (dazu)' : ''}{e.notiz ? <span className="text-[#86868b]"> · {e.notiz}</span> : null}</span>
-                    <button type="button" onClick={() => loeschen('ereignis', e.id)} className="text-xs text-red-600 hover:underline">löschen</button>
+                    <span className="flex gap-3">
+                      <button type="button" onClick={() => ereignisBearbeitenOeffnen(e)} className="text-xs text-[#e8590c] hover:underline" data-testid="darlehen-e-bearbeiten">bearbeiten</button>
+                      <button type="button" onClick={() => loeschen('ereignis', e.id)} className="text-xs text-red-600 hover:underline">löschen</button>
+                    </span>
                   </li>
                 ))}
               </ul>
