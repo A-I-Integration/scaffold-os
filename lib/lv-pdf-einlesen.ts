@@ -131,7 +131,7 @@ export function gruppiere(eintraege: LvEintrag[]): LvGruppe[] {
 }
 
 export interface UebernahmeOptionen { mitLangtext: boolean; mitOz: boolean }
-export interface UebernommeneZeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean }
+export interface UebernommeneZeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean; hinweis?: boolean }
 
 const MENGE_TEXT = (m: number | null) => (m === null ? '' : m.toLocaleString('de-DE', { maximumFractionDigits: 3 }))
 
