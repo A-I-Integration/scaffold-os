@@ -180,10 +180,12 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
                 {EREIGNIS_ARTEN.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
               </select>
               <input type="date" value={eDatum} onChange={e => setEDatum(e.target.value)} className={inputCls} aria-label="Gilt ab" data-testid="darlehen-e-datum" />
-              <input value={eWert} onChange={e => setEWert(e.target.value)} inputMode="decimal" placeholder={eArt === 'zinssatz' ? 'Zinssatz in %' : 'Betrag in €'} className={inputCls} data-testid="darlehen-e-wert" />
+              {eArt === 'aussetzung'
+                ? <span className="flex items-center text-xs text-[#86868b]" data-testid="darlehen-aussetzung-hinweis">Im Monat des Datums wird keine Rate gezahlt.</span>
+                : <input value={eWert} onChange={e => setEWert(e.target.value)} inputMode="decimal" placeholder={eArt === 'zinssatz' ? 'Zinssatz in %' : 'Betrag in €'} className={inputCls} data-testid="darlehen-e-wert" />}
               <input value={eNotiz} onChange={e => setENotiz(e.target.value)} placeholder="Notiz (optional)" className={inputCls} />
-              <button type="button" disabled={laeuft || !eWert.trim()} data-testid="darlehen-e-speichern" className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 text-sm font-medium disabled:opacity-60"
-                onClick={async () => { if (await senden({ typ: 'ereignis', darlehen_id: d.id, art: eArt, datum: eDatum, wert: eWert, notiz: eNotiz }, 'Änderung gespeichert.')) { setEWert(''); setENotiz(''); } }}>Speichern</button>
+              <button type="button" disabled={laeuft || (eArt !== 'aussetzung' && !eWert.trim())} data-testid="darlehen-e-speichern" className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 text-sm font-medium disabled:opacity-60"
+                onClick={async () => { if (await senden({ typ: 'ereignis', darlehen_id: d.id, art: eArt, datum: eDatum, wert: eArt === 'aussetzung' ? '0' : eWert, notiz: eNotiz }, 'Änderung gespeichert.')) { setEWert(''); setENotiz(''); } }}>Speichern</button>
             </div>
             {d.ereignisse.length > 0 && (
               <ul className="text-sm space-y-1" data-testid="darlehen-verlauf">
@@ -192,17 +194,19 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
                     <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
                       <select value={fE.art} onChange={ev => setFE({ ...fE, art: ev.target.value })} className={inputCls} aria-label="Art der Änderung">{EREIGNIS_ARTEN.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}</select>
                       <input type="date" value={fE.datum} onChange={ev => setFE({ ...fE, datum: ev.target.value })} className={inputCls} aria-label="Gilt ab" />
-                      <input value={fE.wert} onChange={ev => setFE({ ...fE, wert: ev.target.value })} inputMode="decimal" className={inputCls} aria-label="Wert" data-testid="darlehen-e-b-wert" />
+                      {fE.art === 'aussetzung'
+                        ? <span className="flex items-center text-xs text-[#86868b]">Im Monat des Datums keine Rate.</span>
+                        : <input value={fE.wert} onChange={ev => setFE({ ...fE, wert: ev.target.value })} inputMode="decimal" className={inputCls} aria-label="Wert" data-testid="darlehen-e-b-wert" />}
                       <input value={fE.notiz} onChange={ev => setFE({ ...fE, notiz: ev.target.value })} placeholder="Notiz (optional)" className={inputCls} />
                       <span className="flex items-center gap-2">
-                        <button type="button" disabled={laeuft || !fE.wert.trim()} data-testid="darlehen-e-b-speichern" className="rounded-lg bg-[#e8590c] px-3 py-2 text-sm font-semibold text-white disabled:opacity-60" onClick={async () => { if (await aendern({ typ: 'ereignis', id: e.id, art: fE.art, datum: fE.datum, wert: fE.wert, notiz: fE.notiz }, 'Änderung geändert.')) setBearbeiteE(null); }}>Speichern</button>
+                        <button type="button" disabled={laeuft || (fE.art !== 'aussetzung' && !fE.wert.trim())} data-testid="darlehen-e-b-speichern" className="rounded-lg bg-[#e8590c] px-3 py-2 text-sm font-semibold text-white disabled:opacity-60" onClick={async () => { if (await aendern({ typ: 'ereignis', id: e.id, art: fE.art, datum: fE.datum, wert: fE.art === 'aussetzung' ? '0' : fE.wert, notiz: fE.notiz }, 'Änderung geändert.')) setBearbeiteE(null); }}>Speichern</button>
                         <button type="button" onClick={() => setBearbeiteE(null)} className="text-xs text-[#86868b] hover:underline">Abbrechen</button>
                       </span>
                     </div>
                   </li>
                 ) : (
                   <li key={e.id} className="flex justify-between border-t border-black/5 pt-1">
-                    <span>ab {de(e.datum)}: {EREIGNIS_LABEL[e.art] || e.art} {e.art === 'zinssatz' ? prozent(e.wert) : eur(e.wert)}{e.art === 'sondertilgung' ? ' (abgezogen)' : e.art === 'aufstockung' ? ' (dazu)' : ''}{e.notiz ? <span className="text-[#86868b]"> · {e.notiz}</span> : null}</span>
+                    <span>ab {de(e.datum)}: {EREIGNIS_LABEL[e.art] || e.art}{e.art === 'aussetzung' ? ' (Monat ohne Rate)' : <> {e.art === 'zinssatz' ? prozent(e.wert) : eur(e.wert)}</>}{e.art === 'sondertilgung' ? ' (abgezogen)' : e.art === 'aufstockung' ? ' (dazu)' : ''}{e.notiz ? <span className="text-[#86868b]"> · {e.notiz}</span> : null}</span>
                     <span className="flex gap-3">
                       <button type="button" onClick={() => ereignisBearbeitenOeffnen(e)} className="text-xs text-[#e8590c] hover:underline" data-testid="darlehen-e-bearbeiten">bearbeiten</button>
                       <button type="button" onClick={() => loeschen('ereignis', e.id)} className="text-xs text-red-600 hover:underline">löschen</button>
