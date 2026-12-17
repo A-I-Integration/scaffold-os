@@ -225,6 +225,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         const f = (cj?.company ?? null) as Record<string, unknown> | null
         setFirma(f)
         setKunden(((kj?.kunden || []) as Kunde[]).filter((k) => k.name))
+        // Aus „Anfragen & Angebote“ → „Angebot aus LV“: das Fenster zum Einlesen gleich öffnen
+        if (new URLSearchParams(window.location.search).get('lv') === '1') setLvOffen(true)
         if (neu) {
           const t = vorlagenTexte(null, f, '', '')
           const liste = bedingungenDerFirma(f)

@@ -20,6 +20,8 @@ export interface LvEintrag {
   seite: number
   /** Menge oder Einheit konnten nicht gelesen werden */
   unsicher: boolean
+  /** „nur EP“ hinter der Menge: Eventualposition, geht nicht in die Summe ein */
+  nurEp?: boolean
 }
 
 export interface LvLesung {
@@ -59,8 +61,74 @@ export function leseMengeEinheit(zeile: string): { menge: number; einheit: strin
 
 const bereinige = (z: string): string => z.replace(/\s+/g, ' ').trim()
 
+// ─── Kompakte Form (z. B. Architekten-Formular): Ordnungszahl „01.1“, Text, Menge und Einheit in derselben Zeile, „nur EP“ für Eventualpositionen ───
+const KOMPAKT_POSITION = /^(\d{2}\.\d{1,2})\.?\s+(\S.*)$/
+const KOMPAKT_TITEL = /^(\d{2})\.?\s+(\p{Lu}[^\n]{2,100})$/u
+const KOMPAKT_KOPF = /\bLEISTUNGEN\b.*\bMENGE\b/i
+const KOMPAKT_ENDE = /^(ZUSAMMENSTELLUNG|GESAMT[-\s])/i
+const NUR_EP = /\s+nur\s+(EP|GP)\s*$/i
+
+/** Letzte Menge samt Einheit der Zeile: In dieser Form steht die Mengenspalte rechts, im Text davor kommen oft andere Zahlen (z. B. „H= 2,00 m“). */
+function leseLetzteMengeEinheit(zeile: string): { menge: number; einheit: string; index: number } | null {
+  MENGE_EINHEIT.lastIndex = 0
+  let m: RegExpExecArray | null
+  let letzte: { menge: number; einheit: string; index: number } | null = null
+  while ((m = MENGE_EINHEIT.exec(zeile))) {
+    const einheit = EINHEITEN[m[2].toLowerCase()]
+    if (!einheit) continue
+    const menge = zahl(m[1])
+    if (Number.isFinite(menge)) letzte = { menge, einheit, index: m.index }
+  }
+  return letzte
+}
+
+function leseKompakt(seiten: string[]): LvEintrag[] {
+  const eintraege: LvEintrag[] = []
+  let aktuell: LvEintrag | null = null
+  let lang: string[] = []
+  const schliesse = () => { if (aktuell) aktuell.langtext = lang.join('\n').trim(); aktuell = null; lang = [] }
+  let ende = false
+  seiten.forEach((roh, si) => {
+    if (ende) return
+    const zeilen = roh.replace(/\r/g, '').split('\n')
+    const kopf = zeilen.findIndex((z, i) => i < 14 && KOMPAKT_KOPF.test(z))
+    for (let i = kopf >= 0 ? kopf + 1 : 0; i < zeilen.length && !ende; i++) {
+      const z = bereinige(zeilen[i])
+      if (!z || RAUSCHEN.test(z)) continue
+      if (KOMPAKT_ENDE.test(z)) { schliesse(); ende = true; break }
+      const pos = KOMPAKT_POSITION.exec(z)
+      if (pos) {
+        schliesse()
+        const nurEp = NUR_EP.test(pos[2])
+        const rest = pos[2].replace(NUR_EP, '')
+        const me = leseLetzteMengeEinheit(rest)
+        aktuell = { art: 'position', oz: pos[1], kurztext: bereinige(me ? rest.slice(0, me.index) : rest), langtext: '', menge: me?.menge ?? null, einheit: me?.einheit ?? '', seite: si + 1, unsicher: !me, ...(nurEp ? { nurEp: true } : {}) }
+        eintraege.push(aktuell)
+        continue
+      }
+      const ti = KOMPAKT_TITEL.exec(z)
+      if (ti) { schliesse(); eintraege.push({ art: 'titel', oz: ti[1], kurztext: bereinige(ti[2]), langtext: '', menge: null, einheit: '', seite: si + 1, unsicher: false }); continue }
+      if (aktuell) lang.push(z)
+    }
+  })
+  schliesse()
+  return eintraege
+}
+
 /** Wandelt den erkannten Text der Seiten in Titel und Positionen. */
 export function leseLvAusSeiten(seiten: string[]): LvLesung {
+  const standard = leseLvStandard(seiten)
+  if (standard.eintraege.some((e) => e.art === 'position')) return standard
+  const kompakt = leseKompakt(seiten)
+  if (!kompakt.some((e) => e.art === 'position')) return standard
+  const hinweise: string[] = []
+  const ohneMenge = kompakt.filter((e) => e.art === 'position' && e.unsicher).length
+  if (ohneMenge) hinweise.push(`${ohneMenge} ${ohneMenge === 1 ? 'Position hat' : 'Positionen haben'} keine lesbare Menge oder Einheit. Bitte nach dem Übernehmen prüfen.`)
+  hinweise.push('Das Verzeichnis wurde in der kompakten Form gelesen (Ordnungszahl wie 01.1, Menge am Zeilenende). Bitte Mengen, Einheiten und „nur EP“ nach dem Übernehmen prüfen.')
+  return { eintraege: kompakt, hinweise }
+}
+
+function leseLvStandard(seiten: string[]): LvLesung {
   const eintraege: LvEintrag[] = []
   let aktuell: LvEintrag | null = null
   let langZeilen: string[] = []
@@ -144,7 +212,7 @@ export function zuAngebotsZeilen(gruppen: LvGruppe[], waehle: (e: LvEintrag) => 
     if (g.titel) zeilen.push({ text: [opt.mitOz ? g.titel.oz : '', g.titel.kurztext].filter(Boolean).join(' '), menge: '', einheit: '', ep: '', eventual: false, titel: true })
     for (const p of pos) {
       const kopf = [opt.mitOz ? p.oz : '', p.kurztext].filter(Boolean).join(' ')
-      zeilen.push({ text: (opt.mitLangtext && p.langtext ? `${kopf}\n${p.langtext}` : kopf).slice(0, 3000), menge: MENGE_TEXT(p.menge), einheit: p.einheit, ep: '', eventual: false })
+      zeilen.push({ text: (opt.mitLangtext && p.langtext ? `${kopf}\n${p.langtext}` : kopf).slice(0, 3000), menge: MENGE_TEXT(p.menge), einheit: p.einheit, ep: '', eventual: !!p.nurEp })
     }
   }
   return zeilen
