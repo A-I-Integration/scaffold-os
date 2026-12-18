@@ -9,7 +9,7 @@ import MietPreislistePicker from '@/components/kunden/MietPreislistePicker'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
 import { baueMietangebotPdf } from '@/components/kunden/mietangebot-erzeugen'
-import { bereinigePositionen, centZuEuro, mietTage, positionNettoCent, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
+import { bereinigePositionen, centZuEuro, mietTage, positionNettoCent, tageFuerPosition, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
 // SCAFFOLD OS – Kundenakte, Reiter „Materialvermietung“ (Bundle 1 von 5)
@@ -319,7 +319,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
             )}
             {zeilen.length === 0 ? <p className="mt-2 text-xs text-slate-600">Noch keine Positionen. In diesem Bundle reicht der Entwurf; das Mietangebot (PDF) kommt im nächsten Bundle.</p> : (
               <table className="mt-2 w-full text-sm">
-                <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-1 font-medium">Art</th><th className="py-1 font-medium">Artikel / Bezeichnung</th><th className="py-1 font-medium">Menge</th><th className="py-1 font-medium">Modell</th><th className="py-1 font-medium">Preis (€)</th><th className="py-1 text-right font-medium">Netto Vorschau</th><th></th></tr></thead>
+                <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-1 font-medium">Art</th><th className="py-1 font-medium">Artikel / Bezeichnung</th><th className="py-1 font-medium">Menge</th><th className="py-1 font-medium">Modell</th><th className="py-1 font-medium">Preis (€)</th><th className="py-1 font-medium" title="Leer = Mietzeitraum des Angebots">Eigener Mietzeitraum</th><th className="py-1 text-right font-medium">Netto Vorschau</th><th></th></tr></thead>
                 <tbody className="divide-y divide-slate-200">
                   {zeilen.map((z, i) => (
                     <tr key={i} data-testid="vermietung-zeile-pos">
@@ -340,7 +340,13 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
                       <td className="py-1.5 pr-2"><input className={feld + ' w-20 text-right'} value={z.mengeText} inputMode="decimal" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { mengeText: e.target.value })} /></td>
                       <td className="py-1.5 pr-2"><select className={feld} value={z.preismodell} disabled={!bearbeitbar} onChange={(e) => { const m = e.target.value as Preismodell; zeileAendern(i, { preismodell: m, ...(m === 'listenanteil' && !z.satzText ? { satzText: String(STANDARD_MIETSATZ).replace('.', ',') } : {}) }) }} data-testid="vermietung-preismodell">{PREISMODELLE.map((m) => <option key={m} value={m}>{PREISMODELL_LABEL[m]}</option>)}</select>{z.preismodell === 'listenanteil' && <label className="mt-1 flex items-center gap-1 text-[11px] text-slate-600">Satz je Woche<input className={feld + ' w-16 text-right'} value={z.satzText ?? ''} inputMode="decimal" disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { satzText: e.target.value })} data-testid="vermietung-satz" />%</label>}</td>
                       <td className="py-1.5 pr-2"><input className={feld + ' w-24 text-right'} value={z.preisText} inputMode="decimal" placeholder={z.preismodell === 'listenanteil' ? 'Listenpreis' : undefined} disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, { preisText: e.target.value })} /></td>
-                      <td className="py-1.5 pr-2 text-right tabular-nums text-slate-700">{(() => { const c = positionen[i] ? positionNettoCent(positionen[i], tage) : 0; return c === null ? <span className="text-amber-700">offen</span> : eur(centZuEuro(c)) })()}</td>
+                      <td className="py-1.5 pr-2">
+                        <div className="flex gap-1">
+                          <input type="date" aria-label="Eigener Mietbeginn" title="Eigener Mietbeginn (leer = wie das Angebot)" className={feld + ' w-36'} value={z.von ?? ''} disabled={!bearbeitbar} onChange={(e) => zeileAendern(i, e.target.value ? { von: e.target.value } : { von: undefined, bis: undefined })} data-testid="vermietung-pos-von" />
+                          <input type="date" aria-label="Eigenes Mietende" title="Eigenes Mietende (leer = Ende offen)" className={feld + ' w-36'} value={z.bis ?? ''} disabled={!bearbeitbar || !z.von} onChange={(e) => zeileAendern(i, { bis: e.target.value || undefined })} data-testid="vermietung-pos-bis" />
+                        </div>
+                      </td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums text-slate-700">{(() => { const c = positionen[i] ? positionNettoCent(positionen[i], tageFuerPosition(positionen[i], tage)) : 0; return c === null ? <span className="text-amber-700">offen</span> : eur(centZuEuro(c)) })()}</td>
                       <td className="py-1.5 text-right">{bearbeitbar && <button type="button" onClick={() => zeileWeg(i)} className="text-xs text-red-700">entfernen</button>}</td>
                     </tr>
                   ))}
