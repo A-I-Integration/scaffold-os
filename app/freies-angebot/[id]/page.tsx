@@ -3,6 +3,7 @@
 import { use, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import FreiesAngebotAbrechnung from '@/components/FreiesAngebotAbrechnung'
+import MailDateienWahl, { dateienFuerVersand } from '@/components/MailDateienWahl'
 import { useRouter } from 'next/navigation'
 import { normalisiereKatalog, type LeistungKatalogEintrag } from '@/lib/leistungskatalog'
 import { entwurfLohntSich, entwurfSchluessel, entwurfText, leseEntwurf, type EntwurfStand } from '@/lib/freies-angebot-entwurf'
@@ -138,6 +139,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     const neu = abMailEntwurf({ abNummer: gespeichert.ab_nummer, objekt: kopf.objekt, ansprechpartner: a.name, briefanrede: anrede, firmenname: String(firma?.company_name || '') })
     setAbDialog({ ...abDialog, to: a.email || k.email || '', nachricht: neu.nachricht })
   }
+  const [abDateien, setAbDateien] = useState<File[]>([])
   const [abDialog, setAbDialog] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
   // Position, bei der „Andere Anzahl“ gewählt wurde, solange noch keine Zahl im Text steht
   const [andereGrund, setAndereGrund] = useState<number | null>(null)
@@ -225,6 +227,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
         const f = (cj?.company ?? null) as Record<string, unknown> | null
         setFirma(f)
         setKunden(((kj?.kunden || []) as Kunde[]).filter((k) => k.name))
+        // Aus „Anfragen & Angebote“ → „Angebot aus LV“: das Fenster zum Einlesen gleich öffnen
+        if (new URLSearchParams(window.location.search).get('lv') === '1') setLvOffen(true)
         if (neu) {
           const t = vorlagenTexte(null, f, '', '')
           const liste = bedingungenDerFirma(f)
@@ -535,10 +539,10 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       setArbeit('Auftragsbestätigung wird versendet …')
       const doc = await baueAbPdf(g.ab_nummer)
       const pdfBase64 = await dataUriMitAgb(doc.output('datauristring'), 'auftragsbestaetigung')
-      const r = await fetch('/api/freie-angebote/ab-senden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.id, to: abDialog.to.trim(), betreff: abDialog.betreff, nachricht: abDialog.nachricht, pdfBase64, ...absenderFeld('angebot') }) })
+      const r = await fetch('/api/freie-angebote/ab-senden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.id, to: abDialog.to.trim(), betreff: abDialog.betreff, nachricht: abDialog.nachricht, pdfBase64, freieAnhaenge: await dateienFuerVersand(abDateien), ...absenderFeld('angebot') }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || 'Die Auftragsbestätigung konnte nicht versendet werden.')
-      setMeldung({ ok: true, text: `Auftragsbestätigung ${g.ab_nummer} an ${abDialog.to.trim()} versendet.` }); setAbDialog(null)
+      setMeldung({ ok: true, text: `Auftragsbestätigung ${g.ab_nummer} an ${abDialog.to.trim()} versendet.` }); setAbDialog(null); setAbDateien([])
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message }) } finally { setArbeit('') }
   }
   /** Übergibt die festen Positionen an das Rechnungsformular. Dort werden Steuerfall, Datum und Zahlungsziel geprüft und die Rechnung angelegt. */
@@ -970,7 +974,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <label className="mb-2 block text-sm">An<input type="email" className={feld} value={abDialog.to} onChange={(e) => setAbDialog({ ...abDialog, to: e.target.value })} data-testid="fa-ab-an" /></label>
             <label className="mb-2 block text-sm">Betreff<input className={feld} maxLength={200} value={abDialog.betreff} onChange={(e) => setAbDialog({ ...abDialog, betreff: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Nachricht<textarea rows={8} className={feld} maxLength={6000} value={abDialog.nachricht} onChange={(e) => setAbDialog({ ...abDialog, nachricht: e.target.value })} /></label>
-            <p className="mb-3 text-xs text-slate-500">Anhang: {gespeichert?.ab_nummer ? abPdfName(gespeichert.ab_nummer) : 'Auftragsbestätigung.pdf'}. Gesendet wird erst mit „Jetzt senden“. „Später“ schließt das Fenster; die Auftragsbestätigung kannst du jederzeit unter „5. Annahme, Auftragsbestätigung und Rechnung“ senden.</p>
+            <MailDateienWahl dateien={abDateien} onChange={setAbDateien} onFehler={(t) => setMeldung(t ? { ok: false, text: t } : null)} disabled={!!arbeit} />
+            <p className="mb-3 mt-2 text-xs text-slate-500">Anhang: {gespeichert?.ab_nummer ? abPdfName(gespeichert.ab_nummer) : 'Auftragsbestätigung.pdf'}. Gesendet wird erst mit „Jetzt senden“. „Später“ schließt das Fenster; die Auftragsbestätigung kannst du jederzeit unter „5. Annahme, Auftragsbestätigung und Rechnung“ senden.</p>
             <div className="flex gap-3">
               <button type="button" disabled={!!arbeit} onClick={() => void sendeAb()} className="rounded-md bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d9480f] disabled:opacity-50" data-testid="fa-ab-senden">{arbeit || 'Jetzt senden'}</button>
               <button type="button" disabled={!!arbeit} className={knopf} onClick={() => void zeigeAbVorschau()} data-testid="fa-ab-dialog-vorschau">Vorschau</button>

@@ -87,3 +87,35 @@ describe('Arbeitgeberdarlehen: Darlehen ändern', () => {
     expect(mitRate).toHaveLength(10); expect(mitRate[mitRate.length - 1].monat).toBe('2027-10'); expect(mitRate[mitRate.length - 1].rest).toBe(0)
   })
 })
+
+describe('Aussetzung einer Rate', () => {
+  const d = { start_datum: '2026-01-01', start_betrag: 1200, zinssatz: 0, rate: 100, rate_ab: '2026-01' }
+  it('im Aussetzmonat keine Rate, Rest bleibt, Laufzeit +1 Monat', () => {
+    const ohne = darlehenPlan(d, [], '2027-12').filter(z => z.rate > 0)
+    const mit = darlehenPlan(d, [{ art: 'aussetzung', datum: '2026-03-15', wert: 0 }], '2027-12')
+    const maerz = mit.find(z => z.monat === '2026-03')!
+    expect(maerz.rate).toBe(0); expect(maerz.zinsen).toBe(0); expect(maerz.rest).toBe(maerz.anfang) // zinslos: Rest bleibt
+    expect(mit.filter(z => z.rate > 0)).toHaveLength(ohne.length)
+    expect(mit.filter(z => z.rate > 0).at(-1)!.monat).toBe('2027-01')
+    expect(ohne.at(-1)!.monat).toBe('2026-12')
+  })
+  it('Zinsen laufen im Aussetzmonat weiter und werden dem Restbetrag zugeschlagen', () => {
+    const z = { ...d, zinssatz: 12 }
+    const mit = darlehenPlan(z, [{ art: 'aussetzung', datum: '2026-02-01', wert: 0 }], '2026-04')
+    const feb = mit.find(x => x.monat === '2026-02')!
+    expect(feb.rate).toBe(0); expect(feb.tilgung).toBe(0)
+    expect(feb.zinsen).toBe(Math.round(feb.anfang * 0.12 / 12 * 100) / 100)
+    expect(feb.rest).toBe(Math.round((feb.anfang + feb.zinsen) * 100) / 100)
+    expect(mit.find(x => x.monat === '2026-03')!.anfang).toBe(feb.rest)
+  })
+  it('vor „erste Rate ab“ gibt es auch bei Aussetzung keine Zinsen', () => {
+    const z = { ...d, zinssatz: 12, rate_ab: '2026-04' }
+    const mit = darlehenPlan(z, [{ art: 'aussetzung', datum: '2026-02-01', wert: 0 }], '2026-03')
+    expect(mit.find(x => x.monat === '2026-02')!.zinsen).toBe(0)
+  })
+  it('Prüfung: Aussetzung braucht nur ein Datum, Wert 0', () => {
+    expect(pruefeDarlehenEreignis({ art: 'aussetzung', datum: '2026-03-01' }, '2026-01-01')).toMatchObject({ ok: true, art: 'aussetzung', wert: 0 })
+    expect(pruefeDarlehenEreignis({ art: 'aussetzung', datum: '2025-12-01' }, '2026-01-01').ok).toBe(false)
+    expect(pruefeDarlehenEreignis({ art: 'aussetzung' }, '2026-01-01').ok).toBe(false)
+  })
+})

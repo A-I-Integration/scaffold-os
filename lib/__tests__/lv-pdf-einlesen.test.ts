@@ -64,3 +64,44 @@ describe('Leistungsverzeichnis aus erkanntem Text (Scan)', () => {
     expect(mit[1].text.startsWith('Arbeits-/Schutzgerüst als Standger.\nArbeits- und Schutzgerüst')).toBe(true)
   })
 })
+
+describe('Kompakte Form (Architekten-LV mit Ordnungszahl 01.1)', () => {
+  const t = `Umbau + Sanierung Mehrfamilienhaus
+GERÜSTBAUARBEITEN
+NR. LEISTUNGEN MENGE Einheit EP € GP € Summe
+00 BAUSTELLENEINRICHTUNGEN
+00.1 Allgemeine Baustelleneinrichtungen für alle Leistungen 1,00 pschl
+einschl. Vorhaltung und Räumung
+BAUSTELLENEINRICHTUNGEN
+01 GERÜSTBAUARBEITEN
+01.1 Erstellen, abbauen Arbeits- + Schutzgerüst nach DIN EN + nach 520,00 m²
+Vorschriften BG, Grundeinsatz 20 Wochen, Standgerüst
+01.2 Dachdeckerfangnetz, H= 2,00 m montieren, vorhalten und 30,00 m
+abnehmen nach DIN EN Grundstandzeit 20 Wochen mietfrei
+01.3 Vorhalten der Gerüste 520 m²/Woche über die Dauer von 20 4,00 Wo nur EP
+Wochen hinaus
+ZUSAMMENSTELLUNG
+00 BAUSTELLENEINRICHTUNGEN
+01 GERÜSTBAUARBEITEN
+Es gelten die Allgemeinen Vertragsbedingungen`
+  const r = leseLvAusSeiten([t])
+  const pos = r.eintraege.filter((e) => e.art === 'position')
+  it('liest die Positionen mit Menge und Einheit vom Zeilenende', () => {
+    expect(pos.map((p) => [p.oz, p.menge, p.einheit])).toEqual([['00.1', 1, 'psch.'], ['01.1', 520, 'm²'], ['01.2', 30, 'm'], ['01.3', 4, 'Wo.']])
+  })
+  it('nimmt nicht die Zahl aus dem Text („H= 2,00 m“), sondern die Mengenspalte', () => { expect(pos[2].menge).toBe(30) })
+  it('erkennt „nur EP“ als Eventualposition und schneidet es aus dem Text', () => {
+    expect(pos[3].nurEp).toBe(true); expect(pos[3].kurztext).not.toMatch(/nur EP/i)
+    const z = zuAngebotsZeilen(gruppiere(r.eintraege), () => true, { mitLangtext: false, mitOz: true })
+    expect(z.filter((x) => x.eventual)).toHaveLength(1)
+  })
+  it('liest Titel, hängt Folgezeilen als Langtext an und hört bei der Zusammenstellung auf', () => {
+    expect(r.eintraege.filter((e) => e.art === 'titel').map((e) => e.oz)).toEqual(['00', '01'])
+    expect(pos[1].langtext).toContain('Grundeinsatz 20 Wochen')
+    expect(r.eintraege).toHaveLength(2 + 4)
+  })
+  it('die bisherige Form (02.01.0001.) wird unverändert gelesen', () => {
+    const k = leseLvAusSeiten(['Menge AE EP\n02.01.0001. Gerüst stellen 100,00 m2'])
+    expect(k.eintraege.filter((e) => e.art === 'position')).toHaveLength(1)
+  })
+})

@@ -35,6 +35,9 @@ export interface VermietungPosition {
   satz?: number
   /** Gewicht je Einheit in kg (z. B. aus der Teileliste des Herstellers); fehlt = unbekannt */
   gewicht_kg?: number
+  /** Eigener Mietzeitraum dieser Position (JJJJ-MM-TT). Fehlt `von`, gilt der Zeitraum des Angebots. `bis` leer = Ende offen. */
+  von?: string
+  bis?: string
 }
 
 export interface VermietungSummen { nettoCent: number; ustCent: number; bruttoCent: number; offenePositionen: number }
@@ -65,6 +68,10 @@ export function zeitFaktor(modell: Preismodell, tage: number | null): number | n
   return mietMonate(tage)
 }
 
+/** Mietdauer in Tagen für eine Position: eigener Zeitraum, sonst die Tage des ganzen Angebots. */
+export const tageFuerPosition = (p: { von?: string; bis?: string }, standardTage: number | null): number | null =>
+  p.von ? mietTage(p.von, p.bis || null) : standardTage
+
 /** Netto je Position (Cent). null = offen (Mietzeit fehlt und das Modell braucht sie). */
 /** Mietpreis je Einheit und Woche in Euro bei „% vom Listenpreis“ (ungerundet, 4 Nachkommastellen genügen für die Anzeige). */
 export const wochenmieteJeEinheit = (listenpreis: number, satz: number) => (listenpreis * satz) / 100
@@ -78,10 +85,10 @@ export function positionNettoCent(p: Pick<VermietungPosition, 'menge' | 'einzelp
 }
 
 /** Vorschau-Summen. offenePositionen = Positionen ohne feste Mietzeit. */
-export function vermietungSummen(positionen: (Pick<VermietungPosition, 'menge' | 'einzelpreis' | 'preismodell'> & { satz?: number })[], tage: number | null, ustSatz: number): VermietungSummen {
+export function vermietungSummen(positionen: (Pick<VermietungPosition, 'menge' | 'einzelpreis' | 'preismodell'> & { satz?: number; von?: string; bis?: string })[], tage: number | null, ustSatz: number): VermietungSummen {
   let netto = 0, offen = 0
   for (const p of positionen) {
-    const n = positionNettoCent(p, tage)
+    const n = positionNettoCent(p, tageFuerPosition(p, tage))
     if (n === null) offen++; else netto += n
   }
   const ust = Math.round((netto * ustSatz) / 100)
@@ -110,6 +117,7 @@ export function bereinigePositionen(roh: unknown): VermietungPosition[] {
       einzelpreis: Number.isFinite(preis) ? Math.round(preis * 100) / 100 : -1,
       ...(modell === 'listenanteil' ? { satz: Number.isFinite(satzRoh) && satzRoh >= 0 && satzRoh <= 100 ? Math.round(satzRoh * 10000) / 10000 : STANDARD_MIETSATZ } : {}),
       ...(Number.isFinite(gew) && gew > 0 ? { gewicht_kg: Math.round(gew * 1000) / 1000 } : {}),
+      ...(istIso(o.von) ? { von: o.von, ...(istIso(o.bis) ? { bis: o.bis } : {}) } : {}),
     }
   })
 }
@@ -132,14 +140,17 @@ export function pruefeVermietung(
   v.positions.forEach((p, i) => {
     const n = `Position ${i + 1}`
     if (p.kategorie === 'lager') {
+      // Derselbe Artikel darf mehrfach stehen, wenn die Positionen verschiedene Mietzeiträume haben
+      const schluessel = `${p.inventory_id}|${p.von ?? ''}|${p.bis ?? ''}`
       if (!UUID.test(p.inventory_id)) f.push(`${n}: Lagerartikel ungültig – bitte aus dem Lager wählen.`)
-      else if (gesehen.has(p.inventory_id)) f.push(`${n}: Der Lagerartikel steht schon in einer Position – bitte die Mengen zusammenfassen.`)
-      else gesehen.add(p.inventory_id)
+      else if (gesehen.has(schluessel)) f.push(`${n}: Der Lagerartikel steht schon in einer Position mit demselben Mietzeitraum – bitte die Mengen zusammenfassen.`)
+      else gesehen.add(schluessel)
       if (!Number.isInteger(p.menge) || p.menge <= 0) f.push(`${n}: Die Menge muss eine ganze Zahl über 0 sein.`)
     } else {
       if (!p.bezeichnung.trim()) f.push(`${n}: Bitte die Bezeichnung des Fremdmaterials eintragen.`)
       if (!(p.menge > 0)) f.push(`${n}: Die Menge muss größer als 0 sein.`)
     }
+    if (p.von && p.bis && p.bis < p.von) f.push(`${n}: Das Mietende liegt vor dem Mietbeginn.`)
     if (!(p.einzelpreis >= 0)) f.push(`${n}: Bitte einen Preis eintragen (0 ist erlaubt).`)
     if (p.preismodell === 'listenanteil' && !(p.satz !== undefined && p.satz >= 0 && p.satz <= 100)) f.push(`${n}: Der Mietsatz muss zwischen 0 und 100 % liegen.`)
   })
