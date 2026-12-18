@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand'
+import { freieAnhaengeAusBody } from '@/lib/mail-anhaenge'
 import { MAIL_PRUEFUNG, abPdfName } from '@/lib/freies-angebot'
 
 // ============================================================
@@ -34,6 +35,8 @@ export async function POST(req: NextRequest) {
   const pdf = roh.includes(',') ? roh.slice(roh.indexOf(',') + 1) : roh
   if (!pdf || !/^[A-Za-z0-9+/=\s]+$/.test(pdf)) return fehler('Die PDF der Auftragsbestätigung fehlt.')
   if (pdf.length * 0.75 > MAX_PDF) return fehler('Die PDF der Auftragsbestätigung ist zu groß.')
+  const frei = freieAnhaengeAusBody(b.freieAnhaenge)
+  if (!frei.ok) return fehler(frei.fehler)
   try {
     const r = await fetch(`${url}/rest/v1/freie_angebote?id=eq.${id}&select=id,nummer,status,customer_id,project_id,ab_nummer`, { headers, cache: 'no-store' })
     if (!r.ok) { const t = await r.text(); if (/PGRST205|schema cache|does not exist|ab_nummer/i.test(t)) return fehler('Die Datenbank-Erweiterung für Annahme und Auftragsbestätigung fehlt noch (SQL phase-176-freie-angebote-auftrag.sql ausführen).', 503); throw new Error(t) }
@@ -49,7 +52,7 @@ export async function POST(req: NextRequest) {
     const resend = await mailClient(apiKey, 'angebot', b.absender_id)
     const { data, error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
-      to: [to], subject: betreff, html, attachments: [{ filename: dateiname, content: pdf.replace(/\s/g, '') }],
+      to: [to], subject: betreff, html, attachments: [{ filename: dateiname, content: pdf.replace(/\s/g, '') }, ...frei.anhaenge],
     })
     if (error) throw new Error(error.message)
 
