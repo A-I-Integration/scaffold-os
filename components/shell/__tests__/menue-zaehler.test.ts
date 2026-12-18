@@ -20,13 +20,15 @@ describe('Hinweiszahlen im Menü', () => {
     expect(h('lager')).toEqual(['/terminplan', '/aufgaben'])
     expect(h('mitarbeiter')).toEqual(['/terminplan', '/aufgaben'])
     expect(h('bauleiter')).toEqual(['/terminplan', '/aufgaben', '/genehmigungen'])
-    expect(h('admin')).toEqual(['/externe-anfragen', '/terminplan', '/aufgaben', '/regiebericht', '/genehmigungen', '/monatsabrechnung'])
+    expect(h('admin')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/terminplan', '/aufgaben', '/regiebericht', '/genehmigungen', '/monatsabrechnung'])
     expect(h('disponent')).toEqual(h('admin'))
   })
 
   it('liest die Zahl aus der Antwort der Schnittstelle', () => {
     expect(zahlAusAntwort(quelle('/externe-anfragen'), { success: true, neu: 3, fehlerMail: 1 })).toBe(3)
     expect(zahlAusAntwort(quelle('/aufgaben'), { success: true, ampel: { rot: 1, orange: 1, gruen: 5 } })).toBe(2)
+    expect(zahlAusAntwort(quelle('/anfragen-angebote'), { success: true, neu: 4, anfragen: 2 })).toBe(4)
+    expect(zahlAusAntwort(quelle('/anfragen-angebote'), { success: false })).toBe(0)
     expect(ampelAusAntwort(quelle('/aufgaben'), { success: true, ampel: { rot: 1, orange: 2, gruen: 5 } })).toEqual({ rot: 1, orange: 2, gruen: 5 })
     expect(ampelAusAntwort(quelle('/aufgaben'), { success: false })).toEqual({ rot: 0, orange: 0, gruen: 0 })
     expect(zahlAusAntwort(quelle('/regiebericht'), { success: true, offen: 4 })).toBe(4)
