@@ -7,6 +7,7 @@ import { X, Send, Paperclip } from 'lucide-react';
 import { holePdfBase64FuerVersand, type Invoice } from '@/lib/invoice-pdf';
 import { istGueltigeEmail } from '@/lib/email-verlauf';
 import { empfaengerListe } from '@/lib/email-kunde';
+import { pruefeFreieAnhaenge, anhangName, MAX_FREIE_ANHAENGE, MAX_FREIE_ANHANG_BYTES } from '@/lib/mail-anhaenge';
 
 // ============================================================
 // SCAFFOLD OS – "Neue Mail" beim Kunden (E-Mails-Reiter)
@@ -40,6 +41,7 @@ export default function NeueMailDialog({ kunde, rechnungen, bisherigeAdressen, f
   const [angebotMailId, setAngebotMailId] = useState('');
   const [betreff, setBetreff] = useState(vorbelegung?.betreff ?? '');
   const [text, setText] = useState(vorbelegung?.text ?? '');
+  const [dateien, setDateien] = useState<File[]>([]);
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -88,11 +90,25 @@ export default function NeueMailDialog({ kunde, rechnungen, bisherigeAdressen, f
     }
   }
 
+  function waehleDateien(neu: File[]) {
+    const alle = [...dateien, ...neu];
+    const fehler = pruefeFreieAnhaenge(alle.map((f) => ({ name: f.name, bytes: f.size })));
+    if (fehler) { setMeldung({ ok: false, text: fehler }); return; }
+    setMeldung(null); setDateien(alle);
+  }
+
+  async function alsBase64(f: File): Promise<string> {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+
   async function senden() {
     if (!istGueltigeEmail(empfaenger)) { setMeldung({ ok: false, text: 'Bitte eine gültige Empfänger-Adresse wählen oder eingeben.' }); return; }
     if (!betreff.trim()) { setMeldung({ ok: false, text: 'Bitte einen Betreff eingeben.' }); return; }
     if (!text.trim()) { setMeldung({ ok: false, text: 'Bitte eine Nachricht eingeben.' }); return; }
-    if (!window.confirm(`Mail „${betreff.trim()}“ jetzt an ${empfaenger} senden?`)) return;
+    if (!window.confirm(`Mail „${betreff.trim()}“ jetzt an ${empfaenger} senden${dateien.length ? ` (mit ${dateien.length} weiteren Anhängen)` : ''}?`)) return;
     setLaeuft(true); setMeldung(null);
     try {
       let pdfBase64: string | undefined;
@@ -104,9 +120,10 @@ export default function NeueMailDialog({ kunde, rechnungen, bisherigeAdressen, f
         projektnummer = r.projektnummer;
         pdfName = `${TYP[inv.invoice_type || 'standard'] || 'Rechnung'}_${inv.invoice_number}.pdf`;
       }
+      const freieAnhaenge = await Promise.all(dateien.map(async (f) => ({ name: f.name, content: await alsBase64(f) })));
       const res = await fetch(`/api/kunden/${kunde.id}/mail`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...absenderFeld(absenderZweck), to: empfaenger, subject: betreff.trim(), text, invoiceNumber: inv?.invoice_number, pdfBase64, pdfName, projektnummer: projektnummer || undefined, anhangMailId: angebotMailId || undefined }),
+        body: JSON.stringify({ ...absenderFeld(absenderZweck), to: empfaenger, subject: betreff.trim(), text, invoiceNumber: inv?.invoice_number, pdfBase64, pdfName, freieAnhaenge: freieAnhaenge.length ? freieAnhaenge : undefined, projektnummer: projektnummer || undefined, anhangMailId: angebotMailId || undefined }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Senden fehlgeschlagen');
@@ -168,6 +185,25 @@ export default function NeueMailDialog({ kunde, rechnungen, bisherigeAdressen, f
             </select>
           </div>
         )}
+
+        <div>
+          <label className="block text-xs text-[#86868b] mb-1 flex items-center gap-1"><Paperclip className="h-3 w-3" /> Weitere Dateien anhängen (optional, beliebiges Format)</label>
+          <input id="mail-dateien" type="file" multiple className="hidden" data-testid="mail-dateien"
+            onChange={(e) => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) waehleDateien(fs); }} />
+          <button type="button" disabled={laeuft || gesendet || dateien.length >= MAX_FREIE_ANHAENGE} onClick={() => document.getElementById('mail-dateien')?.click()}
+            className="px-3 py-1.5 rounded-lg bg-black/5 hover:bg-black/10 text-sm disabled:opacity-50" data-testid="mail-dateien-waehlen">Dateien auswählen …</button>
+          {dateien.length > 0 && (
+            <ul className="mt-2 space-y-1" data-testid="mail-dateien-liste">
+              {dateien.map((f, i) => (
+                <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-2 text-sm bg-black/[0.03] rounded px-2 py-1">
+                  <span className="truncate">{anhangName(f.name)} <span className="text-[#86868b]">· {f.size < 1024 * 1024 ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / 1024 / 1024).toFixed(1).replace('.', ',')} MB`}</span></span>
+                  {!gesendet && <button type="button" onClick={() => setDateien((l) => l.filter((_, j) => j !== i))} className="p-0.5 rounded hover:bg-black/10" aria-label="Anhang entfernen"><X className="h-3.5 w-3.5" /></button>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-1 text-[11px] text-[#86868b]">Höchstens {MAX_FREIE_ANHAENGE} Dateien, zusammen {MAX_FREIE_ANHANG_BYTES / 1024 / 1024} MB. Ausführbare Dateitypen (z. B. .exe) sind gesperrt.</p>
+        </div>
 
         <div>
           <label className="block text-xs text-[#86868b] mb-1">Betreff</label>

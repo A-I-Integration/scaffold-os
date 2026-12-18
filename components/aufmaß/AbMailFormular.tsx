@@ -6,6 +6,7 @@ import { absenderFeld } from '@/lib/mail-absender-wahl'
 import { briefanrede } from '@/lib/briefanrede'
 import { abMailEntwurf, abPdfName, MAIL_PRUEFUNG } from '@/lib/freies-angebot'
 import type { AbDaten } from '@/lib/ab-pdf'
+import MailDateienWahl, { dateienFuerVersand } from '@/components/MailDateienWahl'
 
 // Auftragsbestätigung zum Aufmaß-Angebot per Mail an den Kunden: lädt die AB-Daten, schlägt Betreff und Text vor
 // und schickt das PDF auf ausdrücklichen Klick über /api/auftragsbestaetigung/[projectId]/senden.
@@ -29,6 +30,7 @@ export default function AbMailFormular({ projektId, kundeEmail, onFertig, onAbbr
   const [an, setAn] = useState(kundeEmail || '')
   const [betreff, setBetreff] = useState('')
   const [nachricht, setNachricht] = useState('')
+  const [dateien, setDateien] = useState<File[]>([])
 
   useEffect(() => {
     let aktiv = true
@@ -63,7 +65,7 @@ export default function AbMailFormular({ projektId, kundeEmail, onFertig, onAbbr
       const [{ generateAbPdf }, { stelleLayoutSicher }, { dataUriMitAgb }] = await Promise.all([import('@/lib/ab-pdf'), import('@/lib/dokument-layout-client'), import('@/lib/dokument-layout-pdf')])
       await stelleLayoutSicher()
       const pdfBase64 = await dataUriMitAgb(generateAbPdf(daten).output('datauristring'), 'auftragsbestaetigung')
-      const r = await fetch(`/api/auftragsbestaetigung/${projektId}/senden`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: an.trim(), betreff, nachricht, pdfBase64, ...absenderFeld('angebot') }) })
+      const r = await fetch(`/api/auftragsbestaetigung/${projektId}/senden`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: an.trim(), betreff, nachricht, pdfBase64, freieAnhaenge: await dateienFuerVersand(dateien), ...absenderFeld('angebot') }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || 'Die Auftragsbestätigung konnte nicht versendet werden.')
       onFertig?.({ abErstelltAm: j.abErstelltAm, abRuecklauf: j.abRuecklauf ?? null, an: an.trim() })
@@ -83,6 +85,7 @@ export default function AbMailFormular({ projektId, kundeEmail, onFertig, onAbbr
           <label className='block text-xs text-slate-600'>An<input type='email' className={feld} value={an} onChange={(e) => setAn(e.target.value)} placeholder='kunde@beispiel.de' data-testid='ab-mail-an' /></label>
           <label className='block text-xs text-slate-600'>Betreff<input className={feld} maxLength={200} value={betreff} onChange={(e) => setBetreff(e.target.value)} /></label>
           <label className='block text-xs text-slate-600'>Nachricht<textarea rows={8} className={feld} maxLength={6000} value={nachricht} onChange={(e) => setNachricht(e.target.value)} /></label>
+          <MailDateienWahl dateien={dateien} onChange={setDateien} onFehler={setFehler} disabled={sendet} />
           <p className='text-[11px] text-slate-500'>Anhang: {abPdfName(daten.abNummer)}. Gesendet wird erst mit „Jetzt senden“. Danach steht die Auftragsbestätigung beim Kunden, der Rücklauf bleibt offen.</p>
         </>
       )}
