@@ -26,18 +26,20 @@ interface Props {
   rechnungen: Invoice[];
   bisherigeAdressen: string[];
   fruehereAngebote?: { id: string; subject: string; sent_at: string; attachment_name?: string | null }[];
+  /** Vorbelegung von Betreff und Text (z. B. Absageschreiben); beides bleibt änderbar */
+  vorbelegung?: { betreff: string; text: string };
   onClose: () => void;
   onSent: () => void;
 }
 
-export default function NeueMailDialog({ kunde, rechnungen, bisherigeAdressen, fruehereAngebote = [], onClose, onSent }: Props) {
+export default function NeueMailDialog({ kunde, rechnungen, bisherigeAdressen, fruehereAngebote = [], vorbelegung, onClose, onSent }: Props) {
   const [kontakte, setKontakte] = useState<{ name: string; email: string | null; bezeichnung: string | null }[]>([]);
   const [auswahl, setAuswahl] = useState<string>('');
   const [frei, setFrei] = useState('');
   const [rechnungNr, setRechnungNr] = useState('');
   const [angebotMailId, setAngebotMailId] = useState('');
-  const [betreff, setBetreff] = useState('');
-  const [text, setText] = useState('');
+  const [betreff, setBetreff] = useState(vorbelegung?.betreff ?? '');
+  const [text, setText] = useState(vorbelegung?.text ?? '');
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
 

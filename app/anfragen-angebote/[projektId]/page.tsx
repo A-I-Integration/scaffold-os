@@ -8,6 +8,9 @@ import { FileText } from 'lucide-react'
 import type { DokumentZeile } from '@/lib/dokumente'
 import FreieAngeboteBlock, { useFreieAngebote } from '@/components/FreieAngeboteBlock'
 import { angebotWege } from '@/lib/angebot-wege'
+import NeueMailDialog from '@/components/NeueMailDialog'
+import { absageVorlage } from '@/lib/absage-vorlage'
+import { pruefeNichtBeauftragt, nichtBeauftragtAusData } from '@/lib/nicht-beauftragt'
 
 const ART_LABEL: Record<string, string> = { vertrag: 'Vertrag', dokument: 'Dokument', grundriss: 'Grundriss', sonstiges: 'Datei' }
 const de = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '')
@@ -16,6 +19,12 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
   const { projektId } = use(params)
   const [name, setName] = useState('')
   const [kundeId, setKundeId] = useState<string | null>(null)
+  const [kunde, setKunde] = useState<{ name: string; email: string | null } | null>(null)
+  const [abgelegt, setAbgelegt] = useState(false)
+  const [absageOffen, setAbsageOffen] = useState(false)
+  const [absageGesendet, setAbsageGesendet] = useState(false)
+  const [ablegen, setAblegen] = useState(false)
+  const [ablegeFehler, setAblegeFehler] = useState('')
   const freieAngebote = useFreieAngebote(undefined, projektId)
   const [dokumente, setDokumente] = useState<DokumentZeile[]>([])
   const [abgeschnitten, setAbgeschnitten] = useState(false)
@@ -34,6 +43,11 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         if (!p.success) throw new Error(p.error || 'Die Anfrage konnte nicht geladen werden.')
         setName(p.project?.name || p.project?.data?.step1?.name || 'Anfrage')
         setKundeId(p.project?.customer_id ? String(p.project.customer_id) : null)
+        setAbgelegt(!!nichtBeauftragtAusData(p.project?.data))
+        if (p.project?.customer_id) {
+          const k = await fetch(`/api/kunden?id=${encodeURIComponent(String(p.project.customer_id))}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null)
+          if (aktiv && k?.success && Array.isArray(k.kunden) && k.kunden[0]) setKunde({ name: k.kunden[0].name || 'Kunde', email: k.kunden[0].email ?? null })
+        }
         if (d.success) {
           setDokumente((d.dokumente || []).filter((x: DokumentZeile) => x.projektId === projektId))
           setAbgeschnitten(!!d.abgeschnitten)
@@ -44,6 +58,19 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
     })()
     return () => { aktiv = false }
   }, [projektId])
+
+  async function alsKeinAngebotAblegen() {
+    const p = pruefeNichtBeauftragt('kein_angebot', '', new Date().toISOString().slice(0, 10))
+    if (!p.ok) { setAblegeFehler(p.fehler); return }
+    setAblegen(true); setAblegeFehler('')
+    try {
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { nichtBeauftragt: p.wert }, archiviert: true }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+      setAbgelegt(true)
+    } catch (e) { setAblegeFehler(e instanceof Error ? e.message : 'Ablegen fehlgeschlagen.') }
+    setAblegen(false)
+  }
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4" data-testid="anfrage-detail">
@@ -85,6 +112,35 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
           ))}
         </div>
       </section>
+      <section className="rounded-xl border border-black/10 bg-white p-4 space-y-3" data-testid="anfrage-absage">
+        <h2 className="font-semibold">Kein Angebot abgeben</h2>
+        {abgelegt ? (
+          <p className="text-sm text-[#86868b]" data-testid="anfrage-abgelegt">Diese Anfrage ist als nicht beauftragt abgelegt. Wieder öffnen: Anfragen & Angebote, Zeile wählen, „Wieder öffnen“.</p>
+        ) : (
+          <>
+            <p className="text-sm text-[#86868b]">Schickt dem Anfrager ein Absageschreiben. Betreff und Text sind vorbelegt und vor dem Senden änderbar.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setAbsageOffen(true)} disabled={!kunde} className="rounded-lg border border-black/10 bg-[#f5f5f7] px-3 py-2 text-sm font-semibold hover:bg-black/5 disabled:opacity-50" data-testid="anfrage-absage-senden">Absageschreiben senden …</button>
+              {absageGesendet && (
+                <button type="button" onClick={alsKeinAngebotAblegen} disabled={ablegen} className="rounded-lg bg-[#e8590c] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" data-testid="anfrage-absage-ablegen">{ablegen ? 'Legt ab …' : 'Anfrage als „Kein Angebot abgegeben“ ablegen'}</button>
+              )}
+            </div>
+            {!kunde && !laedt && <p className="text-sm text-amber-700">Dieser Anfrage ist noch kein Kunde mit E-Mail-Adresse zugeordnet. Zuerst den Kunden anlegen oder zuordnen.</p>}
+            {absageGesendet && <p className="text-sm text-green-700">Die Absage ist gesendet. Die Anfrage bleibt offen, bis Du sie ablegst.</p>}
+            {ablegeFehler && <p className="text-sm text-red-600">{ablegeFehler}</p>}
+          </>
+        )}
+      </section>
+      {absageOffen && kunde && (
+        <NeueMailDialog
+          kunde={{ id: kundeId as string, name: kunde.name, email: kunde.email }}
+          rechnungen={[]}
+          bisherigeAdressen={[]}
+          vorbelegung={absageVorlage(name)}
+          onClose={() => setAbsageOffen(false)}
+          onSent={() => setAbsageGesendet(true)}
+        />
+      )}
     </div>
   )
 }
