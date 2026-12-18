@@ -29,6 +29,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
   const [abgelegt, setAbgelegt] = useState(false)
   const [stand, setStand] = useState<AnfrageStandEintrag | null>(null)
   const [beauftragt, setBeauftragt] = useState(false)
+  const [bearbeiter, setBearbeiter] = useState<{ von: string; am: string } | null>(null)
   const [standSpeichert, setStandSpeichert] = useState(false)
   const [standFehler, setStandFehler] = useState('')
   const [absageOffen, setAbsageOffen] = useState(false)
@@ -55,6 +56,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         setKundeId(p.project?.customer_id ? String(p.project.customer_id) : null)
         setAbgelegt(!!nichtBeauftragtAusData(p.project?.data))
         setStand(anfrageStandAusData(p.project?.data))
+        setBearbeiter(typeof p.project?.zuletzt_bearbeitet_von === 'string' && p.project.zuletzt_bearbeitet_von ? { von: p.project.zuletzt_bearbeitet_von, am: String(p.project.zuletzt_bearbeitet_am || '') } : null)
         setBeauftragt(typeof p.project?.dispo_phase === 'string' && !['anfrage', 'angebot'].includes(p.project.dispo_phase))
         setAdresse(typeof p.project?.adresse === 'string' ? p.project.adresse : '')
         if (p.project?.customer_id) {
@@ -157,6 +159,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         </select>
         {beauftragt && !abgelegt && <Link href="/auftragsliste" className="text-sm text-[#1d4e89] hover:underline" data-testid="anfrage-zur-auftragsliste">Zur Auftragsliste</Link>}
         {stand && !abgelegt && !beauftragt && <span className="text-sm text-[#86868b]" data-testid="anfrage-stand-von">Zuletzt gesetzt von {stand.von || 'unbekannt'}{stand.am ? `, ${new Date(stand.am).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</span>}
+        {bearbeiter && <span className="text-sm text-[#86868b]" data-testid="anfrage-bearbeiter">Zuletzt bearbeitet von {bearbeiter.von}{bearbeiter.am && !Number.isNaN(new Date(bearbeiter.am).getTime()) ? `, ${new Date(bearbeiter.am).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</span>}
         {standFehler && <span className="text-sm text-red-600">{standFehler}</span>}
       </div>
       <div className="flex flex-wrap gap-2">

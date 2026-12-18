@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { serverErrorResponse, pruefeRolle } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
 import { anzeigeNameVon, baueAnfrageStand } from '@/lib/anfrage-stand'
+import { merkeBearbeiter } from '@/lib/projekt-bearbeiter'
 
 // ============================================================
 // SCAFFOLD OS – Bearbeitungsstand einer Anfrage setzen
@@ -42,6 +43,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pro
     const neu = { ...(data && typeof data === 'object' ? data : {}), anfrageStand: e.wert }
     const up = await fetch(`${url}/rest/v1/projects?id=eq.${projektId}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ data: neu }) })
     if (!up.ok) throw new Error(await up.text())
+    await merkeBearbeiter(projektId, wer)
     return NextResponse.json({ success: true, stand: e.wert })
   } catch (err) {
     return serverErrorResponse(err)
