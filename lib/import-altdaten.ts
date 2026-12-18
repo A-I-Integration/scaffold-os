@@ -54,6 +54,8 @@ export interface BaustelleZeile {
   /** Projekt-/Baustellennummer aus der Altsoftware */
   nummer: string | null
   aufbau: string | null; mietbeginn: string | null; mietende: string | null; vertragsende: string | null
+  /** geplanter Abbau- bzw. Abholtermin (landet im Aufmaß Schritt 5 und damit in der Abholtour-Planung) */
+  abbau: string | null
   zeitklasse: Zeitklasse
   hinweise: string[]
 }
@@ -79,7 +81,7 @@ export function pruefeBaustelle(r: Record<string, unknown>, heute: string = new 
     return parseDatum(roh) ?? 'fehler'
   }
   const werte: Record<string, string | null> = {}
-  for (const [feld, bez] of [['beginn', 'Beginn'], ['ende', 'Ende'], ['aufbau', 'Aufbau'], ['mietbeginn', 'Mietbeginn'], ['mietende', 'Mietende'], ['vertragsende', 'Vertragsende']] as const) {
+  for (const [feld, bez] of [['beginn', 'Beginn'], ['ende', 'Ende'], ['aufbau', 'Aufbau'], ['mietbeginn', 'Mietbeginn'], ['mietende', 'Mietende'], ['vertragsende', 'Vertragsende'], ['abbau', 'Abbautermin']] as const) {
     const d = datum(feld, bez)
     if (d === 'fehler') return { ok: false, grund: `${bez} nicht lesbar: ${s(r[feld], 40)}` }
     werte[feld] = d
@@ -91,7 +93,7 @@ export function pruefeBaustelle(r: Record<string, unknown>, heute: string = new 
   const st = norm(r.status)
   const abgeschlossen = /abgeschlossen|erledigt|fertig|beendet|completed|^ja$/.test(st)
   const von = werte.mietbeginn ?? werte.beginn ?? werte.aufbau
-  const bis = werte.mietende ?? werte.ende ?? werte.vertragsende
+  const bis = werte.mietende ?? werte.abbau ?? werte.ende ?? werte.vertragsende
   const klasse = zeitklasse(von, bis, heute, abgeschlossen)
   if (abgeschlossen && bis && bis > heute) hinweise.push('Als abgeschlossen markiert, obwohl das Ende in der Zukunft liegt')
   return {
@@ -99,7 +101,7 @@ export function pruefeBaustelle(r: Record<string, unknown>, heute: string = new 
     wert: {
       kunde: kunde ?? '', kundeNr, nummer: s(r.nummer, 60), name, adresse: s(r.adresse, 300),
       beginn: werte.beginn, ende: werte.ende, abgeschlossen,
-      aufbau: werte.aufbau, mietbeginn: werte.mietbeginn, mietende: werte.mietende, vertragsende: werte.vertragsende,
+      aufbau: werte.aufbau, mietbeginn: werte.mietbeginn, mietende: werte.mietende, vertragsende: werte.vertragsende, abbau: werte.abbau,
       zeitklasse: klasse, hinweise,
     },
   }
