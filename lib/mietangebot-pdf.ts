@@ -98,6 +98,8 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   const untenTabelle = layout ? doc.internal.pageSize.getHeight() - randUnten : 250
   if (!mehrere) { doc.text(`Mietzeitraum: ${zeitraum}${wochenText(tage)}`, 14, y); y += 6 }
 
+  // Unterer Rand: mindestens wie bisher, bei langer Fußzeile (mehrere Bankverbindungen) entsprechend mehr – sonst läuft die Tabelle in die Fußzeile
+  const randUnten = layout ? Math.max(briefbogen ? 34 : 28, fussPlatzMm(doc, f)) : 0
   const mitListe = positionen.some((p) => p.preismodell === 'listenanteil')
   const gesamt = (p: VermietungPosition) => { const n = positionNettoCent(p, tageFuerPosition(p, tage)); return n === null ? 'offen' : eur(centZuEuro(n)) }
   let nr = 0
