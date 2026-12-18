@@ -9,6 +9,7 @@ import type { DokumentZeile } from '@/lib/dokumente'
 import FreieAngeboteBlock, { useFreieAngebote } from '@/components/FreieAngeboteBlock'
 import { angebotWege } from '@/lib/angebot-wege'
 import NeueMailDialog from '@/components/NeueMailDialog'
+import GenehmigungAnfrageDialog from '@/components/GenehmigungAnfrageDialog'
 import { absageVorlage } from '@/lib/absage-vorlage'
 import { pruefeNichtBeauftragt, nichtBeauftragtAusData } from '@/lib/nicht-beauftragt'
 
@@ -20,6 +21,10 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
   const [name, setName] = useState('')
   const [kundeId, setKundeId] = useState<string | null>(null)
   const [kunde, setKunde] = useState<{ name: string; email: string | null } | null>(null)
+  const [adresse, setAdresse] = useState('')
+  const [genehmigungOffen, setGenehmigungOffen] = useState(false)
+  const [mailTick, setMailTick] = useState(0)
+  const [schriftverkehr, setSchriftverkehr] = useState<{ id: string; subject: string; to_email: string; sent_at: string; attachment_name?: string | null }[]>([])
   const [abgelegt, setAbgelegt] = useState(false)
   const [absageOffen, setAbsageOffen] = useState(false)
   const [absageGesendet, setAbsageGesendet] = useState(false)
@@ -44,6 +49,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         setName(p.project?.name || p.project?.data?.step1?.name || 'Anfrage')
         setKundeId(p.project?.customer_id ? String(p.project.customer_id) : null)
         setAbgelegt(!!nichtBeauftragtAusData(p.project?.data))
+        setAdresse(typeof p.project?.adresse === 'string' ? p.project.adresse : '')
         if (p.project?.customer_id) {
           const k = await fetch(`/api/kunden?id=${encodeURIComponent(String(p.project.customer_id))}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null)
           if (aktiv && k?.success && Array.isArray(k.kunden) && k.kunden[0]) setKunde({ name: k.kunden[0].name || 'Kunde', email: k.kunden[0].email ?? null })
@@ -58,6 +64,14 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
     })()
     return () => { aktiv = false }
   }, [projektId])
+
+  useEffect(() => {
+    let aktiv = true
+    fetch(`/api/email-log?project_id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json())
+      .then((j) => { if (aktiv && j?.success && Array.isArray(j.emails)) setSchriftverkehr(j.emails) })
+      .catch(() => { /* Verlauf optional */ })
+    return () => { aktiv = false }
+  }, [projektId, mailTick])
 
   async function alsKeinAngebotAblegen() {
     const p = pruefeNichtBeauftragt('kein_angebot', '', new Date().toISOString().slice(0, 10))
@@ -112,6 +126,26 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
           ))}
         </div>
       </section>
+      <section className="rounded-xl border border-black/10 bg-white p-4 space-y-3" data-testid="anfrage-genehmigung">
+        <h2 className="font-semibold">Genehmigung anfragen</h2>
+        <p className="text-sm text-[#86868b]">Schreibt eine Firma an (z. B. Verkehrstechnik), die die Genehmigung beschafft und dafür ein Angebot macht. Dokumente dieser Anfrage lassen sich anhängen. Die Mail wird bei der Anfrage gespeichert.</p>
+        <button type="button" onClick={() => setGenehmigungOffen(true)} className="rounded-lg border border-black/10 bg-[#f5f5f7] px-3 py-2 text-sm font-semibold hover:bg-black/5" data-testid="anfrage-genehmigung-oeffnen">Genehmigung anfragen …</button>
+      </section>
+      <section className="rounded-xl border border-black/10 bg-white p-4 space-y-2" data-testid="anfrage-schriftverkehr">
+        <h2 className="font-semibold">Schriftverkehr dieser Anfrage</h2>
+        {schriftverkehr.length === 0 ? (
+          <p className="text-sm text-[#86868b]">Noch keine Mails zu dieser Anfrage gesendet.</p>
+        ) : (
+          <ul className="divide-y divide-black/5">
+            {schriftverkehr.map((m) => (
+              <li key={m.id} className="py-2 text-sm" data-testid="anfrage-mail">
+                <span className="font-medium">{m.subject}</span>
+                <span className="text-[#86868b]"> · an {m.to_email} · {de(m.sent_at)}{m.attachment_name ? ` · mit Anhang` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <section className="rounded-xl border border-black/10 bg-white p-4 space-y-3" data-testid="anfrage-absage">
         <h2 className="font-semibold">Kein Angebot abgeben</h2>
         {abgelegt ? (
@@ -131,6 +165,10 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
           </>
         )}
       </section>
+      {genehmigungOffen && (
+        <GenehmigungAnfrageDialog projektId={projektId} projektName={name} adresse={adresse} dokumente={dokumente}
+          onClose={() => setGenehmigungOffen(false)} onSent={() => setMailTick((t) => t + 1)} />
+      )}
       {absageOffen && kunde && (
         <NeueMailDialog
           kunde={{ id: kundeId as string, name: kunde.name, email: kunde.email }}
