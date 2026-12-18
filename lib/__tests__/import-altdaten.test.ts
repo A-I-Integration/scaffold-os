@@ -79,6 +79,15 @@ describe('Wechsel-Import: Zeitachse und Alt-Nummern', () => {
     expect(zeitklasse(null, null, heute)).toBe('unbekannt')
     expect(zeitklasse('2026-03-01', '2032-06-30', heute, true)).toBe('historisch')
   })
+  it('Baustelle: Abbautermin wird gelesen, ungültiges Datum wird abgelehnt', () => {
+    const p = pruefeBaustelle({ kunde: 'A', name: 'B', abbau: '15.03.2027' }, heute)
+    expect(p.ok).toBe(true)
+    if (p.ok) expect(p.wert.abbau).toBe('2027-03-15')
+    const f = pruefeBaustelle({ kunde: 'A', name: 'B', abbau: 'bald' }, heute)
+    expect(f.ok).toBe(false)
+    const o = pruefeBaustelle({ kunde: 'A', name: 'B' }, heute)
+    if (o.ok) expect(o.wert.abbau).toBeNull()
+  })
   it('Baustelle: Mietzeitraum bis 2032 ist aktiv, nicht abgeschlossen', () => {
     const p = pruefeBaustelle({ kunde: 'A', name: 'B', beginn: '01.03.2026', mietbeginn: '01.07.2026', mietende: '30.06.2032', vertragsende: '31.12.2032', kunde_nr: '4711', nummer: 'P-1' }, heute)
     expect(p.ok).toBe(true)
