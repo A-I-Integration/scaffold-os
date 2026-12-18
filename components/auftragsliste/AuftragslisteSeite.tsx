@@ -223,8 +223,9 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     if (abgelehnt.length > 0) setFehler(`${abgelehnt.length} nicht gelöscht: ${abgelehnt.join(' · ')}`)
     setSpeichert(false)
   }
-  // Ein Auftrag öffnet sich in der Aufmaß-Übersicht (Cockpit); von dort geht es in die einzelnen Schritte
-  const oeffne = (id: string) => router.push(`/aufmass/cockpit/${id}`)
+  // Ein Auftrag öffnet sich in der Aufmaß-Übersicht (Cockpit); von dort geht es in die einzelnen Schritte.
+  // Eine Anfrage öffnet sich zuerst als Anfrage mit ihren Dokumenten; von dort geht es weiter ins Aufmaß.
+  const oeffne = (id: string) => router.push(modus === 'anfragen' ? `/anfragen-angebote/${id}` : `/aufmass/cockpit/${id}`)
 
   const taste = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement
