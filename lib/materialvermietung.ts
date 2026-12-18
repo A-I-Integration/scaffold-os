@@ -72,6 +72,10 @@ export function zeitFaktor(modell: Preismodell, tage: number | null): number | n
 export const tageFuerPosition = (p: { von?: string; bis?: string }, standardTage: number | null): number | null =>
   p.von ? mietTage(p.von, p.bis || null) : standardTage
 
+/** Gesamtwert des vermieteten Materials nach Herstellerpreisliste (Stück × Listenpreis, netto, Cent). Nur Positionen „% vom Listenpreis“. */
+export const herstellerWertCent = (positionen: Pick<VermietungPosition, 'menge' | 'einzelpreis' | 'preismodell'>[]): number =>
+  positionen.reduce((summe, p) => (p.preismodell === 'listenanteil' ? summe + Math.round(p.menge * euroZuCent(p.einzelpreis)) : summe), 0)
+
 /** Netto je Position (Cent). null = offen (Mietzeit fehlt und das Modell braucht sie). */
 /** Mietpreis je Einheit und Woche in Euro bei „% vom Listenpreis“ (ungerundet, 4 Nachkommastellen genügen für die Anzeige). */
 export const wochenmieteJeEinheit = (listenpreis: number, satz: number) => (listenpreis * satz) / 100
