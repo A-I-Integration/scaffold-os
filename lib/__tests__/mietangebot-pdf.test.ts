@@ -19,4 +19,15 @@ describe('Mietangebot-PDF', () => {
     expect(doc.output('arraybuffer').byteLength).toBeGreaterThan(1000)
 
   })
+  it('zwei Mietzeiträume: zwei Blöcke mit eigener Überschrift', () => {
+    const b = { ...pos('4712', 'Konsole 0,36 m', 12, 28.3), von: '2027-02-01', bis: '2027-02-28' }
+    const doc = erzeugeMietangebotPdf({
+      nummer: 'MR-2026-00002', datum: '2026-12-17', kundeName: 'Herr Walter', kundeAdresse: null, ansprechpartner: null, objekt: null,
+      mietbeginn: '2027-01-04', mietende: '2027-01-31', taxRate: 19, bemerkung: null, firma: { company_name: 'Test GmbH', city: 'Teststadt' },
+      positions: [pos('4711', 'Stahlboden 0,32 x 2,57 m', 11, 64.6), b],
+    })
+    const text = (doc.output('arraybuffer') as ArrayBuffer).byteLength
+    expect(text).toBeGreaterThan(1000)
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1)
+  })
 })

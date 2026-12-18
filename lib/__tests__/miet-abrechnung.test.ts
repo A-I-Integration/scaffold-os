@@ -27,3 +27,17 @@ describe('Mietrechnung je Zeitraum', () => {
     expect(pruefeZeitraum('', '2026-05-01', '2026-03-12', null)).toEqual(['Bitte Von- und Bis-Datum eintragen.'])
   })
 })
+
+describe('Abrechnung mit eigenem Mietzeitraum je Position', () => {
+  const pp = { kategorie: 'fremd' as const, inventory_id: '', sku: '', bezeichnung: 'Bauzaun', einheit: 'Stk.', menge: 1, preismodell: 'woche' as const, einzelpreis: 10 }
+  it('rechnet nur die Überschneidung', () => {
+    const v = abrechnungsvorschau([pp, { ...pp, bezeichnung: 'Stütze', von: '2027-01-15', bis: '2027-01-21' }], '2027-01-01', '2027-01-31', true)
+    expect(v.zeilen).toHaveLength(2)
+    expect(v.zeilen[0].nettoCent).toBe(5 * 1000) // 31 Tage = 5 Wochen
+    expect(v.zeilen[1].nettoCent).toBe(1000) // 7 Tage = 1 Woche
+  })
+  it('Position außerhalb des Zeitraums erscheint nicht', () => {
+    const v = abrechnungsvorschau([{ ...pp, von: '2027-02-01', bis: '2027-02-28' }], '2027-01-01', '2027-01-31', true)
+    expect(v.zeilen).toHaveLength(0)
+  })
+})
