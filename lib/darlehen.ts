@@ -8,8 +8,9 @@
 //  • Neue Rate und neuer Zinssatz gelten ab dem Monat ihres Datums.
 //  • Raten werden erst ab „erste Rate im Monat“ abgezogen. Davor bleibt der Restbetrag unverändert.
 //  • Zinsen je Raten-Monat = Restbetrag am Monatsanfang × Zinssatz ÷ 12. Zinssatz 0 = zinsloses Darlehen.
-//  • Aussetzung: In dem Monat des Datums wird keine Rate gezahlt. Der Restbetrag bleibt unverändert, für diesen Monat fallen keine Zinsen an,
-//    die Laufzeit verlängert sich um einen Monat. Mehrere Aussetzungen sind möglich.
+//  • Aussetzung: In dem Monat des Datums wird keine Rate gezahlt. Die Zinsen für diesen Monat werden trotzdem berechnet (Restbetrag am Monatsanfang
+//    × Zinssatz ÷ 12) und dem Restbetrag zugeschlagen, es wird nichts getilgt. Die Laufzeit verlängert sich um einen Monat.
+//    Mehrere Aussetzungen sind möglich.
 //  • Tilgung = Rate − Zinsen. Die letzte Rate ist so hoch wie der Rest samt Zinsen. Der Restbetrag wird nie negativ.
 // ============================================================
 import { istIsoDatum } from './personalstamm';
@@ -52,9 +53,15 @@ export function darlehenPlan(d: Darlehen, ereignisse: Ereignis[], bisMonat: stri
     const anfang = rest;
     if (anfang <= 0) { zeilen.push({ monat: m, anfang: 0, zinsen: 0, rate: 0, tilgung: 0, rest: 0 }); if (!sortiert.some(x => monatVon(x.datum) > m && x.art === 'aufstockung')) break; continue; }
     let zinsen = 0, zahlung = 0;
-    if (m >= d.rate_ab && !ausgesetzt) {
+    if (m >= d.rate_ab) {
       zinsen = r2(anfang * (satz / 100) / 12);
-      zahlung = r2(Math.min(rate, anfang + zinsen));
+      if (!ausgesetzt) zahlung = r2(Math.min(rate, anfang + zinsen));
+    }
+    if (ausgesetzt && m >= d.rate_ab) {
+      // Keine Rate, aber die Zinsen laufen weiter: Sie erhöhen den Restbetrag.
+      rest = r2(anfang + zinsen);
+      zeilen.push({ monat: m, anfang, zinsen, rate: 0, tilgung: 0, rest });
+      continue;
     }
     const tilgung = r2(Math.max(0, zahlung - zinsen));
     rest = r2(Math.max(0, anfang - tilgung));

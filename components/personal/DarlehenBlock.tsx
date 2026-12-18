@@ -223,7 +223,7 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
               </select>
               <input type="date" value={eDatum} onChange={e => setEDatum(e.target.value)} className={inputCls} aria-label="Gilt ab" data-testid="darlehen-e-datum" />
               {eArt === 'aussetzung'
-                ? <span className="flex items-center text-xs text-[#86868b]" data-testid="darlehen-aussetzung-hinweis">Im Monat des Datums wird keine Rate gezahlt.</span>
+                ? <span className="flex items-center text-xs text-[#86868b]" data-testid="darlehen-aussetzung-hinweis">Im Monat des Datums wird keine Rate gezahlt. Die Zinsen werden trotzdem berechnet und dem Restbetrag zugeschlagen.</span>
                 : <input value={eWert} onChange={e => setEWert(e.target.value)} inputMode="decimal" placeholder={eArt === 'zinssatz' ? 'Zinssatz in %' : 'Betrag in €'} className={inputCls} data-testid="darlehen-e-wert" />}
               <input value={eNotiz} onChange={e => setENotiz(e.target.value)} placeholder="Notiz (optional)" className={inputCls} />
               <button type="button" disabled={laeuft || (eArt !== 'aussetzung' && !eWert.trim())} data-testid="darlehen-e-speichern" className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 text-sm font-medium disabled:opacity-60"
@@ -248,7 +248,7 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
                   </li>
                 ) : (
                   <li key={e.id} className="flex justify-between border-t border-black/5 pt-1">
-                    <span>ab {de(e.datum)}: {EREIGNIS_LABEL[e.art] || e.art}{e.art === 'aussetzung' ? ' (Monat ohne Rate)' : <> {e.art === 'zinssatz' ? prozent(e.wert) : eur(e.wert)}</>}{e.art === 'sondertilgung' ? ' (abgezogen)' : e.art === 'aufstockung' ? ' (dazu)' : ''}{e.notiz ? <span className="text-[#86868b]"> · {e.notiz}</span> : null}</span>
+                    <span>ab {de(e.datum)}: {EREIGNIS_LABEL[e.art] || e.art}{e.art === 'aussetzung' ? ' (Monat ohne Rate, Zinsen laufen weiter)' : <> {e.art === 'zinssatz' ? prozent(e.wert) : eur(e.wert)}</>}{e.art === 'sondertilgung' ? ' (abgezogen)' : e.art === 'aufstockung' ? ' (dazu)' : ''}{e.notiz ? <span className="text-[#86868b]"> · {e.notiz}</span> : null}</span>
                     <span className="flex gap-3">
                       <button type="button" onClick={() => ereignisBearbeitenOeffnen(e)} className="text-xs text-[#e8590c] hover:underline" data-testid="darlehen-e-bearbeiten">bearbeiten</button>
                       <button type="button" onClick={() => loeschen('ereignis', e.id)} className="text-xs text-red-600 hover:underline">löschen</button>
