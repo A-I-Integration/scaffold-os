@@ -78,6 +78,20 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
     return () => { aktiv = false }
   }, [projektId, mailTick])
 
+  // Beim Öffnen: Antworten der Firmen aus dem Postfach bei dieser Anfrage ablegen, dann den Hinweis auf dem Dashboard zurücksetzen
+  const [neueAntworten, setNeueAntworten] = useState(0)
+  useEffect(() => {
+    let aktiv = true
+    fetch(`/api/anfragen/antworten?projekt=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json())
+      .then((j) => {
+        const n = Number(j?.liste?.find((x: { projektId: string }) => x.projektId === projektId)?.neu ?? 0)
+        if (aktiv && n > 0) { setNeueAntworten(n); setMailTick((t) => t + 1) }
+        return fetch('/api/anfragen/antworten', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projekt: projektId }) })
+      })
+      .catch(() => { /* optional */ })
+    return () => { aktiv = false }
+  }, [projektId])
+
   async function standWaehlen(wert: string) {
     if (wert === 'absage_kunde' || wert === 'kein_angebot') {
       if (!window.confirm(`Anfrage als „${NB_LABEL[wert as NbGrund]}“ ablegen? Sie wird archiviert und lässt sich in Anfragen & Angebote wieder öffnen.`)) return
@@ -167,6 +181,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
       </section>
       <section className="rounded-xl border border-black/10 bg-white p-4 space-y-2" data-testid="anfrage-schriftverkehr">
         <h2 className="font-semibold">Schriftverkehr dieser Anfrage</h2>
+        {neueAntworten > 0 && <p className="rounded-lg bg-[#eef4fb] px-3 py-2 text-sm font-semibold text-[#1d4e89]" data-testid="anfrage-neue-antworten">{neueAntworten === 1 ? 'Neue Antwort eingegangen und hier abgelegt.' : `${neueAntworten} neue Antworten eingegangen und hier abgelegt.`}</p>}
         {schriftverkehr.length === 0 ? (
           <p className="text-sm text-[#86868b]">Noch keine Mails zu dieser Anfrage gesendet.</p>
         ) : (

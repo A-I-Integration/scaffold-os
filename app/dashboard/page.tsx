@@ -8,6 +8,7 @@ import { starteNeuesAufmass } from "@/lib/aufmass-projekt-session";
 import MieteEndeCard from "@/components/dashboard/MieteEndeCard";
 import GenehmigungenCard from "@/components/dashboard/GenehmigungenCard";
 import AnfrageAbgabeCard from "@/components/dashboard/AnfrageAbgabeCard";
+import AnfrageAntwortCard from "@/components/dashboard/AnfrageAntwortCard";
 import AufgabenCard from "@/components/dashboard/AufgabenCard";
 import MonatsabrechnungCard from "@/components/dashboard/MonatsabrechnungCard";
 import GeruestStatusCard from "@/components/dashboard/GeruestStatusCard";
@@ -427,6 +428,7 @@ export default function DashboardPage() {
         <GeruestStatusCard />
         <GenehmigungenCard />
         <AnfrageAbgabeCard />
+        <AnfrageAntwortCard />
         <AufgabenCard />
         <MonatsabrechnungCard />
 
