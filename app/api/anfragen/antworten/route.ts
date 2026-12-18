@@ -58,6 +58,11 @@ export async function GET(req: NextRequest) {
   const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO)
   if (!rolle.ok) return rolle.response
   try {
+    // Menü-Zähler: nur der gespeicherte Zähler, ohne das Postfach abzufragen
+    if (new URL(req.url).searchParams.get('anzahl') === '1') {
+      const l = await listeMitNeuen()
+      return NextResponse.json({ success: true, neu: l.reduce((a, e) => a + e.neu, 0), anfragen: l.length })
+    }
     const nurProjekt = new URL(req.url).searchParams.get('projekt')
     if (nurProjekt && !UUID.test(nurProjekt)) return NextResponse.json({ success: false, error: 'Ungültige Anfrage-ID.' }, { status: 400 })
 

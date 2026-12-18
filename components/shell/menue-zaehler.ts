@@ -23,6 +23,7 @@ function ampelAus(j: Record<string, unknown>): { rot: number; orange: number; gr
 
 export const ZAEHLER_QUELLEN: ZaehlerQuelle[] = [
   { href: '/externe-anfragen', url: '/api/anfragen?anzahl=1', rollen: BUERO, zahl: (j) => ganz(j.neu), text: (n) => `${n} neue ${n === 1 ? 'Anfrage' : 'Anfragen'}`, minuten: 1, beiSeitenwechsel: true },
+  { href: '/anfragen-angebote', url: '/api/anfragen/antworten?anzahl=1', rollen: BUERO, zahl: (j) => ganz(j.neu), text: (n) => `${n} neue ${n === 1 ? 'Antwort' : 'Antworten'} zu Anfragen`, minuten: 2, beiSeitenwechsel: true },
   { href: '/terminplan', url: '/api/terminplan?anzahl=1', rollen: ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'], zahl: (j) => ganz(j.offen), text: (n) => `${n} offene ${n === 1 ? 'Einladung' : 'Einladungen'} im Terminplan`, minuten: 2, beiSeitenwechsel: true },
   // Ampel: rot = seit 3 Tagen überfällig, orange = seit 1 Tag überfällig, grün = übrige offene (siehe lib/aufgaben.ts)
   { href: '/aufgaben', url: '/api/aufgaben?ampel=1', rollen: ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'], zahl: (j) => { const a = ampelAus(j); return a.rot + a.orange }, ampel: ampelAus, text: (n) => `${n} ${n === 1 ? 'Aufgabe' : 'Aufgaben'} überfällig`, minuten: 5, beiSeitenwechsel: true },
