@@ -28,6 +28,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
   const [schriftverkehr, setSchriftverkehr] = useState<{ id: string; subject: string; to_email: string; sent_at: string; attachment_name?: string | null }[]>([])
   const [abgelegt, setAbgelegt] = useState(false)
   const [stand, setStand] = useState<AnfrageStandEintrag | null>(null)
+  const [beauftragt, setBeauftragt] = useState(false)
   const [standSpeichert, setStandSpeichert] = useState(false)
   const [standFehler, setStandFehler] = useState('')
   const [absageOffen, setAbsageOffen] = useState(false)
@@ -54,6 +55,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         setKundeId(p.project?.customer_id ? String(p.project.customer_id) : null)
         setAbgelegt(!!nichtBeauftragtAusData(p.project?.data))
         setStand(anfrageStandAusData(p.project?.data))
+        setBeauftragt(typeof p.project?.dispo_phase === 'string' && !['anfrage', 'angebot'].includes(p.project.dispo_phase))
         setAdresse(typeof p.project?.adresse === 'string' ? p.project.adresse : '')
         if (p.project?.customer_id) {
           const k = await fetch(`/api/kunden?id=${encodeURIComponent(String(p.project.customer_id))}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null)
@@ -98,6 +100,19 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
       await alsKeinAngebotAblegen(wert as NbGrund)
       return
     }
+    if (wert === 'in_auftrag') {
+      if (!window.confirm(`„${name}“ in einen Auftrag umwandeln? Der Kunde hat den Auftrag bestätigt. Die Anfrage erscheint danach als beauftragtes Projekt.`)) return
+      setStandSpeichert(true); setStandFehler('')
+      try {
+        // dieselbe Umwandlung wie „Auftrag erteilt“ in der Liste: Phase „beauftragt“ wie in der Disposition
+        const r = await fetch('/api/disposition/baustellen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, dispo_phase: 'beauftragt' }) })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+        setBeauftragt(true)
+      } catch (e) { setStandFehler(e instanceof Error ? e.message : 'Umwandeln fehlgeschlagen.') }
+      setStandSpeichert(false)
+      return
+    }
     if (!istAnfrageStand(wert)) return
     setStandSpeichert(true); setStandFehler('')
     try {
@@ -131,14 +146,17 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
       {fehler && <p className="text-sm text-red-600">{fehler}</p>}
       <div className="flex flex-wrap items-center gap-3" data-testid="anfrage-stand">
         <label className="text-sm text-[#86868b]" htmlFor="anfrage-stand-wahl">Stand</label>
-        <select id="anfrage-stand-wahl" value={abgelegt ? 'abgelegt' : stand?.stand ?? ''} disabled={abgelegt || standSpeichert || laedt} onChange={(e) => void standWaehlen(e.target.value)} className="rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm" data-testid="anfrage-stand-wahl">
+        <select id="anfrage-stand-wahl" value={abgelegt ? 'abgelegt' : beauftragt ? 'in_auftrag' : stand?.stand ?? ''} disabled={abgelegt || beauftragt || standSpeichert || laedt} onChange={(e) => void standWaehlen(e.target.value)} className="rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm" data-testid="anfrage-stand-wahl">
           {abgelegt && <option value="abgelegt">Nicht beauftragt (abgelegt)</option>}
-          {!abgelegt && !stand && <option value="">Kein Stand gesetzt</option>}
+          {beauftragt && <option value="in_auftrag">Beauftragt (in Auftrag umgewandelt)</option>}
+          {!abgelegt && !beauftragt && !stand && <option value="">Kein Stand gesetzt</option>}
           {ANFRAGE_STAENDE.map((s) => <option key={s} value={s}>{ANFRAGE_STAND_LABEL[s]}</option>)}
           {!abgelegt && <option value="absage_kunde">Angebot vom Kunden abgelehnt / Anfrage zurückgezogen</option>}
           {!abgelegt && <option value="kein_angebot">Kein Angebot abgegeben (Anfrage abgelehnt)</option>}
+          {!abgelegt && !beauftragt && <option value="in_auftrag">In Auftrag umwandeln …</option>}
         </select>
-        {stand && !abgelegt && <span className="text-sm text-[#86868b]" data-testid="anfrage-stand-von">Zuletzt gesetzt von {stand.von || 'unbekannt'}{stand.am ? `, ${new Date(stand.am).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</span>}
+        {beauftragt && !abgelegt && <Link href="/auftragsliste" className="text-sm text-[#1d4e89] hover:underline" data-testid="anfrage-zur-auftragsliste">Zur Auftragsliste</Link>}
+        {stand && !abgelegt && !beauftragt && <span className="text-sm text-[#86868b]" data-testid="anfrage-stand-von">Zuletzt gesetzt von {stand.von || 'unbekannt'}{stand.am ? `, ${new Date(stand.am).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</span>}
         {standFehler && <span className="text-sm text-red-600">{standFehler}</span>}
       </div>
       <div className="flex flex-wrap gap-2">
