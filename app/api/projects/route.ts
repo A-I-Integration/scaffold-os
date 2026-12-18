@@ -17,6 +17,7 @@ import { schreibeHistorie } from '@/lib/abrechnung-historie';
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand';
 import { pruefeLand } from '@/lib/land';
 import { filterWert } from '@/lib/filter-wert'
+import { aktuellerBearbeiter, merkeBearbeiter } from '@/lib/projekt-bearbeiter'
 
 // ============================================================
 // SCAFFOLD OS – Projekte API
@@ -164,6 +165,7 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const role = await callerRole();
   if (!role) return unauthorizedResponse();
+  const bearbeiter = aktuellerBearbeiter(); // „Zuletzt bearbeitet von“: im Request starten, am Ende ohne Wartezeit ablegen
 
   try {
     const body = await req.json();
@@ -407,6 +409,8 @@ export async function PATCH(req: NextRequest) {
     if (!rows?.length) {
       return NextResponse.json({ success: false, error: 'Projekt nicht gefunden.' }, { status: 404 });
     }
+
+    try { after(() => merkeBearbeiter(id, bearbeiter)); } catch { /* außerhalb eines Requests (Tests): nichts merken */ }
 
     // NEU: Bei echter Neu-Annahme automatisch Lager reservieren +
     // Transportaufträge anlegen (Zusammenspiel Aufmaß→Lager→Tour).
