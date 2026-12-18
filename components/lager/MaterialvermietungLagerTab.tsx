@@ -138,7 +138,7 @@ export default function MaterialvermietungLagerTab() {
                     <td className="px-3 py-2 text-right">
                       {z.customer_id ? (
                         <Link
-                          href={`/kunden/${z.customer_id}?reiter=mvermietung`}
+                          href={`/kunden/${z.customer_id}?tab=mvermietung`}
                           className="text-blue-600 hover:underline text-xs"
                         >
                           Öffnen →

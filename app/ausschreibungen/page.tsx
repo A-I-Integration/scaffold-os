@@ -34,6 +34,20 @@ export default function AusschreibungenSeite() {
   useEffect(() => { lade() }, [lade])
 
   const [profilOffen, setProfilOffen] = useState(false)
+  // ─── Löschen aus der Liste (Rückfrage in der Zeile) ───
+  const [loeschId, setLoeschId] = useState<string | null>(null)
+  const [loeschtId, setLoeschtId] = useState<string | null>(null)
+  const [loeschFehler, setLoeschFehler] = useState('')
+  async function loescheZeile(id: string) {
+    setLoeschtId(id); setLoeschFehler('')
+    try {
+      const r = await fetch(`/api/ausschreibungen?id=${id}`, { method: 'DELETE' })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) { setLoeschFehler(j.error || 'Löschen fehlgeschlagen.'); return }
+      setListe((l) => (l ? l.filter((x) => x.id !== id) : l)); setLoeschId(null)
+    } catch { setLoeschFehler('Löschen fehlgeschlagen.') }
+    finally { setLoeschtId(null) }
+  }
   // ─── Import ───
   const dateiRef = useRef<HTMLInputElement>(null)
   const [paketName, setPaketName] = useState('')
@@ -172,10 +186,11 @@ export default function AusschreibungenSeite() {
       {fehler && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{fehler}</div>}
       {!fehler && liste === null && <p className="text-sm text-slate-500">Lade Ausschreibungen …</p>}
       {liste && liste.length === 0 && !paket && <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">Noch keine Ausschreibung importiert. Das Paket von der Vergabeplattform als ZIP-Datei herunterladen und hier importieren.</div>}
+      {loeschFehler && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{loeschFehler}</div>}
       {liste && liste.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-sm" data-testid="as-liste">
-            <thead className="bg-slate-50 text-left text-slate-600"><tr><th className="px-3 py-2 font-medium">Ausschreibung</th><th className="px-3 py-2 font-medium">Angebotsfrist</th><th className="px-3 py-2 font-medium">Bearbeitung</th><th className="px-3 py-2 font-medium">Dateien</th><th className="px-3 py-2 font-medium">Stand</th></tr></thead>
+            <thead className="bg-slate-50 text-left text-slate-600"><tr><th className="px-3 py-2 font-medium">Ausschreibung</th><th className="px-3 py-2 font-medium">Angebotsfrist</th><th className="px-3 py-2 font-medium">Bearbeitung</th><th className="px-3 py-2 font-medium">Dateien</th><th className="px-3 py-2 font-medium">Stand</th><th className="px-3 py-2 font-medium"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
               {liste.map((a) => {
                 const k = kennzahlen(a.dateien), f = fristLage(a.angebotsfrist, jetzt), laeuft = a.status === 'in_bearbeitung'
@@ -186,6 +201,17 @@ export default function AusschreibungenSeite() {
                     <td className="px-3 py-2 whitespace-nowrap">{k.fertig} von {k.zuBearbeiten} fertig ({k.fortschritt} %)</td>
                     <td className="px-3 py-2">{k.gesamt}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{AUSSCHREIBUNG_STATUS_LABEL[a.status]}</td>
+                    <td className="px-3 py-2 whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                      {loeschId === a.id ? (
+                        <span className="inline-flex items-center gap-2 text-xs" data-testid="as-loeschen-frage">
+                          <span className="text-slate-700">Mit allen {k.gesamt} Dateien endgültig löschen?</span>
+                          <button type="button" disabled={loeschtId === a.id} onClick={() => void loescheZeile(a.id)} className="rounded-md bg-red-600 px-2 py-1 font-semibold text-white hover:bg-red-700 disabled:opacity-60" data-testid="as-loeschen-ja">{loeschtId === a.id ? 'Löscht …' : 'Ja, löschen'}</button>
+                          <button type="button" disabled={loeschtId === a.id} onClick={() => setLoeschId(null)} className="rounded-md border border-slate-300 px-2 py-1 hover:bg-slate-50">Abbrechen</button>
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => { setLoeschFehler(''); setLoeschId(a.id) }} className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50" data-testid="as-loeschen">Löschen</button>
+                      )}
+                    </td>
                   </tr>
                 )
               })}

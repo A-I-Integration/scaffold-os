@@ -204,6 +204,32 @@ export function schliesseDokumentAb(doc: jsPDF, art: DokumentArt | null, cs: Rec
   return true
 }
 
+/**
+ * Platz in mm, den die Fußzeile unten auf der Seite braucht (inkl. kleinem Abstand). Mit dem aktiven Layout wird so gerechnet, wie
+ * schliesseDokumentAb zeichnet; ohne Layout kommt 0. Tabellen und Summenblöcke müssen darüber enden, sonst laufen sie in die Fußzeile.
+ */
+export function fussPlatzMm(doc: jsPDF, cs: Record<string, any>): number {
+  if (!aktiv) return 0
+  const { layout } = aktiv
+  const B = doc.internal.pageSize.getWidth()
+  const H = doc.internal.pageSize.getHeight()
+  const schrift = doc.getFontSize()
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7)
+  try {
+    let oberkante: number
+    if (layout.kopf.variante === 'briefbogen') {
+      const { spalten, frei: freiRoh, zeile } = fussSpalten(layout, cs)
+      const frei = umbrechen(doc, freiRoh, B - 28)
+      const zeilenMax = Math.max(0, ...spalten.map((c) => c.length))
+      oberkante = 289 - 3.3 * (zeilenMax + (frei.length ? frei.length + 1 : 0) + (zeile ? 1 : 0))
+    } else {
+      const zeilen = umbrechen(doc, fussZeilen(layout, cs), B - 28)
+      oberkante = 292 - 3.8 * zeilen.length - (zeilen.length ? 4 : 0)
+    }
+    return Math.max(0, Math.ceil(H - oberkante + 3))
+  } finally { doc.setFontSize(schrift) }
+}
+
 const zuBytes = (b: string): Uint8Array => { const bin = atob(b); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u }
 
 /** Hängt – wenn eingestellt – das hochgeladene AGB-PDF hinter das fertige Dokument. Ohne AGB-PDF kommt das Dokument unverändert zurück. */
