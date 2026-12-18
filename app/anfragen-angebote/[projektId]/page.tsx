@@ -11,7 +11,8 @@ import { angebotWege } from '@/lib/angebot-wege'
 import NeueMailDialog from '@/components/NeueMailDialog'
 import GenehmigungAnfrageDialog from '@/components/GenehmigungAnfrageDialog'
 import { absageVorlage } from '@/lib/absage-vorlage'
-import { pruefeNichtBeauftragt, nichtBeauftragtAusData } from '@/lib/nicht-beauftragt'
+import { pruefeNichtBeauftragt, nichtBeauftragtAusData, NB_LABEL, type NbGrund } from '@/lib/nicht-beauftragt'
+import { ANFRAGE_STAENDE, ANFRAGE_STAND_LABEL, anfrageStandAusData, istAnfrageStand, type AnfrageStandEintrag } from '@/lib/anfrage-stand'
 
 const ART_LABEL: Record<string, string> = { vertrag: 'Vertrag', dokument: 'Dokument', grundriss: 'Grundriss', sonstiges: 'Datei' }
 const de = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '')
@@ -26,6 +27,9 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
   const [mailTick, setMailTick] = useState(0)
   const [schriftverkehr, setSchriftverkehr] = useState<{ id: string; subject: string; to_email: string; sent_at: string; attachment_name?: string | null }[]>([])
   const [abgelegt, setAbgelegt] = useState(false)
+  const [stand, setStand] = useState<AnfrageStandEintrag | null>(null)
+  const [standSpeichert, setStandSpeichert] = useState(false)
+  const [standFehler, setStandFehler] = useState('')
   const [absageOffen, setAbsageOffen] = useState(false)
   const [absageGesendet, setAbsageGesendet] = useState(false)
   const [ablegen, setAblegen] = useState(false)
@@ -49,6 +53,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         setName(p.project?.name || p.project?.data?.step1?.name || 'Anfrage')
         setKundeId(p.project?.customer_id ? String(p.project.customer_id) : null)
         setAbgelegt(!!nichtBeauftragtAusData(p.project?.data))
+        setStand(anfrageStandAusData(p.project?.data))
         setAdresse(typeof p.project?.adresse === 'string' ? p.project.adresse : '')
         if (p.project?.customer_id) {
           const k = await fetch(`/api/kunden?id=${encodeURIComponent(String(p.project.customer_id))}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null)
@@ -73,8 +78,25 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
     return () => { aktiv = false }
   }, [projektId, mailTick])
 
-  async function alsKeinAngebotAblegen() {
-    const p = pruefeNichtBeauftragt('kein_angebot', '', new Date().toISOString().slice(0, 10))
+  async function standWaehlen(wert: string) {
+    if (wert === 'absage_kunde' || wert === 'kein_angebot') {
+      if (!window.confirm(`Anfrage als „${NB_LABEL[wert as NbGrund]}“ ablegen? Sie wird archiviert und lässt sich in Anfragen & Angebote wieder öffnen.`)) return
+      await alsKeinAngebotAblegen(wert as NbGrund)
+      return
+    }
+    if (!istAnfrageStand(wert)) return
+    setStandSpeichert(true); setStandFehler('')
+    try {
+      const r = await fetch(`/api/anfragen/${projektId}/stand`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stand: wert }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+      setStand(j.stand as AnfrageStandEintrag)
+    } catch (e) { setStandFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    setStandSpeichert(false)
+  }
+
+  async function alsKeinAngebotAblegen(grund: NbGrund = 'kein_angebot') {
+    const p = pruefeNichtBeauftragt(grund, '', new Date().toISOString().slice(0, 10))
     if (!p.ok) { setAblegeFehler(p.fehler); return }
     setAblegen(true); setAblegeFehler('')
     try {
@@ -93,6 +115,18 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
       </div>
       <h1 className="text-xl font-semibold" data-testid="anfrage-name">{name || (laedt ? 'Lädt …' : 'Anfrage')}</h1>
       {fehler && <p className="text-sm text-red-600">{fehler}</p>}
+      <div className="flex flex-wrap items-center gap-3" data-testid="anfrage-stand">
+        <label className="text-sm text-[#86868b]" htmlFor="anfrage-stand-wahl">Stand</label>
+        <select id="anfrage-stand-wahl" value={abgelegt ? 'abgelegt' : stand?.stand ?? ''} disabled={abgelegt || standSpeichert || laedt} onChange={(e) => void standWaehlen(e.target.value)} className="rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm" data-testid="anfrage-stand-wahl">
+          {abgelegt && <option value="abgelegt">Nicht beauftragt (abgelegt)</option>}
+          {!abgelegt && !stand && <option value="">Kein Stand gesetzt</option>}
+          {ANFRAGE_STAENDE.map((s) => <option key={s} value={s}>{ANFRAGE_STAND_LABEL[s]}</option>)}
+          {!abgelegt && <option value="absage_kunde">Angebot vom Kunden abgelehnt / Anfrage zurückgezogen</option>}
+          {!abgelegt && <option value="kein_angebot">Kein Angebot abgegeben (Anfrage abgelehnt)</option>}
+        </select>
+        {stand && !abgelegt && <span className="text-sm text-[#86868b]" data-testid="anfrage-stand-von">Zuletzt gesetzt von {stand.von || 'unbekannt'}{stand.am ? `, ${new Date(stand.am).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</span>}
+        {standFehler && <span className="text-sm text-red-600">{standFehler}</span>}
+      </div>
       <div className="flex flex-wrap gap-2">
         <Link href={`/aufmass/cockpit/${projektId}`} className="rounded-lg bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white" data-testid="anfrage-zum-aufmass">Zum Aufmaß</Link>
       </div>
@@ -156,7 +190,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => setAbsageOffen(true)} disabled={!kunde} className="rounded-lg border border-black/10 bg-[#f5f5f7] px-3 py-2 text-sm font-semibold hover:bg-black/5 disabled:opacity-50" data-testid="anfrage-absage-senden">Absageschreiben senden …</button>
               {absageGesendet && (
-                <button type="button" onClick={alsKeinAngebotAblegen} disabled={ablegen} className="rounded-lg bg-[#e8590c] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" data-testid="anfrage-absage-ablegen">{ablegen ? 'Legt ab …' : 'Anfrage als „Kein Angebot abgegeben“ ablegen'}</button>
+                <button type="button" onClick={() => void alsKeinAngebotAblegen()} disabled={ablegen} className="rounded-lg bg-[#e8590c] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" data-testid="anfrage-absage-ablegen">{ablegen ? 'Legt ab …' : 'Anfrage als „Kein Angebot abgegeben“ ablegen'}</button>
               )}
             </div>
             {!kunde && !laedt && <p className="text-sm text-amber-700">Dieser Anfrage ist noch kein Kunde mit E-Mail-Adresse zugeordnet. Zuerst den Kunden anlegen oder zuordnen.</p>}
