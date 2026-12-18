@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
-import { baueWerte, istVorlageArt } from '@/lib/vorlagen'
+import { baueWerte, istVorlageArt, type DarlehenWerte } from '@/lib/vorlagen'
 import { notifyDokumentFreigabe } from '@/lib/notify'
 import { filterWert } from '@/lib/filter-wert'
 
@@ -33,8 +33,11 @@ const antwort = (err: unknown, wo: string) => (tabelleFehlt(String((err as Error
 export async function GET(req: NextRequest) {
   const rolle = await pruefeRolle(['admin'])
   if (!rolle.ok) return rolle.response
-  const id = new URL(req.url).searchParams.get('employee_id') || ''
+  const q = new URL(req.url).searchParams
+  const id = q.get('employee_id') || ''
+  const darlehenId = q.get('darlehen_id') || ''
   if (!UUID.test(id)) return fehler('employee_id ungültig')
+  if (darlehenId && !UUID.test(darlehenId)) return fehler('darlehen_id ungültig')
   try {
     const [vorlagen, erstellt] = await Promise.all([
       rest('dokument_vorlagen?select=art,inhalt'),
@@ -44,7 +47,9 @@ export async function GET(req: NextRequest) {
     let ma = (await rest(`employees?id=eq.${filterWert(id)}&select=first_name,last_name,weekly_hours,personalnummer`).catch(() => rest(`employees?id=eq.${filterWert(id)}&select=first_name,last_name`))) as { first_name: string; last_name: string; weekly_hours?: number; personalnummer?: string }[]
     if (!ma?.[0]) return fehler('Mitarbeiter nicht gefunden', 404)
     const p = (await rest(`employee_personal?employee_id=eq.${filterWert(id)}&select=geburtsname,geburtsdatum,geburtsort,staatsangehoerigkeit,strasse,plz,ort,eintrittsdatum,austrittsdatum,taetigkeit`).catch(() => [])) as Record<string, string | null>[]
-    return NextResponse.json({ success: true, vorlagen: vorlagen || [], erstellt: erstellt || [], werte: baueWerte(ma[0], p?.[0] ?? null, heuteIso()) })
+    // Arbeitgeberdarlehen für die Platzhalter {{darlehen_…}}: das gewählte, sonst das jüngste; fehlt die Tabelle, bleiben die Werte leer
+    const dl = (await rest(`employee_darlehen?employee_id=eq.${filterWert(id)}${darlehenId ? `&id=eq.${filterWert(darlehenId)}` : ''}&select=start_datum,start_betrag,zinssatz,rate,rate_ab&order=start_datum.desc&limit=1`).catch(() => [])) as DarlehenWerte[] | null
+    return NextResponse.json({ success: true, vorlagen: vorlagen || [], erstellt: erstellt || [], werte: baueWerte(ma[0], p?.[0] ?? null, heuteIso(), dl?.[0] ?? null) })
   } catch (err) { return antwort(err, 'dokument-vorlagen/GET') }
 }
 

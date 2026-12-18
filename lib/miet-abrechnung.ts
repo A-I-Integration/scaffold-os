@@ -37,10 +37,16 @@ export function abrechnungsvorschau(positionen: VermietungPosition[], von: strin
   for (const p of positionen) {
     if (!(p.menge > 0) || !p.bezeichnung.trim()) continue
     if (p.preismodell === 'pauschale' && !erste) continue
-    const c = positionNettoCent(p, tage)
+    // Eigener Mietzeitraum der Position: abgerechnet wird nur, was sich mit dem Rechnungszeitraum überschneidet
+    const pVon = p.von && p.von > von ? p.von : von
+    const pBis = p.bis && p.bis < bis ? p.bis : bis
+    if (pBis < pVon) continue
+    const pTage = mietTage(pVon, pBis) ?? 0
+    const pWochen = mietWochen(pTage)
+    const c = positionNettoCent(p, pTage)
     if (c === null) continue
-    const zeit = p.preismodell === 'pauschale' ? '' : `, Miete ${dt(von)} – ${dt(bis)}`
-    const wo = p.preismodell === 'listenanteil' || p.preismodell === 'woche' ? ` (${wochen} ${wochen === 1 ? 'Woche' : 'Wochen'})` : ''
+    const zeit = p.preismodell === 'pauschale' ? '' : `, Miete ${dt(pVon)} – ${dt(pBis)}`
+    const wo = p.preismodell === 'listenanteil' || p.preismodell === 'woche' ? ` (${pWochen} ${pWochen === 1 ? 'Woche' : 'Wochen'})` : ''
     zeilen.push({ bezeichnung: `${zahl(p.menge)} ${p.einheit || 'Stk.'} ${p.sku ? p.sku + ' ' : ''}${p.bezeichnung}${zeit}${wo}`.replace(/\s+/g, ' ').trim(), menge: 1, einheit: 'Pos.', einzelpreis: centZuEuro(c), nettoCent: c })
   }
   return { von, bis, tage, wochen, zeilen, nettoCent: zeilen.reduce((a, z) => a + z.nettoCent, 0) }

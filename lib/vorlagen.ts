@@ -35,6 +35,12 @@ export const PLATZHALTER = [
   { key: 'wochenstunden', label: 'Wochenstunden (vertraglich)' },
   { key: 'personalnummer', label: 'Personalnummer' },
   { key: 'heute', label: 'Heutiges Datum' },
+  { key: 'darlehen_betrag', label: 'Darlehensbetrag (Restbetrag zum Stichtag)' },
+  { key: 'darlehen_datum', label: 'Darlehen: Stichtag / Auszahlung' },
+  { key: 'darlehen_rate', label: 'Darlehen: monatliche Rate' },
+  { key: 'darlehen_rate_ab', label: 'Darlehen: erste Rate im Monat' },
+  { key: 'darlehen_zins', label: 'Darlehen: Zinssatz in % (zinslos = 0,00 %)' },
+  { key: 'darlehen_quartalsende', label: 'Darlehen: Monat des Quartalsendes zum Stichtag (z. B. September)' },
 ] as const
 export type PlatzhalterKey = (typeof PLATZHALTER)[number]['key']
 export type PlatzhalterWerte = Partial<Record<PlatzhalterKey, string | null | undefined>>
@@ -65,7 +71,31 @@ export function fuelleVorlage(inhalt: string, werte: PlatzhalterWerte): { text: 
 }
 
 /** Baut die Werte aus Stammdaten und Personaldaten (alles optional). */
-export function baueWerte(ma: { first_name?: string | null; last_name?: string | null; weekly_hours?: number | string | null; personalnummer?: string | null }, p: { geburtsname?: string | null; geburtsdatum?: string | null; geburtsort?: string | null; staatsangehoerigkeit?: string | null; strasse?: string | null; plz?: string | null; ort?: string | null; eintrittsdatum?: string | null; austrittsdatum?: string | null; taetigkeit?: string | null } | null, heuteIso: string): PlatzhalterWerte {
+/** Angaben eines Arbeitgeberdarlehens für die Platzhalter {{darlehen_…}}. */
+export interface DarlehenWerte { start_datum: string; start_betrag: number | string; zinssatz: number | string; rate: number | string; rate_ab: string }
+const eurTxt = (n: number | string) => Number(n).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
+const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+/** Monatsname des Kalenderquartals-Endes, in dem das Datum liegt (17.12. → Dezember, 05.05. → Juni). */
+export function quartalsende(iso: string): string | null {
+  const m = /^\d{4}-(\d{2})-\d{2}$/.exec(iso)
+  if (!m) return null
+  const n = Number(m[1])
+  return n >= 1 && n <= 12 ? MONATE[Math.ceil(n / 3) * 3 - 1] : null
+}
+/** Werte für die Darlehens-Platzhalter; Rate 0 bleibt eine Lücke (noch nicht festgelegt), Zinssatz 0 ergibt 0,00 %. */
+export function darlehenPlatzhalter(d: DarlehenWerte | null | undefined): PlatzhalterWerte {
+  if (!d) return {}
+  const rate = Number(d.rate), zins = Number(d.zinssatz)
+  const [j, m] = String(d.rate_ab).split('-')
+  return {
+    darlehen_betrag: eurTxt(d.start_betrag), darlehen_datum: datumDe(d.start_datum),
+    darlehen_rate: rate > 0 ? eurTxt(rate) : null, darlehen_rate_ab: j && m ? `${m}/${j}` : null,
+    darlehen_zins: zins.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' %',
+    darlehen_quartalsende: quartalsende(d.start_datum),
+  }
+}
+
+export function baueWerte(ma: { first_name?: string | null; last_name?: string | null; weekly_hours?: number | string | null; personalnummer?: string | null }, p: { geburtsname?: string | null; geburtsdatum?: string | null; geburtsort?: string | null; staatsangehoerigkeit?: string | null; strasse?: string | null; plz?: string | null; ort?: string | null; eintrittsdatum?: string | null; austrittsdatum?: string | null; taetigkeit?: string | null } | null, heuteIso: string, darlehen?: DarlehenWerte | null): PlatzhalterWerte {
   const v = (s: string | null | undefined) => (s && s.trim() ? s.trim() : null)
   const ortZeile = [v(p?.plz), v(p?.ort)].filter(Boolean).join(' ')
   const adresse = [v(p?.strasse), ortZeile || null].filter(Boolean).join(', ')
@@ -77,6 +107,7 @@ export function baueWerte(ma: { first_name?: string | null; last_name?: string |
     eintritt: datumDe(p?.eintrittsdatum), austritt: datumDe(p?.austrittsdatum), taetigkeit: v(p?.taetigkeit),
     wochenstunden: ma.weekly_hours === null || ma.weekly_hours === undefined || ma.weekly_hours === '' ? null : String(ma.weekly_hours).replace('.', ','),
     personalnummer: v(ma.personalnummer), heute: datumDe(heuteIso),
+    ...darlehenPlatzhalter(darlehen),
   }
 }
 

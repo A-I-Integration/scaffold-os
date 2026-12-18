@@ -1,0 +1,90 @@
+'use client'
+
+// Anfrage öffnen: Kopf der Anfrage mit allen Dokumenten dieses Projekts (Verträge, Dokumente, Grundrisse), den vorhandenen Angeboten
+// und den Wegen, ein Angebot zu schreiben (Freies Angebot, aus LV, mit Aufmaß, KI) – ohne Umweg über den Kunden. Die Dokumente kommen aus derselben Quelle wie die zentrale Dokumente-Übersicht, gefiltert auf dieses Projekt.
+import { use, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { FileText } from 'lucide-react'
+import type { DokumentZeile } from '@/lib/dokumente'
+import FreieAngeboteBlock, { useFreieAngebote } from '@/components/FreieAngeboteBlock'
+import { angebotWege } from '@/lib/angebot-wege'
+
+const ART_LABEL: Record<string, string> = { vertrag: 'Vertrag', dokument: 'Dokument', grundriss: 'Grundriss', sonstiges: 'Datei' }
+const de = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '')
+
+export default function AnfrageDetailSeite({ params }: { params: Promise<{ projektId: string }> }) {
+  const { projektId } = use(params)
+  const [name, setName] = useState('')
+  const [kundeId, setKundeId] = useState<string | null>(null)
+  const freieAngebote = useFreieAngebote(undefined, projektId)
+  const [dokumente, setDokumente] = useState<DokumentZeile[]>([])
+  const [abgeschnitten, setAbgeschnitten] = useState(false)
+  const [laedt, setLaedt] = useState(true)
+  const [fehler, setFehler] = useState('')
+
+  useEffect(() => {
+    let aktiv = true
+    ;(async () => {
+      try {
+        const [p, d] = await Promise.all([
+          fetch(`/api/projects?id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json()),
+          fetch('/api/dokumente', { cache: 'no-store' }).then((r) => r.json()),
+        ])
+        if (!aktiv) return
+        if (!p.success) throw new Error(p.error || 'Die Anfrage konnte nicht geladen werden.')
+        setName(p.project?.name || p.project?.data?.step1?.name || 'Anfrage')
+        setKundeId(p.project?.customer_id ? String(p.project.customer_id) : null)
+        if (d.success) {
+          setDokumente((d.dokumente || []).filter((x: DokumentZeile) => x.projektId === projektId))
+          setAbgeschnitten(!!d.abgeschnitten)
+        }
+        setFehler('')
+      } catch (e) { if (aktiv) setFehler(e instanceof Error ? e.message : 'Die Anfrage konnte nicht geladen werden.') }
+      if (aktiv) setLaedt(false)
+    })()
+    return () => { aktiv = false }
+  }, [projektId])
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-4 p-4" data-testid="anfrage-detail">
+      <div className="flex flex-wrap items-center gap-3">
+        <Link href="/anfragen-angebote" className="text-sm text-[#86868b] hover:underline">← Anfragen & Angebote</Link>
+      </div>
+      <h1 className="text-xl font-semibold" data-testid="anfrage-name">{name || (laedt ? 'Lädt …' : 'Anfrage')}</h1>
+      {fehler && <p className="text-sm text-red-600">{fehler}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Link href={`/aufmass/cockpit/${projektId}`} className="rounded-lg bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white" data-testid="anfrage-zum-aufmass">Zum Aufmaß</Link>
+      </div>
+      <section className="rounded-xl border border-black/10 bg-white p-4 space-y-2" data-testid="anfrage-dokumente">
+        <h2 className="font-semibold">Dokumente dieser Anfrage</h2>
+        {laedt ? <p className="text-sm text-[#86868b]">Lädt …</p> : dokumente.length === 0 ? (
+          <p className="text-sm text-[#86868b]">Zu dieser Anfrage liegen noch keine Dokumente. Hochladen und zuordnen: Dokumente (Verwaltung).</p>
+        ) : (
+          <ul className="divide-y divide-black/5">
+            {dokumente.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
+                <FileText className="h-4 w-4 text-[#86868b]" aria-hidden />
+                <a href={d.url} target="_blank" rel="noopener noreferrer" className="font-medium text-[#e8590c] hover:underline" data-testid="anfrage-dokument">{d.bezeichnung || d.name}</a>
+                <span className="text-[#86868b]">{ART_LABEL[d.art] || d.art}{d.datum ? ` · ${de(d.datum)}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {abgeschnitten && <p className="text-xs text-amber-700">Es werden nur die neuesten 2000 Dateien durchsucht. Ältere Dokumente stehen in der Dokumente-Übersicht.</p>}
+      </section>
+      <section className="rounded-xl border border-black/10 bg-white p-4 space-y-3" data-testid="anfrage-angebote">
+        <h2 className="font-semibold">Angebot</h2>
+        <FreieAngeboteBlock projectId={projektId} liste={freieAngebote} />
+        <p className="text-sm text-[#86868b]">Angebot schreiben:</p>
+        <div className="flex flex-wrap gap-2">
+          {angebotWege({ id: projektId, kundeId, freiesAngebot: freieAngebote[0] ? { id: freieAngebote[0].id } : null }).map((w) => (
+            <Link key={w.art} href={w.href} className="flex w-60 flex-col gap-0.5 rounded-lg border border-black/10 bg-[#f5f5f7] px-3 py-2 hover:bg-black/5" data-testid={`anfrage-angebot-${w.art}`}>
+              <span className="text-sm font-semibold">{w.titel}</span>
+              <span className="text-xs text-[#86868b]">{w.text}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}

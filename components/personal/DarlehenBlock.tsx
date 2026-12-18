@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { fuelleVorlage } from '@/lib/vorlagen';
+import { oeffneBriefPdf } from '@/lib/brief-pdf-client';
 import { darlehenHinweis, darlehenPlan, darlehenStand, EREIGNIS_ARTEN, EREIGNIS_LABEL, type Ereignis } from '@/lib/darlehen';
 
 // ============================================================
@@ -45,6 +47,9 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
   const [eWert, setEWert] = useState('');
   const [eNotiz, setENotiz] = useState('');
 
+  // Darlehensvertrag: aus der Vorlage „Arbeitgeberdarlehen“ drucken, unterschrieben wieder hochladen (liegt dann unter Dokumente → Arbeitsvertrag & Verträge)
+  type VertragDoc = { id: string; kategorie: string; bezeichnung: string; ausgestellt_am: string | null; file_name: string | null };
+  const [vertraege, setVertraege] = useState<VertragDoc[]>([]);
   const [stand, setStand] = useState(0);
   const laden = useCallback(async () => { setStand(x => x + 1); }, []);
   useEffect(() => {
@@ -57,6 +62,10 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
         setListe(j.darlehen || []); setSqlFehlt(!!j.tabellenFehlen);
       })
       .catch(() => { if (aktiv) setMeldung({ ok: false, text: 'Laden fehlgeschlagen' }); });
+    fetch(`/api/mitarbeiter-dokumente?employee_id=${employeeId}`, { cache: 'no-store' })
+      .then(res => res.json().catch(() => ({})))
+      .then(j => { if (aktiv && j.success) setVertraege(((j.dokumente || j.documents || []) as VertragDoc[]).filter(x => x.kategorie === 'vertrag' && /darlehen/i.test(x.bezeichnung))); })
+      .catch(() => undefined);
     return () => { aktiv = false; };
   }, [employeeId, stand]);
 
@@ -88,6 +97,39 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
   function ereignisBearbeitenOeffnen(e: EreignisZeile) {
     setBearbeiteD(null); setBearbeiteE(e.id);
     setFE({ art: e.art, datum: e.datum, wert: zahlText(e.wert), notiz: e.notiz ?? '' });
+  }
+  async function vertragDrucken(d: DarlehenZeile) {
+    setMeldung(null);
+    try {
+      const res = await fetch(`/api/dokument-vorlagen?employee_id=${employeeId}&darlehen_id=${d.id}&t=${Date.now()}`, { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Die Vorlage konnte nicht geladen werden.' }); return; }
+      const vorlage = ((j.vorlagen || []) as { art: string; inhalt: string }[]).find(v => v.art === 'arbeitgeberdarlehen')?.inhalt || '';
+      if (!vorlage.trim()) { setMeldung({ ok: false, text: 'Für das Arbeitgeberdarlehen ist noch kein Vordruck hinterlegt. Bitte in der Mitarbeiterakte unter „Dokument erstellen“ die Dokumentart „Arbeitgeberdarlehen“ wählen und den Vordruck einlesen oder eintragen (Platzhalter wie {{darlehen_betrag}} stehen dort zur Auswahl).' }); return; }
+      const f = fuelleVorlage(vorlage, j.werte || {});
+      await oeffneBriefPdf(`Arbeitgeberdarlehen – ${(j.werte?.name as string) || ''}`.replace(/ – $/, ''), f.text);
+      setMeldung({ ok: true, text: f.fehlend.length ? `Vertrag geöffnet. Diese Angaben fehlten und sind als Lücke ________ offen: ${f.fehlend.join(', ')}.` : 'Vertrag geöffnet. Dort drucken, unterschreiben lassen und danach unterschrieben hier hochladen.' });
+    } catch { setMeldung({ ok: false, text: 'Das PDF konnte nicht erstellt werden.' }); }
+  }
+  async function vertragHochladen(d: DarlehenZeile, datei: File | undefined) {
+    if (!datei) return;
+    setLaeuft(true); setMeldung(null);
+    try {
+      const fd = new FormData();
+      fd.append('employee_id', employeeId); fd.append('kategorie', 'vertrag'); fd.append('bezeichnung', 'Arbeitgeberdarlehen (unterschrieben)');
+      fd.append('ausgestellt_am', d.start_datum); fd.append('file', datei);
+      const res = await fetch('/api/mitarbeiter-dokumente', { method: 'POST', body: fd });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Hochladen fehlgeschlagen.' }); return; }
+      await laden(); setMeldung({ ok: true, text: 'Unterschriebener Vertrag abgelegt (Dokumente → Arbeitsvertrag & Verträge).' });
+    } catch (e) { setMeldung({ ok: false, text: e instanceof Error ? e.message : 'Hochladen fehlgeschlagen.' }); }
+    finally { setLaeuft(false); }
+  }
+  async function vertragAnsehen(id: string) {
+    const res = await fetch(`/api/mitarbeiter-dokumente/signed-url?id=${id}`);
+    const j = await res.json().catch(() => ({}));
+    if (res.ok && j.success && j.url) window.open(j.url, '_blank', 'noopener');
+    else setMeldung({ ok: false, text: j.error || 'Die Datei konnte nicht geöffnet werden.' });
   }
   async function loeschen(typ: 'darlehen' | 'ereignis', id: string) {
     if (typ === 'darlehen' && !window.confirm('Dieses Darlehen mit seinem ganzen Verlauf löschen?')) return;
@@ -181,7 +223,7 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
               </select>
               <input type="date" value={eDatum} onChange={e => setEDatum(e.target.value)} className={inputCls} aria-label="Gilt ab" data-testid="darlehen-e-datum" />
               {eArt === 'aussetzung'
-                ? <span className="flex items-center text-xs text-[#86868b]" data-testid="darlehen-aussetzung-hinweis">Im Monat des Datums wird keine Rate gezahlt.</span>
+                ? <span className="flex items-center text-xs text-[#86868b]" data-testid="darlehen-aussetzung-hinweis">Im Monat des Datums wird keine Rate gezahlt. Die Zinsen werden trotzdem berechnet und dem Restbetrag zugeschlagen.</span>
                 : <input value={eWert} onChange={e => setEWert(e.target.value)} inputMode="decimal" placeholder={eArt === 'zinssatz' ? 'Zinssatz in %' : 'Betrag in €'} className={inputCls} data-testid="darlehen-e-wert" />}
               <input value={eNotiz} onChange={e => setENotiz(e.target.value)} placeholder="Notiz (optional)" className={inputCls} />
               <button type="button" disabled={laeuft || (eArt !== 'aussetzung' && !eWert.trim())} data-testid="darlehen-e-speichern" className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 text-sm font-medium disabled:opacity-60"
@@ -206,7 +248,7 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
                   </li>
                 ) : (
                   <li key={e.id} className="flex justify-between border-t border-black/5 pt-1">
-                    <span>ab {de(e.datum)}: {EREIGNIS_LABEL[e.art] || e.art}{e.art === 'aussetzung' ? ' (Monat ohne Rate)' : <> {e.art === 'zinssatz' ? prozent(e.wert) : eur(e.wert)}</>}{e.art === 'sondertilgung' ? ' (abgezogen)' : e.art === 'aufstockung' ? ' (dazu)' : ''}{e.notiz ? <span className="text-[#86868b]"> · {e.notiz}</span> : null}</span>
+                    <span>ab {de(e.datum)}: {EREIGNIS_LABEL[e.art] || e.art}{e.art === 'aussetzung' ? ' (Monat ohne Rate, Zinsen laufen weiter)' : <> {e.art === 'zinssatz' ? prozent(e.wert) : eur(e.wert)}</>}{e.art === 'sondertilgung' ? ' (abgezogen)' : e.art === 'aufstockung' ? ' (dazu)' : ''}{e.notiz ? <span className="text-[#86868b]"> · {e.notiz}</span> : null}</span>
                     <span className="flex gap-3">
                       <button type="button" onClick={() => ereignisBearbeitenOeffnen(e)} className="text-xs text-[#e8590c] hover:underline" data-testid="darlehen-e-bearbeiten">bearbeiten</button>
                       <button type="button" onClick={() => loeschen('ereignis', e.id)} className="text-xs text-red-600 hover:underline">löschen</button>
@@ -215,6 +257,21 @@ export default function DarlehenBlock({ employeeId }: { employeeId: string }) {
                 ))}
               </ul>
             )}
+
+            <div className="rounded-xl bg-[#f5f5f7] p-3 space-y-2" data-testid="darlehen-vertrag">
+              <h4 className="text-sm font-semibold">Darlehensvertrag</h4>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={laeuft} onClick={() => void vertragDrucken(d)} className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 text-sm font-medium disabled:opacity-60" data-testid="darlehen-vertrag-drucken">Vertrag erstellen / drucken</button>
+                <label className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 text-sm font-medium cursor-pointer">Unterschrieben hochladen
+                  <input type="file" accept="application/pdf,image/jpeg,image/png" className="hidden" disabled={laeuft} data-testid="darlehen-vertrag-upload" onChange={e => { void vertragHochladen(d, e.target.files?.[0]); e.target.value = ''; }} />
+                </label>
+              </div>
+              {vertraege.length > 0 && (
+                <ul className="text-sm space-y-1" data-testid="darlehen-vertraege">
+                  {vertraege.map(v => <li key={v.id} className="flex justify-between"><span>{v.bezeichnung}{v.ausgestellt_am ? ` · ${de(v.ausgestellt_am)}` : ''}</span><button type="button" onClick={() => void vertragAnsehen(v.id)} className="text-xs text-[#e8590c] hover:underline">ansehen</button></li>)}
+                </ul>
+              )}
+            </div>
 
             <button type="button" onClick={() => setOffen(aufgeklappt ? null : d.id)} className="text-sm text-[#e8590c] hover:underline" data-testid="darlehen-plan-toggle">{aufgeklappt ? 'Tilgungsplan ausblenden' : 'Tilgungsplan anzeigen'}</button>
             {aufgeklappt && (

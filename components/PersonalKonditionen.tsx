@@ -141,14 +141,23 @@ export default function PersonalKonditionen({ employees }: { employees: Ma[] }) 
 
           <section className={kasten} data-testid="konditionen-sonder">
             <h3 className="font-semibold">Sonderzahlungen und besondere Lohnbestandteile</h3>
-            <p className="text-sm text-[#86868b]">Art anklicken, Monat wählen, für den die Zahlung gilt, Betrag eintragen (optional) und speichern.</p>
+            <p className="text-sm text-[#86868b]">Art anklicken (auch Darlehen und Pfändung), Monat wählen, für den die Zahlung gilt, Betrag eintragen (optional) und speichern.</p>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Art der Zahlung">
               {SONDERZAHLUNG_ARTEN.map(a => (
                 <button key={a.value} type="button" aria-pressed={sArt === a.value} onClick={() => setSArt(a.value)} data-testid={`sonder-art-${a.value}`}
                   className={`rounded-full px-3 py-1.5 text-sm border transition ${sArt === a.value ? 'bg-[#e8590c] text-white border-[#e8590c]' : 'bg-[#f5f5f7] text-[#424245] border-black/10 hover:bg-black/10'}`}>{a.label}</button>
               ))}
+              {[{ value: 'darlehen', label: 'Darlehen' }, { value: 'pfaendung', label: 'Pfändung' }].map(a => (
+                <button key={a.value} type="button" aria-pressed={sArt === a.value} onClick={() => setSArt(a.value)} data-testid={`sonder-art-${a.value}`}
+                  className={`rounded-full px-3 py-1.5 text-sm border transition ${sArt === a.value ? 'bg-[#e8590c] text-white border-[#e8590c]' : 'bg-[#f5f5f7] text-[#424245] border-black/10 hover:bg-black/10'}`}>{a.label}</button>
+              ))}
             </div>
-            {sArt && (
+            {sArt === 'darlehen' && <DarlehenBlock key={empId} employeeId={empId} />}
+            {sArt === 'pfaendung' && (<>
+              {tabellenFehlen && <p className="text-sm text-red-600" data-testid="lohn-sql-fehlt">Die Tabellen für Pfändung und Kilometersatz fehlen noch. Bitte phase-140-lohn-zulagen.sql in Supabase ausführen.</p>}
+              <PfaendungBlock pfaendungen={pf} monate={pfm} grenzen={grenzen} laeuft={laeuft} senden={senden} loeschen={loeschen} />
+            </>)}
+            {sArt && sArt !== 'darlehen' && sArt !== 'pfaendung' && (
               <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
                 <div><label className="block text-xs text-[#86868b] mb-1">Für Monat</label><input type="month" value={sMonat} onChange={e => setSMonat(e.target.value)} className={inputCls} data-testid="sonder-monat" /></div>
                 {sArt === 'kilometergeld' && (<>
@@ -179,9 +188,6 @@ export default function PersonalKonditionen({ employees }: { employees: Ma[] }) 
               </table>
             ) : <p className="text-sm text-[#86868b]">Noch keine Sonderzahlungen eingetragen.</p>}
           </section>
-          <DarlehenBlock key={empId} employeeId={empId} />
-          {tabellenFehlen && <p className="text-sm text-red-600" data-testid="lohn-sql-fehlt">Die Tabellen für Pfändung und Kilometersatz fehlen noch. Bitte phase-140-lohn-zulagen.sql in Supabase ausführen.</p>}
-          <PfaendungBlock pfaendungen={pf} monate={pfm} grenzen={grenzen} laeuft={laeuft} senden={senden} loeschen={loeschen} />
         </>
       )}
       {meldung && <p className={`text-sm ${meldung.ok ? 'text-emerald-700' : 'text-red-600'}`} data-testid="konditionen-meldung">{meldung.ok ? '✅' : '❌'} {meldung.text}</p>}
