@@ -7,9 +7,9 @@ import PersonalKonditionen from '@/components/PersonalKonditionen'
 import MitarbeiterPage from '@/app/mitarbeiter/page'
 
 describe('Personal-Reiter', () => {
-  it('Seite zeigt die Reiter inklusive Darlehen und Pfändung, zuerst Zugänge & Lohnabrechnung', () => {
+  it('Seite zeigt vier Reiter, zuerst Zugänge & Lohnabrechnung', () => {
     const html = renderToStaticMarkup(createElement(MitarbeiterPage))
-    for (const t of ['reiter-zugaenge', 'reiter-stamm', 'reiter-konditionen', 'reiter-darlehen', 'reiter-pfaendung', 'reiter-dokumente']) expect(html).toContain(t)
+    for (const t of ['reiter-zugaenge', 'reiter-stamm', 'reiter-konditionen', 'reiter-dokumente']) expect(html).toContain(t)
     expect(html).toContain('Neuen Zugang anlegen'); expect(html).not.toContain('personal-stamm')
   })
   it('Mitarbeiter-Reiter bietet Auswahl und „Neuen Mitarbeiter anlegen“, Formular erst nach Auswahl', () => {
@@ -29,13 +29,5 @@ describe('Personal-Reiter', () => {
     const html = renderToStaticMarkup(createElement(PersonalKonditionen, { employees: [{ id: 'e1', first_name: 'Max', last_name: 'Muster' }] }))
     expect(html).toContain('Muster, Max'); expect(html).toContain('konditionen-mitarbeiter')
     expect(html).not.toContain('konditionen-sonder'); expect(html).not.toContain('stundenlohn-block')
-  })
-  it('Darlehen- und Pfändung-Reiter: eigene Mitarbeiterwahl, ohne Lohn-Kästen', () => {
-    const emp = [{ id: 'e1', first_name: 'Max', last_name: 'Muster' }]
-    const d = renderToStaticMarkup(createElement(PersonalKonditionen, { employees: emp, modus: 'darlehen' }))
-    expect(d).toContain('Arbeitgeberdarlehen'); expect(d).toContain('darlehen-mitarbeiter'); expect(d).toContain('Muster, Max')
-    expect(d).not.toContain('betriebskalender'); expect(d).not.toContain('konditionen-mitarbeiter')
-    const p = renderToStaticMarkup(createElement(PersonalKonditionen, { employees: emp, modus: 'pfaendung' }))
-    expect(p).toContain('Pfändung'); expect(p).toContain('pfaendung-mitarbeiter'); expect(p).not.toContain('betriebskalender')
   })
 })
