@@ -6,7 +6,7 @@ import { oeffneBriefPdf } from '@/lib/brief-pdf-client';
 import { darlehenHinweis, darlehenPlan, darlehenStand, EREIGNIS_ARTEN, EREIGNIS_LABEL, type Ereignis } from '@/lib/darlehen';
 
 // ============================================================
-// SCAFFOLD OS – Arbeitgeberdarlehen im Reiter „Lohn & Konditionen“ (nur Chef; die Route prüft das)
+// SCAFFOLD OS – Arbeitgeberdarlehen im Reiter „Darlehen“ (nur Chef; die Route prüft das)
 // Restbetrag zum Stichtag + Monatsrate (+ optional Zinssatz) eintragen; der aktuelle Restbetrag rechnet sich je Monat selbst.
 // Aufstockung, Sondertilgung, neue Rate und neuer Zinssatz kommen als Eintrag mit Datum in den Verlauf.
 // ============================================================
