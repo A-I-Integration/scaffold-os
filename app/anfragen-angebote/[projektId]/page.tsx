@@ -1,11 +1,13 @@
 'use client'
 
-// Anfrage öffnen: Kopf der Anfrage mit allen Dokumenten dieses Projekts (Verträge, Dokumente, Grundrisse) und den Wegen weiter
-// (Aufmaß, Angebot). Die Dokumente kommen aus derselben Quelle wie die zentrale Dokumente-Übersicht, gefiltert auf dieses Projekt.
+// Anfrage öffnen: Kopf der Anfrage mit allen Dokumenten dieses Projekts (Verträge, Dokumente, Grundrisse), den vorhandenen Angeboten
+// und den Wegen, ein Angebot zu schreiben (Freies Angebot, aus LV, mit Aufmaß, KI) – ohne Umweg über den Kunden. Die Dokumente kommen aus derselben Quelle wie die zentrale Dokumente-Übersicht, gefiltert auf dieses Projekt.
 import { use, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { FileText } from 'lucide-react'
 import type { DokumentZeile } from '@/lib/dokumente'
+import FreieAngeboteBlock, { useFreieAngebote } from '@/components/FreieAngeboteBlock'
+import { angebotWege } from '@/lib/angebot-wege'
 
 const ART_LABEL: Record<string, string> = { vertrag: 'Vertrag', dokument: 'Dokument', grundriss: 'Grundriss', sonstiges: 'Datei' }
 const de = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '')
@@ -13,6 +15,8 @@ const de = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('de-D
 export default function AnfrageDetailSeite({ params }: { params: Promise<{ projektId: string }> }) {
   const { projektId } = use(params)
   const [name, setName] = useState('')
+  const [kundeId, setKundeId] = useState<string | null>(null)
+  const freieAngebote = useFreieAngebote(undefined, projektId)
   const [dokumente, setDokumente] = useState<DokumentZeile[]>([])
   const [abgeschnitten, setAbgeschnitten] = useState(false)
   const [laedt, setLaedt] = useState(true)
@@ -29,6 +33,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         if (!aktiv) return
         if (!p.success) throw new Error(p.error || 'Die Anfrage konnte nicht geladen werden.')
         setName(p.project?.name || p.project?.data?.step1?.name || 'Anfrage')
+        setKundeId(p.project?.customer_id ? String(p.project.customer_id) : null)
         if (d.success) {
           setDokumente((d.dokumente || []).filter((x: DokumentZeile) => x.projektId === projektId))
           setAbgeschnitten(!!d.abgeschnitten)
@@ -66,6 +71,19 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
           </ul>
         )}
         {abgeschnitten && <p className="text-xs text-amber-700">Es werden nur die neuesten 2000 Dateien durchsucht. Ältere Dokumente stehen in der Dokumente-Übersicht.</p>}
+      </section>
+      <section className="rounded-xl border border-black/10 bg-white p-4 space-y-3" data-testid="anfrage-angebote">
+        <h2 className="font-semibold">Angebot</h2>
+        <FreieAngeboteBlock projectId={projektId} liste={freieAngebote} />
+        <p className="text-sm text-[#86868b]">Angebot schreiben:</p>
+        <div className="flex flex-wrap gap-2">
+          {angebotWege({ id: projektId, kundeId, freiesAngebot: freieAngebote[0] ? { id: freieAngebote[0].id } : null }).map((w) => (
+            <Link key={w.art} href={w.href} className="flex w-60 flex-col gap-0.5 rounded-lg border border-black/10 bg-[#f5f5f7] px-3 py-2 hover:bg-black/5" data-testid={`anfrage-angebot-${w.art}`}>
+              <span className="text-sm font-semibold">{w.titel}</span>
+              <span className="text-xs text-[#86868b]">{w.text}</span>
+            </Link>
+          ))}
+        </div>
       </section>
     </div>
   )
