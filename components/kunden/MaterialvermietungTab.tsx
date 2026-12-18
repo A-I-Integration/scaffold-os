@@ -45,6 +45,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [offen, setOffen] = useState<string | 'neu' | null>(einbettung.vermietungId)
   const [laedt, setLaedt] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
   // Vorschau des Mietangebots (PDF) vor dem Herunterladen bzw. Versenden
   const [vorschau, setVorschau] = useState<{ url: string; name: string; endeOffen: boolean } | null>(null)
   const [bereit, setBereit] = useState(false)
@@ -216,7 +217,19 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   }
   function zeileWeg(i: number) { setZeilen((z) => z.filter((_, k) => k !== i)) }
 
+  /** Der scrollende Elternbereich (Fenster oder ein Container mit overflow): beim Speichern bleibt die Position erhalten. */
+  function scrollBereich(): HTMLElement | null {
+    let el: HTMLElement | null = rootRef.current?.parentElement ?? null
+    while (el) { const o = getComputedStyle(el).overflowY; if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight) return el; el = el.parentElement }
+    return null
+  }
+  function scrollHalten(): () => void {
+    const b = scrollBereich(); const y = b ? b.scrollTop : window.scrollY
+    return () => { const setze = () => { if (b) b.scrollTop = y; else window.scrollTo(0, y) }; requestAnimationFrame(() => { setze(); setTimeout(setze, 150); setTimeout(setze, 500) }) }
+  }
+
   async function speichern() {
+    const scrollZurueck = scrollHalten()
     const body = {
       aktion: 'speichern', id,
       customer_id: einbettung.kunde.id, customer_name: einbettung.kunde.name, customer_address: einbettung.kunde.adresse, ansprechpartner: einbettung.kunde.ansprech ?? '',
@@ -229,7 +242,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json())
     if (!r.success) { setMeldung({ ok: false, text: r.error || 'Speichern fehlgeschlagen.' }); return }
     setMeldung({ ok: true, text: `Entwurf gespeichert als ${r.vermietung.nummer}.` })
-    setOffen(r.vermietung.id); einbettung.onGeaendert?.(r.vermietung.id); void lade()
+    setOffen(r.vermietung.id); einbettung.onGeaendert?.(r.vermietung.id); await lade(); scrollZurueck()
   }
 
   async function verwerfen() {
@@ -243,7 +256,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   if (migration) return <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="vermietung-migration">{migration}</div>
 
   return (
-    <div className="space-y-3" data-testid="materialvermietung">
+    <div ref={rootRef} className="space-y-3" data-testid="materialvermietung">
       {vorschau && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={schliesseVorschau} data-testid="mietangebot-vorschau">
           <div className="flex h-[92vh] w-full max-w-4xl flex-col rounded-xl bg-white p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
@@ -296,7 +309,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
           </div>
 
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="sticky top-0 z-10 -mx-2 -mt-2 flex flex-wrap items-center justify-between gap-2 rounded-t-lg border-b border-slate-200 bg-slate-50 px-2 py-2" data-testid="vermietung-positionen-leiste">
               <p className="text-sm font-semibold text-slate-900">Positionen</p>
               {bearbeitbar && <div className="flex gap-2"><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('lager')} data-testid="vermietung-pos-lager">+ Aus Lager</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => setPreislisteOffen((x) => !x)} data-testid="vermietung-pos-preisliste">+ Aus Mietpreisliste</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => zeileHinzu('fremd')} data-testid="vermietung-pos-fremd">+ Fremdmaterial</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => setKatalogOffen((o) => !o)} data-testid="vermietung-katalog">+ Aus Herstellerkatalog</button><button type="button" className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800" onClick={() => dateiRef.current?.click()} data-testid="vermietung-teileliste">Teileliste (PDF) einlesen</button><input ref={dateiRef} type="file" accept="application/pdf" className="hidden" data-testid="vermietung-teileliste-datei" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void teilelisteEinlesen(f) }} /></div>}
             </div>
@@ -384,7 +397,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white/95 px-1 py-2" data-testid="vermietung-speichern-leiste">
             {bearbeitbar && <button type="button" disabled={laedt} onClick={() => void speichern()} className="h-10 rounded-lg px-4 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-speichern">Entwurf speichern</button>}
             {bearbeitbar && id && <button type="button" disabled={laedt} onClick={() => void verwerfen()} className="h-10 rounded-lg border border-red-200 px-3 text-sm text-red-700" data-testid="vermietung-verwerfen">Entwurf verwerfen</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void lieferscheinErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-lieferschein">Lieferschein mit Teileliste (PDF)</button>}
