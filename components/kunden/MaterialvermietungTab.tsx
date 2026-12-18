@@ -346,7 +346,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
                           <input type="date" aria-label="Eigenes Mietende" title="Eigenes Mietende (leer = Ende offen)" className={feld + ' w-36'} value={z.bis ?? ''} disabled={!bearbeitbar || !z.von} onChange={(e) => zeileAendern(i, { bis: e.target.value || undefined })} data-testid="vermietung-pos-bis" />
                         </div>
                       </td>
-                      <td className="py-1.5 pr-2 text-right tabular-nums text-slate-700">{(() => { const c = positionen[i] ? positionNettoCent(positionen[i], tageFuerPosition(positionen[i], tage)) : 0; return c === null ? <span className="text-amber-700">offen</span> : eur(centZuEuro(c)) })()}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums text-slate-700">{(() => { if (z.von && z.bis && z.bis < z.von) return <span className="text-red-700" data-testid="vermietung-pos-zeitraum-fehler" title="Das Mietende liegt vor dem Mietbeginn.">Mietende vor Mietbeginn</span>; const c = positionen[i] ? positionNettoCent(positionen[i], tageFuerPosition(positionen[i], tage)) : 0; return c === null ? <span className="text-amber-700">offen</span> : eur(centZuEuro(c)) })()}</td>
                       <td className="py-1.5 text-right">{bearbeitbar && <button type="button" onClick={() => zeileWeg(i)} className="text-xs text-red-700">entfernen</button>}</td>
                     </tr>
                   ))}
