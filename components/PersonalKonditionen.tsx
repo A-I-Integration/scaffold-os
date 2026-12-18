@@ -14,7 +14,6 @@ import type { Grenze } from '@/lib/pfaendung';
 // ============================================================
 // SCAFFOLD OS – Reiter „Lohn & Konditionen“ (nur Chef; die Routen prüfen das)
 // Stundenlohn, erster Arbeitstag, Urlaubsanspruch, Kündigungsfrist/Probezeit und Sonderzahlungen je Mitarbeiter.
-// Dieselbe Komponente trägt auch die Reiter „Darlehen“ und „Pfändung“ (Prop modus), damit Mitarbeiterwahl und Laden einmal gepflegt werden.
 // ============================================================
 
 interface Ma { id: string; first_name: string; last_name: string }
@@ -29,15 +28,7 @@ const zahlDe = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits:
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#e8590c] focus:outline-none';
 const kasten = 'bg-white border border-black/5 rounded-2xl p-5 space-y-3';
 
-export type KonditionenModus = 'konditionen' | 'darlehen' | 'pfaendung';
-const MODUS_TITEL: Record<KonditionenModus, string> = { konditionen: '💶 Lohn & Konditionen', darlehen: '🏦 Arbeitgeberdarlehen', pfaendung: '⚖️ Pfändung' };
-const MODUS_HINWEIS: Record<KonditionenModus, string> = {
-  konditionen: '',
-  darlehen: 'Mitarbeiter wählen, dann Darlehen anlegen und den Vertrag drucken.',
-  pfaendung: 'Mitarbeiter wählen, dann die Pfändung eintragen. Die App rechnet den pfändbaren Betrag.',
-};
-
-export default function PersonalKonditionen({ employees, modus = 'konditionen' }: { employees: Ma[]; modus?: KonditionenModus }) {
+export default function PersonalKonditionen({ employees }: { employees: Ma[] }) {
   const [empId, setEmpId] = useState('');
   const [verboten, setVerboten] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
@@ -101,13 +92,12 @@ export default function PersonalKonditionen({ employees, modus = 'konditionen' }
   const anspruch = urlaubsanspruchAm(urlaub, heute());
   return (
     <div className="space-y-6" data-testid="personal-konditionen">
-      {modus === 'konditionen' && <BetriebskalenderBlock />}
-      {modus === 'konditionen' && <BruttoVorschau />}
-      {modus === 'konditionen' && <LohnMonatsUebersicht />}
+      <BetriebskalenderBlock />
+      <BruttoVorschau />
+      <LohnMonatsUebersicht />
       <section className={kasten}>
-        <h2 className="text-lg font-semibold">{MODUS_TITEL[modus]}</h2>
-        {MODUS_HINWEIS[modus] && <p className="text-sm text-[#86868b]">{MODUS_HINWEIS[modus]}</p>}
-        <select value={empId} onChange={e => setEmpId(e.target.value)} className={inputCls + ' md:max-w-sm'} data-testid={modus === 'konditionen' ? 'konditionen-mitarbeiter' : `${modus}-mitarbeiter`} aria-label="Mitarbeiter">
+        <h2 className="text-lg font-semibold">💶 Lohn & Konditionen</h2>
+        <select value={empId} onChange={e => setEmpId(e.target.value)} className={inputCls + ' md:max-w-sm'} data-testid="konditionen-mitarbeiter" aria-label="Mitarbeiter">
           <option value="">– Mitarbeiter wählen –</option>
           {employees.map(e => <option key={e.id} value={e.id}>{e.last_name}, {e.first_name}</option>)}
         </select>
@@ -115,9 +105,9 @@ export default function PersonalKonditionen({ employees, modus = 'konditionen' }
 
       {empId && (
         <>
-          {modus === 'konditionen' && <StundenlohnBlock employees={employees} festerMitarbeiter={empId} />}
+          <StundenlohnBlock employees={employees} festerMitarbeiter={empId} />
 
-          {modus === 'konditionen' && <section className={kasten} data-testid="konditionen-eintritt">
+          <section className={kasten} data-testid="konditionen-eintritt">
             <h3 className="font-semibold">Eintritt, Urlaub, Kündigung</h3>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
               <div><label className="block text-xs text-[#86868b] mb-1">Erster Arbeitstag</label>
@@ -147,18 +137,27 @@ export default function PersonalKonditionen({ employees, modus = 'konditionen' }
               </ul>
             )}
             <UrlaubUebertragBlock employeeId={empId} onGeaendert={() => setStand(x => x + 1)} />
-          </section>}
+          </section>
 
-          {modus === 'konditionen' && <section className={kasten} data-testid="konditionen-sonder">
+          <section className={kasten} data-testid="konditionen-sonder">
             <h3 className="font-semibold">Sonderzahlungen und besondere Lohnbestandteile</h3>
-            <p className="text-sm text-[#86868b]">Art anklicken, Monat wählen, für den die Zahlung gilt, Betrag eintragen (optional) und speichern.</p>
+            <p className="text-sm text-[#86868b]">Art anklicken (auch Darlehen und Pfändung), Monat wählen, für den die Zahlung gilt, Betrag eintragen (optional) und speichern.</p>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Art der Zahlung">
               {SONDERZAHLUNG_ARTEN.map(a => (
                 <button key={a.value} type="button" aria-pressed={sArt === a.value} onClick={() => setSArt(a.value)} data-testid={`sonder-art-${a.value}`}
                   className={`rounded-full px-3 py-1.5 text-sm border transition ${sArt === a.value ? 'bg-[#e8590c] text-white border-[#e8590c]' : 'bg-[#f5f5f7] text-[#424245] border-black/10 hover:bg-black/10'}`}>{a.label}</button>
               ))}
+              {[{ value: 'darlehen', label: 'Darlehen' }, { value: 'pfaendung', label: 'Pfändung' }].map(a => (
+                <button key={a.value} type="button" aria-pressed={sArt === a.value} onClick={() => setSArt(a.value)} data-testid={`sonder-art-${a.value}`}
+                  className={`rounded-full px-3 py-1.5 text-sm border transition ${sArt === a.value ? 'bg-[#e8590c] text-white border-[#e8590c]' : 'bg-[#f5f5f7] text-[#424245] border-black/10 hover:bg-black/10'}`}>{a.label}</button>
+              ))}
             </div>
-            {sArt && (
+            {sArt === 'darlehen' && <DarlehenBlock key={empId} employeeId={empId} />}
+            {sArt === 'pfaendung' && (<>
+              {tabellenFehlen && <p className="text-sm text-red-600" data-testid="lohn-sql-fehlt">Die Tabellen für Pfändung und Kilometersatz fehlen noch. Bitte phase-140-lohn-zulagen.sql in Supabase ausführen.</p>}
+              <PfaendungBlock pfaendungen={pf} monate={pfm} grenzen={grenzen} laeuft={laeuft} senden={senden} loeschen={loeschen} />
+            </>)}
+            {sArt && sArt !== 'darlehen' && sArt !== 'pfaendung' && (
               <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
                 <div><label className="block text-xs text-[#86868b] mb-1">Für Monat</label><input type="month" value={sMonat} onChange={e => setSMonat(e.target.value)} className={inputCls} data-testid="sonder-monat" /></div>
                 {sArt === 'kilometergeld' && (<>
@@ -188,10 +187,7 @@ export default function PersonalKonditionen({ employees, modus = 'konditionen' }
                   </tr>))}</tbody>
               </table>
             ) : <p className="text-sm text-[#86868b]">Noch keine Sonderzahlungen eingetragen.</p>}
-          </section>}
-          {modus === 'darlehen' && <DarlehenBlock key={empId} employeeId={empId} />}
-          {modus !== 'darlehen' && tabellenFehlen && <p className="text-sm text-red-600" data-testid="lohn-sql-fehlt">Die Tabellen für Pfändung und Kilometersatz fehlen noch. Bitte phase-140-lohn-zulagen.sql in Supabase ausführen.</p>}
-          {modus === 'pfaendung' && <PfaendungBlock pfaendungen={pf} monate={pfm} grenzen={grenzen} laeuft={laeuft} senden={senden} loeschen={loeschen} />}
+          </section>
         </>
       )}
       {meldung && <p className={`text-sm ${meldung.ok ? 'text-emerald-700' : 'text-red-600'}`} data-testid="konditionen-meldung">{meldung.ok ? '✅' : '❌'} {meldung.text}</p>}

@@ -6,7 +6,7 @@ import { berechnePfaendung, geltendeImMonat, type Grenze, type PfaendungEintrag 
 import { ladeExcel } from '@/lib/excel-liste';
 
 // ============================================================
-// SCAFFOLD OS – Pfändung und Monatsübersicht der Zulagen (Reiter „Pfändung“ und „Lohn & Konditionen“, nur Chef)
+// SCAFFOLD OS – Pfändung und Monatsübersicht der Zulagen (Reiter „Lohn & Konditionen“, nur Chef)
 // ============================================================
 
 const inputCls = 'w-full rounded-lg bg-[#f5f5f7] border border-black/10 px-3 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#e8590c] focus:outline-none';

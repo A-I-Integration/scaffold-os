@@ -4,7 +4,7 @@ import { ereignisVorBeginn, pruefeDarlehen, pruefeDarlehenEreignis } from '@/lib
 import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
-// SCAFFOLD OS – Arbeitgeberdarlehen je Mitarbeiter (Reiter „Darlehen“). NUR Chef (admin).
+// SCAFFOLD OS – Arbeitgeberdarlehen je Mitarbeiter (Reiter „Lohn & Konditionen“). NUR Chef (admin).
 // Voraussetzung: supabase/phase-211-arbeitgeberdarlehen.sql – fehlt sie, bleibt der Rest der Seite nutzbar.
 //
 // GET    ?employee_id=…  → Darlehen des Mitarbeiters, je mit Verlauf (Aufstockung, Sondertilgung, Rate, Zinssatz)
