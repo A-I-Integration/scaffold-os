@@ -71,7 +71,8 @@ const BAUSTELLEN_FELDER: FeldDef[] = [
   { key: 'ende', label: 'Ende', raten: ['ende', 'bis', 'bauende'] },
   { key: 'aufbau', label: 'Aufbau (geplant)', raten: ['aufbau', 'aufbaudatum', 'aufbautermin'] },
   { key: 'mietbeginn', label: 'Mietbeginn', raten: ['mietbeginn', 'mietstart', 'mietvon', 'vermietungsbeginn'] },
-  { key: 'mietende', label: 'Mietende', raten: ['mietende', 'mietbis', 'vermietungsende', 'abbau', 'abbaudatum'] },
+  { key: 'mietende', label: 'Mietende', raten: ['mietende', 'mietbis', 'vermietungsende'] },
+  { key: 'abbau', label: 'Abbautermin (geplant)', raten: ['abbau', 'abbaudatum', 'abbautermin', 'abholtermin', 'abholung', 'abbau am'], hilfe: 'Kommt in die Baustelle (Aufmaß Schritt 5) und damit in die Planung der Abholung.' },
   { key: 'vertragsende', label: 'Vertragsende', raten: ['vertragsende', 'laufzeitende', 'vertragsablauf', 'vertragbis'] },
   { key: 'status', label: 'Status (abgeschlossen / aktiv)', raten: ['status', 'zustand', 'erledigt', 'abgeschlossen'] },
 ];
