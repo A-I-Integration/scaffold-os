@@ -5,12 +5,14 @@ import { istGueltigeEmail } from '@/lib/email-verlauf';
 import { textZuHtml } from '@/lib/email-kunde';
 import { sperreFuerExterneVerwendung, markiereVersandFehler, pruefeProjektnummerImDokument, FEHLVERSAND_NICHT_PROTOKOLLIERT, SperreFehler } from '@/lib/cad/projektnummer-sperre';
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
+import { freieAnhaengeAusBody } from '@/lib/mail-anhaenge';
 
 // ============================================================
 // SCAFFOLD OS – Neue Mail an einen Kunden (E-Mails-Reiter)
 //
 // POST /api/kunden/[id]/mail
 //   { to, subject, text, invoiceNumber?, pdfBase64?, pdfName?, anhangMailId? }
+//   freieAnhaenge = [{ name, content(Base64) }]: beliebige Dateien (bis 10 Stück, zusammen 3 MB; ausführbare Typen gesperrt)
 //   anhangMailId = früher versendete Angebots-Mail DIESES Kunden; deren gespeicherte
 //   PDF wird erneut angehängt (nur wenn sie damals mitgespeichert wurde).
 //
@@ -59,8 +61,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
       if (!zusatzFehler && (pdfBase64 ? pdfBase64.length : 0) + zusatz.reduce((s, z) => s + z.content.length, 0) > 14_000_000) zusatzFehler = 'Die Anhänge sind zusammen zu groß (max. ca. 10 MB).';
     }
+    const freie = freieAnhaengeAusBody(body.freieAnhaenge);
     const pdfName = String(body.pdfName || 'Anhang.pdf').replace(/[^\w.\- äöüÄÖÜß]/g, '_').slice(0, 100);
 
+    if (!freie.ok) return NextResponse.json({ success: false, error: freie.fehler }, { status: 400 });
     if (zusatzFehler) return NextResponse.json({ success: false, error: zusatzFehler }, { status: 400 });
     if (!istGueltigeEmail(to)) return NextResponse.json({ success: false, error: 'Bitte eine gültige Empfänger-Adresse angeben.' }, { status: 400 });
     if (!subject || subject.length > 200) return NextResponse.json({ success: false, error: 'Betreff fehlt oder ist zu lang (max. 200 Zeichen).' }, { status: 400 });
@@ -131,11 +135,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         ${textZuHtml(text)}
         ${blattHtml}
       </div>`;
-    const attachments = pdfBase64
+    const hauptAnhang = pdfBase64
       ? [{ filename: pdfName, content: pdfBase64 }, ...zusatz]
       : altPdfBase64 && altAngebot
       ? [{ filename: altAngebot.attachment_name || 'Angebot.pdf', content: altPdfBase64 }]
-      : undefined;
+      : [];
+    const alleAnhaenge = [...hauptAnhang, ...freie.anhaenge];
+    const attachments = alleAnhaenge.length ? alleAnhaenge : undefined;
+    const freieNamenHtml = freie.anhaenge.length ? `<p style="font-size:12px;color:#666">Weitere Anhänge: ${freie.anhaenge.map((a) => esc(a.filename)).join(', ')}</p>` : '';
 
     // Projektnummer sperren, bevor die Rechnung hinausgeht – nur wenn sie im angehängten Dokument steht (`projektnummer` = die gedruckte Nummer)
     const nummerImDokument = invoiceNumber && pdfBase64 && typeof body.projektnummer === 'string' && body.projektnummer.trim() ? body.projektnummer.trim().slice(0, 40) : null;
@@ -175,7 +182,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           project_id: altAngebot ? altAngebot.project_id : null, invoice_number: invoiceNumber,
           type: altAngebot ? 'angebot' : invoiceNumber ? 'rechnung' : 'frei',
           to_email: to, subject, resend_id: data?.id || null,
-          body_html: htmlBody,
+          body_html: htmlBody + freieNamenHtml,
           attachment_path: altAngebot ? altAngebot.attachment_path : attachmentPath,
           attachment_name: altAngebot ? altAngebot.attachment_name : attachmentName,
         }),

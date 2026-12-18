@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand'
+import { freieAnhaengeAusBody } from '@/lib/mail-anhaenge'
 import { MAIL_PRUEFUNG, abPdfName } from '@/lib/freies-angebot'
 import { setzeAbRuecklauf } from '@/lib/ab-ruecklauf'
 
@@ -35,6 +36,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pro
   const pdf = (roh.includes(',') ? roh.slice(roh.indexOf(',') + 1) : roh).replace(/\s/g, '')
   if (!pdf || !/^[A-Za-z0-9+/=]+$/.test(pdf)) return fehler('Die PDF der Auftragsbestätigung fehlt.')
   if (pdf.length * 0.75 > MAX_PDF) return fehler('Die PDF der Auftragsbestätigung ist zu groß.')
+  const frei = freieAnhaengeAusBody(b.freieAnhaenge)
+  if (!frei.ok) return fehler(frei.fehler)
   try {
     const r = await fetch(`${url}/rest/v1/projects?id=eq.${projectId}&select=id,customer_id,data`, { headers, cache: 'no-store' })
     if (!r.ok) throw new Error(await r.text())
@@ -52,7 +55,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pro
     const resend = await mailClient(apiKey, 'angebot', b.absender_id)
     const { data: gesendet, error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
-      to: [to], subject: betreff, html, attachments: [{ filename: dateiname, content: pdf }],
+      to: [to], subject: betreff, html, attachments: [{ filename: dateiname, content: pdf }, ...frei.anhaenge],
     })
     if (error) throw new Error(error.message)
 
