@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bereinigePositionen, mietTage, mietWochen, mietMonate, positionNettoCent, pruefeVermietung, vermietungSummen, zeitFaktor } from '../materialvermietung'
+import { bereinigePositionen, mietTage, mietWochen, mietMonate, positionNettoCent, herstellerWertCent, pruefeVermietung, vermietungSummen, zeitFaktor } from '../materialvermietung'
 const uuid = '11111111-1111-4111-8111-111111111111'
 
 describe('Materialvermietung – reine Logik', () => {
@@ -103,4 +103,15 @@ describe('Eigener Mietzeitraum je Position', () => {
   it('Ende vor Beginn wird gemeldet', () => {
     expect(pruefeVermietung({ customer_name: 'X', mietbeginn: '2027-01-04', positions: [{ ...basis, von: '2027-02-10', bis: '2027-02-01' }] }, true).join(' ')).toContain('Mietende liegt vor')
   })
+})
+
+describe('Warenwert nach Herstellerpreisliste', () => {
+  it('summiert Stück × Listenpreis nur bei „% vom Listenpreis“', () => {
+    expect(herstellerWertCent([
+      { menge: 37, einzelpreis: 113.7, preismodell: 'listenanteil' },
+      { menge: 5, einzelpreis: 86.1, preismodell: 'listenanteil' },
+      { menge: 2, einzelpreis: 10, preismodell: 'woche' },
+    ])).toBe(Math.round(37 * 11370) + Math.round(5 * 8610))
+  })
+  it('ohne Listenpositionen 0', () => { expect(herstellerWertCent([{ menge: 1, einzelpreis: 5, preismodell: 'woche' }])).toBe(0) })
 })

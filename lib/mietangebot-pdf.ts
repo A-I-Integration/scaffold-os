@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { centZuEuro, mietTage, mietWochen, positionNettoCent, tageFuerPosition, STANDARD_MIETSATZ, vermietungSummen, wochenmieteJeEinheit, type VermietungPosition } from '@/lib/materialvermietung'
+import { centZuEuro, mietTage, mietWochen, positionNettoCent, tageFuerPosition, STANDARD_MIETSATZ, vermietungSummen, herstellerWertCent, wochenmieteJeEinheit, type VermietungPosition } from '@/lib/materialvermietung'
 import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout, fussPlatzMm } from '@/lib/dokument-layout-pdf'
 
 // ============================================================
@@ -139,6 +139,14 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   doc.setFont('helvetica', 'bold')
   doc.text('Gesamt brutto', w - 60, z); doc.text(eur(centZuEuro(s.bruttoCent)), w - 14, z, { align: 'right' }); z += 10
   doc.setFont('helvetica', 'normal')
+  // Wert des Materials nach Herstellerpreisliste: der Kunde sieht, welchen Wert er insgesamt mietet
+  const herstellerWert = herstellerWertCent(positionen)
+  if (mitListe && herstellerWert > 0) {
+    if (z > unten - 8) neueSeite()
+    doc.setFontSize(9); doc.setTextColor(71, 85, 105)
+    doc.text('Warenwert nach Herstellerpreisliste (netto, Stück × Listenpreis)', 14, z); doc.text(eur(centZuEuro(herstellerWert)), w - 14, z, { align: 'right' }); z += 8
+    doc.setTextColor(15, 23, 42)
+  }
   if (e.bemerkung) { const t = doc.splitTextToSize(e.bemerkung, w - 28); if (z + t.length * 4.5 > unten) neueSeite(); doc.text(t, 14, z); z += t.length * 4.5 + 4 }
   if (z > unten) neueSeite()
   doc.setFontSize(8); doc.setTextColor(100, 116, 139)
