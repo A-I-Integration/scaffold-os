@@ -76,8 +76,10 @@ export async function POST(req: NextRequest) {
           zeitachse: {
             ...(w.aufbau ? { aufbau: w.aufbau } : {}), ...(w.mietbeginn ? { mietbeginn: w.mietbeginn } : {}),
             ...(w.mietende ? { mietende: w.mietende } : {}), ...(w.vertragsende ? { vertragsende: w.vertragsende } : {}),
+            ...(w.abbau ? { abbau: w.abbau } : {}),
             klasse: w.zeitklasse,
           },
+          ...(w.abbau ? { step5: { abholtermin: w.abbau } } : {}),
           importiert: true,
         },
       })
