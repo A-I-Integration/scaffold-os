@@ -1,9 +1,9 @@
 'use client';
 
 import { speichereDokument } from '@/lib/dokument-layout-pdf';
+import { rechnungsEmail } from '@/lib/kunden-stammdaten'
 import KundennummernKarte from '@/components/KundennummernKarte';
 import KiAngebotFenster from '@/components/KiAngebotFenster';
-import LandAuswahl from '@/components/LandAuswahl';
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -20,6 +20,8 @@ import { bereinigeKontakte, LEERER_KONTAKT, type KontaktEntwurf } from '@/lib/ku
 import { lokalesDatumIso } from '@/lib/datum'
 import { kundenAlsCsv } from '@/lib/kunden-csv'
 import { AUFTRAGGEBERARTEN, AUFTRAGGEBERART_LABEL, aehnlicheKunden, auftraggeberartAus, dubletteText, kundentypFuer, type Dublette } from '@/lib/kunden-dubletten'
+import StammdatenFelder from '@/components/kunden/StammdatenFelder'
+import { KUNDENKATEGORIEN_VORGABE, vorschlagsliste } from '@/lib/kunden-stammdaten'
 import { WIN } from '@/components/win/Win'
 import { FELD, KNOPF, KNOPF_HAUPT, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile } from '@/components/fachtabelle/dicht'
 
@@ -58,6 +60,11 @@ interface Kunde {
   datev_konto: string | null;
   kundentyp?: 'gewerblich' | 'privat';
   auftraggeberart?: string | null;
+  hausnummer?: string | null;
+  adresszusatz?: string | null;
+  bundesland?: string | null;
+  rechnungs_email?: string | null;
+  kundenkategorie?: string | null;
   kundenart?: 'bau' | 'material' | 'beides';
   ust_id?: string | null;
   leitweg_id?: string | null;
@@ -67,7 +74,7 @@ interface Kunde {
 
 const LEER_FORM = {
   name: '', contact_person: '', email: '', phone: '', mobil: '', anrede: '', branche: '', webseite: '',
-  street: '', zip: '', city: '', land: 'Deutschland', notes: '', datev_konto: '', kundentyp: 'gewerblich', auftraggeberart: 'unternehmen', kundenart: 'bau', ust_id: '', leitweg_id: '', bauleister_nachweis_bis: '',
+  street: '', hausnummer: '', adresszusatz: '', zip: '', city: '', bundesland: '', rechnungs_email: '', kundenkategorie: '', land: 'Deutschland', notes: '', datev_konto: '', kundentyp: 'gewerblich', auftraggeberart: 'unternehmen', kundenart: 'bau', ust_id: '', leitweg_id: '', bauleister_nachweis_bis: '',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -126,6 +133,10 @@ export default function KundenPage() {
   const [dubletten, setDubletten] = useState<Dublette[]>([]);
   // Live-Hinweis beim Tippen: vorhandene Kunden mit gleichem/ähnlichem Namen, gleicher E-Mail, Telefonnummer oder Anschrift
   const liveDubletten = neu ? aehnlicheKunden(form, kunden) : [];
+  // Vorschlagslisten lernen aus dem Kundenstamm mit
+  const kategorien = vorschlagsliste(KUNDENKATEGORIEN_VORGABE, kunden.map((k) => k.kundenkategorie));
+  const branchen = vorschlagsliste([], kunden.map((k) => k.branche));
+  const stammPatch = (patch: Record<string, string | null | undefined>) => setForm((f) => ({ ...f, ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v ?? ''])) }));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -337,7 +348,7 @@ export default function KundenPage() {
 
   const versand = useRechnungVersenden();
   function handleMail(inv: Invoice, kunde: Kunde) {
-    versand.starten(inv, kunde.email || '');
+    versand.starten(inv, rechnungsEmail(kunde));
   }
 
   async function handleBezahlt(inv: Invoice) {
@@ -600,7 +611,7 @@ export default function KundenPage() {
                             {liveDubletten.map((d) => (
                               <li key={d.kunde.id} className="flex items-center justify-between gap-2">
                                 <span className="text-amber-900">{dubletteText(d)}</span>
-                                <button type="button" className="shrink-0 underline text-amber-900" onClick={() => { setNeu(false); setSelectedId(d.kunde.id); }}>Öffnen</button>
+                                <button type="button" className="shrink-0 underline text-amber-900" onClick={() => router.push(`/kunden/${d.kunde.id}`)}>Öffnen</button>
                               </li>
                             ))}
                           </ul>
@@ -612,42 +623,14 @@ export default function KundenPage() {
                       <input value={form.contact_person} onChange={(e) => setForm({ ...form, contact_person: e.target.value })} className={inputCls} placeholder="Max Mustermann" />
                     </div>
                     <div>
-                      <label className="block text-[12px] mb-0.5">Telefon</label>
-                      <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputCls} placeholder="0123 456789" />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] mb-0.5">Mobil</label>
-                      <input value={form.mobil} onChange={(e) => setForm({ ...form, mobil: e.target.value })} className={inputCls} placeholder="0170 1234567" data-testid="neu-mobil" />
-                    </div>
-                    <div>
                       <label className="block text-[12px] mb-0.5">Anrede</label>
                       <input value={form.anrede} onChange={(e) => setForm({ ...form, anrede: e.target.value })} className={inputCls} placeholder="Herr, Frau, Familie oder Firma" data-testid="neu-anrede" />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] mb-0.5">Branche</label>
-                      <input value={form.branche} onChange={(e) => setForm({ ...form, branche: e.target.value })} className={inputCls} data-testid="neu-branche" />
                     </div>
                     <div>
                       <label className="block text-[12px] mb-0.5">Webseite</label>
                       <input value={form.webseite} onChange={(e) => setForm({ ...form, webseite: e.target.value })} className={inputCls} placeholder="www.beispiel.de" data-testid="neu-webseite" />
                     </div>
-                    <div>
-                      <label className="block text-[12px] mb-0.5">E-Mail (für Rechnungsversand)</label>
-                      <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputCls} placeholder="buchhaltung@kunde.de" />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] mb-0.5">Straße</label>
-                      <input value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} className={inputCls} placeholder="Musterstraße 1" />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] mb-0.5">PLZ</label>
-                      <input value={form.zip} onChange={(e) => setForm({ ...form, zip: e.target.value })} className={inputCls} placeholder="PLZ (z. B. 12345 oder L-1234)" />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] mb-0.5">Ort</label>
-                      <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className={inputCls} placeholder="Musterstadt" />
-                    </div>
-                    <LandAuswahl label="Land" value={form.land} onChange={(land) => setForm({ ...form, land })} className={inputCls} testId="kunde-land" />
+                    <StammdatenFelder wert={form} onChange={stammPatch} inputCls={inputCls} kategorien={kategorien} branchen={branchen} beschriftung="label" />
                     <div>
                       <label className="block text-[12px] mb-0.5">DATEV-Kontonummer (Einzeldebitor, optional)</label>
                       <input value={form.datev_konto} onChange={(e) => setForm({ ...form, datev_konto: e.target.value })} className={inputCls} placeholder="z. B. 10001 – sonst Sammelkonto" />
@@ -707,7 +690,7 @@ export default function KundenPage() {
                         {dubletten.map((d) => (
                           <li key={d.kunde.id} className="flex items-center justify-between gap-2">
                             <span className="text-amber-900">{dubletteText(d)}</span>
-                            <button type="button" className="shrink-0 underline text-amber-900" onClick={() => { setDubletten([]); setNeu(false); setSelectedId(d.kunde.id); }}>Öffnen</button>
+                            <button type="button" className="shrink-0 underline text-amber-900" onClick={() => router.push(`/kunden/${d.kunde.id}`)}>Öffnen</button>
                           </li>
                         ))}
                       </ul>

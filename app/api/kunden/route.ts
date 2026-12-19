@@ -2,6 +2,7 @@ import { pruefeLand } from '@/lib/land';
 import { pruefeKundenPreis } from '@/lib/kunden-preis';
 import { NextRequest, NextResponse } from 'next/server';
 import { aehnlicheKunden, istAuftraggeberart, kundentypFuer, type KundeKurz } from '@/lib/kunden-dubletten';
+import { BUNDESLAENDER } from '@/lib/kunden-stammdaten';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { naechsteNummer } from '@/lib/kundennummer';
@@ -31,7 +32,7 @@ const headers = {
 const ROLES = ['admin', 'disponent'];
 
 // Felder, die angelegt / geändert werden dürfen (Whitelist)
-const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer', 'zahlungsbedingung_id', 'mobil', 'webseite', 'branche', 'anrede', 'auftraggeberart'];
+const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer', 'zahlungsbedingung_id', 'mobil', 'webseite', 'branche', 'anrede', 'auftraggeberart', 'hausnummer', 'adresszusatz', 'bundesland', 'rechnungs_email', 'kundenkategorie'];
 
 async function callerRole(): Promise<string | null> {
   try {
@@ -105,6 +106,25 @@ const ZUSATZ_SPALTEN_203 = 'mobil,webseite,branche,anrede';
 const ZUSATZ_SPALTEN = ZUSATZ_FELDER.join(',');
 const ZUSATZ_FEHLT = 'Mobil, Webseite, Branche, Anrede und Auftraggeberart konnten nicht gespeichert werden: bitte phase-203-kunden-zusatzfelder.sql und phase-221-kunden-auftraggeberart.sql in Supabase ausführen.';
 const ART_FEHLT = 'Die Auftraggeberart konnte nicht gespeichert werden: bitte phase-221-kunden-auftraggeberart.sql in Supabase ausführen.';
+// Stammdaten-Erweiterung (SQL phase-222): Hausnummer, Adresszusatz, Bundesland, Rechnungs-E-Mail, Kundenkategorie
+const STAMM_FELDER = ['hausnummer', 'adresszusatz', 'bundesland', 'rechnungs_email', 'kundenkategorie'] as const;
+const STAMM_MAX: Record<string, number> = { hausnummer: 20, adresszusatz: 100, bundesland: 40, rechnungs_email: 200, kundenkategorie: 60 };
+const STAMM_SPALTEN = STAMM_FELDER.join(',');
+const STAMM_FEHLT = 'Hausnummer, Adresszusatz, Bundesland, Rechnungs-E-Mail und Kundenkategorie konnten nicht gespeichert werden: bitte phase-222-kunden-stammdaten.sql in Supabase ausführen.';
+const hatStamm = (clean: Record<string, unknown>) => STAMM_FELDER.some((f) => f in clean);
+const stammSpalteFehlt = (t: string) => /hausnummer|adresszusatz|bundesland|rechnungs_email|kundenkategorie/i.test(t);
+function stammPruefen(clean: Record<string, unknown>): string | null {
+  for (const f of STAMM_FELDER) {
+    if (clean[f] === undefined) continue;
+    const t = String(clean[f] ?? '').replace(/\s+/g, ' ').trim();
+    if (t.length > STAMM_MAX[f]) return `${f === 'rechnungs_email' ? 'Rechnungs-E-Mail' : f === 'kundenkategorie' ? 'Kundenkategorie' : f.charAt(0).toUpperCase() + f.slice(1)} ist zu lang (höchstens ${STAMM_MAX[f]} Zeichen).`;
+    if (/[<>]/.test(t)) return 'Stammdaten dürfen keine spitzen Klammern enthalten.';
+    if (f === 'bundesland' && t && !(BUNDESLAENDER as readonly string[]).includes(t)) return 'Bundesland unbekannt.';
+    if (f === 'rechnungs_email' && t && !emailOk(t)) return 'Rechnungs-E-Mail-Adresse ungültig.';
+    clean[f] = t || null;
+  }
+  return null;
+}
 /** Bereinigt die Zusatzfelder (leer = null, Länge, keine spitzen Klammern); Rückgabe = Fehlertext oder null */
 function zusatzPruefen(clean: Record<string, any>): string | null {
   for (const f of ZUSATZ_FELDER) {
@@ -153,7 +173,8 @@ export async function GET(req: NextRequest) {
     // Mit Kundenart (SQL phase-148) und Land; fehlen Spalten noch, läuft die Abfrage ohne sie (Kundenart dann überall 'bau').
     // Mit Zahlungsbedingung (SQL phase-170); fehlt die Spalte noch, läuft die Abfrage ohne sie.
     // Mit den Zusatzfeldern (SQL phase-203); fehlen sie noch, läuft die Abfrage wie bisher ohne sie.
-    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
+    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${STAMM_SPALTEN},${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
+    if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${ZUSATZ_SPALTEN_203},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,zahlungsbedingung_id,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,created_at')}`, { headers });
@@ -205,8 +226,11 @@ export async function POST(req: NextRequest) {
     if (nrFehler) return NextResponse.json({ success: false, error: nrFehler }, { status: 400 });
     const zusatzFehler = zusatzPruefen(clean);
     if (zusatzFehler) return NextResponse.json({ success: false, error: zusatzFehler }, { status: 400 });
+    const stammFehler = stammPruefen(clean);
+    if (stammFehler) return NextResponse.json({ success: false, error: stammFehler }, { status: 400 });
     // Nur gefüllte Zusatzfelder mitschicken: so bleibt das Anlegen ohne die SQL unverändert möglich
     for (const f of ZUSATZ_FELDER) if (clean[f] === null) delete clean[f];
+    for (const f of STAMM_FELDER) if (clean[f] === null) delete clean[f];
 
     // Dublettenprüfung (Kundenformular): gleicher oder ähnlicher Name, gleiche E-Mail, Telefonnummer oder Anschrift.
     // Nur wenn das Formular sie anfordert, damit automatische Anlagen (CAD, Aufmaß) wie bisher laufen.
@@ -256,6 +280,14 @@ export async function POST(req: NextRequest) {
       res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
     }
     let landWarnung: string | undefined;
+    if (!res.ok && hatStamm(clean)) {
+      const t = await res.text();
+      if (stammSpalteFehlt(t)) {
+        for (const f of STAMM_FELDER) delete clean[f];
+        res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+        landWarnung = STAMM_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
     if (!res.ok && clean.auftraggeberart !== undefined) {
       const t = await res.text();
       if (artSpalteFehlt(t)) {
@@ -325,6 +357,8 @@ export async function PATCH(req: NextRequest) {
     if (nrFehler2) return NextResponse.json({ success: false, error: nrFehler2 }, { status: 400 });
     const zusatzFehler2 = zusatzPruefen(clean);
     if (zusatzFehler2) return NextResponse.json({ success: false, error: zusatzFehler2 }, { status: 400 });
+    const stammFehler2 = stammPruefen(clean);
+    if (stammFehler2) return NextResponse.json({ success: false, error: stammFehler2 }, { status: 400 });
     if (Object.keys(clean).length === 0) {
       return NextResponse.json({ success: false, error: 'Keine erlaubten Felder dabei.' }, { status: 400 });
     }
@@ -337,6 +371,15 @@ export async function PATCH(req: NextRequest) {
       body: JSON.stringify(clean),
     });
     let landWarnung: string | undefined;
+    if (!res.ok && hatStamm(clean)) {
+      const t = await res.text();
+      if (stammSpalteFehlt(t)) {
+        for (const f of STAMM_FELDER) delete clean[f];
+        if (Object.keys(clean).filter((k) => k !== 'updated_at').length === 0) return NextResponse.json({ success: false, error: STAMM_FEHLT }, { status: 409 });
+        res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+        landWarnung = STAMM_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
     if (!res.ok && clean.auftraggeberart !== undefined) {
       const t = await res.text();
       if (artSpalteFehlt(t)) {
