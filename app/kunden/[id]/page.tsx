@@ -192,8 +192,8 @@ type Tab = typeof TABS[number]
 // Zwei Ebenen: Kunde (Übersicht aller Baustellen, Stammdaten, alle Rechnungen/Mails) und Baustelle (alles zu genau diesem Projekt)
 // Alle Reiter gibt es auch auf Kundenebene: Reiter, die zu genau einer Baustelle gehören (Leistungsverzeichnis, Mappe, Zeiten), fragen dort die Baustelle ab.
 const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'mvermietung', 'emails']
-// Materialkunden haben keine Projekte: statt Baustellen gibt es Materialverkäufe, Rechnungen (mit Zahlungen) und E-Mails.
-const MATERIAL_TABS: Tab[] = ['baustellen', 'kunde', 'rechnungen', 'emails']
+// Materialkunden haben keine Projekte: statt Baustellen gibt es Materialverkäufe, Rechnungen (mit Zahlungen), Materialvermietung und E-Mails.
+const MATERIAL_TABS: Tab[] = ['baustellen', 'kunde', 'rechnungen', 'mvermietung', 'emails']
 // Ebene eines einzelnen Materialverkaufs (wie die Baustelle): Verkauf bearbeiten, Angebot, Rechnung samt Abwicklung.
 const VERKAUF_TABS: Tab[] = ['mverkauf', 'angebote', 'rechnungen']
 const BAUSTELLEN_TABS: Tab[] = ['kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails']
@@ -1135,6 +1135,7 @@ export default function KundenDetailPage() {
               <button onClick={() => setKiAngebotOffen(true)} className={btnSecondary} data-testid="ki-angebot-oeffnen" title="Anfrage per Text oder Sprachnachricht erfassen">KI-Angebot</button>
               </>}
               <button onClick={() => waehleVerkauf('neu')} className={(kunde.kundenart || 'bau') === 'material' ? btnPrimary : btnSecondary} data-testid="neuer-materialverkauf"><Plus className="inline h-3.5 w-3.5 -mt-0.5 mr-1" />Neuer Materialverkauf</button>
+              <button onClick={() => setTab('mvermietung')} className={btnSecondary} data-testid="zur-materialvermietung" title="Material vermieten: Mietangebot und Mietrechnung"><Plus className="inline h-3.5 w-3.5 -mt-0.5 mr-1" />Materialvermietung</button>
               </div>
             </div>
             {projects.length > 0 && verkaeufe.length > 0 && (

@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { centZuEuro, mietTage, mietWochen, positionNettoCent, STANDARD_MIETSATZ, vermietungSummen, wochenmieteJeEinheit, type VermietungPosition } from '@/lib/materialvermietung'
-import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout } from '@/lib/dokument-layout-pdf'
+import { centZuEuro, mietTage, mietWochen, positionNettoCent, tageFuerPosition, STANDARD_MIETSATZ, vermietungSummen, herstellerWertCent, wochenmieteJeEinheit, type VermietungPosition } from '@/lib/materialvermietung'
+import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout, fussPlatzMm } from '@/lib/dokument-layout-pdf'
 
 // ============================================================
 // SCAFFOLD OS – Mietangebot (PDF) zur Materialvermietung
@@ -48,7 +48,6 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   const layout = holeAktivesLayout()
   const briefbogen = layout?.layout.kopf.variante === 'briefbogen'
   const tage = mietTage(e.mietbeginn, e.mietende)
-  const wochen = tage === null ? null : mietWochen(tage)
   const zeitraum = e.mietende ? `${tag(e.mietbeginn)} – ${tag(e.mietende)}` : `ab ${tag(e.mietbeginn)} (Ende offen)`
   const positionen = e.positions.filter((p) => p.menge > 0 && p.bezeichnung.trim())
   const s = vermietungSummen(positionen, tage, e.taxRate)
@@ -84,28 +83,53 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
 
   doc.setFontSize(9); doc.setTextColor(15, 23, 42)
   if (e.objekt) { doc.setFont('helvetica', 'bold'); doc.text(`Objekt: ${e.objekt}`, 14, y); doc.setFont('helvetica', 'normal'); y += 6 }
-  doc.text(`Mietzeitraum: ${zeitraum}${wochen !== null ? ` (${wochen} ${wochen === 1 ? 'Woche' : 'Wochen'}, jede angefangene Woche zählt voll)` : ''}`, 14, y); y += 6
+  // Positionen mit demselben Mietzeitraum bilden einen Block (Reihenfolge wie eingegeben). Gibt es nur einen, bleibt das Angebot wie bisher.
+  const eff = (p: VermietungPosition) => (p.von ? { von: p.von, bis: p.bis || null } : { von: e.mietbeginn, bis: e.mietende })
+  const bloecke: VermietungPosition[][] = []
+  for (const p of positionen) {
+    const z0 = eff(p)
+    const gefunden = bloecke.find((bl) => { const z1 = eff(bl[0]); return z1.von === z0.von && z1.bis === z0.bis })
+    if (gefunden) gefunden.push(p); else bloecke.push([p])
+  }
+  const mehrere = bloecke.length > 1
+  const wochenText = (t: number | null) => (t === null ? '' : ` (${mietWochen(t)} ${mietWochen(t) === 1 ? 'Woche' : 'Wochen'}, jede angefangene Woche zählt voll)`)
+  // Unterer Rand: mindestens wie bisher, bei langer Fußzeile (mehrere Bankverbindungen) entsprechend mehr – sonst läuft die Tabelle in die Fußzeile
+  const randUnten = layout ? Math.max(briefbogen ? 34 : 28, fussPlatzMm(doc, f)) : 0
+  const untenTabelle = layout ? doc.internal.pageSize.getHeight() - randUnten : 250
+  if (!mehrere) { doc.text(`Mietzeitraum: ${zeitraum}${wochenText(tage)}`, 14, y); y += 6 }
 
   const mitListe = positionen.some((p) => p.preismodell === 'listenanteil')
-  const gesamt = (p: VermietungPosition) => { const n = positionNettoCent(p, tage); return n === null ? 'offen' : eur(centZuEuro(n)) }
-  autoTable(doc, {
-    startY: y + 2,
-    head: [mitListe ? ['Pos.', 'Art.-Nr.', 'Stück', 'Bezeichnung', 'Listenpreis', 'Satz je Woche', 'Miete je Woche', 'Gesamt'] : ['Pos.', 'Art.-Nr.', 'Stück', 'Bezeichnung', 'Miete', 'Gesamt']],
-    body: positionen.map((p, i) => {
-      const m = mietzeileText(p)
-      const basis = [String(i + 1), p.sku || '', zahl(p.menge), p.bezeichnung]
-      return mitListe ? [...basis, m.liste, m.satz, m.proWoche, gesamt(p)] : [...basis, m.proWoche, gesamt(p)]
-    }),
-    headStyles: { fillColor: akzent() },
-    styles: { fontSize: 8.5 },
-    ...(layout ? { margin: { top: OBEN, bottom: briefbogen ? 34 : 28 } } : {}),
-    didParseCell: (d) => { if (d.section === 'head' && d.column.index >= (mitListe ? 4 : 4)) d.cell.styles.halign = 'right'; if (d.section === 'head' && d.column.index === 2) d.cell.styles.halign = 'right' },
-    columnStyles: mitListe
-      ? { 0: { cellWidth: 10 }, 1: { cellWidth: 22 }, 2: { halign: 'right', cellWidth: 14 }, 4: { halign: 'right', cellWidth: 22 }, 5: { halign: 'right', cellWidth: 18 }, 6: { halign: 'right', cellWidth: 24 }, 7: { halign: 'right', cellWidth: 24 } }
-      : { 0: { cellWidth: 10 }, 1: { cellWidth: 24 }, 2: { halign: 'right', cellWidth: 16 }, 4: { halign: 'right', cellWidth: 34 }, 5: { halign: 'right', cellWidth: 28 } },
+  const gesamt = (p: VermietungPosition) => { const n = positionNettoCent(p, tageFuerPosition(p, tage)); return n === null ? 'offen' : eur(centZuEuro(n)) }
+  let nr = 0
+  bloecke.forEach((bp, bi) => {
+    if (mehrere) {
+      const z0 = eff(bp[0]); const t0 = mietTage(z0.von, z0.bis)
+      if (y > untenTabelle - 40) { doc.addPage(); y = layout ? OBEN : 20 }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(15, 23, 42)
+      doc.text(`Mietzeitraum ${bi + 1}: ${z0.bis ? `${tag(z0.von)} – ${tag(z0.bis)}` : `ab ${tag(z0.von)} (Ende offen)`}${wochenText(t0)}`, 14, y)
+      doc.setFont('helvetica', 'normal'); y += 2
+    }
+    autoTable(doc, {
+      startY: y + 2,
+      head: [mitListe ? ['Pos.', 'Art.-Nr.', 'Stück', 'Bezeichnung', 'Listenpreis', 'Satz je Woche', 'Miete je Woche', 'Gesamt'] : ['Pos.', 'Art.-Nr.', 'Stück', 'Bezeichnung', 'Miete', 'Gesamt']],
+      body: bp.map((p) => {
+        const m = mietzeileText(p)
+        const basis = [String(++nr), p.sku || '', zahl(p.menge), p.bezeichnung]
+        return mitListe ? [...basis, m.liste, m.satz, m.proWoche, gesamt(p)] : [...basis, m.proWoche, gesamt(p)]
+      }),
+      headStyles: { fillColor: akzent() },
+      styles: { fontSize: 8.5 },
+      rowPageBreak: 'avoid',
+      ...(layout ? { margin: { top: OBEN, bottom: randUnten } } : {}),
+      didParseCell: (d) => { if (d.section === 'head' && d.column.index >= 4) d.cell.styles.halign = 'right'; if (d.section === 'head' && d.column.index === 2) d.cell.styles.halign = 'right' },
+      columnStyles: mitListe
+        ? { 0: { cellWidth: 10 }, 1: { cellWidth: 22 }, 2: { halign: 'right', cellWidth: 14 }, 4: { halign: 'right', cellWidth: 22 }, 5: { halign: 'right', cellWidth: 18 }, 6: { halign: 'right', cellWidth: 24 }, 7: { halign: 'right', cellWidth: 24 } }
+        : { 0: { cellWidth: 10 }, 1: { cellWidth: 24 }, 2: { halign: 'right', cellWidth: 16 }, 4: { halign: 'right', cellWidth: 34 }, 5: { halign: 'right', cellWidth: 28 } },
+    })
+    y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) + (mehrere ? 8 : 0)
   })
   let z = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) + 8
-  const unten = layout ? (briefbogen ? 262 : 268) : 250
+  const unten = layout ? doc.internal.pageSize.getHeight() - randUnten : 250
   const neueSeite = () => { doc.addPage(); z = layout ? OBEN : 20 }
   if (z > unten - 30) neueSeite()
   doc.setFontSize(9); doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'normal')
@@ -115,6 +139,14 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   doc.setFont('helvetica', 'bold')
   doc.text('Gesamt brutto', w - 60, z); doc.text(eur(centZuEuro(s.bruttoCent)), w - 14, z, { align: 'right' }); z += 10
   doc.setFont('helvetica', 'normal')
+  // Wert des Materials nach Herstellerpreisliste: der Kunde sieht, welchen Wert er insgesamt mietet
+  const herstellerWert = herstellerWertCent(positionen)
+  if (mitListe && herstellerWert > 0) {
+    if (z > unten - 8) neueSeite()
+    doc.setFontSize(9); doc.setTextColor(71, 85, 105)
+    doc.text('Warenwert nach Herstellerpreisliste (netto, Stück × Listenpreis)', 14, z); doc.text(eur(centZuEuro(herstellerWert)), w - 14, z, { align: 'right' }); z += 8
+    doc.setTextColor(15, 23, 42)
+  }
   if (e.bemerkung) { const t = doc.splitTextToSize(e.bemerkung, w - 28); if (z + t.length * 4.5 > unten) neueSeite(); doc.text(t, 14, z); z += t.length * 4.5 + 4 }
   if (z > unten) neueSeite()
   doc.setFontSize(8); doc.setTextColor(100, 116, 139)

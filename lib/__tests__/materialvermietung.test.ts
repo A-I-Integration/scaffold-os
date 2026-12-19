@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bereinigePositionen, mietTage, mietWochen, mietMonate, positionNettoCent, pruefeVermietung, vermietungSummen, zeitFaktor } from '../materialvermietung'
+import { bereinigePositionen, mietTage, mietWochen, mietMonate, positionNettoCent, herstellerWertCent, pruefeVermietung, vermietungSummen, zeitFaktor } from '../materialvermietung'
 const uuid = '11111111-1111-4111-8111-111111111111'
 
 describe('Materialvermietung – reine Logik', () => {
@@ -79,4 +79,39 @@ describe('Materialvermietung – reine Logik', () => {
     ])
     expect(r[0].satz).toBe(0.5); expect(r[1].satz).toBe(0.625); expect(r[2].satz).toBeUndefined()
   })
+})
+
+describe('Eigener Mietzeitraum je Position', () => {
+  const basis = { kategorie: 'fremd' as const, inventory_id: '', sku: '', bezeichnung: 'Bauzaun', einheit: 'Stk.', menge: 1, preismodell: 'woche' as const, einzelpreis: 10 }
+  it('Summe: Positionen mit eigenem Zeitraum rechnen mit ihren Tagen', () => {
+    // Angebot 14 Tage = 2 Wochen, Position B eigener Zeitraum 28 Tage = 4 Wochen
+    const sum = vermietungSummen([basis, { ...basis, von: '2027-02-01', bis: '2027-02-28' }], 14, 19)
+    expect(sum.nettoCent).toBe(2 * 1000 + 4 * 1000)
+  })
+  it('bereinigePositionen behält von und bis', () => {
+    const r = bereinigePositionen([{ ...basis, von: '2027-02-01', bis: '2027-02-28' }, { ...basis, von: 'kaputt' }])
+    expect(r[0]).toMatchObject({ von: '2027-02-01', bis: '2027-02-28' }); expect(r[1].von).toBeUndefined()
+  })
+  it('derselbe Lagerartikel darf mit verschiedenen Zeiträumen mehrfach stehen', () => {
+    const id = '11111111-1111-4111-8111-111111111111'
+    const l = { ...basis, kategorie: 'lager' as const, inventory_id: id }
+    const ok = pruefeVermietung({ customer_name: 'X', mietbeginn: '2027-01-04', positions: [l, { ...l, von: '2027-02-01', bis: '2027-02-28' }] }, true)
+    expect(ok).toEqual([])
+    const doppelt = pruefeVermietung({ customer_name: 'X', mietbeginn: '2027-01-04', positions: [l, l] }, true)
+    expect(doppelt.join(' ')).toContain('steht schon')
+  })
+  it('Ende vor Beginn wird gemeldet', () => {
+    expect(pruefeVermietung({ customer_name: 'X', mietbeginn: '2027-01-04', positions: [{ ...basis, von: '2027-02-10', bis: '2027-02-01' }] }, true).join(' ')).toContain('Mietende liegt vor')
+  })
+})
+
+describe('Warenwert nach Herstellerpreisliste', () => {
+  it('summiert Stück × Listenpreis nur bei „% vom Listenpreis“', () => {
+    expect(herstellerWertCent([
+      { menge: 37, einzelpreis: 113.7, preismodell: 'listenanteil' },
+      { menge: 5, einzelpreis: 86.1, preismodell: 'listenanteil' },
+      { menge: 2, einzelpreis: 10, preismodell: 'woche' },
+    ])).toBe(Math.round(37 * 11370) + Math.round(5 * 8610))
+  })
+  it('ohne Listenpositionen 0', () => { expect(herstellerWertCent([{ menge: 1, einzelpreis: 5, preismodell: 'woche' }])).toBe(0) })
 })
