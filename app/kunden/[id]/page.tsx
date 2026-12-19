@@ -13,6 +13,7 @@
 // ============================================================
 
 import { bedingungenDerFirma, bedingungKurz, type Zahlungsbedingung } from '@/lib/zahlungsbedingungen'
+import { AUFTRAGGEBERARTEN, AUFTRAGGEBERART_LABEL, auftraggeberartAus, kundentypFuer } from '@/lib/kunden-dubletten'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import FremdAngebotBlock from '@/components/FremdAngebotBlock'
 import FreieAngeboteBlock, { nochAbzurechnen, useFreieAngebote } from '@/components/FreieAngeboteBlock'
@@ -111,6 +112,7 @@ interface Kunde {
   // das Sammelkonto (siehe components/rechnungen/RechnungenInhalt.tsx buildDatevEXTF).
   datev_konto: string | null
   kundentyp?: 'gewerblich' | 'privat'
+  auftraggeberart?: string | null
   /** zugeordnete Zahlungsbedingung (leer = Standard der Firma) */
   zahlungsbedingung_id?: string | null
   kundenart?: 'bau' | 'material' | 'beides'
@@ -1292,7 +1294,13 @@ export default function KundenDetailPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-[#86868b] mb-1">Kundentyp</label>
+                <label className="block text-xs text-[#86868b] mb-1">Auftraggeberart</label>
+                <select value={auftraggeberartAus(kundeForm.auftraggeberart, kundeForm.kundentyp)} onChange={(e) => { const art = auftraggeberartAus(e.target.value, kundeForm.kundentyp); setKundeForm({ ...kundeForm, auftraggeberart: art, kundentyp: kundentypFuer(art) }) }} className={inputCls} data-testid="kunde-auftraggeberart">
+                  {AUFTRAGGEBERARTEN.map((a) => <option key={a} value={a}>{AUFTRAGGEBERART_LABEL[a]}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Kundentyp (folgt der Auftraggeberart)</label>
                 <select value={kundeForm.kundentyp || 'gewerblich'} onChange={(e) => setKundeForm({ ...kundeForm, kundentyp: e.target.value as 'gewerblich' | 'privat' })} className={inputCls}>
                   <option value="gewerblich">Unternehmen / Gewerbe</option>
                   <option value="privat">Privatperson</option>
