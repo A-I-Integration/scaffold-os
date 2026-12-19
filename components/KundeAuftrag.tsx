@@ -1,6 +1,7 @@
 'use client';
 
 import { speichereDokument } from '@/lib/dokument-layout-pdf';
+import { rechnungsEmail } from '@/lib/kunden-stammdaten'
 import RegieberichtBlock from '@/components/RegieberichtBlock';
 import { kundenAnschrift, adresseMitLand } from '@/lib/land';
 import LandAuswahl from '@/components/LandAuswahl';
@@ -36,7 +37,7 @@ import { generateInvoicePDF, fmtEur, fmtDate, type Invoice } from '@/lib/invoice
 // ============================================================
 
 interface Project { id: string; name: string | null; adresse: string | null; land?: string | null; data: any; }
-interface Kunde { id: string; name: string; email: string | null; street: string | null; zip: string | null; city: string | null; land?: string | null; }
+interface Kunde { id: string; name: string; email: string | null; rechnungs_email?: string | null; street: string | null; zip: string | null; city: string | null; land?: string | null; }
 interface Media { id: string; file_name: string; url: string; created_at: string }
 interface DokEvent { id: string; type: string; text_note: string | null; photos: { url: string; file_name: string }[]; status: string; created_at: string }
 interface EmailLogEintrag { id: string; type: string; to_email: string; subject: string; invoice_number: string | null; sent_at: string; body_html?: string | null; attachment_path?: string | null; attachment_name?: string | null; richtung?: string | null; gegenseite?: string | null; text_inhalt?: string | null }
@@ -192,7 +193,7 @@ export default function KundeAuftrag({
 
   const versand = useRechnungVersenden();
   function handleMail(inv: Invoice) {
-    versand.starten(inv, kunde.email || '');
+    versand.starten(inv, rechnungsEmail(kunde));
   }
 
   async function handleBezahlt(inv: Invoice) {

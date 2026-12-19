@@ -51,3 +51,24 @@ describe('Geocoder (Nominatim-Adapter)', () => {
 
   it('normalisiert Leerraum', () => { expect(normalisiereAdresse('  a   b  ')).toBe('a b') })
 })
+
+describe('PLZ → Ort und Bundesland', () => {
+  const plzEintrag = { display_name: '48691, Vreden', lat: '52.03', lon: '6.83', addresstype: 'postcode', address: { state: 'Nordrhein-Westfalen', town: 'Vreden', postcode: '48691' } }
+  it('fragt strukturiert nach Postleitzahl und Land und liefert Ort und Bundesland', async () => {
+    const f = vi.fn(async () => antwort([plzEintrag]))
+    const g = erstelleNominatim({ kontakt: 'a@b.de', fetchFn: f as unknown as typeof fetch, warte: async () => {} })
+    const t = await g.plz!('48691')
+    expect(t).toMatchObject({ plz: '48691', ort: 'Vreden', bundesland: 'Nordrhein-Westfalen' })
+    const url = (f.mock.calls[0] as unknown as [string])[0]
+    expect(url).toContain('postalcode=48691')
+    expect(url).toContain('country=de')
+    await g.plz!(' 48691 ')
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+  it('gibt null ohne Treffer und weist zu kurze PLZ ab', async () => {
+    const f = vi.fn(async () => antwort([]))
+    const g = erstelleNominatim({ kontakt: 'a@b.de', fetchFn: f as unknown as typeof fetch, warte: async () => {} })
+    expect(await g.plz!('99999')).toBeNull()
+    await expect(g.plz!('12')).rejects.toBeInstanceOf(GeocodeFehler)
+  })
+})
