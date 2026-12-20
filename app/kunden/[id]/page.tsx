@@ -55,6 +55,7 @@ import SignaturePad from '@/components/aufmaß/SignaturePad'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import VersionsHistorie from '@/components/VersionsHistorie'
 import KundenKontakte from '@/components/KundenKontakte'
+import KundenNotizen from '@/components/KundenNotizen'
 import KundenUnterlagen from '@/components/KundenUnterlagen'
 import KundeEmails from '@/components/KundeEmails'
 import EmailVerlaufDialog, { type EmailVerlaufEintrag } from '@/components/EmailVerlaufDialog'
@@ -409,6 +410,16 @@ export default function KundenDetailPage() {
     }).catch(() => setAlleKundenFehler(true))
   }, [])
   useEffect(() => { ladeAlleKunden() }, [ladeAlleKunden])
+  // Ansprechpartner (nur Name) für die Zuordnung von Gesprächsnotizen
+  const [notizKontakte, setNotizKontakte] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    let aktiv = true
+    fetch(`/api/kunden-kontakte?customer_id=${id}`).then((r) => r.json()).then((j) => {
+      if (!aktiv || !j?.success) return
+      setNotizKontakte(((j.contacts ?? []) as { id: string; name: string }[]).map((k) => ({ id: k.id, name: k.name })))
+    }).catch(() => undefined)
+    return () => { aktiv = false }
+  }, [id, tab])
 
   // ─── Kunde speichern ───
   async function saveKunde() {
@@ -1454,6 +1465,7 @@ export default function KundenDetailPage() {
         )}
 
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenKontakte customerId={kunde.id} /></div>}
+        {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenNotizen customerId={kunde.id} baustellen={projects.map((p) => ({ id: p.id, name: [p.name || 'Unbenannte Baustelle', p.adresse].filter(Boolean).join(' · ') }))} kontakte={notizKontakte} /></div>}
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenUnterlagen customerId={kunde.id} /></div>}
         {tabAktiv === 'emails' && (
           <div className="max-w-4xl space-y-4">
