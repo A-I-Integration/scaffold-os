@@ -1,6 +1,8 @@
 import { pruefeLand } from '@/lib/land';
 import { pruefeKundenPreis } from '@/lib/kunden-preis';
 import { NextRequest, NextResponse } from 'next/server';
+import { aehnlicheKunden, istAuftraggeberart, kundentypFuer, type KundeKurz } from '@/lib/kunden-dubletten';
+import { BUNDESLAENDER } from '@/lib/kunden-stammdaten';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { naechsteNummer } from '@/lib/kundennummer';
@@ -30,7 +32,7 @@ const headers = {
 const ROLES = ['admin', 'disponent'];
 
 // Felder, die angelegt / geändert werden dürfen (Whitelist)
-const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer', 'zahlungsbedingung_id', 'mobil', 'webseite', 'branche', 'anrede'];
+const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer', 'zahlungsbedingung_id', 'mobil', 'webseite', 'branche', 'anrede', 'auftraggeberart', 'hausnummer', 'adresszusatz', 'bundesland', 'rechnungs_email', 'kundenkategorie'];
 
 async function callerRole(): Promise<string | null> {
   try {
@@ -97,15 +99,43 @@ function emailOk(email: any): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email));
 }
 
-// Zusatzfelder (SQL phase-203): Mobil, Webseite, Branche, Anrede
-const ZUSATZ_FELDER = ['mobil', 'webseite', 'branche', 'anrede'] as const;
-const ZUSATZ_MAX: Record<string, number> = { mobil: 50, webseite: 200, branche: 100, anrede: 60 };
+// Zusatzfelder (SQL phase-203): Mobil, Webseite, Branche, Anrede; (SQL phase-221): Auftraggeberart
+const ZUSATZ_FELDER = ['mobil', 'webseite', 'branche', 'anrede', 'auftraggeberart'] as const;
+const ZUSATZ_MAX: Record<string, number> = { mobil: 50, webseite: 200, branche: 100, anrede: 60, auftraggeberart: 30 };
+const ZUSATZ_SPALTEN_203 = 'mobil,webseite,branche,anrede';
 const ZUSATZ_SPALTEN = ZUSATZ_FELDER.join(',');
-const ZUSATZ_FEHLT = 'Mobil, Webseite, Branche und Anrede konnten nicht gespeichert werden: bitte phase-203-kunden-zusatzfelder.sql in Supabase ausführen.';
+const ZUSATZ_FEHLT = 'Mobil, Webseite, Branche, Anrede und Auftraggeberart konnten nicht gespeichert werden: bitte phase-203-kunden-zusatzfelder.sql und phase-221-kunden-auftraggeberart.sql in Supabase ausführen.';
+const ART_FEHLT = 'Die Auftraggeberart konnte nicht gespeichert werden: bitte phase-221-kunden-auftraggeberart.sql in Supabase ausführen.';
+// Stammdaten-Erweiterung (SQL phase-222): Hausnummer, Adresszusatz, Bundesland, Rechnungs-E-Mail, Kundenkategorie
+const STAMM_FELDER = ['hausnummer', 'adresszusatz', 'bundesland', 'rechnungs_email', 'kundenkategorie'] as const;
+const STAMM_MAX: Record<string, number> = { hausnummer: 20, adresszusatz: 100, bundesland: 40, rechnungs_email: 200, kundenkategorie: 60 };
+const STAMM_SPALTEN = STAMM_FELDER.join(',');
+const STAMM_FEHLT = 'Hausnummer, Adresszusatz, Bundesland, Rechnungs-E-Mail und Kundenkategorie konnten nicht gespeichert werden: bitte phase-222-kunden-stammdaten.sql in Supabase ausführen.';
+const hatStamm = (clean: Record<string, unknown>) => STAMM_FELDER.some((f) => f in clean);
+const stammSpalteFehlt = (t: string) => /hausnummer|adresszusatz|bundesland|rechnungs_email|kundenkategorie/i.test(t);
+function stammPruefen(clean: Record<string, unknown>): string | null {
+  for (const f of STAMM_FELDER) {
+    if (clean[f] === undefined) continue;
+    const t = String(clean[f] ?? '').replace(/\s+/g, ' ').trim();
+    if (t.length > STAMM_MAX[f]) return `${f === 'rechnungs_email' ? 'Rechnungs-E-Mail' : f === 'kundenkategorie' ? 'Kundenkategorie' : f.charAt(0).toUpperCase() + f.slice(1)} ist zu lang (höchstens ${STAMM_MAX[f]} Zeichen).`;
+    if (/[<>]/.test(t)) return 'Stammdaten dürfen keine spitzen Klammern enthalten.';
+    if (f === 'bundesland' && t && !(BUNDESLAENDER as readonly string[]).includes(t)) return 'Bundesland unbekannt.';
+    if (f === 'rechnungs_email' && t && !emailOk(t)) return 'Rechnungs-E-Mail-Adresse ungültig.';
+    clean[f] = t || null;
+  }
+  return null;
+}
 /** Bereinigt die Zusatzfelder (leer = null, Länge, keine spitzen Klammern); Rückgabe = Fehlertext oder null */
 function zusatzPruefen(clean: Record<string, any>): string | null {
   for (const f of ZUSATZ_FELDER) {
     if (clean[f] === undefined) continue;
+    if (f === 'auftraggeberart') {
+      if (clean[f] === null || clean[f] === '') { clean[f] = null; continue; }
+      if (!istAuftraggeberart(clean[f])) return 'Auftraggeberart ungültig.';
+      // Kundentyp folgt der Auftraggeberart, damit Rechnung, Widerruf und § 13b weiter stimmen
+      clean.kundentyp = kundentypFuer(clean[f]);
+      continue;
+    }
     const t = String(clean[f] ?? '').replace(/\s+/g, ' ').trim();
     if (t.length > ZUSATZ_MAX[f]) return `${f === 'mobil' ? 'Mobil' : f === 'webseite' ? 'Webseite' : f === 'branche' ? 'Branche' : 'Anrede'} ist zu lang (höchstens ${ZUSATZ_MAX[f]} Zeichen).`;
     if (/[<>]/.test(t)) return 'Mobil, Webseite, Branche und Anrede dürfen keine spitzen Klammern enthalten.';
@@ -115,7 +145,16 @@ function zusatzPruefen(clean: Record<string, any>): string | null {
 }
 const hatZusatz = (clean: Record<string, any>) => ZUSATZ_FELDER.some((f) => f in clean);
 const ohneZusatz = (clean: Record<string, any>) => { const k = { ...clean }; for (const f of ZUSATZ_FELDER) delete k[f]; return k; };
-const zusatzSpalteFehlt = (t: string) => /mobil|webseite|branche|anrede/i.test(t);
+const zusatzSpalteFehlt = (t: string) => /mobil|webseite|branche|anrede|auftraggeberart/i.test(t);
+const artSpalteFehlt = (t: string) => /auftraggeberart/i.test(t);
+
+/** Kunden für die Dublettenprüfung laden (mit Mobil, falls die Spalte da ist). */
+async function kundenKurz(): Promise<KundeKurz[]> {
+  let r = await fetch(`${url}/rest/v1/customers?select=id,name,email,phone,mobil,street,zip,city,kundennummer&limit=100000`, { headers });
+  if (!r.ok) r = await fetch(`${url}/rest/v1/customers?select=id,name,email,phone,street,zip,city&limit=100000`, { headers });
+  if (!r.ok) return [];
+  return (await r.json()) as KundeKurz[];
+}
 
 // ─── GET: alle Kunden laden ───
 export async function GET(req: NextRequest) {
@@ -134,7 +173,9 @@ export async function GET(req: NextRequest) {
     // Mit Kundenart (SQL phase-148) und Land; fehlen Spalten noch, läuft die Abfrage ohne sie (Kundenart dann überall 'bau').
     // Mit Zahlungsbedingung (SQL phase-170); fehlt die Spalte noch, läuft die Abfrage ohne sie.
     // Mit den Zusatzfeldern (SQL phase-203); fehlen sie noch, läuft die Abfrage wie bisher ohne sie.
-    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
+    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${STAMM_SPALTEN},${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
+    if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
+    if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${ZUSATZ_SPALTEN_203},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,zahlungsbedingung_id,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,created_at')}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,created_at')}`, { headers });
@@ -185,8 +226,21 @@ export async function POST(req: NextRequest) {
     if (nrFehler) return NextResponse.json({ success: false, error: nrFehler }, { status: 400 });
     const zusatzFehler = zusatzPruefen(clean);
     if (zusatzFehler) return NextResponse.json({ success: false, error: zusatzFehler }, { status: 400 });
+    const stammFehler = stammPruefen(clean);
+    if (stammFehler) return NextResponse.json({ success: false, error: stammFehler }, { status: 400 });
     // Nur gefüllte Zusatzfelder mitschicken: so bleibt das Anlegen ohne die SQL unverändert möglich
     for (const f of ZUSATZ_FELDER) if (clean[f] === null) delete clean[f];
+    for (const f of STAMM_FELDER) if (clean[f] === null) delete clean[f];
+
+    // Dublettenprüfung (Kundenformular): gleicher oder ähnlicher Name, gleiche E-Mail, Telefonnummer oder Anschrift.
+    // Nur wenn das Formular sie anfordert, damit automatische Anlagen (CAD, Aufmaß) wie bisher laufen.
+    // Rückgabe 409 mit Liste; das Formular kann mit trotzdem=true dennoch anlegen.
+    if (body.dublettenPruefung === true && body.trotzdem !== true) {
+      const dubletten = aehnlicheKunden(clean, await kundenKurz());
+      if (dubletten.length) {
+        return NextResponse.json({ success: false, error: 'Ein ähnlicher Kunde ist schon vorhanden.', dubletten }, { status: 409 });
+      }
+    }
 
     // FIX: Dopplungs-Sperre. Mehrere Stellen im Frontend (CAD, Aufmaß-
     // Wizard) rufen dieses Endpoint auf, um bei Bedarf automatisch einen
@@ -226,6 +280,22 @@ export async function POST(req: NextRequest) {
       res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
     }
     let landWarnung: string | undefined;
+    if (!res.ok && hatStamm(clean)) {
+      const t = await res.text();
+      if (stammSpalteFehlt(t)) {
+        for (const f of STAMM_FELDER) delete clean[f];
+        res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+        landWarnung = STAMM_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
+    if (!res.ok && clean.auftraggeberart !== undefined) {
+      const t = await res.text();
+      if (artSpalteFehlt(t)) {
+        delete clean.auftraggeberart;
+        res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+        landWarnung = ART_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
     if (!res.ok && hatZusatz(clean)) {
       const t = await res.text();
       if (zusatzSpalteFehlt(t)) {
@@ -287,6 +357,8 @@ export async function PATCH(req: NextRequest) {
     if (nrFehler2) return NextResponse.json({ success: false, error: nrFehler2 }, { status: 400 });
     const zusatzFehler2 = zusatzPruefen(clean);
     if (zusatzFehler2) return NextResponse.json({ success: false, error: zusatzFehler2 }, { status: 400 });
+    const stammFehler2 = stammPruefen(clean);
+    if (stammFehler2) return NextResponse.json({ success: false, error: stammFehler2 }, { status: 400 });
     if (Object.keys(clean).length === 0) {
       return NextResponse.json({ success: false, error: 'Keine erlaubten Felder dabei.' }, { status: 400 });
     }
@@ -299,6 +371,25 @@ export async function PATCH(req: NextRequest) {
       body: JSON.stringify(clean),
     });
     let landWarnung: string | undefined;
+    if (!res.ok && hatStamm(clean)) {
+      const t = await res.text();
+      if (stammSpalteFehlt(t)) {
+        for (const f of STAMM_FELDER) delete clean[f];
+        if (Object.keys(clean).filter((k) => k !== 'updated_at').length === 0) return NextResponse.json({ success: false, error: STAMM_FEHLT }, { status: 409 });
+        res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+        landWarnung = STAMM_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
+    if (!res.ok && clean.auftraggeberart !== undefined) {
+      const t = await res.text();
+      if (artSpalteFehlt(t)) {
+        const { auftraggeberart: _a, ...ohneArt } = clean;
+        delete clean.auftraggeberart;
+        if (Object.keys(ohneArt).filter((k) => k !== 'updated_at').length === 0) return NextResponse.json({ success: false, error: ART_FEHLT }, { status: 409 });
+        res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(ohneArt) });
+        landWarnung = ART_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
     if (!res.ok && hatZusatz(clean)) {
       const t = await res.text();
       if (zusatzSpalteFehlt(t)) {

@@ -10,6 +10,19 @@ import type { GeocodeTreffer } from '@/lib/geodaten/typen'
 export interface Geocoder {
   id: string
   suche(text: string): Promise<GeocodeTreffer[]>
+  /** Ort und Bundesland zu einer Postleitzahl (strukturierte Abfrage); null, wenn nichts gefunden. */
+  plz?(plz: string, landCode?: string): Promise<PlzTreffer | null>
+}
+
+export interface PlzTreffer { plz: string; ort: string; bundesland: string | null; quelle: string }
+
+const LAND_CODE: Record<string, string> = { deutschland: 'de', österreich: 'at', oesterreich: 'at', schweiz: 'ch', niederlande: 'nl', belgien: 'be', luxemburg: 'lu', frankreich: 'fr', polen: 'pl', tschechien: 'cz', dänemark: 'dk', daenemark: 'dk' }
+export const landZuCode = (land: unknown): string => LAND_CODE[String(land ?? 'Deutschland').trim().toLowerCase()] ?? 'de'
+
+/** Ortsname aus den Nominatim-Adressteilen (Stadt vor Gemeinde vor Dorf). */
+export function ortAusAdresse(a: NominatimEintrag['address'] | undefined): string {
+  if (!a) return ''
+  return a.city || a.town || a.village || a.municipality || a.hamlet || a.county || ''
 }
 
 export class GeocodeFehler extends Error {
@@ -31,7 +44,7 @@ interface NominatimEintrag {
   lon?: string
   addresstype?: string
   type?: string
-  address?: { state?: string; house_number?: string; road?: string }
+  address?: { state?: string; house_number?: string; road?: string; city?: string; town?: string; village?: string; municipality?: string; hamlet?: string; county?: string; postcode?: string }
 }
 
 export function eintragZuTreffer(e: NominatimEintrag): GeocodeTreffer | null {
@@ -65,17 +78,31 @@ export function erstelleNominatim(opt: NominatimOptionen): Geocoder {
   let letzte = 0
   let kette: Promise<unknown> = Promise.resolve()
 
-  async function abfrage(q: string): Promise<GeocodeTreffer[]> {
+  async function roh(params: string): Promise<NominatimEintrag[]> {
     const abstand = jetzt() - letzte
     if (abstand < MIN_ABSTAND_MS) await warte(MIN_ABSTAND_MS - abstand)
     letzte = jetzt()
-    const url = `${NOMINATIM}?q=${encodeURIComponent(q)}&format=jsonv2&addressdetails=1&limit=5&countrycodes=de`
-    const res = await fetchFn(url, { headers: { 'User-Agent': `SCAFFOLD-OS/1.0 (${opt.kontakt})` } })
+    const res = await fetchFn(`${NOMINATIM}?${params}&format=jsonv2&addressdetails=1`, { headers: { 'User-Agent': `SCAFFOLD-OS/1.0 (${opt.kontakt})` } })
     if (res.status === 429 || res.status === 403) throw new GeocodeFehler('Der Adressdienst ist gerade ausgelastet. Bitte später erneut versuchen.', 503)
     if (!res.ok) throw new GeocodeFehler(`Adressdienst antwortet mit Fehler ${res.status}.`)
     const json = (await res.json()) as unknown
     if (!Array.isArray(json)) throw new GeocodeFehler('Unerwartete Antwort des Adressdienstes.')
-    return json.map((e) => eintragZuTreffer(e as NominatimEintrag)).filter((t): t is GeocodeTreffer => t !== null)
+    return json as NominatimEintrag[]
+  }
+
+  async function abfrage(q: string): Promise<GeocodeTreffer[]> {
+    const liste = await roh(`q=${encodeURIComponent(q)}&limit=5&countrycodes=de`)
+    return liste.map((e) => eintragZuTreffer(e)).filter((t): t is GeocodeTreffer => t !== null)
+  }
+
+  const plzCache = new Map<string, { t: number; treffer: PlzTreffer | null }>()
+  async function plzAbfrage(plz: string, code: string): Promise<PlzTreffer | null> {
+    const liste = await roh(`postalcode=${encodeURIComponent(plz)}&country=${encodeURIComponent(code)}&limit=3`)
+    for (const e of liste) {
+      const ort = ortAusAdresse(e.address)
+      if (ort) return { plz, ort, bundesland: e.address?.state ?? null, quelle: 'OpenStreetMap-Mitwirkende (ODbL), Nominatim' }
+    }
+    return null
   }
 
   return {
@@ -90,6 +117,16 @@ export function erstelleNominatim(opt: NominatimOptionen): Geocoder {
       const lauf = kette.then(() => abfrage(q))
       kette = lauf.catch(() => undefined)
       return lauf.then((treffer) => { cache.set(key, { t: jetzt(), treffer }); return treffer })
+    },
+    plz(plz: string, landCode = 'de') {
+      const p = plz.replace(/\s+/g, '').toUpperCase().replace(/^L-/, '')
+      if (p.length < 4 || p.length > 10) return Promise.reject(new GeocodeFehler('Bitte eine vollständige Postleitzahl eingeben.', 400))
+      const key = `${landCode}:${p}`
+      const c = plzCache.get(key)
+      if (c && jetzt() - c.t < CACHE_TTL_MS) return Promise.resolve(c.treffer)
+      const lauf = kette.then(() => plzAbfrage(p, landCode))
+      kette = lauf.catch(() => undefined)
+      return lauf.then((treffer) => { plzCache.set(key, { t: jetzt(), treffer }); return treffer })
     },
   }
 }
