@@ -71,7 +71,7 @@ export default function DatenexportPage() {
           ))}
         </div>
 
-        <p className="text-xs text-[#86868b]">Nicht enthalten: Zugangsschlüssel und Zugriffs-Links sowie Dokumente als PDF-Dateien (z. B. Rechnungs-PDFs, Fotos).</p>
+        <p className="text-xs text-[#86868b]">Rechnungen sind zusätzlich als PDF enthalten. Nicht enthalten: Zugangsschlüssel und Zugriffs-Links, Fotos und hochgeladene Dateien sowie weitere PDF-Dokumente (z. B. Angebote, Lieferscheine).</p>
       </div>
     </div>
   )

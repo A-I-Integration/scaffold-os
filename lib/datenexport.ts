@@ -13,7 +13,7 @@ import { zipSync, strToU8, type Zippable } from 'fflate'
 //
 // Bewusst NICHT enthalten: Tabellen mit Zugangsschlüsseln, Links mit
 // Zugriffstoken, Postfach-Zugangsdaten und rein technische Tabellen.
-// Dokumente als PDF sind noch nicht Teil dieses Exports.
+// Als PDF enthalten sind die Rechnungen; weitere PDF-Dokumente und der Dateispeicher noch nicht.
 // ============================================================
 
 export interface ExportBereich {
@@ -83,6 +83,10 @@ export type TabellenErgebnis =
 
 export interface ExportErgebnis { zip: Uint8Array; berichte: { tabelle: string; status: string; zeilen: number }[] }
 
+/** Zusätzliche Dateien (z. B. Rechnungs-PDFs). Pfad im ZIP → Inhalt. `hinweise` landen in der LIESMICH. */
+export interface ZusatzErgebnis { dateien: Record<string, Uint8Array>; hinweise: string[] }
+export type ZusatzLader = (bereichKey: string) => Promise<ZusatzErgebnis>
+
 /**
  * Baut das ZIP. ladeTabelle liefert die Zeilen einer Tabelle (oder „fehlt“, wenn es sie in dieser Datenbank nicht gibt).
  * Leere Tabellen kommen nicht ins ZIP, stehen aber in der LIESMICH.
@@ -91,6 +95,7 @@ export async function baueExportZip(
   bereichKey: string,
   ladeTabelle: (tabelle: string) => Promise<TabellenErgebnis>,
   jetzt: Date = new Date(),
+  ladeZusatz?: ZusatzLader,
 ): Promise<ExportErgebnis | null> {
   const tabellen = tabellenFuer(bereichKey)
   if (!tabellen) return null
@@ -108,6 +113,17 @@ export async function baueExportZip(
     berichte.push({ tabelle: t, status: r.gekuerzt ? 'gekürzt (Zeilengrenze erreicht)' : 'ok', zeilen: r.zeilen.length })
   }
 
+  let zusatzHinweise: string[] = []
+  if (ladeZusatz) {
+    try {
+      const z = await ladeZusatz(bereichKey)
+      for (const [pfad, inhalt] of Object.entries(z.dateien)) dateien[pfad] = inhalt
+      zusatzHinweise = z.hinweise
+    } catch (e) {
+      zusatzHinweise = [`Zusätzliche Dateien konnten nicht erstellt werden: ${e instanceof Error ? e.message : 'Fehler'}`]
+    }
+  }
+
   const stand = jetzt.toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })
   const liesmich = [
     'SCAFFOLD OS – Datenexport',
@@ -119,7 +135,10 @@ export async function baueExportZip(
     'Die Spaltennamen sind die Feldnamen der Datenbank.',
     '',
     'Nicht enthalten: Zugangsschlüssel, Zugriffs-Links, Postfach-Zugangsdaten und technische Hilfstabellen.',
-    'Nicht enthalten: Dokumente als PDF-Dateien (z. B. Rechnungs-PDFs, Fotos). Diese Dateien sind nicht Teil dieses Exports.',
+    'Rechnungen liegen zusätzlich als PDF-Dateien im Ordner rechnungen-pdf (Bereich Rechnungen und Zahlungen bzw. alle Daten).',
+    'Nicht enthalten: im Dateispeicher abgelegte Dateien (Fotos, hochgeladene Dokumente, Mitarbeiter- und Firmendokumente) sowie',
+    'weitere PDF-Dokumente (z. B. Angebote, Lieferscheine). Diese sind nicht Teil dieses Exports.',
+    ...zusatzHinweise,
     '',
     'Tabellen:',
     ...berichte.map(b => `- ${b.tabelle}: ${b.status}${b.zeilen ? ` (${b.zeilen} Zeilen)` : ''}`),
