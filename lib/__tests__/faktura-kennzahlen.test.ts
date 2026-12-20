@@ -92,3 +92,38 @@ describe('Faktura-Kennzahlen', () => {
     expect(heuteIso(new Date(2026, 10, 3))).toBe('2026-11-03');
   });
 });
+
+describe('Umsatz je Jahr (Kundenakte)', async () => {
+  const { umsatzJeJahr } = await import('../faktura-kennzahlen');
+  it('summiert netto je Kalenderjahr, neuestes zuerst, mit Gesamtsumme', () => {
+    const liste = [
+      r({ id: '1', invoice_date: '2025-03-01', net_amount: 1000 }),
+      r({ id: '2', invoice_date: '2025-09-01', net_amount: 500.5 }),
+      r({ id: '3', invoice_date: '2026-01-15', net_amount: 2000 }),
+    ];
+    const u = umsatzJeJahr(liste);
+    expect(u.jahre.map((j) => j.jahr)).toEqual(['2026', '2025']);
+    expect(u.jahre[1]).toEqual({ jahr: '2025', netto: 1500.5, anzahl: 2 });
+    expect(u.gesamt).toBe(3500.5);
+    expect(u.anzahl).toBe(3);
+  });
+  it('lässt stornierte Rechnungen weg und rechnet Gutschriften negativ', () => {
+    const liste = [
+      r({ id: '1', invoice_date: '2026-02-01', net_amount: 1000 }),
+      r({ id: '2', invoice_date: '2026-02-02', net_amount: 999, status: 'storniert' }),
+      r({ id: '3', invoice_date: '2026-02-03', net_amount: -200, gross_amount: -238, invoice_type: 'gutschrift' }),
+    ];
+    const u = umsatzJeJahr(liste);
+    expect(u.jahre).toEqual([{ jahr: '2026', netto: 800, anzahl: 2 }]);
+    expect(u.gesamt).toBe(800);
+  });
+  it('liefert leer ohne Rechnungen und ignoriert Belege ohne Datum', () => {
+    expect(umsatzJeJahr([])).toEqual({ jahre: [], gesamt: 0, anzahl: 0 });
+    expect(umsatzJeJahr([r({ invoice_date: '' })]).jahre).toEqual([]);
+  });
+  it('stimmt mit der Kachel „Umsatz Jahr“ der Kennzahlen überein', () => {
+    const liste = [r({ id: '1', invoice_date: '2026-05-01', net_amount: 1234.56 }), r({ id: '2', invoice_date: '2025-05-01', net_amount: 10 })];
+    const kz = berechneKennzahlen(liste, [], HEUTE);
+    expect(umsatzJeJahr(liste).jahre.find((j) => j.jahr === '2026')?.netto).toBe(kz.umsatzJahr);
+  });
+});
