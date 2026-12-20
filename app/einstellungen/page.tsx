@@ -521,6 +521,11 @@ export default function EinstellungenPage() {
             </button>
           </div>
         )}
+
+        <a href="/datenexport" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition">
+          <p className="text-sm font-medium text-[#1d1d1f]">Datenexport</p>
+          <p className="text-xs text-[#86868b]">Alle Daten je Bereich oder komplett als ZIP herunterladen</p>
+        </a>
       </div>
     </div>
   );
