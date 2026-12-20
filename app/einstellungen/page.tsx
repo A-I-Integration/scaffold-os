@@ -245,6 +245,11 @@ export default function EinstellungenPage() {
           </div>
         </div>
 
+        <a href="/konto-sicherheit" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition">
+          <p className="text-sm font-medium text-[#1d1d1f]">Zwei-Faktor-Anmeldung</p>
+          <p className="text-xs text-[#86868b]">Konto zusätzlich mit einer Authenticator-App schützen</p>
+        </a>
+
         <div className="bg-[#f5f5f7] rounded-xl p-6 border border-blue-500/20 space-y-4">
           {loading ? (
             <p className="text-[#86868b]">Lade Firmenprofil…</p>

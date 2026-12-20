@@ -13,6 +13,10 @@
 // ============================================================
 
 import { bedingungenDerFirma, bedingungKurz, type Zahlungsbedingung } from '@/lib/zahlungsbedingungen'
+import { rechnungsEmail } from '@/lib/kunden-stammdaten'
+import { AUFTRAGGEBERARTEN, AUFTRAGGEBERART_LABEL, auftraggeberartAus, kundentypFuer } from '@/lib/kunden-dubletten'
+import StammdatenFelder from '@/components/kunden/StammdatenFelder'
+import { KUNDENKATEGORIEN_VORGABE, vorschlagsliste } from '@/lib/kunden-stammdaten'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import FremdAngebotBlock from '@/components/FremdAngebotBlock'
 import FreieAngeboteBlock, { nochAbzurechnen, useFreieAngebote } from '@/components/FreieAngeboteBlock'
@@ -22,7 +26,6 @@ import LieferantenBestellungen from '@/components/baustelle/LieferantenBestellun
 import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab'
 import MaterialvermietungTab from '@/components/kunden/MaterialvermietungTab'
 import MaterialAngebotPanel from '@/components/kunden/MaterialAngebotPanel'
-import LandAuswahl from '@/components/LandAuswahl';
 import { kundenAnschrift } from '@/lib/land';
 import GaebDateien from '@/components/GaebDateien'
 import AngebotRueckmeldungHinweis from '@/components/AngebotRueckmeldungHinweis'
@@ -111,6 +114,12 @@ interface Kunde {
   // das Sammelkonto (siehe components/rechnungen/RechnungenInhalt.tsx buildDatevEXTF).
   datev_konto: string | null
   kundentyp?: 'gewerblich' | 'privat'
+  auftraggeberart?: string | null
+  hausnummer?: string | null
+  adresszusatz?: string | null
+  bundesland?: string | null
+  rechnungs_email?: string | null
+  kundenkategorie?: string | null
   /** zugeordnete Zahlungsbedingung (leer = Standard der Firma) */
   zahlungsbedingung_id?: string | null
   kundenart?: 'bau' | 'material' | 'beides'
@@ -571,7 +580,7 @@ export default function KundenDetailPage() {
   const versand = useRechnungVersenden(() => { setMailTick((t) => t + 1); ladeDaten() })
   function sendInvoice(inv: Invoice) {
     const zuletztAn = alleEmails.find((m) => m.invoice_number === inv.invoice_number && m.to_email)?.to_email
-    versand.starten(inv, zuletztAn || kunde?.email || '')
+    versand.starten(inv, zuletztAn || rechnungsEmail(kunde))
   }
 
   async function toggleStatus(inv: Invoice) {
@@ -1249,16 +1258,9 @@ export default function KundenDetailPage() {
             <h3 className="text-sm font-semibold text-[#1d1d1f] flex items-center gap-1.5"><User className="h-4 w-4 text-[#e8590c]" /> Stammdaten</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input value={kundeForm.name || ''} onChange={(e) => setKundeForm({ ...kundeForm, name: e.target.value })} placeholder="Name" className={inputCls} />
-              <input value={kundeForm.email || ''} onChange={(e) => setKundeForm({ ...kundeForm, email: e.target.value })} placeholder="E-Mail" className={inputCls} />
-              <input value={kundeForm.phone || ''} onChange={(e) => setKundeForm({ ...kundeForm, phone: e.target.value })} placeholder="Telefon" className={inputCls} />
-              <input value={kundeForm.mobil || ''} onChange={(e) => setKundeForm({ ...kundeForm, mobil: e.target.value })} placeholder="Mobil" className={inputCls} data-testid="kunde-mobil" />
               <input value={kundeForm.anrede || ''} onChange={(e) => setKundeForm({ ...kundeForm, anrede: e.target.value })} placeholder="Anrede (z. B. Herr, Frau, Firma)" className={inputCls} data-testid="kunde-anrede" />
-              <input value={kundeForm.branche || ''} onChange={(e) => setKundeForm({ ...kundeForm, branche: e.target.value })} placeholder="Branche" className={inputCls} data-testid="kunde-branche" />
               <input value={kundeForm.webseite || ''} onChange={(e) => setKundeForm({ ...kundeForm, webseite: e.target.value })} placeholder="Webseite" className={inputCls} data-testid="kunde-webseite" />
-              <input value={kundeForm.street || ''} onChange={(e) => setKundeForm({ ...kundeForm, street: e.target.value })} placeholder="Straße" className={inputCls} />
-              <input value={kundeForm.zip || ''} onChange={(e) => setKundeForm({ ...kundeForm, zip: e.target.value })} placeholder="PLZ" className={inputCls} />
-              <input value={kundeForm.city || ''} onChange={(e) => setKundeForm({ ...kundeForm, city: e.target.value })} placeholder="Ort" className={inputCls} />
-              <LandAuswahl label="Land" value={kundeForm.land} onChange={(land) => setKundeForm({ ...kundeForm, land })} className={inputCls} testId="kunde-land" />
+              <StammdatenFelder wert={kundeForm} onChange={(patch) => setKundeForm((f) => ({ ...f, ...patch }))} inputCls={inputCls} kategorien={vorschlagsliste(KUNDENKATEGORIEN_VORGABE, [kundeForm.kundenkategorie])} branchen={vorschlagsliste([], [kundeForm.branche])} beschriftung="label" />
             </div>
             {/* NEU (Phase 95): optionale DATEV-Einzeldebitoren-Kontonummer –
                 vom Steuerberater vergeben, leer lassen = weiter Sammelkonto
@@ -1292,7 +1294,13 @@ export default function KundenDetailPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-[#86868b] mb-1">Kundentyp</label>
+                <label className="block text-xs text-[#86868b] mb-1">Auftraggeberart</label>
+                <select value={auftraggeberartAus(kundeForm.auftraggeberart, kundeForm.kundentyp)} onChange={(e) => { const art = auftraggeberartAus(e.target.value, kundeForm.kundentyp); setKundeForm({ ...kundeForm, auftraggeberart: art, kundentyp: kundentypFuer(art) }) }} className={inputCls} data-testid="kunde-auftraggeberart">
+                  {AUFTRAGGEBERARTEN.map((a) => <option key={a} value={a}>{AUFTRAGGEBERART_LABEL[a]}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Kundentyp (folgt der Auftraggeberart)</label>
                 <select value={kundeForm.kundentyp || 'gewerblich'} onChange={(e) => setKundeForm({ ...kundeForm, kundentyp: e.target.value as 'gewerblich' | 'privat' })} className={inputCls}>
                   <option value="gewerblich">Unternehmen / Gewerbe</option>
                   <option value="privat">Privatperson</option>
