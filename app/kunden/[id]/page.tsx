@@ -84,6 +84,7 @@ import BaustellenBelege from '@/components/baustelle/BaustellenBelege'
 import NochAbzurechnen from '@/components/baustelle/NochAbzurechnen'
 import KiAngebotFenster from '@/components/KiAngebotFenster'
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung'
+import { BEWERTUNGEN, BEWERTUNG_LABEL, bonitaetHinweise, liesBetrag } from '@/lib/kunden-bonitaet'
 import AnhangDialog from '@/components/rechnung/AnhangDialog'
 import { ladeXrechnung } from '@/lib/xrechnung-download'
 import { fetchMitSchluessel } from '@/lib/idempotenz-client'
@@ -120,6 +121,10 @@ interface Kunde {
   bundesland?: string | null
   rechnungs_email?: string | null
   kundenkategorie?: string | null
+  /** Bewertung AAA–C, Kreditlimit (€) und Vorkasse-Kennzeichen (SQL phase-224); nur Anzeige und Hinweis, keine Sperre */
+  bewertung?: string | null
+  kreditlimit?: number | string | null
+  vorkasse?: boolean | null
   /** zugeordnete Zahlungsbedingung (leer = Standard der Firma) */
   zahlungsbedingung_id?: string | null
   kundenart?: 'bau' | 'material' | 'beides'
@@ -1053,6 +1058,8 @@ export default function KundenDetailPage() {
     else themaOeffnen('abrechnen')
   }
   const forderungBereit = rechnungsLadung === 'ok'
+  // Kreditlimit/Vorkasse: Hinweise auf Kundenebene (offene Forderung des ganzen Kunden, nicht nur der Baustelle); nichts wird gesperrt
+  const bonitaet = useMemo(() => (kunde ? bonitaetHinweise(kunde, forderungBereit ? forderungKunde.offen : null) : []), [kunde, forderungBereit, forderungKunde])
   const sichtOffeneSumme = forderungBereit ? forderungSicht.offen : 0
   const sichtUeberfaelligSumme = forderungBereit ? forderungSicht.ueberfaellig : 0
 
@@ -1102,6 +1109,16 @@ export default function KundenDetailPage() {
               {forderungSicht.guthaben > 0 ? `Guthaben ${fmtEur(forderungSicht.guthaben)} €` : ''}{forderungSicht.guthaben > 0 && forderungSicht.ungeklaert > 0 ? ' · ' : ''}{forderungSicht.ungeklaert > 0 ? `ungeklärte Gutschrift ${fmtEur(forderungSicht.ungeklaert)} €` : ''}
             </span>
           )}
+          {kunde.bewertung && (
+            <span className="text-xs px-2 py-0.5 rounded font-semibold" style={{ background: '#eeeeee', color: '#1d1d1f' }} title={BEWERTUNG_LABEL[kunde.bewertung as keyof typeof BEWERTUNG_LABEL] ?? kunde.bewertung} data-testid="kunde-bewertung-pille">
+              Bewertung {kunde.bewertung}
+            </span>
+          )}
+          {bonitaet.filter((h) => h.art !== 'ok').map((h) => (
+            <span key={h.art} className="text-xs px-2 py-0.5 rounded font-semibold" style={{ background: h.art === 'limit' ? '#fde2e1' : '#fff1d6', color: h.art === 'limit' ? '#b42318' : '#8a5a00' }} data-testid={`bonitaet-${h.art}`}>
+              {h.text}
+            </span>
+          ))}
         </div>
         {/* ─── Reiter ─── */}
         <DokumentReiter
@@ -1115,6 +1132,11 @@ export default function KundenDetailPage() {
 
         {/* Freie Angebote (ohne Aufmaß): in der Kundenübersicht alle des Kunden; in den Reitern Angebote und Faktura die der gewählten Baustelle (Faktura mit „Rechnung vorbereiten“) */}
         {tabAktiv === 'baustellen' && !baustelle && <FreieAngeboteBlock customerId={kunde.id} />}
+        {tabAktiv === 'angebote' && bonitaet.some((h) => h.art !== 'ok') && (
+          <div className="mb-3 border px-3 py-2 text-sm" style={{ borderColor: '#f0c36d', background: '#fff8e6', color: '#7a4b00' }} data-testid="bonitaet-angebot-hinweis">
+            <span className="font-semibold">Vor dem Angebot beachten: </span>{bonitaet.filter((h) => h.art !== 'ok').map((h) => h.text).join(' ')} Das Angebot kann trotzdem erstellt werden.
+          </div>
+        )}
         {tabAktiv === 'angebote' && !imVerkauf && (baustelle ? <FreieAngeboteBlock key={baustelle.id} projectId={baustelle.id} /> : <FreieAngeboteBlock customerId={kunde.id} />)}
 
         {/* ═══════════ TAB: KUNDE ═══════════ */}
@@ -1312,6 +1334,22 @@ export default function KundenDetailPage() {
                   <option value="">Standard der Firma</option>
                   {zahlungsbedingungen.map((b) => <option key={b.id} value={b.id}>{b.name} ({bedingungKurz(b)})</option>)}
                 </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Bewertung (eigene Einstufung)</label>
+                <select value={kundeForm.bewertung || ''} onChange={(e) => setKundeForm({ ...kundeForm, bewertung: e.target.value || null })} className={inputCls} data-testid="kunde-bewertung">
+                  <option value="">nicht bewertet</option>
+                  {BEWERTUNGEN.map((b) => <option key={b} value={b}>{BEWERTUNG_LABEL[b]}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Kreditlimit in € (leer = kein Limit)</label>
+                <input inputMode="decimal" value={kundeForm.kreditlimit == null ? '' : String(kundeForm.kreditlimit).replace('.', ',')} onChange={(e) => { const n = liesBetrag(e.target.value); setKundeForm({ ...kundeForm, kreditlimit: e.target.value.trim() === '' ? null : Number.isNaN(n) ? e.target.value : n }) }} placeholder="z. B. 25000" className={inputCls} data-testid="kunde-kreditlimit" />
+                <p className="text-[11px] text-[#86868b] mt-1">Übersteigen die offenen Forderungen das Limit, zeigt die Kundenakte einen Hinweis. Gesperrt wird nichts.</p>
+              </div>
+              <div className="flex items-center gap-2 pt-5">
+                <input id="kunde-vorkasse" type="checkbox" checked={!!kundeForm.vorkasse} onChange={(e) => setKundeForm({ ...kundeForm, vorkasse: e.target.checked })} data-testid="kunde-vorkasse" />
+                <label htmlFor="kunde-vorkasse" className="text-sm text-[#1d1d1f]">Nur gegen Vorkasse</label>
               </div>
               <div>
                 <label className="block text-xs text-[#86868b] mb-1">USt-IdNr. (optional)</label>

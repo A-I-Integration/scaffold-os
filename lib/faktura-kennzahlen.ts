@@ -155,6 +155,28 @@ export function zaehleJeReiter(liste: FakturaRechnung[]): Record<FakturaReiter, 
   return Object.fromEntries(alle.map((k) => [k, liste.filter((r) => gehoertZuReiter(r, k)).length])) as Record<FakturaReiter, number>;
 }
 
+export interface UmsatzJahr { jahr: string; netto: number; anzahl: number }
+
+/**
+ * Umsatz je Kalenderjahr (netto, nach Rechnungsdatum; storniert zählt nicht, Gutschriften mindern) – dieselbe Regel
+ * wie `umsatzJahr` in berechneKennzahlen, nur für alle Jahre. Neuestes Jahr zuerst; `gesamt` = Summe aller Jahre.
+ */
+export function umsatzJeJahr(rechnungen: FakturaRechnung[]): { jahre: UmsatzJahr[]; gesamt: number; anzahl: number } {
+  const je = new Map<string, UmsatzJahr>();
+  let gesamt = 0, anzahl = 0;
+  for (const r of rechnungen) {
+    if (r.status === 'storniert') continue;
+    const j = String(r.invoice_date || '').slice(0, 4);
+    if (!/^\d{4}$/.test(j)) continue;
+    const e = je.get(j) ?? { jahr: j, netto: 0, anzahl: 0 };
+    e.netto += zahl(r.net_amount); e.anzahl += 1;
+    je.set(j, e);
+    gesamt += zahl(r.net_amount); anzahl += 1;
+  }
+  const jahre = [...je.values()].map((e) => ({ ...e, netto: runde2(e.netto) })).sort((a, b) => b.jahr.localeCompare(a.jahr));
+  return { jahre, gesamt: runde2(gesamt), anzahl };
+}
+
 /** Jahre, in denen es Rechnungen gibt (neueste zuerst) – für die Jahresauswahl. */
 export function rechnungsJahre(liste: FakturaRechnung[], heute: string): string[] {
   const s = new Set<string>([heute.slice(0, 4)]);
