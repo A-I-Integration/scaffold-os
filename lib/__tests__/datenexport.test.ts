@@ -58,4 +58,13 @@ describe('Datenexport', () => {
     expect(gefragt).toContain('invoices')
     expect(gefragt).toContain('employees')
   })
+
+  it('Zusatzdateien landen im ZIP, Hinweise in der LIESMICH; Fehler des Laders stoppen nicht', async () => {
+    const ok = await baueExportZip('rechnungen', async () => ({ status: 'fehlt' }), new Date(), async () => ({ dateien: { 'rechnungen-pdf/R1.pdf': new Uint8Array([37, 80, 68, 70]) }, hinweise: ['Rechnungs-PDFs: 1 von 1 Rechnungen.'] }))
+    const d = unzipSync(ok!.zip)
+    expect(Object.keys(d)).toContain('rechnungen-pdf/R1.pdf')
+    expect(strFromU8(d['LIESMICH.txt'])).toContain('Rechnungs-PDFs: 1 von 1')
+    const kaputt = await baueExportZip('rechnungen', async () => ({ status: 'fehlt' }), new Date(), async () => { throw new Error('boom') })
+    expect(strFromU8(unzipSync(kaputt!.zip)['LIESMICH.txt'])).toContain('konnten nicht erstellt werden: boom')
+  })
 })
