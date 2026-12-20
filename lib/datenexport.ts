@@ -1,4 +1,4 @@
-import { zipSync, strToU8, type Zippable } from 'fflate'
+import { zipSync, strToU8, Zip, ZipPassThrough, ZipDeflate, type Zippable } from 'fflate'
 
 // ============================================================
 // SCAFFOLD OS – Datenexport (Phase 224)
@@ -87,22 +87,40 @@ export interface ExportErgebnis { zip: Uint8Array; berichte: { tabelle: string; 
 export interface ZusatzErgebnis { dateien: Record<string, Uint8Array>; hinweise: string[] }
 export type ZusatzLader = (bereichKey: string) => Promise<ZusatzErgebnis>
 
-/**
- * Baut das ZIP. ladeTabelle liefert die Zeilen einer Tabelle (oder „fehlt“, wenn es sie in dieser Datenbank nicht gibt).
- * Leere Tabellen kommen nicht ins ZIP, stehen aber in der LIESMICH.
- */
-export async function baueExportZip(
-  bereichKey: string,
-  ladeTabelle: (tabelle: string) => Promise<TabellenErgebnis>,
-  jetzt: Date = new Date(),
-  ladeZusatz?: ZusatzLader,
-): Promise<ExportErgebnis | null> {
+/** Dateispeicher-Buckets je Bereich. Unbekannte Buckets kommen nur bei „alles“ mit (Ordner dateispeicher/<Bucket>). */
+export const BUCKET_BEREICH: Record<string, string> = {
+  'kunden-unterlagen': 'kunden',
+  'anfragen': 'angebote',
+  'ausschreibungen': 'angebote',
+  'fremdangebote': 'angebote',
+  'invoice-attachments': 'rechnungen',
+  'project-media': 'projekte',
+  'datenblaetter': 'material',
+  'employee-documents': 'personal',
+  'payroll-documents': 'personal',
+  'company-documents': 'organisation',
+}
+
+export function bucketGehoert(bucket: string, bereichKey: string): boolean {
+  if (bereichKey === 'alles') return true
+  return BUCKET_BEREICH[bucket] === bereichKey
+}
+
+/** Eine Datei aus dem Dateispeicher. `daten` null = konnte nicht geladen werden (steht dann in der LIESMICH). */
+export interface SpeicherDatei { pfad: string; daten: Uint8Array | null; grund?: string }
+
+interface Gesammelt {
+  dateien: Record<string, Uint8Array>
+  berichte: ExportErgebnis['berichte']
+  zusatzHinweise: string[]
+}
+
+async function sammle(bereichKey: string, ladeTabelle: (t: string) => Promise<TabellenErgebnis>, ladeZusatz?: ZusatzLader): Promise<Gesammelt | null> {
   const tabellen = tabellenFuer(bereichKey)
   if (!tabellen) return null
-  const dateien: Zippable = {}
+  const dateien: Record<string, Uint8Array> = {}
   const berichte: ExportErgebnis['berichte'] = []
   const BOM = '\uFEFF'
-
   for (const t of [...new Set(tabellen)]) {
     if (NICHT_EXPORTIERT.includes(t)) continue
     const r = await ladeTabelle(t)
@@ -112,7 +130,6 @@ export async function baueExportZip(
     dateien[`${t}.csv`] = strToU8(BOM + zeilenZuCsv(r.zeilen))
     berichte.push({ tabelle: t, status: r.gekuerzt ? 'gekürzt (Zeilengrenze erreicht)' : 'ok', zeilen: r.zeilen.length })
   }
-
   let zusatzHinweise: string[] = []
   if (ladeZusatz) {
     try {
@@ -123,9 +140,12 @@ export async function baueExportZip(
       zusatzHinweise = [`Zusätzliche Dateien konnten nicht erstellt werden: ${e instanceof Error ? e.message : 'Fehler'}`]
     }
   }
+  return { dateien, berichte, zusatzHinweise }
+}
 
+function liesmichText(bereichKey: string, g: Gesammelt, jetzt: Date, mitDateispeicher: boolean, speicherZeilen: string[]): string {
   const stand = jetzt.toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })
-  const liesmich = [
+  return [
     'SCAFFOLD OS – Datenexport',
     `Stand: ${stand}`,
     `Bereich: ${bereichKey === 'alles' ? 'alle Bereiche' : bereichVon(bereichKey)?.label}`,
@@ -136,14 +156,98 @@ export async function baueExportZip(
     '',
     'Nicht enthalten: Zugangsschlüssel, Zugriffs-Links, Postfach-Zugangsdaten und technische Hilfstabellen.',
     'Rechnungen liegen zusätzlich als PDF-Dateien im Ordner rechnungen-pdf (Bereich Rechnungen und Zahlungen bzw. alle Daten).',
-    'Nicht enthalten: im Dateispeicher abgelegte Dateien (Fotos, hochgeladene Dokumente, Mitarbeiter- und Firmendokumente) sowie',
-    'weitere PDF-Dokumente (z. B. Angebote, Lieferscheine). Diese sind nicht Teil dieses Exports.',
-    ...zusatzHinweise,
+    mitDateispeicher
+      ? 'Hochgeladene und abgelegte Dateien (Fotos, Dokumente, Anhänge) liegen im Ordner dateispeicher, je Ablage ein Unterordner.'
+      : 'Nicht enthalten: im Dateispeicher abgelegte Dateien (Fotos, hochgeladene Dokumente, Mitarbeiter- und Firmendokumente).',
+    'Nicht enthalten: weitere PDF-Dokumente, die die Software nur bei Bedarf aus den Daten erzeugt (z. B. Angebote, Lieferscheine). Ihre Daten stehen in den CSV-Dateien.',
+    ...g.zusatzHinweise,
+    ...speicherZeilen,
     '',
     'Tabellen:',
-    ...berichte.map(b => `- ${b.tabelle}: ${b.status}${b.zeilen ? ` (${b.zeilen} Zeilen)` : ''}`),
+    ...g.berichte.map(b => `- ${b.tabelle}: ${b.status}${b.zeilen ? ` (${b.zeilen} Zeilen)` : ''}`),
   ].join('\r\n')
-  dateien['LIESMICH.txt'] = strToU8(liesmich)
+}
 
-  return { zip: zipSync(dateien, { level: 6 }), berichte }
+/**
+ * Baut das ZIP im Speicher (ohne Dateispeicher). ladeTabelle liefert die Zeilen einer Tabelle (oder „fehlt“, wenn es sie in dieser Datenbank nicht gibt).
+ * Leere Tabellen kommen nicht ins ZIP, stehen aber in der LIESMICH.
+ */
+export async function baueExportZip(
+  bereichKey: string,
+  ladeTabelle: (tabelle: string) => Promise<TabellenErgebnis>,
+  jetzt: Date = new Date(),
+  ladeZusatz?: ZusatzLader,
+): Promise<ExportErgebnis | null> {
+  const g = await sammle(bereichKey, ladeTabelle, ladeZusatz)
+  if (!g) return null
+  const dateien: Zippable = { ...g.dateien, 'LIESMICH.txt': strToU8(liesmichText(bereichKey, g, jetzt, false, [])) }
+  return { zip: zipSync(dateien, { level: 6 }), berichte: g.berichte }
+}
+
+/**
+ * Wie baueExportZip, aber als Datenstrom und mit dem Dateispeicher. Die Dateien werden nacheinander geladen und sofort
+ * in den Strom geschrieben, so bleibt der Speicherbedarf klein und es gibt keine Größengrenze für die Antwort.
+ * Die LIESMICH steht als letzte Datei im ZIP, weil sie erst nach dem Laden der Dateien vollständig ist.
+ */
+export async function baueExportStrom(
+  bereichKey: string,
+  ladeTabelle: (tabelle: string) => Promise<TabellenErgebnis>,
+  speicherDateien: () => AsyncIterable<SpeicherDatei>,
+  jetzt: Date = new Date(),
+  ladeZusatz?: ZusatzLader,
+): Promise<ReadableStream<Uint8Array> | null> {
+  const g = await sammle(bereichKey, ladeTabelle, ladeZusatz)
+  if (!g) return null
+
+  const eintraege = Object.entries(g.dateien)
+  const speicher = speicherDateien()[Symbol.asyncIterator]()
+  const speicherZeilen: string[] = []
+  let anzahl = 0
+  let idx = 0
+  let fertig = false
+  let zip: Zip
+  let ctrl!: ReadableStreamDefaultController<Uint8Array>
+
+  const hinzu = (name: string, daten: Uint8Array, komprimieren: boolean) => {
+    const f = komprimieren ? new ZipDeflate(name, { level: 6 }) : new ZipPassThrough(name)
+    zip.add(f)
+    f.push(daten, true)
+  }
+  const bereitsBenutzt = new Set<string>()
+  const eindeutig = (pfad: string) => {
+    let n = pfad, i = 2
+    while (bereitsBenutzt.has(n)) n = pfad.replace(/(\.[^./]*)?$/, `_${i++}$1`)
+    bereitsBenutzt.add(n)
+    return n
+  }
+
+  return new ReadableStream<Uint8Array>({
+    start(c) {
+      ctrl = c
+      zip = new Zip((err, chunk, final) => {
+        if (err) { ctrl.error(err); return }
+        ctrl.enqueue(chunk)
+        if (final) ctrl.close()
+      })
+    },
+    async pull() {
+      if (fertig) return
+      if (idx < eintraege.length) {
+        const [name, daten] = eintraege[idx++]
+        hinzu(name, daten, !name.endsWith('.pdf'))
+        return
+      }
+      const n = await speicher.next()
+      if (!n.done) {
+        const d = n.value
+        if (d.daten) { hinzu(eindeutig(`dateispeicher/${d.pfad}`), d.daten, false); anzahl++ }
+        else speicherZeilen.push(`Datei nicht übernommen: ${d.pfad} (${d.grund || 'Fehler'})`)
+        return
+      }
+      if (anzahl > 0) speicherZeilen.unshift(`Dateispeicher: ${anzahl} Dateien.`)
+      hinzu('LIESMICH.txt', strToU8(liesmichText(bereichKey, g, jetzt, true, speicherZeilen)), true)
+      fertig = true
+      zip.end()
+    },
+  })
 }
