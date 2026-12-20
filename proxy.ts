@@ -71,6 +71,27 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 
+  // ─── Phase 223: Zwei-Faktor-Anmeldung ───
+  // Hat ein Konto eine verifizierte Authenticator-App, gilt die Sitzung erst nach der
+  // Code-Eingabe (aal2). Bis dahin ist nur die Anmeldung selbst erreichbar.
+  // Konten ohne Authenticator-App sind nicht betroffen.
+  const hatMfa = !!user?.factors?.some(f => f.factor_type === 'totp' && f.status === 'verified');
+  if (user && hatMfa) {
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    const mfaOffen = aal?.currentLevel !== 'aal2';
+    const frei = path.startsWith('/login') || path.startsWith('/api/auth/') || path.startsWith('/passwort-');
+    if (mfaOffen && !frei) {
+      if (path.startsWith('/api/')) {
+        return NextResponse.json({ success: false, error: 'Zwei-Faktor-Code fehlt.' }, { status: 401 });
+      }
+      return NextResponse.redirect(new URL('/login?mfa=1', request.url));
+    }
+    if (mfaOffen && frei) {
+      // Auf der Anmeldeseite bleiben, damit der Code eingegeben werden kann (keine Umleitungsschleife).
+      return response;
+    }
+  }
+
   // ─── Statiker (extern): Standard = gesperrt ───
   // Erkannt am Flag app_metadata.statiker (nur per Service-Schlüssel setzbar).
   // Das Flag kommt mit dem Login-Objekt – keine zusätzliche Datenbank-Abfrage.
@@ -110,6 +131,14 @@ export async function proxy(request: NextRequest) {
       .single();
     // Kein Profil gefunden → restriktivste Rolle annehmen
     const role = profile?.role || 'mitarbeiter';
+
+    // Optional (Umgebungsvariable MFA_ADMIN_PFLICHT=1): Admins müssen die Zwei-Faktor-Anmeldung einrichten.
+    if (
+      role === 'admin' && process.env.MFA_ADMIN_PFLICHT === '1' && !hatMfa &&
+      !path.startsWith('/konto-sicherheit') && !path.startsWith('/api/')
+    ) {
+      return NextResponse.redirect(new URL('/konto-sicherheit', request.url));
+    }
 
     // Auf Login/Register zugreifen obwohl eingeloggt → zum eigenen Startbereich
     if (isAuthPath) {

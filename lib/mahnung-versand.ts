@@ -37,14 +37,19 @@ export async function ladeMahnEinstellungen(): Promise<{ pauschale: number; zins
 }
 
 async function kundenEmail(inv: Invoice): Promise<string | undefined> {
+  // Rechnungs-E-Mail vor allgemeiner E-Mail (SQL phase-222); fehlt die Spalte noch, nur E-Mail
+  const lese = async (filter: string) => {
+    let r = await fetch(`${url()}/rest/v1/customers?${filter}&select=email,rechnungs_email&limit=1`, { headers: hdr() })
+    if (!r.ok) r = await fetch(`${url()}/rest/v1/customers?${filter}&select=email&limit=1`, { headers: hdr() })
+    const row = r.ok ? (await r.json())?.[0] : undefined
+    return row ? (String(row.rechnungs_email ?? '').trim() || String(row.email ?? '').trim() || undefined) : undefined
+  }
   const cid = (inv as any).customer_id
   if (cid) {
-    const r = await fetch(`${url()}/rest/v1/customers?id=eq.${encodeURIComponent(cid)}&select=email&limit=1`, { headers: hdr() })
-    const e = r.ok ? (await r.json())?.[0]?.email : undefined
+    const e = await lese(`id=eq.${encodeURIComponent(cid)}`)
     if (e) return e
   }
-  const r = await fetch(`${url()}/rest/v1/customers?name=eq.${encodeURIComponent(inv.customer_name)}&select=email&limit=1`, { headers: hdr() })
-  return r.ok ? (await r.json())?.[0]?.email : undefined
+  return lese(`name=eq.${encodeURIComponent(inv.customer_name)}`)
 }
 
 export async function sendeMahnschritt(

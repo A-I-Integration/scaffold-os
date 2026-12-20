@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { HardHat, Ruler, Route, Timer } from 'lucide-react'
@@ -34,8 +34,68 @@ function LoginForm() {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // Zweiter Schritt: Code der Authenticator-App (nur für Konten mit Zwei-Faktor-Anmeldung)
+  const [mfaFaktorId, setMfaFaktorId] = useState<string | null>(null)
+  const [mfaCode, setMfaCode] = useState('')
   const router = useRouter()
   const supabase = createClient()
+
+  // Wer schon mit Passwort angemeldet ist, aber den Code noch nicht eingegeben hat
+  // (der Proxy leitet hierher mit ?mfa=1), sieht direkt die Code-Eingabe.
+  useEffect(() => {
+    if (searchParams.get('mfa') !== '1') return
+    ;(async () => {
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
+      if (aal?.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+        const { data: f } = await supabase.auth.mfa.listFactors()
+        const faktor = f?.totp?.find(x => x.status === 'verified')
+        if (faktor) setMfaFaktorId(faktor.id)
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const weiterZurStartseite = async () => {
+    // Rolle holen → direkt in den eigenen Bereich weiterleiten.
+    const { data: { user } } = await supabase.auth.getUser()
+    let target = '/meine-touren'
+    if (user) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single()
+      const role = profile?.role
+      if (role === 'admin' || role === 'disponent') target = '/dashboard'
+      else if (role === 'bauleiter') target = '/aufmass/schritt1'
+      else if (role === 'lager') target = '/lager'
+      else if (role === 'statiker') target = '/statiker'
+      else if (role === 'tagesplan') target = '/tagesplan'
+    }
+    router.push(target)
+    router.refresh()
+  }
+
+  const handleMfa = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!mfaFaktorId) return
+    setLoading(true)
+    setError('')
+    const { data: ch, error: chErr } = await supabase.auth.mfa.challenge({ factorId: mfaFaktorId })
+    if (chErr || !ch) {
+      setError('Der Code konnte nicht geprüft werden. Bitte erneut versuchen.')
+      setLoading(false)
+      return
+    }
+    const { error: vErr } = await supabase.auth.mfa.verify({ factorId: mfaFaktorId, challengeId: ch.id, code: mfaCode.trim() })
+    if (vErr) {
+      setError('Der Code stimmt nicht. Bitte den aktuellen Code der App eingeben.')
+      setMfaCode('')
+      setLoading(false)
+      return
+    }
+    await weiterZurStartseite()
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -60,13 +120,22 @@ function LoginForm() {
       // Gate nicht erreichbar → Login normal versuchen (Demo nie hart blockieren)
     }
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    })
+    // Anmeldung über den Server: Sperre nach Fehlversuchen und Anmeldeprotokoll.
+    let antwort: { ok?: boolean; error?: string } = {}
+    try {
+      const r = await fetch('/api/auth/anmelden', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      })
+      antwort = await r.json().catch(() => ({}))
+      if (!r.ok) antwort.ok = false
+    } catch {
+      antwort = { ok: false, error: 'Keine Verbindung zum Server. Bitte erneut versuchen.' }
+    }
 
-    if (error) {
-      setError(error.message)
+    if (!antwort.ok) {
+      setError(antwort.error || 'Anmeldung fehlgeschlagen.')
       setLoading(false)
       return
     }
@@ -79,24 +148,19 @@ function LoginForm() {
       body: JSON.stringify({ email, phase: 'register' }),
     }).catch(() => {})
 
-    // Rolle holen → direkt in den eigenen Bereich weiterleiten.
-    const { data: { user } } = await supabase.auth.getUser()
-    let target = '/meine-touren'
-    if (user) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .single()
-      const role = profile?.role
-      if (role === 'admin' || role === 'disponent') target = '/dashboard'
-      else if (role === 'bauleiter') target = '/aufmass/schritt1'
-      else if (role === 'lager') target = '/lager'
-      else if (role === 'statiker') target = '/statiker'
-      else if (role === 'tagesplan') target = '/tagesplan'
+    // Konto mit Zwei-Faktor-Anmeldung: erst den Code abfragen.
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
+    if (aal?.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+      const { data: f } = await supabase.auth.mfa.listFactors()
+      const faktor = f?.totp?.find(x => x.status === 'verified')
+      if (faktor) {
+        setMfaFaktorId(faktor.id)
+        setLoading(false)
+        return
+      }
     }
-    router.push(target)
-    router.refresh()
+
+    await weiterZurStartseite()
   }
 
   return (
@@ -155,6 +219,38 @@ function LoginForm() {
             </div>
           )}
 
+          {mfaFaktorId ? (
+          <form onSubmit={handleMfa} className="space-y-5">
+            <div>
+              <label className="block text-[13px] font-medium text-[#6e6e73] mb-1.5">
+                Code aus der Authenticator-App
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="w-full px-4 py-3 bg-[#f5f5f7] border border-transparent rounded-xl text-[#1d1d1f] tracking-[0.4em] text-center text-lg focus:outline-none focus:bg-white focus:border-[#e8590c]/40 focus:ring-4 focus:ring-[#e8590c]/10 transition"
+                placeholder="000000"
+                autoFocus
+                required
+              />
+            </div>
+            {error && (
+              <div className="px-4 py-3 bg-[#fff0f0] border border-[#ffc9c9] rounded-xl text-[#c92a2a] text-sm">
+                {error}
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={loading || mfaCode.length !== 6}
+              className="w-full py-3 px-4 bg-[#e8590c] hover:bg-[#d9480f] text-white font-medium rounded-full transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {loading ? 'Prüfen …' : 'Bestätigen'}
+            </button>
+          </form>
+          ) : (
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
               <label className="block text-[13px] font-medium text-[#6e6e73] mb-1.5">
@@ -198,6 +294,7 @@ function LoginForm() {
               {loading ? 'Anmelden …' : 'Anmelden'}
             </button>
           </form>
+          )}
 
           <p className="mt-5 text-center">
             <a href="/passwort-vergessen" className="text-[#e8590c] hover:underline text-sm font-medium">
