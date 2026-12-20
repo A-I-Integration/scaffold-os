@@ -15,6 +15,7 @@ import { leseAngebotVersand, pruefeVersand, versandText, VERSAND_WEGE, type Ange
 import { lokalesDatumIso } from '@/lib/datum'
 import { datumDe, erinnerungAusFirma, fristStand, fristZaehlt, gueltigBisAb, haltefristAusFirma, istIsoTag, leseAngebotGueltigBis } from '@/lib/angebot-haltefrist'
 import { sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client'
+import { ansprechpartnerFuer, type KontaktKurz } from '@/lib/kunden-zustaendigkeit'
 
 // Angebot im Projekt: Wert, Stand, Vorschau, PDF und Versand direkt im Cockpit, ohne Wechsel auf die Seite „Schritt 6“.
 // Das PDF entsteht aus dem gespeicherten Stand mit denselben Bausteinen wie in Schritt 6 (lib/angebot-pdf, lib/dokument-layout-pdf).
@@ -81,10 +82,19 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     setFristOffen(false)
     setMeldung({ art: 'ok', text: `Angebot gültig bis ${datumDe(fristEingabe)}.${zusatz}` })
   })
-  const empfaenger = empfaengerEingabe ?? (stand.kundenEmail || (kundeEmail || '').trim())
+  // Vorschlag des Empfängers: der für „Angebot“ zuständige Ansprechpartner des Kunden (sonst Hauptansprechpartner), nur wenn er eine E-Mail hat
+  const [kontakte, setKontakte] = useState<KontaktKurz[]>([])
+  const vorschlag = useMemo(() => { const v = ansprechpartnerFuer(kontakte, 'angebot'); return v && v.kontakt.email ? v : null }, [kontakte])
+  const empfaenger = empfaengerEingabe ?? (vorschlag?.grund === 'zustaendig' && vorschlag.kontakt.email ? vorschlag.kontakt.email : (stand.kundenEmail || (kundeEmail || '').trim()))
 
   // Kunde wie in Schritt 6: aus Schritt 1 (customerId), sonst aus dem Projekt
   const kundeId = (typeof stand.pdf.s1.customerId === 'string' && stand.pdf.s1.customerId) || projekt.customer_id || null
+  useEffect(() => {
+    if (!kundeId || !darfBuero) return
+    let aktiv = true
+    fetch(`/api/kunden-kontakte?customer_id=${encodeURIComponent(kundeId)}`).then((r) => r.json()).then((j) => { if (aktiv && j?.success && Array.isArray(j.contacts)) setKontakte(j.contacts) }).catch(() => undefined)
+    return () => { aktiv = false }
+  }, [kundeId, darfBuero])
   // PDF aus dem gespeicherten Stand: Projektnummer, Kundennummer und CAD-Ansicht wie in Schritt 6 dazuladen
   const erzeugePdf = async (): Promise<string> => {
     const [{ erzeugeAngebotPdf }, { dataUriMitAgb }, { stelleLayoutSicher }] = await Promise.all([import('@/lib/angebot-pdf'), import('@/lib/dokument-layout-pdf'), import('@/lib/dokument-layout-client')])
@@ -257,6 +267,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
           <AbsenderWahl zweck='angebot' />
           <label className='block text-xs text-slate-600' htmlFor='angebot-empfaenger'>E-Mail des Kunden</label>
           <input id='angebot-empfaenger' type='email' value={empfaenger} onChange={(e) => setEmpfaenger(e.target.value)} placeholder='kunde@beispiel.de' className='h-9 w-full max-w-md rounded-lg border border-slate-300 bg-white px-3 text-sm' />
+          {vorschlag?.grund === 'zustaendig' && empfaengerEingabe === null && <p className='text-[11px] text-slate-600' data-testid='angebot-empfaenger-vorschlag'>Vorschlag: {vorschlag.kontakt.name} ist beim Kunden für Angebote zuständig.</p>}
           <p className='text-[11px] text-slate-500'>Das PDF wird aus dem gespeicherten Stand erzeugt und mit der Mail verschickt. Danach steht das Angebot auf „versendet“.</p>
           <div className='flex gap-2'>
             <button type='submit' disabled={laeuft !== ''} className='inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='angebot-mail-senden'>{laeuft === 'mail' ? 'Sendet …' : 'Jetzt senden'}</button>

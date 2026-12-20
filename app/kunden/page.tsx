@@ -2,6 +2,7 @@
 
 import { speichereDokument } from '@/lib/dokument-layout-pdf';
 import { rechnungsEmail } from '@/lib/kunden-stammdaten'
+import { branchenAusFirma } from '@/lib/kunden-zustaendigkeit'
 import KundennummernKarte from '@/components/KundennummernKarte';
 import KiAngebotFenster from '@/components/KiAngebotFenster';
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung';
@@ -134,8 +135,11 @@ export default function KundenPage() {
   // Live-Hinweis beim Tippen: vorhandene Kunden mit gleichem/ähnlichem Namen, gleicher E-Mail, Telefonnummer oder Anschrift
   const liveDubletten = neu ? aehnlicheKunden(form, kunden) : [];
   // Vorschlagslisten lernen aus dem Kundenstamm mit
+  // Branchenliste des Betriebs (Einstellungen) als Vorschläge zusätzlich zum Kundenstamm
+  const [firmenBranchen, setFirmenBranchen] = useState<string[]>([]);
+  useEffect(() => { let aktiv = true; fetch('/api/company').then((r) => r.json()).then((j) => { if (aktiv && j?.success) setFirmenBranchen(branchenAusFirma(j.company)); }).catch(() => undefined); return () => { aktiv = false; }; }, []);
   const kategorien = vorschlagsliste(KUNDENKATEGORIEN_VORGABE, kunden.map((k) => k.kundenkategorie));
-  const branchen = vorschlagsliste([], kunden.map((k) => k.branche));
+  const branchen = vorschlagsliste(firmenBranchen, kunden.map((k) => k.branche));
   const stammPatch = (patch: Record<string, string | null | undefined>) => setForm((f) => ({ ...f, ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v ?? ''])) }));
 
   const load = useCallback(async () => {

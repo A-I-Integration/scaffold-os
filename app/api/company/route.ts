@@ -7,6 +7,7 @@ import { serverErrorResponse } from '@/lib/auth';
 import { ZUSATZ_FELDER, zusatzSpalteFehlt, ohneZusatz } from '@/lib/firma-zusatz';
 import { pruefeHaltefristEingabe } from '@/lib/angebot-haltefrist';
 import { normalisiereEigeneGruende } from '@/lib/nicht-beauftragt';
+import { normalisiereBranchen } from '@/lib/kunden-zustaendigkeit';
 
 // ============================================================
 // SCAFFOLD OS – Firmenprofil API (Phase 14)
@@ -112,6 +113,8 @@ export async function POST(req: NextRequest) {
       'bieterprofil',
       // Angebotshaltefrist, Erinnerung und eigene Absagegründe (phase-226)
       'angebot_haltefrist_tage', 'angebot_erinnerung_tage', 'absagegruende',
+      // Branchenliste des Betriebs (phase-227)
+      'branchen',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {
@@ -120,6 +123,7 @@ export async function POST(req: NextRequest) {
     if ('angebot_haltefrist_tage' in patch) { const e = pruefeHaltefristEingabe(patch.angebot_haltefrist_tage, 'haltefrist'); if (!e.ok) return NextResponse.json({ success: false, error: e.fehler }, { status: 400 }); patch.angebot_haltefrist_tage = e.wert; }
     if ('angebot_erinnerung_tage' in patch) { const e = pruefeHaltefristEingabe(patch.angebot_erinnerung_tage, 'erinnerung'); if (!e.ok) return NextResponse.json({ success: false, error: e.fehler }, { status: 400 }); patch.angebot_erinnerung_tage = e.wert; }
     if ('absagegruende' in patch) patch.absagegruende = patch.absagegruende === null ? null : normalisiereEigeneGruende(patch.absagegruende);
+    if ('branchen' in patch) patch.branchen = patch.branchen === null ? null : normalisiereBranchen(patch.branchen);
     if ('belegvorlagen' in patch && patch.belegvorlagen !== null) patch.belegvorlagen = normalisiereSatz(patch.belegvorlagen);
     if ('bieterprofil' in patch && patch.bieterprofil !== null) patch.bieterprofil = normalisiereBieterprofil(patch.bieterprofil);
     if ('zahlungsbedingungen' in patch && patch.zahlungsbedingungen !== null) {
@@ -146,6 +150,9 @@ export async function POST(req: NextRequest) {
     let hinweis: string | undefined;
     if (!erg.ok && /angebot_haltefrist_tage|angebot_erinnerung_tage|absagegruende/.test(erg.text) && /(column|schema cache|PGRST204|42703)/i.test(erg.text)) {
       return NextResponse.json({ success: false, error: 'Haltefrist, Erinnerung und Absagegründe konnten nicht gespeichert werden: bitte phase-226-angebot-haltefrist.sql in Supabase ausführen.' }, { status: 409 });
+    }
+    if (!erg.ok && /\bbranchen\b/.test(erg.text) && /(column|schema cache|PGRST204|42703)/i.test(erg.text)) {
+      return NextResponse.json({ success: false, error: 'Die Branchenliste konnte nicht gespeichert werden: bitte phase-227-branchen-zustaendigkeit.sql in Supabase ausführen.' }, { status: 409 });
     }
     if (!erg.ok && zusatzSpalteFehlt(erg.text)) {
       // Die neuen Spalten fehlen noch: das übrige Profil trotzdem speichern und sagen, was fehlt

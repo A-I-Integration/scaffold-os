@@ -86,6 +86,7 @@ import NochAbzurechnen from '@/components/baustelle/NochAbzurechnen'
 import KiAngebotFenster from '@/components/KiAngebotFenster'
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung'
 import { BEWERTUNGEN, BEWERTUNG_LABEL, bonitaetHinweise, liesBetrag } from '@/lib/kunden-bonitaet'
+import { branchenAusFirma } from '@/lib/kunden-zustaendigkeit'
 import AnhangDialog from '@/components/rechnung/AnhangDialog'
 import { ladeXrechnung } from '@/lib/xrechnung-download'
 import { fetchMitSchluessel } from '@/lib/idempotenz-client'
@@ -410,6 +411,9 @@ export default function KundenDetailPage() {
     }).catch(() => setAlleKundenFehler(true))
   }, [])
   useEffect(() => { ladeAlleKunden() }, [ladeAlleKunden])
+  // Branchenliste des Betriebs (Einstellungen) als Vorschläge für das Feld Branche
+  const [firmenBranchen, setFirmenBranchen] = useState<string[]>([])
+  useEffect(() => { let aktiv = true; fetch('/api/company').then((r) => r.json()).then((j) => { if (aktiv && j?.success) setFirmenBranchen(branchenAusFirma(j.company)) }).catch(() => undefined); return () => { aktiv = false } }, [])
   // Ansprechpartner (nur Name) für die Zuordnung von Gesprächsnotizen
   const [notizKontakte, setNotizKontakte] = useState<{ id: string; name: string }[]>([])
   useEffect(() => {
@@ -1293,7 +1297,7 @@ export default function KundenDetailPage() {
               <input value={kundeForm.name || ''} onChange={(e) => setKundeForm({ ...kundeForm, name: e.target.value })} placeholder="Name" className={inputCls} />
               <input value={kundeForm.anrede || ''} onChange={(e) => setKundeForm({ ...kundeForm, anrede: e.target.value })} placeholder="Anrede (z. B. Herr, Frau, Firma)" className={inputCls} data-testid="kunde-anrede" />
               <input value={kundeForm.webseite || ''} onChange={(e) => setKundeForm({ ...kundeForm, webseite: e.target.value })} placeholder="Webseite" className={inputCls} data-testid="kunde-webseite" />
-              <StammdatenFelder wert={kundeForm} onChange={(patch) => setKundeForm((f) => ({ ...f, ...patch }))} inputCls={inputCls} kategorien={vorschlagsliste(KUNDENKATEGORIEN_VORGABE, [kundeForm.kundenkategorie])} branchen={vorschlagsliste([], [kundeForm.branche])} beschriftung="label" />
+              <StammdatenFelder wert={kundeForm} onChange={(patch) => setKundeForm((f) => ({ ...f, ...patch }))} inputCls={inputCls} kategorien={vorschlagsliste(KUNDENKATEGORIEN_VORGABE, [kundeForm.kundenkategorie])} branchen={vorschlagsliste(firmenBranchen, [kundeForm.branche])} beschriftung="label" />
             </div>
             {/* NEU (Phase 95): optionale DATEV-Einzeldebitoren-Kontonummer –
                 vom Steuerberater vergeben, leer lassen = weiter Sammelkonto
