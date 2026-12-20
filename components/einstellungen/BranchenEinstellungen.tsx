@@ -31,7 +31,7 @@ export default function BranchenEinstellungen() {
   async function speichern() {
     setSpeichert(true); setMeldung(null)
     try {
-      const r = await fetch('/api/company', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branchen: liste }) })
+      const r = await fetch('/api/company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branchen: liste }) })
       const j = await r.json().catch(() => null)
       if (!r.ok || !j?.success) throw new Error(j?.error || 'Speichern fehlgeschlagen.')
       setMeldung({ art: 'ok', text: 'Gespeichert. Die Liste erscheint als Vorschlag im Feld „Branche“ beim Kunden.' })

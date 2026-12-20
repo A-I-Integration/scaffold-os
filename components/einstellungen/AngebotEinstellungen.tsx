@@ -43,7 +43,7 @@ export default function AngebotEinstellungen() {
     if (!e.ok) { setMeldung({ art: 'fehler', text: e.fehler }); return }
     setSpeichert(true); setMeldung(null)
     try {
-      const r = await fetch('/api/company', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ angebot_haltefrist_tage: h.wert, angebot_erinnerung_tage: e.wert, absagegruende: gruende }) })
+      const r = await fetch('/api/company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ angebot_haltefrist_tage: h.wert, angebot_erinnerung_tage: e.wert, absagegruende: gruende }) })
       const j = await r.json().catch(() => null)
       if (!r.ok || !j?.success) throw new Error(j?.error || 'Speichern fehlgeschlagen.')
       setMeldung({ art: 'ok', text: 'Gespeichert. Gilt für neue Angebote und für „Nicht beauftragt“.' })
