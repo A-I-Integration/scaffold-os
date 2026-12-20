@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { baueExportZip, tabellenFuer, type TabellenErgebnis, type ZusatzErgebnis } from '@/lib/datenexport'
+import { baueExportStrom, bucketGehoert, tabellenFuer, type SpeicherDatei, type TabellenErgebnis, type ZusatzErgebnis } from '@/lib/datenexport'
 import { ergaenzeRechnungskopf } from '@/lib/rechnung-kopf-server'
 import { generateInvoicePdfCompliant } from '@/lib/invoice-pdf-server'
 
@@ -12,7 +12,7 @@ import { generateInvoicePdfCompliant } from '@/lib/invoice-pdf-server'
 // ============================================================
 
 export const runtime = 'nodejs'
-export const maxDuration = 120
+export const maxDuration = 300
 
 const SEITE = 1000
 const MAX_ZEILEN = 200_000
@@ -74,6 +74,62 @@ async function rechnungsPdfs(bereich: string): Promise<ZusatzErgebnis> {
   return { dateien, hinweise }
 }
 
+const MAX_DATEI_BYTES = 150 * 1024 * 1024
+
+/** Alle Dateien der passenden Ablagen (Buckets) des Dateispeichers, nacheinander. Fehler je Datei stoppen den Export nicht. */
+async function* speicherDateien(bereich: string): AsyncGenerator<SpeicherDatei> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) { yield { pfad: 'Dateispeicher', daten: null, grund: 'Serverkonfiguration unvollständig' }; return }
+  const headers = { apikey: key, Authorization: `Bearer ${key}` }
+  const enc = (p: string) => p.split('/').map(encodeURIComponent).join('/')
+
+  let buckets: string[] = []
+  try {
+    const r = await fetch(`${url}/storage/v1/bucket`, { headers, cache: 'no-store' })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    buckets = ((await r.json()) as { id: string }[]).map(b => b.id).filter(id => bucketGehoert(id, bereich))
+  } catch (e) {
+    yield { pfad: 'Dateispeicher', daten: null, grund: `Ablagen nicht lesbar: ${e instanceof Error ? e.message : 'Fehler'}` }
+    return
+  }
+
+  for (const bucket of buckets) {
+    const ordner: string[] = ['']
+    while (ordner.length) {
+      const prefix = ordner.shift() as string
+      for (let offset = 0; ; offset += 1000) {
+        let seite: { name: string; id: string | null; metadata?: { size?: number } | null }[]
+        try {
+          const r = await fetch(`${url}/storage/v1/object/list/${encodeURIComponent(bucket)}`, {
+            method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, cache: 'no-store',
+            body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } }),
+          })
+          if (!r.ok) throw new Error(`HTTP ${r.status}`)
+          seite = await r.json()
+        } catch (e) {
+          yield { pfad: `${bucket}/${prefix}`, daten: null, grund: `Ordner nicht lesbar: ${e instanceof Error ? e.message : 'Fehler'}` }
+          break
+        }
+        for (const o of seite) {
+          const pfad = prefix ? `${prefix}/${o.name}` : o.name
+          if (o.id === null) { ordner.push(pfad); continue }
+          const groesse = o.metadata?.size
+          if (typeof groesse === 'number' && groesse > MAX_DATEI_BYTES) { yield { pfad: `${bucket}/${pfad}`, daten: null, grund: 'Datei zu groß (über 150 MB)' }; continue }
+          try {
+            const r = await fetch(`${url}/storage/v1/object/${encodeURIComponent(bucket)}/${enc(pfad)}`, { headers, cache: 'no-store' })
+            if (!r.ok) throw new Error(`HTTP ${r.status}`)
+            yield { pfad: `${bucket}/${pfad}`, daten: new Uint8Array(await r.arrayBuffer()) }
+          } catch (e) {
+            yield { pfad: `${bucket}/${pfad}`, daten: null, grund: e instanceof Error ? e.message : 'Fehler' }
+          }
+        }
+        if (seite.length < 1000) break
+      }
+    }
+  }
+}
+
 export async function GET(req: NextRequest) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -84,11 +140,11 @@ export async function GET(req: NextRequest) {
   const bereich = req.nextUrl.searchParams.get('bereich') || ''
   if (!tabellenFuer(bereich)) return NextResponse.json({ success: false, error: 'Unbekannter Bereich.' }, { status: 400 })
 
-  const ergebnis = await baueExportZip(bereich, ladeTabelle, new Date(), rechnungsPdfs)
-  if (!ergebnis) return NextResponse.json({ success: false, error: 'Unbekannter Bereich.' }, { status: 400 })
+  const strom = await baueExportStrom(bereich, ladeTabelle, () => speicherDateien(bereich), new Date(), rechnungsPdfs)
+  if (!strom) return NextResponse.json({ success: false, error: 'Unbekannter Bereich.' }, { status: 400 })
 
   const datum = new Date().toISOString().slice(0, 10)
-  return new NextResponse(Buffer.from(ergebnis.zip), {
+  return new NextResponse(strom, {
     status: 200,
     headers: {
       'Content-Type': 'application/zip',

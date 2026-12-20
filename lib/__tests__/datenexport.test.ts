@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
-import { zeilenZuCsv, baueExportZip, tabellenFuer, EXPORT_BEREICHE, NICHT_EXPORTIERT } from '../datenexport'
+import { zeilenZuCsv, baueExportZip, baueExportStrom, bucketGehoert, tabellenFuer, EXPORT_BEREICHE, NICHT_EXPORTIERT } from '../datenexport'
 
 describe('Datenexport', () => {
   it('CSV: Semikolon, Komma-Dezimal, Anführungszeichen, Umbrüche, Null leer', () => {
@@ -66,5 +66,35 @@ describe('Datenexport', () => {
     expect(strFromU8(d['LIESMICH.txt'])).toContain('Rechnungs-PDFs: 1 von 1')
     const kaputt = await baueExportZip('rechnungen', async () => ({ status: 'fehlt' }), new Date(), async () => { throw new Error('boom') })
     expect(strFromU8(unzipSync(kaputt!.zip)['LIESMICH.txt'])).toContain('konnten nicht erstellt werden: boom')
+  })
+
+  it('Strom: Tabellen, Rechnungs-PDF und Dateispeicher im ZIP; kaputte Datei nur in der LIESMICH; doppelte Pfade eindeutig', async () => {
+    async function* quelle() {
+      yield { pfad: 'project-media/p1/foto.jpg', daten: new Uint8Array([1, 2, 3]) }
+      yield { pfad: 'project-media/p1/foto.jpg', daten: new Uint8Array([4, 5]) }
+      yield { pfad: 'company-documents/x.pdf', daten: null, grund: 'HTTP 404' }
+    }
+    const strom = await baueExportStrom('alles',
+      async (t) => t === 'customers' ? { status: 'ok', zeilen: [{ id: 1 }] } : { status: 'fehlt' },
+      () => quelle(), new Date(),
+      async () => ({ dateien: { 'rechnungen-pdf/R1.pdf': new Uint8Array([37, 80, 68, 70]) }, hinweise: [] }))
+    const teile: Uint8Array[] = []
+    const leser = strom!.getReader()
+    for (;;) { const { done, value } = await leser.read(); if (done) break; teile.push(value) }
+    const gesamt = new Uint8Array(teile.reduce((n, t) => n + t.length, 0))
+    let o = 0; for (const t of teile) { gesamt.set(t, o); o += t.length }
+    const d = unzipSync(gesamt)
+    expect(Object.keys(d).sort()).toEqual(['LIESMICH.txt', 'customers.csv', 'dateispeicher/project-media/p1/foto.jpg', 'dateispeicher/project-media/p1/foto_2.jpg', 'rechnungen-pdf/R1.pdf'])
+    expect(Array.from(d['dateispeicher/project-media/p1/foto_2.jpg'])).toEqual([4, 5])
+    const l = strFromU8(d['LIESMICH.txt'])
+    expect(l).toContain('Dateispeicher: 2 Dateien.')
+    expect(l).toContain('Datei nicht übernommen: company-documents/x.pdf (HTTP 404)')
+  })
+
+  it('Ablagen gehören zu Bereichen; unbekannte nur bei „alles“', () => {
+    expect(bucketGehoert('project-media', 'projekte')).toBe(true)
+    expect(bucketGehoert('project-media', 'kunden')).toBe(false)
+    expect(bucketGehoert('neu-unbekannt', 'projekte')).toBe(false)
+    expect(bucketGehoert('neu-unbekannt', 'alles')).toBe(true)
   })
 })

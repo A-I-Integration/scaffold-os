@@ -13,25 +13,14 @@ export default function DatenexportPage() {
   const [laeuft, setLaeuft] = useState<string | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
 
-  async function laden(key: string) {
+  // Direkter Download: der Browser schreibt das ZIP selbst auf die Platte (auch bei sehr vielen Dateien).
+  function laden(key: string) {
     setLaeuft(key); setFehler(null)
-    try {
-      const r = await fetch(`/api/datenexport?bereich=${encodeURIComponent(key)}`)
-      if (!r.ok) {
-        const j = await r.json().catch(() => null)
-        throw new Error(j?.error || `Fehler ${r.status}`)
-      }
-      const blob = await r.blob()
-      const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '')?.[1] || `scaffold-os-export-${key}.zip`
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url; a.download = name; a.click()
-      URL.revokeObjectURL(url)
-    } catch (e) {
-      setFehler(e instanceof Error ? e.message : 'Export fehlgeschlagen')
-    } finally {
-      setLaeuft(null)
-    }
+    const a = document.createElement('a')
+    a.href = `/api/datenexport?bereich=${encodeURIComponent(key)}`
+    a.download = ''
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => setLaeuft(null), 4000)
   }
 
   return (
@@ -50,7 +39,7 @@ export default function DatenexportPage() {
           className="w-full rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2"
         >
           <Download className="h-4 w-4" />
-          {laeuft === 'alles' ? 'Export läuft … (kann bei vielen Daten dauern)' : 'Alle Daten herunterladen'}
+          {laeuft === 'alles' ? 'Download startet … (kann bei vielen Dateien dauern)' : 'Alle Daten herunterladen'}
         </button>
 
         <div className="space-y-3">
@@ -71,7 +60,7 @@ export default function DatenexportPage() {
           ))}
         </div>
 
-        <p className="text-xs text-[#86868b]">Rechnungen sind zusätzlich als PDF enthalten. Nicht enthalten: Zugangsschlüssel und Zugriffs-Links, Fotos und hochgeladene Dateien sowie weitere PDF-Dokumente (z. B. Angebote, Lieferscheine).</p>
+        <p className="text-xs text-[#86868b]">Enthalten sind die Tabellen als CSV, die Rechnungen als PDF und alle hochgeladenen Dateien (Fotos, Dokumente, Anhänge). Nicht enthalten: Zugangsschlüssel und Zugriffs-Links sowie PDFs, die die Software nur bei Bedarf aus den Daten erzeugt (z. B. Angebote, Lieferscheine) – deren Daten stehen in den CSV-Dateien. Bei sehr vielen Dateien kann der Download einige Minuten dauern, die Datei erscheint erst, wenn der Browser sie fertig empfangen hat.</p>
       </div>
     </div>
   )
