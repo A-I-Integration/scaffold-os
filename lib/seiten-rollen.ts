@@ -64,6 +64,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/aufgaben':         ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'],  // interne Aufgabenlisten (eigene Aufgaben; Zuweisen nur Admin/Dispo/Bauleitung)
   '/genehmigungen':    ['admin', 'disponent', 'bauleiter'],  // Übersicht ablaufender Genehmigungen; gleiche Rollen wie /api/genehmigungen
   '/einstellungen':    ['admin'],
+  '/datenexport':      ['admin'],  // Datenexport als ZIP (nur Admin)
   '/admin':            ['admin'],
   // Statiker (extern): nur die eigene Startseite. Alles andere sperrt der Statiker-Block unten.
   '/statiker':         ['statiker'],
