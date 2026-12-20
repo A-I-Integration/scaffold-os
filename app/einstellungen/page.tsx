@@ -1,6 +1,7 @@
 'use client';
 
 import NummernkreiseEinstellungen from '@/components/NummernkreiseEinstellungen';
+import AngebotEinstellungen from '@/components/einstellungen/AngebotEinstellungen';
 import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
 import BetriebsferienEinstellungen from '@/components/BetriebsferienEinstellungen';
 
@@ -526,6 +527,8 @@ export default function EinstellungenPage() {
             </button>
           </div>
         )}
+
+        {!loading && !error && <AngebotEinstellungen />}
 
         <a href="/datenexport" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition">
           <p className="text-sm font-medium text-[#1d1d1f]">Datenexport</p>

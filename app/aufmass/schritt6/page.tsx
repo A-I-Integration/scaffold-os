@@ -1,6 +1,8 @@
 'use client';
 
 import { wendeMietregelAn, mietBedingung, mietPosition, hatMietregel, type MieteFelder } from '@/lib/mietregel'
+import { gueltigBisAb, haltefristAusFirma, erinnerungAusFirma, leseAngebotGueltigBis } from '@/lib/angebot-haltefrist';
+import { sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client';
 import { adresseMitLand } from '@/lib/land';
 import { zahlAusEingabe } from '@/lib/zahl-eingabe';
 import { berechneAngebot, gueltigeZusatzpositionen, type ZusatzPosition } from '@/lib/schlussrechnung';
@@ -174,6 +176,8 @@ function Schritt6Content() {
   const [preisliste, setPreisliste] = useState<{ name: string; preis_pro_m2: number }[]>([])
   // Phase 87: Firmenprofil fuer Angebot-PDF (Absender + Fusszeile, wie Rechnung)
   const [companyProfile, setCompanyProfile] = useState<any>(null)
+  // je Angebot gespeichertes „Gültig bis“ (Haltefrist); null = noch keins, dann gilt der Firmen-Standard
+  const [angebotGueltigBis, setAngebotGueltigBis] = useState<string | null>(null)
   useEffect(() => {
     fetch('/api/company').then(r => r.json()).then(j => {
       const v = j.company?.calc_festpreis_pro_m2;
@@ -362,6 +366,7 @@ function Schritt6Content() {
         if (!json.success || !json.project) throw new Error(json.error || 'Projekt nicht gefunden');
         const p = json.project;
         const d = p.data || {};
+        setAngebotGueltigBis(leseAngebotGueltigBis(d));
         const { angebotAnpassungen, kiResult: savedKi, angebotsStatus: savedStatus, angebotRueckmeldungen: savedRueckmeldungen, preisModus: savedPreisModus, festpreisProM2: savedFestpreis, pauschale: savedPauschale, ...steps } = d;
         // Phase 81 (jetzt zentral in leiteStepsAusKiResultAb, siehe dort):
         // Fehlende step2/step3 aus kiResult ableiten (CAD-Projekte, deren
@@ -789,7 +794,7 @@ function Schritt6Content() {
     return roh ? dataUriMitAgb(roh, 'angebot') : null;
   }
   function generatePDFBase64(): string | null {
-    return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, kundennummer: kundenPreis?.kundennummer ?? null, companyProfile, preisModus, festpreisProM2, lvPositionen, anpassungen, ang: calcAngebot(), cadAnsicht });
+    return erzeugeAngebotPdf({ kiResult, s1, s2, s3, projektnummer, kundennummer: kundenPreis?.kundennummer ?? null, companyProfile, preisModus, festpreisProM2, lvPositionen, anpassungen, ang: calcAngebot(), cadAnsicht, gueltigBis: angebotGueltigBis });
   }
 
   // Angebot vor dem Versand ansehen: PDF frisch aus dem aktuellen Stand erzeugen und im Dialog zeigen
@@ -826,11 +831,18 @@ function Schritt6Content() {
   async function persistAngebotsStatus(status: string) {
     if (!savedProjectId) return;
     try {
+      // Erster Versand legt „Gültig bis“ fest (heute + Haltefrist des Firmenprofils) und die Erinnerungs-Aufgabe an
+      const heute = new Date().toISOString().slice(0, 10);
+      const neueFrist = status === 'versendet' && !angebotGueltigBis ? gueltigBisAb(heute, haltefristAusFirma(companyProfile)) : null;
       await fetch('/api/projects', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: savedProjectId, data: { angebotsStatus: status } }),
+        body: JSON.stringify({ id: savedProjectId, data: { angebotsStatus: status, ...(neueFrist ? { angebotGueltigBis: neueFrist } : {}) } }),
       });
+      if (neueFrist) {
+        setAngebotGueltigBis(neueFrist);
+        await sichereAngebotErinnerung(savedProjectId, String(s1?.name || 'Projekt'), neueFrist, erinnerungAusFirma(companyProfile));
+      }
     } catch { /* Status-Speicherung optional, UI bleibt führend */ }
   }
 

@@ -8,7 +8,8 @@ import Link from 'next/link'
 import { angebotWege } from '@/lib/angebot-wege'
 import { STATUS_TEXT as FA_STATUS_TEXT } from '@/lib/freies-angebot'
 import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
-import { NB_GRUENDE, NB_LABEL, pruefeNichtBeauftragt, type NbGrund } from '@/lib/nicht-beauftragt'
+import { eigeneGruendeAusFirma, nbAusOption, nbOptionen, nbText, pruefeNichtBeauftragt } from '@/lib/nicht-beauftragt'
+import { erinnerungAusFirma, fristStand, fristZaehlt } from '@/lib/angebot-haltefrist'
 import { ANFRAGE_DATEI_ENDUNGEN, haengeAnfrageDateienAn } from '@/lib/anfrage-neu'
 import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
 import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
@@ -52,7 +53,14 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   const [anlageLaedt, setAnlageLaedt] = useState(false)
   // Anfrage ohne Auftrag beenden (Absage, kein Angebot, Submissionsergebnis): Grund, Notiz, Unterlagen, dann Archiv
   const [nbOffen, setNbOffen] = useState(false)
-  const [nbGrund, setNbGrund] = useState<NbGrund | ''>('')
+  const [nbGrund, setNbGrund] = useState<string>('')
+  const [nbWettbewerber, setNbWettbewerber] = useState('')
+  const [nbPreisabstand, setNbPreisabstand] = useState('')
+  // Firmenprofil: eigene Absagegründe und Erinnerungstage für die Haltefrist (ohne Profil gelten die festen Gründe und 5 Tage)
+  const [firma, setFirma] = useState<Record<string, unknown> | null>(null)
+  useEffect(() => { let aktiv = true; fetch('/api/company').then((r) => r.json()).then((j) => { if (aktiv && j?.success) setFirma(j.company || null) }).catch(() => undefined); return () => { aktiv = false } }, [])
+  const nbListe = useMemo(() => nbOptionen(eigeneGruendeAusFirma(firma)), [firma])
+  const erinnerungTage = erinnerungAusFirma(firma)
   const [nbNotiz, setNbNotiz] = useState('')
   const [nbDateien, setNbDateien] = useState<File[]>([])
 
@@ -104,11 +112,12 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
     setSpeichert(false)
   }
-  const nbOeffnen = () => { if (!aktivZeile) return; setNbGrund(''); setNbNotiz(''); setNbDateien([]); setAnlageOffen(false); setAbgabeOffen(false); setNbOffen(true); setMeldung(''); setFehler('') }
+  const nbOeffnen = () => { if (!aktivZeile) return; setNbGrund(''); setNbNotiz(''); setNbWettbewerber(''); setNbPreisabstand(''); setNbDateien([]); setAnlageOffen(false); setAbgabeOffen(false); setNbOffen(true); setMeldung(''); setFehler('') }
   async function nbSpeichern() {
     if (!aktivZeile) return
     const heute = new Date().toISOString().slice(0, 10)
-    const p = pruefeNichtBeauftragt(nbGrund, nbNotiz, heute)
+    const o = nbAusOption(nbGrund)
+    const p = pruefeNichtBeauftragt(o.grund, nbNotiz, heute, { grundText: o.grundText, wettbewerber: nbWettbewerber, preisabstandProzent: nbPreisabstand })
     if (!p.ok) { setFehler(p.fehler); return }
     setSpeichert(true); setMeldung(''); setFehler('')
     try {
@@ -120,7 +129,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
       const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, data: { nichtBeauftragt: p.wert }, archiviert: true }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
-      setMeldung(`„${aktivZeile.name}“ ist als nicht beauftragt abgelegt (${NB_LABEL[p.wert.grund]}) und archiviert.${hinweis}`)
+      setMeldung(`„${aktivZeile.name}“ ist als nicht beauftragt abgelegt (${nbText(p.wert)}) und archiviert.${hinweis}`)
       setNbOffen(false); setAktiv(null)
       await lade()
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
@@ -371,10 +380,16 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
           <div className="flex flex-wrap items-end gap-3">
             <span className="text-[12.5px] font-semibold">„{aktivZeile.name}“ ohne Auftrag beenden</span>
             <label className="text-[12px] flex flex-col gap-0.5">Grund
-              <select className={FELD} value={nbGrund} onChange={(e) => setNbGrund(e.target.value as NbGrund | '')} data-testid="nb-grund">
+              <select className={FELD} value={nbGrund} onChange={(e) => setNbGrund(e.target.value)} data-testid="nb-grund">
                 <option value="">bitte wählen</option>
-                {NB_GRUENDE.map((g) => <option key={g} value={g}>{NB_LABEL[g]}</option>)}
+                {nbListe.map((o) => <option key={o.wert} value={o.wert}>{o.label}</option>)}
               </select>
+            </label>
+            <label className="text-[12px] flex flex-col gap-0.5 min-w-[180px]">Wettbewerber (optional)
+              <input className={FELD} value={nbWettbewerber} maxLength={120} onChange={(e) => setNbWettbewerber(e.target.value)} placeholder="wer den Auftrag bekam" data-testid="nb-wettbewerber" />
+            </label>
+            <label className="text-[12px] flex flex-col gap-0.5 w-[150px]">Preisabstand % (optional)
+              <input className={FELD} value={nbPreisabstand} inputMode="decimal" onChange={(e) => setNbPreisabstand(e.target.value)} placeholder="z. B. 8" title="positiv = wir waren teurer" data-testid="nb-preisabstand" />
             </label>
             <label className="text-[12px] flex flex-col gap-0.5 min-w-[260px] flex-1">Notiz{nbGrund === 'sonstiges' ? ' (nötig)' : ' (optional)'}
               <input className={FELD} value={nbNotiz} maxLength={2000} onChange={(e) => setNbNotiz(e.target.value)} data-testid="nb-notiz" />
@@ -430,7 +445,12 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
                   <td className={TD_TEXT} style={{ maxWidth: 280 }} title={z.name}>{z.name}{z.freiesAngebot && <Link href={`/freies-angebot/${z.freiesAngebot.id}`} onClick={(e) => e.stopPropagation()} className="ml-2 underline" style={{ color: '#1d4ed8' }} data-testid="zeile-freies-angebot">Angebot {z.freiesAngebot.nummer} ({FA_STATUS[z.freiesAngebot.status] ?? z.freiesAngebot.status})</Link>}{z.fremdAngebot && (z.fremdAngebot.kundeId ? <Link href={`/kunden/${z.fremdAngebot.kundeId}?baustelle=${z.id}&tab=subangebote`} onClick={(e) => e.stopPropagation()} className="ml-2 underline" style={{ color: '#1d4ed8' }} data-testid="zeile-fremd-angebot">Angebot {z.fremdAngebot.nummer || z.fremdAngebot.bezeichnung}{z.fremdAngebot.anzahl > 1 ? ` (+${z.fremdAngebot.anzahl - 1})` : ''}</Link> : <span className="ml-2 text-slate-500">Angebot {z.fremdAngebot.nummer || z.fremdAngebot.bezeichnung}</span>)}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.kunde}>{z.kunde}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.einsatzort}>{z.einsatzort}</td>
-                  <td className={TD_TEXT} title={z.nichtBeauftragt ? `${z.nichtBeauftragt.text}${z.nichtBeauftragt.notiz ? ': ' + z.nichtBeauftragt.notiz : ''}` : undefined} data-testid="zeile-status">{z.nichtBeauftragt ? 'Nicht beauftragt' : modus === 'anfragen' && z.anfrageStand ? z.anfrageStand : STATUS[z.status]}</td>
+                  {((fs) => (
+                    <td className={TD_TEXT} title={z.nichtBeauftragt ? `${z.nichtBeauftragt.text}${z.nichtBeauftragt.notiz ? ': ' + z.nichtBeauftragt.notiz : ''}${z.nichtBeauftragt.wettbewerber ? ' · an ' + z.nichtBeauftragt.wettbewerber : ''}` : fs?.text} data-testid="zeile-status">
+                      {z.nichtBeauftragt ? 'Nicht beauftragt' : modus === 'anfragen' && z.anfrageStand ? z.anfrageStand : STATUS[z.status]}
+                      {fs && fs.stufe !== 'ok' && <span className="ml-1 rounded px-1 text-[11px] font-semibold" style={{ background: fs.stufe === 'abgelaufen' ? '#fde2e1' : '#fff1d6', color: fs.stufe === 'abgelaufen' ? '#b42318' : '#8a5a00' }} data-testid="zeile-frist">{fs.stufe === 'abgelaufen' ? 'Angebot abgelaufen' : fs.tage === 0 ? 'läuft heute ab' : `läuft in ${fs.tage} T. ab`}</span>}
+                    </td>
+                  ))(modus === 'anfragen' && !z.nichtBeauftragt && z.angebotGueltigBis && fristZaehlt(z.angebotsStatus) ? fristStand(z.angebotGueltigBis, heute, erinnerungTage) : null)}
                   <td className={TD_TEXT} data-testid="zeile-phase">{PHASEN_LABEL[z.phase] ?? z.phase}</td>
                   {HAKEN.map((h) => <td key={h.key} className={`${TD_TEXT} text-center`}>{z[h.key] ? '■' : ''}</td>)}
                   {modus === 'anfragen' && (() => {
