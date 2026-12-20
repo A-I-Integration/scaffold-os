@@ -5,6 +5,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { pruefeBefehl } from '@/lib/cad/befehle'
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – CAD-Befehlsleiste: Satz → Befehl aus fester Liste
@@ -32,6 +33,8 @@ export async function POST(req: NextRequest) {
   try {
     const rl = await kiRateLimitPruefen(req, r.userId)
     if (!rl.ok) return rl.response
+    const kiAus = await kiGuard()
+    if (kiAus) return kiAus
     const body = await req.json().catch(() => ({}))
     const text = typeof body?.text === 'string' ? body.text.trim() : ''
     if (text.length < 3) return NextResponse.json({ success: false, grund: 'Bitte einen Befehl eingeben.' }, { status: 400 })

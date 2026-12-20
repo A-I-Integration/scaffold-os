@@ -3,6 +3,7 @@
 import NummernkreiseEinstellungen from '@/components/NummernkreiseEinstellungen';
 import AngebotEinstellungen from '@/components/einstellungen/AngebotEinstellungen';
 import BranchenEinstellungen from '@/components/einstellungen/BranchenEinstellungen';
+import KiEinstellungen from '@/components/einstellungen/KiEinstellungen';
 import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
 import BetriebsferienEinstellungen from '@/components/BetriebsferienEinstellungen';
 
@@ -531,6 +532,7 @@ export default function EinstellungenPage() {
 
         {!loading && !error && <AngebotEinstellungen />}
         {!loading && !error && <BranchenEinstellungen />}
+        {!loading && !error && <KiEinstellungen />}
 
         <a href="/datenexport" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition">
           <p className="text-sm font-medium text-[#1d1d1f]">Datenexport</p>

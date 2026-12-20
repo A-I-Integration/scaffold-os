@@ -14,6 +14,7 @@ import { dataUriMitAgb } from '@/lib/dokument-layout-pdf'
 import type { KundenPreis } from '@/lib/kunden-preis'
 import { unterdeckung } from '@/lib/preis-pruefung'
 import type { KIAnalysis, ScaffoldInput } from '@/types/scaffold'
+import { useKiAktiv } from '@/lib/ki-aktiv-client'
 
 // KI-Angebot (Chat): Anfrage per Text oder Sprache beschreiben → die KI liest nur Angaben heraus (nichts erfunden, nichts berechnet) →
 // du prüfst im Formular → auf Knopfdruck entsteht die Baustelle mit vorbefüllten Aufmaß-Angaben beim gewählten (oder neuen) Kunden.
@@ -36,6 +37,7 @@ export default function KiAngebotChat({ kunde, onFertig }: {
   /** Nach dem Anlegen der Baustelle */
   onFertig: (kundeId: string, projectId: string, zumAngebot?: boolean) => void
 }) {
+  const kiAktiv = useKiAktiv()
   const [nachrichten, setNachrichten] = useState<Nachricht[]>([{ rolle: 'ki', text: kunde ? `Beschreibe die Anfrage von ${kunde.name}: Adresse, Art des Gerüsts, Fläche, Arbeitshöhe, Standzeit, Wunschtermin. Du kannst tippen oder eine Sprachnachricht aufnehmen.` : 'Beschreibe die Kundenanfrage: Kunde, Adresse, Art des Gerüsts, Fläche, Arbeitshöhe, Standzeit, Wunschtermin. Du kannst tippen oder eine Sprachnachricht aufnehmen.' }])
   const [eingabe, setEingabe] = useState('')
   const [verlauf, setVerlauf] = useState<string[]>([]) // alle Eingaben dieser Anfrage; werden zusammen ausgewertet
@@ -256,6 +258,7 @@ export default function KiAngebotChat({ kunde, onFertig }: {
   const gefiltert = suche.trim().length >= 2 ? alleKunden.filter((c) => c.name.toLowerCase().includes(suche.trim().toLowerCase())).slice(0, 6) : []
   const gewaehlterName = kundenWahl !== 'neu' ? (treffer.find((t) => t.kunde.id === kundenWahl)?.kunde.name || alleKunden.find((c) => c.id === kundenWahl)?.name) : null
 
+  if (kiAktiv === false) return null // KI-Schalter aus (Einstellungen → KI-Funktionen)
   return (
     <div className="space-y-4" data-testid="ki-angebot-chat">
       <p className="rounded-lg bg-[#f5f5f7] px-3 py-2 text-sm text-[#1d1d1f]" data-testid="ki-angebot-ki-hinweis">

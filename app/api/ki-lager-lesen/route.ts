@@ -6,6 +6,7 @@ import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { findeArtikel, pruefeLagerAntwort, type ArtikelKurz } from '@/lib/ki-lager'
 import { kiText } from '@/lib/ki-antwort'
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – KI-Lagererfassung, Paket 1: Lieferschein-Foto lesen (nur Admin/Disposition)
@@ -31,6 +32,8 @@ export async function POST(req: NextRequest) {
   try {
     const rl = await kiRateLimitPruefen(req, r.userId)
     if (!rl.ok) return rl.response
+    const kiAus = await kiGuard()
+    if (kiAus) return kiAus
     const body = await req.json().catch(() => ({}))
     const bild = typeof body?.bild === 'string' ? body.bild : ''
     if (!BILD_RE.test(bild)) return NextResponse.json({ success: false, error: 'Bitte ein Foto (JPEG, PNG oder WebP) hochladen.' }, { status: 400 })

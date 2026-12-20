@@ -5,6 +5,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { fehlendeAngaben, findeKunden, pruefeKiAntwort } from '@/lib/ki-anfrage'
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – KI-Angebotsassistent, Paket 1: Anfrage-Entwurf aus freiem Text (nur Admin/Disposition)
@@ -32,6 +33,8 @@ export async function POST(req: NextRequest) {
   try {
     const rl = await kiRateLimitPruefen(req, r.userId)
     if (!rl.ok) return rl.response
+    const kiAus = await kiGuard()
+    if (kiAus) return kiAus
     const body = await req.json().catch(() => ({}))
     const text = typeof body?.text === 'string' ? body.text.trim() : ''
     if (text.length < 10) return NextResponse.json({ success: false, error: 'Bitte die Anfrage in ein paar Sätzen beschreiben.' }, { status: 400 })

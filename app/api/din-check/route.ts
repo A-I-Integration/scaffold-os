@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { kiText } from '@/lib/ki-antwort'
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – DIN EN 12811 KI-Check (Phase 18)
@@ -54,6 +55,8 @@ export async function POST(req: NextRequest) {
   // Phase 63: KI-Rate-Limit (User-ID löst der Limiter selbst auf)
   const rl = await kiRateLimitPruefen(req);
   if (!rl.ok) return rl.response;
+  const kiAus = await kiGuard();
+  if (kiAus) return kiAus;
 
   const apiKey = kiApiKey();
   if (!apiKey) {
