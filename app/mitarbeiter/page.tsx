@@ -6,19 +6,21 @@ import PersonalStamm from '@/components/PersonalStamm';
 import PersonalKonditionen from '@/components/PersonalKonditionen';
 import PersonalDokumente from '@/components/PersonalDokumente';
 import Mitarbeiterakte from '@/components/personal/Mitarbeiterakte';
+import Serienbrief from '@/components/personal/Serienbrief';
 
 // ============================================================
-// SCAFFOLD OS – Personal: fünf Reiter
-//   Zugänge & Lohnabrechnung | Mitarbeiter (Personalstamm) | Lohn & Konditionen | Dokumente
+// SCAFFOLD OS – Personal: Reiter
+//   Zugänge & Lohnabrechnung | Mitarbeiter (Personalstamm) | Akte | Lohn & Konditionen | Dokumente | Serienbrief
 // ============================================================
 
-type Reiter = 'zugaenge' | 'stamm' | 'akte' | 'konditionen' | 'dokumente';
+type Reiter = 'zugaenge' | 'stamm' | 'akte' | 'konditionen' | 'dokumente' | 'serienbrief';
 const REITER: { key: Reiter; label: string }[] = [
   { key: 'zugaenge', label: '🔑 Zugänge & Lohnabrechnung' },
   { key: 'stamm', label: '👤 Mitarbeiter' },
   { key: 'akte', label: '🗂️ Mitarbeiterakte' },
   { key: 'konditionen', label: '💶 Lohn & Konditionen' },
   { key: 'dokumente', label: '📎 Dokumente' },
+  { key: 'serienbrief', label: '✉️ Serienbrief' },
 ];
 
 export default function MitarbeiterPage() {
@@ -50,6 +52,7 @@ export default function MitarbeiterPage() {
         {reiter === 'akte' && <Mitarbeiterakte employees={employees} />}
         {reiter === 'konditionen' && <PersonalKonditionen employees={employees} />}
         {reiter === 'dokumente' && <PersonalDokumente employees={employees} />}
+        {reiter === 'serienbrief' && <Serienbrief />}
       </div>
     </div>
   );
