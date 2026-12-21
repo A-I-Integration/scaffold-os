@@ -44,6 +44,7 @@ const spalteFehlt = (t: string) => /PGRST204|42703|column .* does not exist|Coul
 const BELEG_ENDUNGEN = ['pdf', 'png', 'jpg', 'jpeg']
 const BELEG_MAX = 20 * 1024 * 1024
 const MIGRATION_178 = 'Die Datenbank-Erweiterung für ausgefüllte Fassungen fehlt noch (SQL phase-178-ausschreibung-ausgefuellte-datei.sql im Supabase SQL Editor ausführen).'
+const MIGRATION_230 = 'Die Datenbank-Erweiterung für die Kundenverknüpfung fehlt noch (SQL phase-230-ausschreibung-kunde.sql im Supabase SQL Editor ausführen). Bis dahin lässt sich alles andere speichern, nur ohne Kunden-Auswahl.'
 const tabelleFehlt = (t: string) => /PGRST205|schema cache|relation "?(public\.)?ausschreibung\w*"? does not exist/i.test(t)
 const kurz = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max)
 const wahl = <T extends string>(v: unknown, liste: readonly T[], d: T): T => ((liste as readonly string[]).includes(String(v)) ? (v as T) : d)
@@ -56,7 +57,7 @@ async function rest(pfad: string, init?: RequestInit): Promise<any> {
   if (!r.ok) throw new Error(await r.text())
   return r.status === 204 ? null : r.json().catch(() => null)
 }
-const migrationOder = (err: unknown, wo: string) => { const t = String((err as Error)?.message ?? err); return tabelleFehlt(t) ? fehler(MIGRATION, 503) : /ausgefuellt_/.test(t) && spalteFehlt(t) ? fehler(MIGRATION_178, 503) : spalteFehlt(t) ? fehler(MIGRATION_174, 503) : serverErrorResponse(err, wo) }
+const migrationOder = (err: unknown, wo: string) => { const t = String((err as Error)?.message ?? err); return /customer_id/.test(t) && spalteFehlt(t) ? fehler(MIGRATION_230, 503) : tabelleFehlt(t) ? fehler(MIGRATION, 503) : /ausgefuellt_/.test(t) && spalteFehlt(t) ? fehler(MIGRATION_178, 503) : spalteFehlt(t) ? fehler(MIGRATION_174, 503) : serverErrorResponse(err, wo) }
 /** Hebt eine erteilte Freigabe auf (nach Änderungen an den Unterlagen). Vor Phase 174 gibt es die Spalten nicht: dann nichts zu tun. */
 const hebeFreigabeAuf = (ausschreibungId: string) => rest(`ausschreibungen?id=eq.${ausschreibungId}&freigabe_am=not.is.null`, { method: 'PATCH', body: JSON.stringify({ freigabe_von: null, freigabe_am: null }) }).catch(() => undefined)
 async function signiere(pfad: string, download?: string): Promise<string> {
