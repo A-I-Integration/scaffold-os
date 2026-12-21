@@ -6,6 +6,8 @@ export interface MietangebotFormular {
   kunde: { name: string; adresse: string; ansprech?: string | null }
   beginn: string
   ende: string | null
+  /** Mietbeginn offen: nur die Wochen werden gedruckt */
+  mietdauerWochen?: number | null
   ustSatz: number
   positionen: VermietungPosition[]
   bemerkung: string
@@ -16,7 +18,7 @@ export interface MietangebotFormular {
 export function baueMietangebotPdf(e: MietangebotFormular): { doc: ReturnType<typeof erzeugeMietangebotPdf>; name: string } {
   const doc = erzeugeMietangebotPdf({
     nummer: e.nummer, datum: new Date().toISOString().slice(0, 10), kundeName: e.kunde.name, kundeAdresse: e.kunde.adresse || null,
-    ansprechpartner: e.kunde.ansprech ?? null, objekt: null, mietbeginn: e.beginn, mietende: e.ende, taxRate: e.ustSatz,
+    ansprechpartner: e.kunde.ansprech ?? null, objekt: null, mietbeginn: e.beginn, mietende: e.ende, mietdauerWochen: e.mietdauerWochen ?? null, taxRate: e.ustSatz,
     positions: e.positionen, bemerkung: e.bemerkung.trim() || null, firma: e.firma,
   })
   const name = `Mietangebot_${e.nummer.replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`

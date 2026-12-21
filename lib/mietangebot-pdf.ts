@@ -21,6 +21,8 @@ export interface MietangebotEingabe {
   objekt: string | null
   mietbeginn: string
   mietende: string | null
+  /** Mietbeginn noch offen: nur die Mietdauer in Wochen ist bekannt (mietbeginn/mietende dienen dann nur der Preisberechnung und werden nicht gedruckt) */
+  mietdauerWochen?: number | null
   taxRate: number
   positions: VermietungPosition[]
   bemerkung: string | null
@@ -48,7 +50,8 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   const layout = holeAktivesLayout()
   const briefbogen = layout?.layout.kopf.variante === 'briefbogen'
   const tage = mietTage(e.mietbeginn, e.mietende)
-  const zeitraum = e.mietende ? `${tag(e.mietbeginn)} – ${tag(e.mietende)}` : `ab ${tag(e.mietbeginn)} (Ende offen)`
+  const beginnOffen = !!e.mietdauerWochen
+  const zeitraum = beginnOffen ? 'Mietbeginn nach Absprache' : e.mietende ? `${tag(e.mietbeginn)} – ${tag(e.mietende)}` : `ab ${tag(e.mietbeginn)} (Ende offen)`
   const positionen = e.positions.filter((p) => p.menge > 0 && p.bezeichnung.trim())
   const s = vermietungSummen(positionen, tage, e.taxRate)
 
@@ -106,7 +109,7 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
       const z0 = eff(bp[0]); const t0 = mietTage(z0.von, z0.bis)
       if (y > untenTabelle - 40) { doc.addPage(); y = layout ? OBEN : 20 }
       doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(15, 23, 42)
-      doc.text(`Mietzeitraum ${bi + 1}: ${z0.bis ? `${tag(z0.von)} – ${tag(z0.bis)}` : `ab ${tag(z0.von)} (Ende offen)`}${wochenText(t0)}`, 14, y)
+      doc.text(`Mietzeitraum ${bi + 1}: ${beginnOffen && !bp[0].von ? 'Mietbeginn nach Absprache' : z0.bis ? `${tag(z0.von)} – ${tag(z0.bis)}` : `ab ${tag(z0.von)} (Ende offen)`}${wochenText(t0)}`, 14, y)
       doc.setFont('helvetica', 'normal'); y += 2
     }
     autoTable(doc, {

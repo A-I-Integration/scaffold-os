@@ -23,6 +23,6 @@ describe('Speichern-Knopf der Vermietung zeigt den Stand', () => {
   })
   it('bei einer neuen Vermietung wird der Stand zurückgesetzt, beim Neuladen nach dem Speichern aber nicht', () => {
     expect((q.match(/setGespeicherterStand\(null\)/g) || []).length).toBe(1)
-    expect(q).toContain("setBeginn(heute()); setEnde(''); setWochenText(''); setGespeicherterStand(null);")
+    expect(q).toContain("setBeginn(heute()); setBeginnWarOffen(false); setEnde(''); setWochenText(''); setGespeicherterStand(null);")
   })
 })

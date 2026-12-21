@@ -28,6 +28,7 @@ interface Vermietung {
   mietbeginn: string; mietende_vorgesehen: string | null; mietende_tatsaechlich: string | null
   lagerort_id: string | null; uebergabe: string; zahlungsziel_tage: number; bemerkung: string | null; tax_rate: number
   positions: VermietungPosition[]; netto_vorschau: number; invoice_number: string | null
+  beginn_offen?: boolean; mietdauer_wochen?: number | null
 }
 
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
@@ -61,12 +62,15 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const [status, setStatus] = useState<VermietungStatus>('entwurf')
   const [nummer, setNummer] = useState('')
   const [beginn, setBeginn] = useState(heute())
+  const [beginnWarOffen, setBeginnWarOffen] = useState(false)
   const [ende, setEnde] = useState('')
   // Mietdauer in Wochen: Eingabehilfe, wenn der Kunde keine Daten nennt – setzt das Mietende aus dem Mietbeginn
   const [wochenText, setWochenText] = useState('')
   const setzeWochen = (text: string, b: string = beginn) => {
     setWochenText(text)
     const w = Number(text)
+    // Ohne Mietbeginn bleibt das Mietende leer: der Beginn ist dann „offen“, nur die Wochen zählen
+    if (!b) { setEnde(''); return }
     const e = text.trim() ? mietendeAusWochen(b, w) : null
     if (e) setEnde(e)
   }
@@ -99,20 +103,29 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   useEffect(() => {
     if (!offen || offen === 'neu') {
       setId(null); setStatus('entwurf'); setNummer('')
-      setBeginn(heute()); setEnde(''); setWochenText(''); setGespeicherterStand(null); setOrtId(''); setUebergabe('abholung'); setZiel('14'); setBemerkung(''); setUstSatz(19); setZeilen([])
+      setBeginn(heute()); setBeginnWarOffen(false); setEnde(''); setWochenText(''); setGespeicherterStand(null); setOrtId(''); setUebergabe('abholung'); setZiel('14'); setBemerkung(''); setUstSatz(19); setZeilen([])
       return
     }
     const v = liste.find((x) => x.id === offen)
     if (!v) return
     setId(v.id); setStatus(v.status); setNummer(v.nummer)
-    setBeginn(v.mietbeginn); setEnde(v.mietende_vorgesehen ?? ''); setWochenText(''); setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setBemerkung(v.bemerkung ?? ''); setUstSatz(v.tax_rate)
+    setBeginnWarOffen(!!v.beginn_offen)
+    if (v.beginn_offen) { setBeginn(''); setEnde(''); setWochenText(String(v.mietdauer_wochen ?? '')) } else { setBeginn(v.mietbeginn); setEnde(v.mietende_vorgesehen ?? ''); setWochenText('') }
+    setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setBemerkung(v.bemerkung ?? ''); setUstSatz(v.tax_rate)
     setZeilen(v.positions.map((p) => ({ ...p, preisText: String(p.einzelpreis).replace('.', ','), mengeText: String(p.menge).replace('.', ','), ...(p.preismodell === 'listenanteil' ? { satzText: String(p.satz ?? STANDARD_MIETSATZ).replace('.', ',') } : {}) })))
   }, [offen, liste])
 
-  const tage = useMemo(() => mietTage(beginn, ende || null), [beginn, ende])
+  // Mietbeginn offen: kein Beginn eingetragen, aber die Mietdauer in Wochen. Gerechnet wird mit heute als Platzhalter, gedruckt wird „Mietbeginn nach Absprache“.
+  const wochenZahl = Number(wochenText)
+  const wochenGueltig = wochenText.trim() !== '' && Number.isInteger(wochenZahl) && wochenZahl >= 1 && wochenZahl <= 520
+  const beginnOffen = !beginn && wochenGueltig
+  const rechenBeginn = beginn || heute()
+  const effEnde = beginnOffen ? mietendeAusWochen(rechenBeginn, wochenZahl) : (ende || null)
+  const beginnFehler = !beginn && !wochenGueltig ? 'Bitte den Mietbeginn oder die Mietdauer in Wochen eintragen.' : ''
+  const tage = useMemo(() => mietTage(rechenBeginn, effEnde), [rechenBeginn, effEnde])
   const positionen: VermietungPosition[] = useMemo(() => zeilen.map((z) => ({ ...z, menge: Number(z.mengeText.replace(',', '.')) || 0, einzelpreis: Number(z.preisText.replace(',', '.')) || 0, ...(z.preismodell === 'listenanteil' ? { satz: Number((z.satzText ?? '').replace(',', '.')) } : { satz: undefined }) })), [zeilen])
   const summen = useMemo(() => vermietungSummen(positionen, tage, ustSatz), [positionen, tage, ustSatz])
-  const aktuellerStand = JSON.stringify({ beginn, ende: ende || null, ortId: ortId || null, uebergabe, ziel: Number(ziel), bemerkung, ustSatz, positionen: bereinigePositionen(positionen) })
+  const aktuellerStand = JSON.stringify({ beginn, wochen: beginnOffen ? wochenZahl : null, ende: beginnOffen ? null : (ende || null), ortId: ortId || null, uebergabe, ziel: Number(ziel), bemerkung, ustSatz, positionen: bereinigePositionen(positionen) })
   const istGespeichert = gespeicherterStand !== null && gespeicherterStand === aktuellerStand
 
   const bearbeitbar = status === 'entwurf'
@@ -225,6 +238,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   // Lieferschein mit Teileliste (ohne Preise) als PDF
   async function lieferscheinErzeugen() {
     try {
+      if (!beginn) { setMeldung({ ok: false, text: 'Für den Lieferschein bitte zuerst den Mietbeginn eintragen und den Entwurf speichern.' }); return }
       const t = teilelisteAusVermietung(positionen)
       if (t.zeilen.length === 0) { setMeldung({ ok: false, text: 'Für den Lieferschein braucht es mindestens eine Position mit Menge und Bezeichnung.' }); return }
       const firma = await fetch('/api/company').then((r) => r.json()).then((j) => (j?.success ? j.company : null)).catch(() => null)
@@ -249,13 +263,13 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   // Mietangebot (PDF): Positionen mit Art.-Nr., Stück, Kurztext, Mietzeitraum und Miete
   async function mietangebotErzeugen() {
     try {
-      const fehler = pruefeVermietung({ customer_name: einbettung.kunde.name, mietbeginn: beginn, mietende_vorgesehen: ende || null, tax_rate: ustSatz, positions: bereinigePositionen(positionen) }, true)
+      const fehler = beginnFehler ? [beginnFehler] : pruefeVermietung({ customer_name: einbettung.kunde.name, mietbeginn: rechenBeginn, mietende_vorgesehen: effEnde, tax_rate: ustSatz, positions: bereinigePositionen(positionen) }, true)
       if (fehler.length) { setMeldung({ ok: false, text: fehler[0] }); return }
       const firma = await fetch('/api/company').then((r) => r.json()).then((j) => (j?.success ? j.company : null)).catch(() => null)
       await stelleLayoutSicher()
-      const { doc, name } = baueMietangebotPdf({ nummer: nummer || 'Entwurf', kunde: einbettung.kunde, beginn, ende: ende || null, ustSatz, positionen: bereinigePositionen(positionen), bemerkung, firma })
+      const { doc, name } = baueMietangebotPdf({ nummer: nummer || 'Entwurf', kunde: einbettung.kunde, beginn: rechenBeginn, ende: effEnde, mietdauerWochen: beginnOffen ? wochenZahl : null, ustSatz, positionen: bereinigePositionen(positionen), bemerkung, firma })
       const url = URL.createObjectURL(doc.output('blob'))
-      setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return { url, name, endeOffen: !ende } })
+      setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return { url, name, endeOffen: !effEnde } })
       setMeldung(null)
     } catch (e) {
       setMeldung({ ok: false, text: 'Mietangebot konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) })
@@ -286,19 +300,21 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     const body = {
       aktion: 'speichern', id,
       customer_id: einbettung.kunde.id, customer_name: einbettung.kunde.name, customer_address: einbettung.kunde.adresse, ansprechpartner: einbettung.kunde.ansprech ?? '',
-      mietbeginn: beginn, mietende_vorgesehen: ende || null, lagerort_id: ortId || null, uebergabe,
+      mietbeginn: beginnOffen ? heute() : beginn, mietende_vorgesehen: beginnOffen ? null : (ende || null), lagerort_id: ortId || null, uebergabe,
+      ...(beginnOffen ? { beginn_offen: true, mietdauer_wochen: wochenZahl } : beginnWarOffen ? { beginn_offen: false, mietdauer_wochen: null } : {}),
       zahlungsziel_tage: Number(ziel), bemerkung, tax_rate: ustSatz,
       positions: bereinigePositionen(positionen),
     }
     setSpeicherFehler('')
-    const fehler = pruefeVermietung({ customer_name: einbettung.kunde.name, mietbeginn: beginn, mietende_vorgesehen: ende || null, tax_rate: ustSatz, positions: bereinigePositionen(positionen) }, false)
+    if (beginnFehler) { setSpeicherFehler(beginnFehler); return }
+    const fehler = pruefeVermietung({ customer_name: einbettung.kunde.name, mietbeginn: rechenBeginn, mietende_vorgesehen: effEnde, tax_rate: ustSatz, positions: bereinigePositionen(positionen) }, false)
     if (fehler.length) { setSpeicherFehler(fehler[0]); return }
     setSpeichertGerade(true)
     try {
       const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json())
       if (!r.success) { setSpeicherFehler(r.error || 'Speichern fehlgeschlagen.'); return }
       setMeldung({ ok: true, text: `Entwurf gespeichert als ${r.vermietung.nummer}.` })
-      setGespeicherterStand(JSON.stringify({ beginn, ende: ende || null, ortId: ortId || null, uebergabe, ziel: Number(ziel), bemerkung, ustSatz, positionen: bereinigePositionen(positionen) }))
+      setGespeicherterStand(aktuellerStand); setBeginnWarOffen(beginnOffen)
       setOffen(r.vermietung.id); einbettung.onGeaendert?.(r.vermietung.id); await lade(); scrollZurueck()
     } catch { setSpeicherFehler('Speichern fehlgeschlagen: keine Verbindung zum Server. Bitte erneut versuchen.') } finally { setSpeichertGerade(false) }
   }
@@ -358,9 +374,9 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
           </div>
 
           <div className="grid gap-2 sm:grid-cols-4">
-            <label className="block text-xs font-medium text-slate-600">Mietbeginn<input type="date" className={feld + ' w-full'} value={beginn} onChange={(e) => { setBeginn(e.target.value); if (wochenText.trim()) setzeWochen(wochenText, e.target.value) }} disabled={!bearbeitbar} data-testid="vermietung-beginn" /></label>
-            <label className="block text-xs font-medium text-slate-600">Mietende (vorgesehen)<input type="date" className={feld + ' w-full'} value={ende} onChange={(e) => { setEnde(e.target.value); setWochenText('') }} disabled={!bearbeitbar} data-testid="vermietung-ende" /></label>
-            <label className="block text-xs font-medium text-slate-600">oder Mietdauer (Wochen)<input type="number" min={1} max={520} step={1} inputMode="numeric" placeholder="z. B. 12" className={feld + ' w-full'} value={wochenText} onChange={(e) => setzeWochen(e.target.value)} disabled={!bearbeitbar} data-testid="vermietung-wochen" /><span className="mt-0.5 block text-[11px] font-normal text-slate-500">Setzt das Mietende ab Mietbeginn (1 Woche = 7 Tage).</span></label>
+            <label className="block text-xs font-medium text-slate-600">Mietbeginn<span className="font-normal text-slate-500"> (leer, wenn noch offen)</span><input type="date" className={feld + ' w-full'} value={beginn} onChange={(e) => { setBeginn(e.target.value); if (wochenText.trim()) setzeWochen(wochenText, e.target.value) }} disabled={!bearbeitbar} data-testid="vermietung-beginn" /></label>
+            <label className="block text-xs font-medium text-slate-600">Mietende (vorgesehen)<input type="date" className={feld + ' w-full'} value={ende} onChange={(e) => { setEnde(e.target.value); setWochenText('') }} disabled={!bearbeitbar || beginnOffen} data-testid="vermietung-ende" /></label>
+            <label className="block text-xs font-medium text-slate-600">oder Mietdauer (Wochen)<input type="number" min={1} max={520} step={1} inputMode="numeric" placeholder="z. B. 12" className={feld + ' w-full'} value={wochenText} onChange={(e) => setzeWochen(e.target.value)} disabled={!bearbeitbar} data-testid="vermietung-wochen" /><span className="mt-0.5 block text-[11px] font-normal text-slate-500">Setzt das Mietende ab Mietbeginn (1 Woche = 7 Tage).</span>{beginnOffen && <span className="mt-1 block rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-normal text-amber-900" data-testid="vermietung-beginn-offen">Mietbeginn offen: Im Angebot steht „Mietbeginn nach Absprache“. Bitte den Beginn eintragen, sobald er feststeht (vor Lieferschein und Abrechnung).</span>}</label>
             <label className="block text-xs font-medium text-slate-600">Lagerort<select className={feld + ' w-full'} value={ortId} onChange={(e) => setOrtId(e.target.value)} disabled={!bearbeitbar}><option value="">—</option>{orte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
             <label className="block text-xs font-medium text-slate-600">Übergabe<select className={feld + ' w-full'} value={uebergabe} onChange={(e) => setUebergabe(e.target.value)} disabled={!bearbeitbar}><option value="abholung">Abholung durch Kunden</option><option value="lieferung">Lieferung durch uns</option></select></label>
             <label className="block text-xs font-medium text-slate-600">Zahlungsziel (Tage)<input type="number" min={0} max={120} className={feld + ' w-full'} value={ziel} onChange={(e) => setZiel(e.target.value)} disabled={!bearbeitbar} /></label>

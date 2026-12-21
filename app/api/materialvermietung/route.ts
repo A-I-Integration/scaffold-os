@@ -4,7 +4,7 @@ import { ROLLEN } from '@/lib/rollen'
 import { POST as rechnungAnlegen } from '@/app/api/invoices/route'
 import { faelligAm } from '@/lib/materialverkauf'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum, pruefeZuruecknehmen } from '@/lib/miet-abrechnung'
-import { bereinigePositionen, centZuEuro, mietTage, pruefeVermietung, vermietungSummen, STATUS_LABEL, type VermietungStatus } from '@/lib/materialvermietung'
+import { bereinigePositionen, centZuEuro, mietendeAusWochen, mietTage, pruefeVermietung, vermietungSummen, STATUS_LABEL, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
 // SCAFFOLD OS – Materialvermietung (Bundle 1: Datenmodell, Liste, Entwurf)
@@ -22,7 +22,8 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
 const headers = { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DATUM = /^\d{4}-\d{2}-\d{2}$/
-const SPALTEN = 'id,nummer,status,customer_id,customer_name,customer_address,ansprechpartner,mietbeginn,mietende_vorgesehen,mietende_tatsaechlich,lagerort_id,uebergabe,zahlungsziel_tage,bemerkung,tax_rate,positions,netto_vorschau,invoice_id,invoice_number,angebot_path,angeboten_am,aktiviert_am,zurueckgegeben_am,abgerechnet_am,created_at,updated_at'
+// alle Spalten (select=*): so läuft die Liste auch, bevor die SQL-Phase 231 (Beginn offen) ausgeführt ist
+const SPALTEN = '*'
 const fehler = (m: string, status = 400, extra: object = {}) => NextResponse.json({ success: false, error: m, ...extra }, { status })
 const tabelleFehlt = (t: string) => /material_rentals|material_rental_abrechnungen|materialvermietung|PGRST205|42P01|does not exist|schema cache/i.test(t)
 const MIGRATION_ABR = 'Die Datenbank-Erweiterung für die Mietrechnungen fehlt noch (supabase/phase-165-vermietung-abrechnung.sql im Supabase SQL-Editor ausführen).'
@@ -83,12 +84,17 @@ export async function POST(req: NextRequest) {
       const taxRate = body.tax_rate === undefined ? 19 : Number(body.tax_rate)
       const lagerort = body.lagerort_id ? String(body.lagerort_id) : null
       const kunde = String(body.customer_name ?? '').trim().slice(0, 200)
-      const beginn = body.mietbeginn ? String(body.mietbeginn) : new Date().toISOString().slice(0, 10)
-      const ende = body.mietende_vorgesehen ? String(body.mietende_vorgesehen) : null
+      // Mietbeginn offen: nur die Wochen sind bekannt. Gespeichert wird heute als Platzhalter (für die Preisberechnung), gekennzeichnet über beginn_offen.
+      const beginnOffen = body.beginn_offen === true
+      const wochen = beginnOffen ? Number(body.mietdauer_wochen) : null
+      const heuteIso = new Date().toISOString().slice(0, 10)
+      const beginn = beginnOffen ? heuteIso : body.mietbeginn ? String(body.mietbeginn) : heuteIso
+      const ende = beginnOffen ? mietendeAusWochen(beginn, wochen as number) : body.mietende_vorgesehen ? String(body.mietende_vorgesehen) : null
       const f = pruefeVermietung({ customer_name: kunde, mietbeginn: beginn, mietende_vorgesehen: ende, tax_rate: taxRate, positions }, false)
       if (lagerort && !UUID.test(lagerort)) f.push('Lagerort ungültig.')
       if (body.customer_id && !UUID.test(String(body.customer_id))) f.push('Kunde ungültig.')
       if (!DATUM.test(beginn)) f.push('Mietbeginn ungültig.')
+      if (beginnOffen && (!Number.isInteger(wochen) || (wochen as number) < 1 || (wochen as number) > 520)) f.push('Bitte die Mietdauer in ganzen Wochen (1 bis 520) eintragen.')
       const ziel = body.zahlungsziel_tage === undefined ? 14 : Number(body.zahlungsziel_tage)
       if (!Number.isInteger(ziel) || ziel < 0 || ziel > 120) f.push('Das Zahlungsziel muss zwischen 0 und 120 Tagen liegen.')
       if (f.length) return fehler(f[0], 400, { fehler: f })
@@ -99,6 +105,8 @@ export async function POST(req: NextRequest) {
         mietbeginn: beginn, mietende_vorgesehen: ende, lagerort_id: lagerort,
         uebergabe: body.uebergabe === 'lieferung' ? 'lieferung' : 'abholung', zahlungsziel_tage: ziel, bemerkung: String(body.bemerkung ?? '').trim().slice(0, 500) || null,
         tax_rate: taxRate, positions, netto_vorschau: centZuEuro(s.nettoCent),
+        // Die neuen Spalten nur senden, wenn nötig – so läuft normales Speichern auch vor der SQL-Phase 231
+        ...(beginnOffen ? { beginn_offen: true, mietdauer_wochen: wochen } : body.beginn_offen === false ? { beginn_offen: false, mietdauer_wochen: null } : {}),
       }
       if (body.id) {
         if (!UUID.test(String(body.id))) return fehler('Vermietung ungültig.')
@@ -129,6 +137,7 @@ export async function POST(req: NextRequest) {
       const v = await lade(id)
       if (!v) return fehler('Vermietung nicht gefunden.', 404)
       if ((v.status as VermietungStatus) === 'abgerechnet') return fehler('Diese Vermietung ist schon abgerechnet.', 409)
+      if (v.beginn_offen) return fehler('Der Mietbeginn ist noch offen. Bitte zuerst im Entwurf den Mietbeginn eintragen und speichern.', 422)
       if (!v.customer_id) return fehler('Die Vermietung hat keinen Kunden aus der Kundenakte – bitte aus der Kundenakte heraus anlegen.', 422)
       const bisheri = await abrechnungen(id)
       const letztesBis = bisheri.length ? bisheri[bisheri.length - 1].bis : null
