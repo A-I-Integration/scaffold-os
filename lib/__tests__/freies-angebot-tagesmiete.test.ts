@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bereinigePositionen, rechne, rechnungsPositionen, abrechnungsZeilen, mietdauerText, zeitEinheit, zeitraumAus, tageZwischen, rechneEingabe } from '@/lib/freies-angebot'
+import { bereinigePositionen, rechne, rechnungsPositionen, abrechnungsZeilen, mietdauerText, mengeMitDauer, zeitEinheit, zeitraumAus, tageZwischen, rechneEingabe } from '@/lib/freies-angebot'
 import { pseudonymisiereText } from '@/lib/ki-dsgvo'
 
 describe('Freies Angebot: Miete nach Tagen, Wochen, Monaten (Fahrgerüste ohne Grundstandzeit)', () => {
@@ -26,7 +26,8 @@ describe('Freies Angebot: Miete nach Tagen, Wochen, Monaten (Fahrgerüste ohne G
     expect(s.zeilen[1].gesamtCent).toBe(298270)
     expect(s.nettoCent).toBe(368410)
     expect(mietdauerText(r.positionen[1])).toBe('Mietdauer: 35 Tage (01.01.2027 bis 04.02.2027)')
-    expect(mietdauerText({ einheit: 'Stk', zeitraum: 5 })).toBe('')
+    expect(mietdauerText({ einheit: 'Stk', zeitraum: 5 })).toBe('Mietdauer: 5 Wochen (Einzelpreis je Woche)')
+    expect(mietdauerText({ einheit: 'Stk' })).toBe('')
   })
   it('ohne Mietdauer rechnet die Position wie bisher (Menge × EP, alte Angebote unverändert); Mietende vor Beginn ist ein Fehler', () => {
     const r = bereinigePositionen([{ text: 'Alt', menge: '35', einheit: 'Stk/Tag', ep: '20,04' }])
@@ -79,5 +80,38 @@ describe('Empfänger-Vorschlag für Angebot und Auftragsbestätigung', () => {
     expect(empfaengerVorschlag([k('a', 'a@x.de', '', true), k('b', '', 'Bauleiter')])?.id).toBe('a')
     expect(empfaengerVorschlag([k('a', 'a@x.de')])).toBeNull()
     expect(empfaengerVorschlag([])).toBeNull()
+  })
+})
+
+describe('Mietdauer in Wochen bei jeder Position (nicht nur bei Zeit-Einheiten)', () => {
+  const r = bereinigePositionen([
+    { text: 'Treppenturm', menge: '2', einheit: 'Stk', ep: '10,00', zeitraum: '52' },
+    { text: 'Fassade', menge: '100', einheit: 'm²', ep: '1,50', zeitraumVon: '2027-01-01', zeitraumBis: '2027-02-04' },
+    { text: 'Ohne Dauer', menge: '3', einheit: 'psch', ep: '5,00' },
+  ])
+  if (!r.ok) throw new Error(r.fehler)
+  it('rechnet Menge × Wochen × Einzelpreis; ohne Mietdauer unverändert', () => {
+    expect(r.positionen[0].zeitraum).toBe(52)
+    expect(r.positionen[1].zeitraum).toBe(5)
+    expect(r.positionen[2].zeitraum).toBeUndefined()
+    const s = rechne(r.positionen, 19)
+    expect(s.zeilen[0].gesamtCent).toBe(104000)
+    expect(s.zeilen[1].gesamtCent).toBe(75000)
+    expect(s.zeilen[2].gesamtCent).toBe(1500)
+    expect(rechneEingabe([{ menge: '2', ep: '10,00', eventual: false, einheit: 'Stk', zeitraum: '52' }], 19).nettoCent).toBe(104000)
+  })
+  it('schreibt die Dauer ins Dokument und macht in der Rechnung Menge × Preis = Summe', () => {
+    expect(mietdauerText(r.positionen[0])).toBe('Mietdauer: 52 Wochen (Einzelpreis je Woche)')
+    expect(mietdauerText(r.positionen[1])).toBe('Mietdauer: 5 Wochen (01.01.2027 bis 04.02.2027) (Einzelpreis je Woche)')
+    expect(mengeMitDauer(r.positionen[0])).toEqual({ menge: 104, einheit: 'Stk × Wo.' })
+    expect(mengeMitDauer(r.positionen[2])).toEqual({ menge: 3, einheit: 'psch' })
+    const rp = rechnungsPositionen(r.positionen)
+    expect(rp[0]).toMatchObject({ menge: 104, einheit: 'Stk × Wo.', einzelpreis: 10 })
+    expect(rp[0].menge * rp[0].einzelpreis * 100).toBe(104000)
+    expect(rp[2]).toMatchObject({ menge: 3, einheit: 'psch' })
+  })
+  it('lehnt eine ungültige Dauer ab', () => {
+    expect(bereinigePositionen([{ text: 'X', menge: '1', einheit: 'Stk', ep: '1', zeitraum: '0' }]).ok).toBe(false)
+    expect(bereinigePositionen([{ text: 'X', menge: '1', einheit: 'Stk', ep: '1', zeitraum: '1,5' }]).ok).toBe(false)
   })
 })
