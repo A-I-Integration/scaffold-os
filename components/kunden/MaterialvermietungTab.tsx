@@ -115,6 +115,16 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   useEffect(() => { setAbrBis((b) => b || ende || '') }, [ende, id])
   const abrFehler = abrBis ? pruefeZeitraum(abrVon, abrBis, beginn, letztesBis) : []
   const abrVorschau = useMemo(() => (abrBis && abrFehler.length === 0 ? abrechnungsvorschau(bereinigePositionen(positionen), abrVon, abrBis, abrListe.length === 0) : null), [abrBis, abrFehler.length, positionen, abrVon, abrListe.length])
+  async function zeitraumZuruecknehmen(abrId: string, text: string) {
+    if (!window.confirm(`Den Zeitraum ${text} wieder freigeben? Das geht nur, wenn die Rechnung unter Faktura → Rechnungen schon storniert ist. Danach kannst du den Zeitraum neu abrechnen.`)) return
+    setLaedt(true); setMeldung(null)
+    try {
+      const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'zuruecknehmen', id, abrechnung_id: abrId }) }).then((x) => x.json())
+      if (!r.success) { setMeldung({ ok: false, text: r.error || 'Der Zeitraum konnte nicht freigegeben werden.' }); return }
+      if (Array.isArray(r.abrechnungen)) setAbrListe(r.abrechnungen)
+      setMeldung({ ok: true, text: 'Der Zeitraum ist wieder frei. Du kannst ihn jetzt neu abrechnen.' })
+    } catch (e) { setMeldung({ ok: false, text: 'Der Zeitraum konnte nicht freigegeben werden: ' + (e instanceof Error ? e.message : String(e)) }) } finally { setLaedt(false) }
+  }
   async function mietrechnungErstellen() {
     setLaedt(true)
     try {
@@ -378,7 +388,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
               <p className="text-sm font-semibold text-slate-900">Mietrechnung</p>
               {abrListe.length > 0 && (
                 <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white text-xs" data-testid="vermietung-abrechnungen">
-                  {abrListe.map((a) => <li key={a.id} className="flex justify-between gap-2 px-2 py-1"><span>{datum(a.von)} – {datum(a.bis)} · {a.wochen} {a.wochen === 1 ? 'Woche' : 'Wochen'}</span><span className="tabular-nums">{a.invoice_number ?? ''} · {eur(Number(a.netto))} netto</span></li>)}
+                  {abrListe.map((a, i) => <li key={a.id} className="flex justify-between gap-2 px-2 py-1"><span>{datum(a.von)} – {datum(a.bis)} · {a.wochen} {a.wochen === 1 ? 'Woche' : 'Wochen'}</span><span className="tabular-nums">{a.invoice_number ?? ''} · {eur(Number(a.netto))} netto{i === abrListe.length - 1 && <button type="button" disabled={laedt} onClick={() => void zeitraumZuruecknehmen(a.id, `${datum(a.von)} – ${datum(a.bis)}`)} className="ml-2 text-red-700 underline disabled:opacity-50" data-testid="vermietung-zuruecknehmen" title="Zeitraum wieder freigeben (nur bei stornierter Rechnung)">Zeitraum freigeben</button>}</span></li>)}
                 </ul>
               )}
               <div className="flex flex-wrap items-end gap-2">
@@ -402,7 +412,6 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
             {bearbeitbar && id && <button type="button" disabled={laedt} onClick={() => void verwerfen()} className="h-10 rounded-lg border border-red-200 px-3 text-sm text-red-700" data-testid="vermietung-verwerfen">Entwurf verwerfen</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void lieferscheinErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-lieferschein">Lieferschein mit Teileliste (PDF)</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void mietangebotErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-angebot-pdf">Mietangebot (PDF)</button>}
-            <p className="text-xs text-slate-500">Lager-Reservierung und Rechnung folgen in den nächsten Bundles.</p>
           </div>
         </div>
       )}
