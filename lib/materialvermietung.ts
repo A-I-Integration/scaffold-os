@@ -54,6 +54,12 @@ export function mietTage(beginn: string, ende: string | null): number | null {
   const b = Date.UTC(+ende.slice(0, 4), +ende.slice(5, 7) - 1, +ende.slice(8, 10))
   return Math.max(0, Math.round((b - a) / 86400000) + 1)
 }
+/** Mietende aus Mietbeginn und Anzahl voller Wochen (Beginn und Ende zählen mit: 1 Woche = 7 Miettage). null bei ungültiger Eingabe. */
+export function mietendeAusWochen(beginn: string, wochen: number): string | null {
+  if (!istIso(beginn) || !Number.isInteger(wochen) || wochen < 1 || wochen > 520) return null
+  const d = new Date(Date.UTC(+beginn.slice(0, 4), +beginn.slice(5, 7) - 1, +beginn.slice(8, 10)) + (wochen * 7 - 1) * 86400000)
+  return d.toISOString().slice(0, 10)
+}
 /** Mietwochen: jede angefangene Woche zählt voll (aufrunden). */
 export const mietWochen = (tage: number) => Math.ceil(tage / 7)
 /** Mietmonate: jeder angefangene Monat zählt voll (aufrunden); ein Monat = 30 Tage pauschal. */
