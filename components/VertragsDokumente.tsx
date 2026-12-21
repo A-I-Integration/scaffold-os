@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { FileArchive, Upload, Download } from 'lucide-react';
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client';
+import { loescheDatei } from '@/lib/datei-loeschen-client';
 
 // ============================================================
 // SCAFFOLD OS – Vertragsdokument-Ablage (Phase 28)
@@ -30,6 +31,12 @@ export default function VertragsDokumente({ projectId }: { projectId: string }) 
     setLoading(false);
   }, [projectId]);
   useEffect(() => { lade(); }, [lade]);
+  const loeschen = async (d: Dokument) => {
+    const e = await loescheDatei(d.id, d.metadata?.bezeichnung || d.file_name);
+    if (e === 'abgebrochen') return;
+    if (!e.ok) { alert(e.fehler); return; }
+    await lade();
+  };
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -68,6 +75,7 @@ export default function VertragsDokumente({ projectId }: { projectId: string }) 
             <li key={d.id} className="flex items-center justify-between text-xs bg-[#f5f5f7] rounded-lg px-3 py-2">
               <span>{d.metadata?.bezeichnung || d.file_name} <span className="text-[#86868b]">· {new Date(d.created_at).toLocaleDateString('de-DE')}</span></span>
               <a href={d.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[#e8590c] hover:underline"><Download className="h-3 w-3" /> Öffnen</a>
+              <button type="button" onClick={() => void loeschen(d)} className="ml-3 text-red-700 hover:underline" data-testid="datei-loeschen">Löschen</button>
             </li>
           ))}
         </ul>

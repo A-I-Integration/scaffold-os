@@ -1528,7 +1528,10 @@ export default function KundenDetailPage() {
                   {projBilder.length > 0 ? (
                     <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                       {projBilder.map((f) => (
-                        <a key={f.id} href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={f.file_name} className="w-full h-16 object-cover border border-black/10" /></a>
+                        <div key={f.id} className="relative">
+                          <a href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={f.file_name} className="w-full h-16 object-cover border border-black/10" /></a>
+                          <button type="button" onClick={() => void dateiLoeschen(f)} title="Bild löschen" aria-label="Bild löschen" className="absolute right-0 top-0 bg-white/90 px-1 text-xs leading-4 text-red-700" data-testid="datei-loeschen">×</button>
+                        </div>
                       ))}
                     </div>
                   ) : (

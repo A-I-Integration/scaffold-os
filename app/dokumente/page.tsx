@@ -1,5 +1,6 @@
 'use client';
 
+import { loescheDatei } from '@/lib/datei-loeschen-client'
 import { useEffect, useMemo, useState } from 'react';
 import { FileText, Search, Loader2, ExternalLink, Upload, Link2 } from 'lucide-react';
 import {
@@ -84,6 +85,15 @@ export default function DokumentePage() {
     const k = kunden.find((x) => x.id === kundeId);
     return k ? projekteFuerKunde(k, projekte) : [];
   }, [kunden, projekte, kundeId]);
+
+  async function dokumentLoeschen(d: DokumentZeile) {
+    const e = await loescheDatei(d.id, d.name)
+    if (e === 'abgebrochen') return
+    if (!e.ok) { setMeldung(e.fehler); return }
+    if (offenId === d.id) setOffenId(null)
+    setMeldung('Dokument gelöscht.')
+    await lade()
+  }
 
   function panelOeffnen(d: DokumentZeile) {
     setMeldung(null);
@@ -222,6 +232,7 @@ export default function DokumentePage() {
                   <a href={d.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-sm text-[#E8590C]">
                     Öffnen <ExternalLink className="w-3.5 h-3.5" />
                   </a>
+                  <button type="button" onClick={() => void dokumentLoeschen(d)} className="text-sm text-red-700 hover:underline" data-testid="datei-loeschen">Löschen</button>
                 </div>
               </div>
 
