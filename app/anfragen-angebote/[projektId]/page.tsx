@@ -13,6 +13,8 @@ import GenehmigungAnfrageDialog from '@/components/GenehmigungAnfrageDialog'
 import { absageVorlage } from '@/lib/absage-vorlage'
 import { pruefeNichtBeauftragt, nichtBeauftragtAusData, NB_LABEL, type NbGrund } from '@/lib/nicht-beauftragt'
 import Aenderungsverlauf from '@/components/Aenderungsverlauf'
+import BesichtigungProtokoll from '@/components/BesichtigungProtokoll'
+import { besichtigungenAusData, type Besichtigung } from '@/lib/besichtigung'
 import { ANFRAGE_STAENDE, ANFRAGE_STAND_LABEL, anfrageStandAusData, istAnfrageStand, type AnfrageStandEintrag } from '@/lib/anfrage-stand'
 
 const ART_LABEL: Record<string, string> = { vertrag: 'Vertrag', dokument: 'Dokument', grundriss: 'Grundriss', sonstiges: 'Datei' }
@@ -38,6 +40,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
   const [ablegen, setAblegen] = useState(false)
   const [ablegeFehler, setAblegeFehler] = useState('')
   const freieAngebote = useFreieAngebote(undefined, projektId)
+  const [besichtigungen, setBesichtigungen] = useState<Besichtigung[]>([])
   const [dokumente, setDokumente] = useState<DokumentZeile[]>([])
   const [abgeschnitten, setAbgeschnitten] = useState(false)
   const [laedt, setLaedt] = useState(true)
@@ -57,6 +60,7 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         setKundeId(p.project?.customer_id ? String(p.project.customer_id) : null)
         setAbgelegt(!!nichtBeauftragtAusData(p.project?.data))
         setStand(anfrageStandAusData(p.project?.data))
+        setBesichtigungen(besichtigungenAusData(p.project?.data))
         setBearbeiter(typeof p.project?.zuletzt_bearbeitet_von === 'string' && p.project.zuletzt_bearbeitet_von ? { von: p.project.zuletzt_bearbeitet_von, am: String(p.project.zuletzt_bearbeitet_am || '') } : null)
         setBeauftragt(typeof p.project?.dispo_phase === 'string' && !['anfrage', 'angebot'].includes(p.project.dispo_phase))
         setAdresse(typeof p.project?.adresse === 'string' ? p.project.adresse : '')
@@ -166,6 +170,8 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
       <div className="flex flex-wrap gap-2">
         <Link href={`/aufmass/cockpit/${projektId}`} className="rounded-lg bg-[#e8590c] px-4 py-2 text-sm font-semibold text-white" data-testid="anfrage-zum-aufmass">Zum Aufmaß</Link>
       </div>
+      <BesichtigungProtokoll projektId={projektId} liste={besichtigungen} onListe={setBesichtigungen} kunde={kunde?.name || 'Kunde'} adresse={adresse || undefined} projektName={name || undefined} />
+
       <section className="rounded-xl border border-black/10 bg-white p-4 space-y-2" data-testid="anfrage-dokumente">
         <h2 className="font-semibold">Dokumente dieser Anfrage</h2>
         {laedt ? <p className="text-sm text-[#86868b]">Lädt …</p> : dokumente.length === 0 ? (
