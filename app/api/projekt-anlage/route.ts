@@ -7,6 +7,7 @@ import { filterWert } from '@/lib/filter-wert'
 // SCAFFOLD OS – Anlagen zum Angebot bei Projekten / Anfragen & Angebote (Admin + Disposition)
 // Mehrere PDFs je Projekt (höchstens 8, zusammen höchstens 10 MB), z. B. Fremdangebote von Partnern.
 // GET    ?id=…                   → { anlagen: [{ id, name, groesse }] }
+// GET    ?id=…&anlage=…          → die PDF selbst (zum Ansehen im Browser)
 // POST   { id, name, pdfBase64 } → eine weitere Anlage ablegen
 // DELETE ?id=…&anlage=…          → eine Anlage entfernen
 // ============================================================
@@ -36,6 +37,17 @@ export async function GET(req: NextRequest) {
   const id = new URL(req.url).searchParams.get('id') || ''
   if (!UUID.test(id)) return fehler('Projekt ungültig.')
   try {
+    const anlageId = new URL(req.url).searchParams.get('anlage') || ''
+    if (anlageId) {
+      if (!UUID.test(anlageId)) return fehler('Anlage ungültig.')
+      const gl = await liesListe(id)
+      if (gl === 'spalte-fehlt' || gl === 'nicht-gefunden') return fehler('Anlage nicht gefunden.', 404)
+      const a = gl.liste.find((x) => x.id === anlageId)
+      if (!a) return fehler('Anlage nicht gefunden.', 404)
+      const dl = await fetch(`${url}/storage/v1/object/project-media/${a.pfad}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' })
+      if (!dl.ok) return fehler('Die Anlage konnte nicht geladen werden.', 502)
+      return new NextResponse(new Uint8Array(await dl.arrayBuffer()), { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${encodeURIComponent(a.name)}"`, 'Cache-Control': 'private, no-store' } })
+    }
     const g = await liesListe(id)
     if (g === 'spalte-fehlt') return NextResponse.json({ success: true, anlagen: [], bereit: false })
     if (g === 'nicht-gefunden') return fehler('Projekt nicht gefunden.', 404)
