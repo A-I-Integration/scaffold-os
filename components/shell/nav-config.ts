@@ -121,6 +121,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/einstellungen/dokumente', label: 'Dokumente', icon: FileText, roles: ['admin'], stichwoerter: 'dokumenten-maker briefpapier logo fußzeile agb rechnung angebot layout vorlage briefkopf rückseite belegvorlage auftragsbestätigung pdf hochladen zahlungsbedingungen zahlungsziel skonto' },
       { href: '/datenpflege', label: 'Datenpflege', icon: Database, roles: ['admin'] },
       { href: '/einstellungen', label: 'Einstellungen', icon: Settings, roles: ['admin'] },
+      { href: '/handbuch', label: 'Handbuch', icon: BookOpen, stichwoerter: 'handbuch anleitung erklärung schritt für schritt login mein bereich disposition stundenzettel' },
       { href: '/hilfe', label: 'Hilfe', icon: HelpCircle },
     ],
   },
