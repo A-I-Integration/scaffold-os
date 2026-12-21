@@ -9,7 +9,11 @@ import { angebotWege } from '@/lib/angebot-wege'
 import { STATUS_TEXT as FA_STATUS_TEXT } from '@/lib/freies-angebot'
 import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
 import { eigeneGruendeAusFirma, nbAusOption, nbOptionen, nbText, pruefeNichtBeauftragt } from '@/lib/nicht-beauftragt'
-import { erinnerungAusFirma, fristStand, fristZaehlt } from '@/lib/angebot-haltefrist'
+import { erinnerungAusFirma, fristStand, fristZaehlt, haltefristAusFirma, datumDe } from '@/lib/angebot-haltefrist'
+import { verlaengertBis, type FristAktion } from '@/lib/angebot-frist-aktion'
+import { legeNachfassAufgabeAn, sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client'
+import FristAblaufPanel from '@/components/auftragsliste/FristAblaufPanel'
+import AbsageAuswertungPanel from '@/components/auftragsliste/AbsageAuswertungPanel'
 import { ANFRAGE_DATEI_ENDUNGEN, haengeAnfrageDateienAn } from '@/lib/anfrage-neu'
 import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
 import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
@@ -61,6 +65,8 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   useEffect(() => { let aktiv = true; fetch('/api/company').then((r) => r.json()).then((j) => { if (aktiv && j?.success) setFirma(j.company || null) }).catch(() => undefined); return () => { aktiv = false } }, [])
   const nbListe = useMemo(() => nbOptionen(eigeneGruendeAusFirma(firma)), [firma])
   const erinnerungTage = erinnerungAusFirma(firma)
+  const [fristPanelOffen, setFristPanelOffen] = useState(false)
+  const [auswertungOffen, setAuswertungOffen] = useState(false)
   const [nbNotiz, setNbNotiz] = useState('')
   const [nbDateien, setNbDateien] = useState<File[]>([])
 
@@ -206,6 +212,30 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     setAnlageLaedt(false)
   }
   const heute = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
+  // Nach Fristablauf: Nachfassen, Verlängern, Neu kalkulieren oder Abschließen – nichts davon läuft automatisch
+  async function fristAktion(a: FristAktion, tage?: number) {
+    if (!aktivZeile) return
+    if (a === 'neu_kalkulieren') { setFristPanelOffen(false); setAngebotWahlOffen(true); return }
+    if (a === 'abschliessen') { setFristPanelOffen(false); nbOeffnen(); return }
+    setSpeichert(true); setMeldung(''); setFehler('')
+    try {
+      if (a === 'nachfassen') {
+        const e = await legeNachfassAufgabeAn(aktivZeile.id, aktivZeile.name, aktivZeile.angebotGueltigBis, heute)
+        if (!e.ok) throw new Error(e.fehler)
+        setMeldung(`Aufgabe „Angebot nachfassen“ für „${aktivZeile.name}“ ${e.stand === 'angelegt' ? 'angelegt' : 'auf heute gesetzt'}.`)
+      } else {
+        const neu = verlaengertBis(heute, aktivZeile.angebotGueltigBis, tage ?? haltefristAusFirma(firma))
+        const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, data: { angebotGueltigBis: neu } }) })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+        const e = await sichereAngebotErinnerung(aktivZeile.id, aktivZeile.name, neu, erinnerungTage)
+        setMeldung(`Angebot „${aktivZeile.name}“ gilt jetzt bis ${datumDe(neu)}.${e.ok ? (e.stand === 'keine' ? '' : ` Erinnerung als Aufgabe ${e.stand}.`) : ` Hinweis: ${e.fehler}`}`)
+        setFristPanelOffen(false)
+        await lade()
+      }
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    setSpeichert(false)
+  }
   const wechsleReiter = (loeschen: boolean) => { setLoeschModus(loeschen); setMarkiert(new Set()); setMeldung(''); setFehler('') }
   const umschalten = (id: string) => setMarkiert((alt) => { const neu = new Set(alt); if (neu.has(id)) neu.delete(id); else neu.add(id); return neu })
   const alleSichtbarMarkiert = sichtbar.length > 0 && sichtbar.every((z) => markiert.has(z.id))
@@ -312,6 +342,8 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={() => setAngebotWahlOffen((o) => !o)} disabled={speichert || !aktivZeile} title="Zeile wählen: Freies Angebot, Angebot mit Aufmaß oder KI-Angebot erstellen" data-testid="angebot-erstellen">Angebot erstellen</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={anlageOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: PDFs (z. B. Fremdangebote) als Anlagen zum Angebot ablegen" data-testid="anlage-bearbeiten">Anlagen</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={abgabeOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Abgabetermin (Submission) eintragen" data-testid="abgabe-bearbeiten">Abgabetermin</button>}
+          {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={() => { setFristPanelOffen((o) => !o); setAuswertungOffen(false) }} disabled={speichert || !aktivZeile || !!aktivZeile.nichtBeauftragt} title="Zeile wählen: Angebotsfrist verlängern, nachfassen, neu kalkulieren oder abschließen" data-testid="frist-oeffnen">Angebotsfrist</button>}
+          {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={() => { setAuswertungOffen((o) => !o); setFristPanelOffen(false) }} title="Absagen nach Grund, Kunde und Volumen auswerten" data-testid="absage-auswerten">Absagen auswerten</button>}
           {modus === 'anfragen' && !aktivZeile?.nichtBeauftragt && <button type="button" className={KNOPF} onClick={nbOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Anfrage ohne Auftrag beenden (Absage, kein Angebot, Submissionsergebnis) und archivieren" data-testid="nb-oeffnen">Nicht beauftragt …</button>}
           {modus === 'anfragen' && aktivZeile?.nichtBeauftragt && <button type="button" className={KNOPF} onClick={nbZurueck} disabled={speichert} title="Vermerk „nicht beauftragt“ entfernen und wieder in die Liste holen" data-testid="nb-zurueck">Wieder öffnen</button>}
           <button type="button" className={KNOPF} onClick={archivWechsel} disabled={speichert || !aktivZeile} title="Zeile wählen: ins Archiv legen bzw. aus dem Archiv holen" data-testid="archiv-wechsel">{aktivZeile?.archiviert ? 'Wiederherstellen' : 'Archivieren'}</button>
@@ -323,6 +355,10 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
       {modus === 'projekte' && filter.phase === 'auftraege' && anfragenAnzahl > 0 && (
         <p className="text-[12.5px]" data-testid="anfragen-hinweis">{anfragenAnzahl} {anfragenAnzahl === 1 ? 'Anfrage bzw. Angebot' : 'Anfragen bzw. Angebote'} stehen unter <Link href="/anfragen-angebote" className="underline" style={{ color: '#1d4ed8' }}>Anfragen &amp; Angebote</Link>.</p>
       )}
+      {modus === 'anfragen' && fristPanelOffen && aktivZeile && !aktivZeile.nichtBeauftragt && (
+        <FristAblaufPanel name={aktivZeile.name} gueltigBis={aktivZeile.angebotGueltigBis} heute={heute} standardTage={haltefristAusFirma(firma)} beschaeftigt={speichert} onAktion={(a, t) => void fristAktion(a, t)} onSchliessen={() => setFristPanelOffen(false)} />
+      )}
+      {modus === 'anfragen' && auswertungOffen && <AbsageAuswertungPanel zeilen={zeilen} onSchliessen={() => setAuswertungOffen(false)} />}
       {modus === 'anfragen' && angebotWahlOffen && aktivZeile && (
         <div className="flex flex-col gap-2 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="angebot-wahl">
           <span className="text-[12px] font-semibold">Angebot zu „{aktivZeile.name}“ erstellen als:</span>
