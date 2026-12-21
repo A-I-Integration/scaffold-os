@@ -83,6 +83,16 @@ export default function MeineTourenPage() {
   const [meId, setMeId] = useState<string>('');
   const [dispoAnzahl, setDispoAnzahl] = useState<number | null>(null);
   const [heutigerEinsatz, setHeutigerEinsatz] = useState<{ id: string; name: string } | null>(null);
+  // Baustelle beim „Kommen“: null = nicht gewählt → heutiger Einsatz aus der Wochenplanung (falls vorhanden)
+  const [stempelProjekte, setStempelProjekte] = useState<{ id: string; name: string }[]>([]);
+  const [stempelWahl, setStempelWahl] = useState<string | null>(null);
+  useEffect(() => {
+    let aktiv = true;
+    fetch('/api/projects', { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+      if (aktiv && j.success) setStempelProjekte((j.projects || []).map((p: { id: string; name: string | null }) => ({ id: p.id, name: p.name || 'Ohne Name' })));
+    }).catch(() => {});
+    return () => { aktiv = false; };
+  }, []);
   const [tours, setTours] = useState<Tour[]>([]);
   const [entries, setEntries] = useState<TimeEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -547,7 +557,7 @@ export default function MeineTourenPage() {
         // vorschlagen – das eigentliche Einstempeln bleibt weiterhin ein
         // aktiver, manueller Schritt des Mitarbeiters, nur das Projekt-Feld
         // wird ihm dabei nicht nochmal abverlangt.
-        body: JSON.stringify({ employee_id: meId, tour_id: myTour?.id || null, project_id: heutigerEinsatz?.id || null, note: myTour ? `Tour: ${myTour.name}` : null }),
+        body: JSON.stringify({ employee_id: meId, tour_id: myTour?.id || null, project_id: (stempelWahl ?? heutigerEinsatz?.id) || null, note: myTour ? `Tour: ${myTour.name}` : null }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
@@ -1104,6 +1114,16 @@ export default function MeineTourenPage() {
             {/* ═══ ZEITERFASSUNG ═══ */}
             <section className="bg-[#f5f5f7] border border-black/10 rounded-xl p-4 space-y-3">
               <h2 className="font-semibold">⏱️ Zeiterfassung</h2>
+              {stempelProjekte.length > 0 && !openEntry && (
+                <label className="block text-sm text-[#86868b]">
+                  Baustelle
+                  <select value={stempelWahl ?? heutigerEinsatz?.id ?? ''} onChange={(e) => setStempelWahl(e.target.value)} disabled={!meId}
+                    className="mt-1 w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-base text-[#1d1d1f]" data-testid="kommen-baustelle">
+                    <option value="">Keine Baustelle</option>
+                    {stempelProjekte.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </label>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <button
                   onClick={stampIn}
