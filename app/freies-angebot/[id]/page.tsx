@@ -370,7 +370,11 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
       if (j?.success && Array.isArray(j.anlagen)) setAnfrageAnlagen(j.anlagen.map((x: { id: string; name: string }) => ({ id: x.id, name: x.name })))
     } catch { /* Anzeige optional */ }
   }
+  // Für diesen Versand abgewählte Anhänge (bleiben in der Anfrage / am Angebot gespeichert)
+  const [ohneAnlagen, setOhneAnlagen] = useState<string[]>([])
+  const [ohneAngebotsAnlage, setOhneAngebotsAnlage] = useState(false)
   async function oeffneVersand() {
+    setOhneAnlagen([]); setOhneAngebotsAnlage(false)
     if (!kunde) { setMeldung({ ok: false, text: 'Bitte zuerst einen Kunden wählen.' }); return }
     const g = await speichere()
     if (!g) return
@@ -433,7 +437,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     try {
       const doc = await bauePdf(gespeichert.nummer)
       const pdfBase64 = await dataUriMitAgb(doc.output('datauristring'), 'angebot')
-      const r = await fetch('/api/freie-angebote/senden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: gespeichert.id, to: mail.to.trim(), betreff: mail.betreff, nachricht: mail.nachricht, pdfBase64, ...absenderFeld('angebot') }) })
+      const r = await fetch('/api/freie-angebote/senden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: gespeichert.id, to: mail.to.trim(), betreff: mail.betreff, nachricht: mail.nachricht, pdfBase64, ohneAnlagen, ohneAngebotsAnlage, ...absenderFeld('angebot') }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || 'Das Angebot konnte nicht versendet werden.')
       if (j.angebot) setGespeichert(alsGespeichert(j.angebot))
@@ -925,15 +929,19 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             <label className="mb-2 block text-sm">Betreff<input className={feld} maxLength={200} value={mail.betreff} onChange={(e) => setMail({ ...mail, betreff: e.target.value })} /></label>
             <label className="mb-2 block text-sm">Nachricht<textarea rows={9} className={feld} maxLength={6000} value={mail.nachricht} onChange={(e) => setMail({ ...mail, nachricht: e.target.value })} /></label>
             <div className="mb-3 rounded-md border border-slate-300 bg-slate-50 p-3 text-sm" data-testid="fa-anhaenge">
-              <p className="mb-1 font-semibold">Anhänge ({1 + (gespeichert?.anlage_name ? 1 : 0) + anfrageAnlagen.length})</p>
+              <p className="mb-1 font-semibold">Anhänge ({1 + (gespeichert?.anlage_name && !ohneAngebotsAnlage ? 1 : 0) + anfrageAnlagen.filter((a) => !ohneAnlagen.includes(a.id)).length})</p>
               <ul className="space-y-1">
                 <li>📎 {pdfName(gespeichert?.nummer || '')} <span className="text-xs text-slate-500">(das Angebot)</span></li>
-                {gespeichert?.anlage_name && <li>📎 {gespeichert.anlage_name}</li>}
+                {gespeichert?.anlage_name && (
+                  <li className={ohneAngebotsAnlage ? 'text-slate-400 line-through' : ''}>📎 {gespeichert.anlage_name}{' '}
+                    <button type="button" className="text-xs text-red-700 underline" onClick={() => setOhneAngebotsAnlage((v) => !v)} data-testid="fa-anhang-entfernen-angebot">{ohneAngebotsAnlage ? 'Doch mitsenden' : 'Entfernen'}</button></li>
+                )}
                 {anfrageAnlagen.map((a) => (
-                  <li key={a.id}>📎 <a href={`/api/projekt-anlage?id=${kopf.projektId}&anlage=${a.id}`} target="_blank" rel="noopener noreferrer" className="text-[#e8590c] underline" data-testid="fa-anhang-ansehen">{a.name}</a> <span className="text-xs text-slate-500">(Anlage der Anfrage, zum Ansehen anklicken)</span></li>
+                  <li key={a.id} className={ohneAnlagen.includes(a.id) ? 'text-slate-400 line-through' : ''}>📎 <a href={`/api/projekt-anlage?id=${kopf.projektId}&anlage=${a.id}`} target="_blank" rel="noopener noreferrer" className="text-[#e8590c] underline" data-testid="fa-anhang-ansehen">{a.name}</a> <span className="text-xs text-slate-500">(Anlage der Anfrage, zum Ansehen anklicken)</span>{' '}
+                    <button type="button" className="text-xs text-red-700 underline" onClick={() => setOhneAnlagen((l) => l.includes(a.id) ? l.filter((x) => x !== a.id) : [...l, a.id])} data-testid="fa-anhang-entfernen">{ohneAnlagen.includes(a.id) ? 'Doch mitsenden' : 'Entfernen'}</button></li>
                 ))}
               </ul>
-              <p className="mt-2 text-xs text-slate-500">Prüfe, ob jeder Anhang zum Kunden gehört. Mit „Jetzt senden“ gehen genau diese Anhänge mit.</p>
+              <p className="mt-2 text-xs text-slate-500">Prüfe, ob jeder Anhang zum Kunden gehört. „Entfernen“ nimmt einen Anhang nur aus dieser Mail; er bleibt in der Anfrage gespeichert.</p>
             </div>
             <p className="mb-3 text-xs text-slate-500">Die Mail enthält zusätzlich einen Knopf, über den der Kunde das Angebot online ansehen und annehmen kann (gilt 60 Tage). Gesendet wird erst mit dem Klick auf „Jetzt senden“.</p>
             <div className="flex gap-3">

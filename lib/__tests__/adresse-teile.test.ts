@@ -37,3 +37,19 @@ describe('Anfrage-Formular und Versanddialog', () => {
     expect(q).toContain("gl.liste.find((x) => x.id === anlageId)")
   })
 })
+
+describe('Anhänge für einen Versand abwählen', () => {
+  const lies = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
+  it('Versanddialog schickt die abgewählten Anhänge mit', () => {
+    const q = lies('app/freies-angebot/[id]/page.tsx')
+    expect(q).toContain('ohneAnlagen, ohneAngebotsAnlage, ...absenderFeld(\'angebot\')')
+    expect(q).toContain('data-testid="fa-anhang-entfernen"')
+  })
+  it('Versand lässt abgewählte Anlagen weg und prüft die Kennungen', () => {
+    const q = lies('app/api/freie-angebote/senden/route.ts')
+    expect(q).toContain('filter((x) => UUID.test(x))')
+    expect(q).toContain('ladeProjektAnlagen(String(a.project_id), ohneAnlagen)')
+    expect(q).toContain('a.anlage_pfad && !ohneAngebotsAnlage')
+    expect(lies('lib/projekt-anlage.ts')).toContain('ohneIds.includes(liste[i].id)')
+  })
+})
