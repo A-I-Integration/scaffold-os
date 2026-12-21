@@ -17,4 +17,14 @@ describe('Hochgeladene Dateien einer Baustelle löschen', () => {
     expect(seite).toContain('endgültig löschen? Das lässt sich nicht rückgängig machen.')
     expect(seite).toContain('/api/project-media?id=')
   })
+  it('auch Vertragsdokumente, zentrale Dokumente, Arbeitsschutz-Vorlagen und Bilder haben „Löschen“', () => {
+    for (const d of ['components/VertragsDokumente.tsx', 'app/dokumente/page.tsx', 'app/arbeitsschutz/page.tsx']) {
+      const q = readFileSync(join(process.cwd(), d), 'utf8')
+      expect(q, d).toContain('loescheDatei(')
+      expect(q, d).toContain('data-testid="datei-loeschen"')
+    }
+    expect(seite).toContain('aria-label="Bild löschen"')
+    const h = readFileSync(join(process.cwd(), 'lib/datei-loeschen-client.ts'), 'utf8')
+    expect(h).toContain("method: 'DELETE'")
+  })
 })

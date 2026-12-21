@@ -1,5 +1,6 @@
 'use client'
 
+import { loescheDatei } from '@/lib/datei-loeschen-client'
 import { useCallback, useEffect, useState } from 'react'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import { ARBEITSSCHUTZ_KATEGORIEN } from '@/lib/baustellenmappe'
@@ -30,6 +31,13 @@ export default function ArbeitsschutzPage() {
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Laden fehlgeschlagen') }
   }, [])
   useEffect(() => { void lade() }, [lade])
+
+  const vorlageLoeschen = async (d: { id: string; name: string; bezeichnung?: string | null }) => {
+    const e = await loescheDatei(d.id, d.bezeichnung || d.name)
+    if (e === 'abgebrochen') return
+    if (!e.ok) { setFehler(e.fehler); return }
+    await lade()
+  }
 
   const hochladen = async (datei: File) => {
     setBusy(true); setFehler('')
@@ -82,7 +90,10 @@ export default function ArbeitsschutzPage() {
           {sichtbar.map(d => (
             <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-black/20 px-3 py-2">
               <span><b>{d.bezeichnung || d.name}</b> · {d.kategorie || 'Sonstiges'}{d.datum ? ` · ${new Date(d.datum).toLocaleDateString('de-DE')}` : ''}</span>
-              <a className={knopf} href={d.url} target="_blank" rel="noreferrer">Öffnen</a>
+              <span className="flex items-center gap-2">
+                <a className={knopf} href={d.url} target="_blank" rel="noreferrer">Öffnen</a>
+                <button type="button" className={knopf} data-testid="datei-loeschen" onClick={() => void vorlageLoeschen(d)}>Löschen</button>
+              </span>
             </li>
           ))}
           {sichtbar.length === 0 && <li className="text-black/70">Noch nichts abgelegt.</li>}
