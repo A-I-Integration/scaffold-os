@@ -15,7 +15,7 @@ const VORHER: Record<string, string[]> = {
   '/cad': BAU, '/cad/maker': BAU, '/cad/bruecke': BAU, '/cad/traggeruest': BAU, '/cad/pylon': BAU,
   '/mj-katalog': ['admin', 'disponent', 'bauleiter', 'lager'],
   // „Leistungsverzeichnis“ (/gaeb) steht nicht mehr im Menü: an seiner Stelle steht das Ausschreibungsmanagement, das dorthin verlinkt; die Seite bleibt erreichbar
-  '/terminplan': ALLE, '/disposition': BAU, '/kolonnen': BAU, '/nachunternehmer': BUERO, '/dokumentation': ALLE,
+  '/terminplan': ALLE, '/disposition': [...BAU, 'mitarbeiter'], '/kolonnen': BAU, '/nachunternehmer': BUERO, '/dokumentation': ALLE,
   '/regiebericht': ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],
   '/monatsabrechnung': BUERO, '/auftragsliste': BUERO, '/anfragen-angebote': BUERO, '/rechnung-erfassen': BUERO, '/herstellerverkauf': BUERO, '/buchhaltung': BUERO,
   '/lager': ['admin', 'disponent', 'bauleiter', 'lager'], '/materialmanager': ['admin', 'disponent', 'bauleiter', 'lager'],
