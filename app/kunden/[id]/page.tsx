@@ -56,6 +56,7 @@ import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import VersionsHistorie from '@/components/VersionsHistorie'
 import KundenKontakte from '@/components/KundenKontakte'
 import KundenNotizen from '@/components/KundenNotizen'
+import Aenderungsverlauf from '@/components/Aenderungsverlauf'
 import KundenUnterlagen from '@/components/KundenUnterlagen'
 import KundeEmails from '@/components/KundeEmails'
 import EmailVerlaufDialog, { type EmailVerlaufEintrag } from '@/components/EmailVerlaufDialog'
@@ -1480,6 +1481,7 @@ export default function KundenDetailPage() {
         )}
 
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenKontakte customerId={kunde.id} /></div>}
+        {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><Aenderungsverlauf tabelle="customers" id={kunde.id} titel="Änderungsverlauf Kunde" /></div>}
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenNotizen customerId={kunde.id} baustellen={projects.map((p) => ({ id: p.id, name: [p.name || 'Unbenannte Baustelle', p.adresse].filter(Boolean).join(' · ') }))} kontakte={notizKontakte} /></div>}
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenUnterlagen customerId={kunde.id} /></div>}
         {tabAktiv === 'emails' && (

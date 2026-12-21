@@ -534,6 +534,11 @@ export default function EinstellungenPage() {
         {!loading && !error && <BranchenEinstellungen />}
         {!loading && !error && <KiEinstellungen />}
 
+        <a href="/einstellungen/aenderungsprotokoll" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition" data-testid="link-aenderungsprotokoll">
+          <p className="text-sm font-medium text-[#1d1d1f]">Änderungsprotokoll</p>
+          <p className="text-xs text-[#86868b]">Wer hat wann was geändert: Kunden, Baustellen, Angebote, Rechnungen (nur Admin)</p>
+        </a>
+
         <a href="/datenexport" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition">
           <p className="text-sm font-medium text-[#1d1d1f]">Datenexport</p>
           <p className="text-xs text-[#86868b]">Alle Daten je Bereich oder komplett als ZIP herunterladen</p>
