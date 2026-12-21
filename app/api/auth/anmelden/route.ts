@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { emailHash, pruefeSperre, FENSTER_MINUTEN } from '@/lib/anmeldeschutz'
+import { loginKennung } from '@/lib/benutzername'
 
 // ============================================================
 // SCAFFOLD OS – Anmeldung über den Server (Phase 223)
@@ -62,9 +63,10 @@ async function protokolliere(ereignis: 'erfolg' | 'fehler' | 'gesperrt', hash: s
 export async function POST(req: NextRequest) {
   let body: { email?: string; password?: string }
   try { body = await req.json() } catch { return NextResponse.json({ ok: false, error: 'Ungültige Anfrage.' }, { status: 400 }) }
-  const email = (body.email || '').trim()
+  // E-Mail oder Benutzername (wird zur internen Kennung)
+  const email = loginKennung(body.email || '')
   const password = body.password || ''
-  if (!email || !password) return NextResponse.json({ ok: false, error: 'E-Mail und Passwort eingeben.' }, { status: 400 })
+  if (!email || !password) return NextResponse.json({ ok: false, error: 'E-Mail oder Benutzername und Passwort eingeben.' }, { status: 400 })
 
   const ip = clientIp(req)
   const ua = req.headers.get('user-agent') || ''

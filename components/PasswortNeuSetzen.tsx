@@ -1,5 +1,6 @@
 'use client'
 
+import { anzeigeKennung } from '@/lib/benutzername'
 import { useEffect, useState } from 'react'
 import { zufallsPasswort, PASSWORT_MIN } from '@/lib/passwort'
 
@@ -51,7 +52,7 @@ export default function PasswortNeuSetzen() {
           <label className="mb-1 block text-sm text-[#86868b]">Zugang *</label>
           <select value={userId} onChange={(e) => { setUserId(e.target.value); setMeldung(null) }} className={inputCls} data-testid="passwort-zugang">
             <option value="">– bitte wählen –</option>
-            {zugaenge.map((z) => <option key={z.id} value={z.id}>{z.email || z.name || 'ohne E-Mail'}{z.name && z.email ? ` · ${z.name}` : ''}{z.rolle ? ` (${z.rolle})` : ''}{z.ich ? ' – das bist du' : ''}</option>)}
+            {zugaenge.map((z) => <option key={z.id} value={z.id}>{anzeigeKennung(z.email) || z.name || 'ohne E-Mail'}{z.name && z.email ? ` · ${z.name}` : ''}{z.rolle ? ` (${z.rolle})` : ''}{z.ich ? ' – das bist du' : ''}</option>)}
           </select>
         </div>
         <div>

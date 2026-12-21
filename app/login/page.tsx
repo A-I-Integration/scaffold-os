@@ -254,14 +254,17 @@ function LoginForm() {
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
               <label className="block text-[13px] font-medium text-[#6e6e73] mb-1.5">
-                E-Mail
+                E-Mail oder Benutzername
               </label>
               <input
-                type="email"
+                type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-4 py-3 bg-[#f5f5f7] border border-transparent rounded-xl text-[#1d1d1f] placeholder-[#aeaeb2] focus:outline-none focus:bg-white focus:border-[#e8590c]/40 focus:ring-4 focus:ring-[#e8590c]/10 transition"
-                placeholder="name@firma.de"
+                placeholder="name@firma.de oder Benutzername"
                 required
               />
             </div>
