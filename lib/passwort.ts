@@ -17,6 +17,14 @@ export function zufallsPasswort(laenge = 12): string {
 }
 
 // ---------- Passwort eines bestehenden Zugangs neu setzen (nur Admin) ----------
+/** Rollen, deren Passwort auch die Disposition neu setzen darf (nie Admin, Disposition oder externe Zugänge, sonst könnte sich die Disposition Admin-Rechte holen). */
+export const DISPO_DARF_PASSWORT_SETZEN = ['mitarbeiter', 'lager', 'bauleiter'] as const
+/** Darf `aufruferRolle` das Passwort eines Zugangs mit der Rolle `zielRolle` neu setzen? Admin: alle; Disposition: nur Mitarbeiter, Lager, Bauleitung. */
+export function darfPasswortSetzen(aufruferRolle: string, zielRolle: string | null | undefined): boolean {
+  if (aufruferRolle === 'admin') return true
+  if (aufruferRolle === 'disponent') return (DISPO_DARF_PASSWORT_SETZEN as readonly string[]).includes(zielRolle || '')
+  return false
+}
 export const PASSWORT_MIN = 8
 /** bcrypt wertet höchstens 72 Bytes aus; längere Passwörter würden still abgeschnitten. */
 export const PASSWORT_MAX_BYTES = 72
