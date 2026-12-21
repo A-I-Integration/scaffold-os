@@ -46,6 +46,8 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const [artikel, setArtikel] = useState<Artikel[]>([])
   const [orte, setOrte] = useState<Ort[]>([])
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string; rechnungId?: string } | null>(null)
+  const [speicherFehler, setSpeicherFehler] = useState('')
+  const [speichertGerade, setSpeichertGerade] = useState(false)
   const [offen, setOffen] = useState<string | 'neu' | null>(einbettung.vermietungId)
   const [laedt, setLaedt] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -288,13 +290,17 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       zahlungsziel_tage: Number(ziel), bemerkung, tax_rate: ustSatz,
       positions: bereinigePositionen(positionen),
     }
+    setSpeicherFehler('')
     const fehler = pruefeVermietung({ customer_name: einbettung.kunde.name, mietbeginn: beginn, mietende_vorgesehen: ende || null, tax_rate: ustSatz, positions: bereinigePositionen(positionen) }, false)
-    if (fehler.length) { setMeldung({ ok: false, text: fehler[0] }); return }
-    const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json())
-    if (!r.success) { setMeldung({ ok: false, text: r.error || 'Speichern fehlgeschlagen.' }); return }
-    setMeldung({ ok: true, text: `Entwurf gespeichert als ${r.vermietung.nummer}.` })
-    setGespeicherterStand(JSON.stringify({ beginn, ende: ende || null, ortId: ortId || null, uebergabe, ziel: Number(ziel), bemerkung, ustSatz, positionen: bereinigePositionen(positionen) }))
-    setOffen(r.vermietung.id); einbettung.onGeaendert?.(r.vermietung.id); await lade(); scrollZurueck()
+    if (fehler.length) { setSpeicherFehler(fehler[0]); return }
+    setSpeichertGerade(true)
+    try {
+      const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json())
+      if (!r.success) { setSpeicherFehler(r.error || 'Speichern fehlgeschlagen.'); return }
+      setMeldung({ ok: true, text: `Entwurf gespeichert als ${r.vermietung.nummer}.` })
+      setGespeicherterStand(JSON.stringify({ beginn, ende: ende || null, ortId: ortId || null, uebergabe, ziel: Number(ziel), bemerkung, ustSatz, positionen: bereinigePositionen(positionen) }))
+      setOffen(r.vermietung.id); einbettung.onGeaendert?.(r.vermietung.id); await lade(); scrollZurueck()
+    } catch { setSpeicherFehler('Speichern fehlgeschlagen: keine Verbindung zum Server. Bitte erneut versuchen.') } finally { setSpeichertGerade(false) }
   }
 
   async function verwerfen() {
@@ -452,7 +458,8 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
           )}
 
           <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white/95 px-1 py-2" data-testid="vermietung-speichern-leiste">
-            {bearbeitbar && <button type="button" disabled={laedt} onClick={() => void speichern()} className="h-10 rounded-lg px-4 text-sm font-semibold text-white" style={{ background: istGespeichert ? '#15803d' : '#e8590c' }} data-testid="vermietung-speichern" data-gespeichert={istGespeichert ? 'ja' : 'nein'}>{istGespeichert ? '✓ Gespeichert' : 'Entwurf speichern'}</button>}
+            {speicherFehler && <p role="alert" className="basis-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="vermietung-speicherfehler">Nicht gespeichert: {speicherFehler}</p>}
+            {bearbeitbar && <button type="button" disabled={laedt || speichertGerade} onClick={() => void speichern()} className="h-10 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-60" style={{ background: istGespeichert ? '#15803d' : '#e8590c' }} data-testid="vermietung-speichern" data-gespeichert={istGespeichert ? 'ja' : 'nein'}>{istGespeichert ? '✓ Gespeichert' : 'Entwurf speichern'}</button>}
             {bearbeitbar && id && <button type="button" disabled={laedt} onClick={() => void verwerfen()} className="h-10 rounded-lg border border-red-200 px-3 text-sm text-red-700" data-testid="vermietung-verwerfen">Entwurf verwerfen</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void lieferscheinErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-lieferschein">Lieferschein mit Teileliste (PDF)</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void mietangebotErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-angebot-pdf">Mietangebot (PDF)</button>}
