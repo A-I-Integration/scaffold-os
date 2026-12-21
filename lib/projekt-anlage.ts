@@ -57,8 +57,9 @@ const NICHT_LESBAR = 'Eine Anlage zum Angebot konnte nicht gelesen werden. Bitte
 /**
  * Liest die Anlagen eines Projekts für den Versand. Ohne Anlagen (oder solange die Spalte fehlt) → leere Liste.
  * Lässt sich eine Datei nicht lesen, wird NICHT gesendet (ok: false).
+ * ohneIds: Anlagen, die für diesen Versand abgewählt wurden (bleiben in der Anfrage gespeichert).
  */
-export async function ladeProjektAnlagen(projectId: string): Promise<{ ok: true; anlagen: { filename: string; content: string }[] } | { ok: false; fehler: string }> {
+export async function ladeProjektAnlagen(projectId: string, ohneIds: readonly string[] = []): Promise<{ ok: true; anlagen: { filename: string; content: string }[] } | { ok: false; fehler: string }> {
   if (!UUID.test(projectId)) return { ok: true, anlagen: [] }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -70,6 +71,7 @@ export async function ladeProjektAnlagen(projectId: string): Promise<{ ok: true;
     const namen = eindeutigeNamen(liste.map((a) => a.name))
     const aus: { filename: string; content: string }[] = []
     for (let i = 0; i < liste.length; i++) {
+      if (ohneIds.includes(liste[i].id)) continue // für diesen Versand abgewählt
       const f = await fetch(`${url}/storage/v1/object/project-media/${liste[i].pfad}`, { headers: h, cache: 'no-store' })
       if (!f.ok) return { ok: false, fehler: NICHT_LESBAR }
       aus.push({ filename: namen[i], content: Buffer.from(await f.arrayBuffer()).toString('base64') })

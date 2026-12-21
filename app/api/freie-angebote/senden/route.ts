@@ -51,14 +51,16 @@ export async function POST(req: NextRequest) {
     const dateiname = pdfName(a.nummer)
     // Anlage (z. B. Fremdangebot) aus dem Speicher holen und als zweiten Anhang mitschicken; fehlt die Datei, wird nicht gesendet
     const anhaenge: { filename: string; content: string }[] = [{ filename: dateiname, content: pdf.replace(/\s/g, '') }]
-    if (a.anlage_pfad) {
+    const ohneAngebotsAnlage = b.ohneAngebotsAnlage === true
+    const ohneAnlagen = Array.isArray(b.ohneAnlagen) ? b.ohneAnlagen.map(String).filter((x) => UUID.test(x)) : []
+    if (a.anlage_pfad && !ohneAngebotsAnlage) {
       const f = await fetch(`${url}/storage/v1/object/project-media/${a.anlage_pfad}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' })
       if (!f.ok) return fehler('Die Anlage zum Angebot konnte nicht gelesen werden. Bitte die Anlage entfernen oder neu hochladen.', 502)
       anhaenge.push({ filename: String(a.anlage_name || 'Anlage.pdf'), content: Buffer.from(await f.arrayBuffer()).toString('base64') })
     }
     // Anlagen der Anfrage (Skizzen, Fremdangebote; „Anlagen“ bei Anfragen & Angebote) gehen ebenfalls mit
     if (a.project_id) {
-      const pa = await ladeProjektAnlagen(String(a.project_id))
+      const pa = await ladeProjektAnlagen(String(a.project_id), ohneAnlagen)
       if (!pa.ok) return fehler(pa.fehler, 502)
       const belegt = new Set(anhaenge.map((x) => x.filename.toLowerCase()))
       for (const x of pa.anlagen) {
