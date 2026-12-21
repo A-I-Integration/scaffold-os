@@ -27,4 +27,12 @@ describe('Materialvermietung: Mietrechnung gleich öffnen', () => {
     expect(l).toContain('`/kunden/${z.kundeId}?tab=mvermietung`')
     expect(l).toContain('data-testid="zeile-vermietung"')
   })
+  it('die Rechnung lässt sich direkt im Reiter per E-Mail senden (zentraler Dialog)', () => {
+    expect(src).toContain("useRechnungVersenden(")
+    expect(src).toContain('async function rechnungVersenden(')
+    expect(src).toContain('versand.starten(j.invoice as Invoice, vorschlag)')
+    expect(src).toContain('data-testid="vermietung-rechnung-senden"')
+    expect(src).toContain('data-testid="vermietung-rechnung-senden-zeile"')
+    expect(src).toContain('{versand.dialog}')
+  })
 })

@@ -9,6 +9,7 @@ import MietPreislistePicker from '@/components/kunden/MietPreislistePicker'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { generateInvoicePDF, type Invoice } from '@/lib/invoice-pdf'
 import { speichereDokument } from '@/lib/dokument-layout-pdf'
+import { useRechnungVersenden } from '@/components/RechnungVersendenDialog'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
 import { baueMietangebotPdf } from '@/components/kunden/mietangebot-erzeugen'
 import { bereinigePositionen, centZuEuro, mietTage, positionNettoCent, tageFuerPosition, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
@@ -126,6 +127,17 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       if (Array.isArray(r.abrechnungen)) setAbrListe(r.abrechnungen)
       setMeldung({ ok: true, text: 'Der Zeitraum ist wieder frei. Du kannst ihn jetzt neu abrechnen.' })
     } catch (e) { setMeldung({ ok: false, text: 'Der Zeitraum konnte nicht freigegeben werden: ' + (e instanceof Error ? e.message : String(e)) }) } finally { setLaedt(false) }
+  }
+  // Versand wie auf der Rechnungsseite (zentraler Dialog, mit E-Rechnung wenn möglich); Vorschlag: E-Mail aus dem Kundenstamm
+  const versand = useRechnungVersenden(() => { void lade() })
+  async function rechnungVersenden(invoiceId: string) {
+    try {
+      const j = await fetch(`/api/invoices?id=${encodeURIComponent(invoiceId)}`).then((x) => x.json())
+      if (!j?.success || !j.invoice) { setMeldung({ ok: false, text: 'Die Rechnung konnte nicht geladen werden.' }); return }
+      let vorschlag = ''
+      try { const k = await fetch('/api/kunden?id=' + encodeURIComponent(einbettung.kunde.id)).then((x) => x.json()); vorschlag = k?.kunden?.[0]?.email || '' } catch { /* keine Vorbelegung */ }
+      versand.starten(j.invoice as Invoice, vorschlag)
+    } catch { setMeldung({ ok: false, text: 'Die Rechnung konnte nicht geladen werden.' }) }
   }
   /** Rechnung laden und als PDF speichern (gleiche Erzeugung wie auf der Rechnungsseite). Liefert false, wenn es nicht geklappt hat. */
   async function rechnungAlsPdf(invoiceId: string): Promise<boolean> {
@@ -284,6 +296,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
 
   return (
     <div ref={rootRef} className="space-y-3" data-testid="materialvermietung">
+      {versand.dialog}
       {vorschau && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={schliesseVorschau} data-testid="mietangebot-vorschau">
           <div className="flex h-[92vh] w-full max-w-4xl flex-col rounded-xl bg-white p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
@@ -303,7 +316,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
         <h2 className="text-sm font-semibold text-slate-900">Materialvermietung an {einbettung.kunde.name}</h2>
         {offen !== 'neu' && <button type="button" onClick={() => setOffen('neu')} className="h-9 rounded-lg px-3 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-neu">+ Neue Vermietung</button>}
       </div>
-      {meldung && <p role={meldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${meldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid="vermietung-meldung">{meldung.text}{meldung.rechnungId && <a href={`/rechnungen/${meldung.rechnungId}`} className="ml-2 font-semibold underline" data-testid="vermietung-rechnung-oeffnen">Rechnung öffnen (PDF, Versand)</a>}</p>}
+      {meldung && <p role={meldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${meldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid="vermietung-meldung">{meldung.text}{meldung.rechnungId && <a href={`/rechnungen/${meldung.rechnungId}`} className="ml-2 font-semibold underline" data-testid="vermietung-rechnung-oeffnen">Rechnung öffnen</a>}{meldung.rechnungId && <button type="button" onClick={() => void rechnungVersenden(meldung.rechnungId as string)} className="ml-2 font-semibold underline" data-testid="vermietung-rechnung-senden">Per E-Mail senden</button>}</p>}
 
       {/* Liste */}
       {!offen && (bereit && liste.length === 0 ? <p className="text-sm text-slate-600" data-testid="vermietung-leer">Noch keine Vermietung für diesen Kunden.</p> : (
@@ -405,7 +418,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
               <p className="text-sm font-semibold text-slate-900">Mietrechnung</p>
               {abrListe.length > 0 && (
                 <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white text-xs" data-testid="vermietung-abrechnungen">
-                  {abrListe.map((a, i) => <li key={a.id} className="flex justify-between gap-2 px-2 py-1"><span>{datum(a.von)} – {datum(a.bis)} · {a.wochen} {a.wochen === 1 ? 'Woche' : 'Wochen'}</span><span className="tabular-nums">{a.invoice_number ?? ''}{a.invoice_id && <a href={`/rechnungen/${a.invoice_id}`} className="ml-1 text-sky-700 underline" data-testid="vermietung-rechnung-link">öffnen</a>}{a.invoice_id && <button type="button" onClick={() => void rechnungAlsPdf(String(a.invoice_id))} className="ml-1 text-sky-700 underline" data-testid="vermietung-rechnung-pdf">PDF</button>} · {eur(Number(a.netto))} netto{i === abrListe.length - 1 && <button type="button" disabled={laedt} onClick={() => void zeitraumZuruecknehmen(a.id, `${datum(a.von)} – ${datum(a.bis)}`)} className="ml-2 text-red-700 underline disabled:opacity-50" data-testid="vermietung-zuruecknehmen" title="Zeitraum wieder freigeben (nur bei stornierter Rechnung)">Zeitraum freigeben</button>}</span></li>)}
+                  {abrListe.map((a, i) => <li key={a.id} className="flex justify-between gap-2 px-2 py-1"><span>{datum(a.von)} – {datum(a.bis)} · {a.wochen} {a.wochen === 1 ? 'Woche' : 'Wochen'}</span><span className="tabular-nums">{a.invoice_number ?? ''}{a.invoice_id && <a href={`/rechnungen/${a.invoice_id}`} className="ml-1 text-sky-700 underline" data-testid="vermietung-rechnung-link">öffnen</a>}{a.invoice_id && <button type="button" onClick={() => void rechnungAlsPdf(String(a.invoice_id))} className="ml-1 text-sky-700 underline" data-testid="vermietung-rechnung-pdf">PDF</button>}{a.invoice_id && <button type="button" onClick={() => void rechnungVersenden(String(a.invoice_id))} className="ml-1 text-sky-700 underline" data-testid="vermietung-rechnung-senden-zeile">senden</button>} · {eur(Number(a.netto))} netto{i === abrListe.length - 1 && <button type="button" disabled={laedt} onClick={() => void zeitraumZuruecknehmen(a.id, `${datum(a.von)} – ${datum(a.bis)}`)} className="ml-2 text-red-700 underline disabled:opacity-50" data-testid="vermietung-zuruecknehmen" title="Zeitraum wieder freigeben (nur bei stornierter Rechnung)">Zeitraum freigeben</button>}</span></li>)}
                 </ul>
               )}
               <div className="flex flex-wrap items-end gap-2">
