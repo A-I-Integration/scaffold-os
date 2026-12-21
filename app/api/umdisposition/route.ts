@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { buildUmdispositionSuggestion } from '@/lib/umdisposition';
 import { serverErrorResponse } from '@/lib/auth';
 import { kiApiKey } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ─── POST /api/umdisposition ───
 // KI-Umdisposition für ein Datum (Button in der Planung).
@@ -18,6 +19,9 @@ export async function POST(req: NextRequest) {
     if (!profile || !['admin', 'disponent'].includes(profile.role)) {
       return NextResponse.json({ success: false, error: 'Kein Zugriff' }, { status: 403 });
     }
+
+    const kiAus = await kiGuard();
+    if (kiAus) return kiAus;
 
     if (!kiApiKey()) {
       return NextResponse.json({ success: false, error: 'KI_API_KEY fehlt (Vercel → Environment Variables).' }, { status: 400 });

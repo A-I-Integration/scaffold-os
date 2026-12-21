@@ -5,6 +5,7 @@
 
 import { useState } from 'react'
 import type { CadBefehl, Plan } from '@/lib/cad/befehle'
+import { useKiAktiv } from '@/lib/ki-aktiv-client'
 
 export default function BefehlsLeiste({ plane, fuehreAus, onZu }: {
   plane: (b: CadBefehl) => Plan
@@ -12,6 +13,7 @@ export default function BefehlsLeiste({ plane, fuehreAus, onZu }: {
   fuehreAus: (plan: Extract<Plan, { ok: true }>) => string | null
   onZu: () => void
 }) {
+  const kiAktiv = useKiAktiv()
   const [text, setText] = useState('')
   const [laedt, setLaedt] = useState(false)
   const [plan, setPlan] = useState<Extract<Plan, { ok: true }> | null>(null)
@@ -40,6 +42,7 @@ export default function BefehlsLeiste({ plane, fuehreAus, onZu }: {
     setPlan(null)
   }
 
+  if (kiAktiv === false) return null // KI-Schalter aus (Einstellungen → KI-Funktionen)
   return (
     <div className='border-b border-black/5 bg-[#f5f0ff] px-4 py-2 text-[13px] space-y-2' data-testid='befehlsleiste'>
       <div className='flex flex-wrap items-center gap-2'>

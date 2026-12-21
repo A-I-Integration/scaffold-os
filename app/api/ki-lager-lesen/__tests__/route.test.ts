@@ -4,6 +4,7 @@ vi.mock('@/lib/auth', async () => {
   const { NextResponse } = await import('next/server')
   return { pruefeRolle: async () => ({ ok: true, userId: 'u1', role: 'admin' }), serverErrorResponse: () => NextResponse.json({ success: false }, { status: 500 }) }
 })
+vi.mock('@/lib/ki-schalter', () => ({ kiGuard: async () => null, kiIstAktiv: async () => true, KI_AUS_MELDUNG: 'aus' }))
 vi.mock('@/lib/rate-limit', () => ({ kiRateLimitPruefen: async () => ({ ok: true }) }))
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://x'
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'k'

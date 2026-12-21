@@ -27,3 +27,35 @@ describe('Nicht beauftragt', () => {
     expect(Object.keys(NB_LABEL)).toHaveLength(4)
   })
 })
+
+describe('Eigene Absagegründe und Zusatzangaben', async () => {
+  const { eigeneGruendeAusFirma, nbAusOption, nbOptionen, nbText, normalisiereEigeneGruende } = await import('@/lib/nicht-beauftragt')
+  it('eigener Grund wird als Sonstiges mit Text gespeichert und so angezeigt', () => {
+    const r = pruefeNichtBeauftragt('sonstiges', '', '2026-12-20', { grundText: ' Preis zu hoch ' })
+    expect(r).toEqual({ ok: true, wert: { grund: 'sonstiges', notiz: '', am: '2026-12-20', grundText: 'Preis zu hoch' } })
+    if (r.ok) expect(nbText(r.wert)).toBe('Preis zu hoch')
+    expect(nbText({ grund: 'absage_kunde' })).toBe(NB_LABEL.absage_kunde)
+  })
+  it('Wettbewerber und Preisabstand sind optional und werden geprüft', () => {
+    const r = pruefeNichtBeauftragt('absage_kunde', '', '2026-12-20', { wettbewerber: ' Gerüstbau X ', preisabstandProzent: '8,25' })
+    expect(r.ok && r.wert.wettbewerber).toBe('Gerüstbau X')
+    expect(r.ok && r.wert.preisabstandProzent).toBe(8.3)
+    expect(pruefeNichtBeauftragt('absage_kunde', '', '2026-12-20', { preisabstandProzent: 'viel' }).ok).toBe(false)
+    expect(pruefeNichtBeauftragt('absage_kunde', '', '2026-12-20', { preisabstandProzent: '' }).ok).toBe(true)
+  })
+  it('liest Zusatzangaben aus data zurück', () => {
+    const nb = nichtBeauftragtAusData({ nichtBeauftragt: { grund: 'sonstiges', grundText: 'Termin', notiz: '', am: '2026-12-20', wettbewerber: 'Y', preisabstandProzent: -3 } })
+    expect(nb).toMatchObject({ grund: 'sonstiges', grundText: 'Termin', wettbewerber: 'Y', preisabstandProzent: -3 })
+  })
+  it('bereinigt die Firmenliste: leer, doppelt, feste Gründe und spitze Klammern fliegen raus', () => {
+    expect(normalisiereEigeneGruende(['Preis zu hoch', ' preis ZU hoch ', '', 'Sonstiges', '<b>x</b>', 'Termin'])).toEqual(['Preis zu hoch', 'Termin'])
+    expect(normalisiereEigeneGruende('A\nB;C')).toEqual(['A', 'B', 'C'])
+    expect(eigeneGruendeAusFirma(null)).toEqual([])
+  })
+  it('Auswahlliste: feste Gründe, eigene, Sonstiges zuletzt; Formularwert wird zurückübersetzt', () => {
+    const o = nbOptionen(['Preis zu hoch'])
+    expect(o.map((x) => x.wert)).toEqual(['absage_kunde', 'kein_angebot', 'submission', 'eigen:Preis zu hoch', 'sonstiges'])
+    expect(nbAusOption('eigen:Preis zu hoch')).toEqual({ grund: 'sonstiges', grundText: 'Preis zu hoch' })
+    expect(nbAusOption('kein_angebot')).toEqual({ grund: 'kein_angebot' })
+  })
+})

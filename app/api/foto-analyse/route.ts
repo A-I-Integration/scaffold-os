@@ -5,6 +5,7 @@ import { serverErrorResponse } from '@/lib/auth';
 import { uuid } from '@/lib/validation';
 import { kiText } from '@/lib/ki-antwort'
 import { bereinigeHinweise } from '@/lib/grundriss-parsing'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – KI-Foto-Analyse (Phase 66: QUEUE-BASED)
@@ -80,6 +81,8 @@ export async function POST(req: NextRequest) {
     // Phase 63: KI-Rate-Limit (pro Nutzer, Default 20/Min) — Job-Anlage zählt.
     const rl = await kiRateLimitPruefen(req, user.id);
     if (!rl.ok) return rl.response;
+    const kiAus = await kiGuard();
+    if (kiAus) return kiAus;
 
     // Fotos der Session holen (nur Bilder, max. 4) — wie gehabt.
     // Wichtig: DAS passiert JETZT, nicht im Worker. So gilt die

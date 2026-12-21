@@ -6,8 +6,10 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { HelpCircle, X } from 'lucide-react'
 import KiHinweis from '@/components/KiHinweis'
+import { useKiAktiv } from '@/lib/ki-aktiv-client'
 
 export default function HilfeAssistent() {
+  const kiAktiv = useKiAktiv()
   const router = useRouter()
   const [offen, setOffen] = useState(false)
   const [frage, setFrage] = useState('')
@@ -30,6 +32,7 @@ export default function HilfeAssistent() {
     finally { setLaedt(false) }
   }
 
+  if (kiAktiv === false) return null // KI-Schalter aus (Einstellungen → KI-Funktionen)
   return (
     <>
       <button type="button" onClick={() => setOffen((v) => !v)} aria-label="Hilfe-Assistent" data-testid="hilfe-knopf"

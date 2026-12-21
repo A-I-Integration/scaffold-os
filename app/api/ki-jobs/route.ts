@@ -4,6 +4,7 @@ import { validiere, uuid } from '@/lib/validation';
 import { kiRateLimitPruefen } from '@/lib/rate-limit';
 import { pseudonymisiereText } from '@/lib/ki-dsgvo';
 import { z } from 'zod';
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – KI-Job-Queue (Phase 65)
@@ -58,6 +59,8 @@ export async function POST(req: NextRequest) {
   // Phase 63 gilt auch hier: Job-Anlage zählt als KI-Nutzung.
   const rl = await kiRateLimitPruefen(req, auth.userId);
   if (!rl.ok) return rl.response;
+  const kiAus = await kiGuard();
+  if (kiAus) return kiAus;
 
   try {
     const v = validiere(jobSchema, await req.json());

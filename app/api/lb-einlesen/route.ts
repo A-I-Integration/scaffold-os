@@ -13,6 +13,7 @@ import {
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
 import { erkenneSprache, positionenAusFranzoesisch, type LvSprache } from '@/lib/lb-franzoesisch'
 import { uebersetzePositionen } from '@/lib/lb-uebersetzen'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – LV hochladen und auslesen
@@ -30,6 +31,8 @@ export async function POST(req: NextRequest) {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ success: false, error: 'Nicht eingeloggt' }, { status: 401 });
+    const kiAus = await kiGuard();
+    if (kiAus) return kiAus;
 
     // Kleine Dateien kommen als Formular, große (über 4 MB) lädt der Browser direkt in den Speicher und nennt hier nur den Pfad.
     let dateiname = '';

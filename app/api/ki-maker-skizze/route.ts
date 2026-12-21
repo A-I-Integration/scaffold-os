@@ -5,6 +5,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { kiText } from '@/lib/ki-antwort'
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – Gerüst-Maker: Skizze oder Foto → Werte für die vorhandenen Eingabefelder
@@ -43,6 +44,8 @@ export async function POST(req: NextRequest) {
   try {
     const rl = await kiRateLimitPruefen(req, r.userId)
     if (!rl.ok) return rl.response
+    const kiAus = await kiGuard()
+    if (kiAus) return kiAus
     const body = await req.json().catch(() => ({}))
     const bild = typeof body?.bild === 'string' ? body.bild : ''
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(bild)) return NextResponse.json({ success: false, grund: 'Bitte ein Foto (JPG, PNG oder WebP) auswählen.' }, { status: 400 })

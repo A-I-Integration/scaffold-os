@@ -6,6 +6,7 @@ import { geocodeAll, buildTable, tableAsText } from '@/lib/routing';
 import { serverErrorResponse } from '@/lib/auth';
 import { darfFahrzeugFahren, erforderlicheKlasse } from '@/lib/touren/fuehrerschein';
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ─── POST /api/routen-ki ───
 // KI-Tourenplan für ein Datum: bündelt offene Transporte, Baustellen-Bestände,
@@ -43,6 +44,8 @@ export async function POST(req: NextRequest) {
     // Phase 63: KI-Rate-Limit (User-ID löst der Limiter selbst auf)
     const rl = await kiRateLimitPruefen(req);
     if (!rl.ok) return rl.response;
+    const kiAus = await kiGuard();
+    if (kiAus) return kiAus;
 
     const apiKey = kiApiKey();
     if (!apiKey) {

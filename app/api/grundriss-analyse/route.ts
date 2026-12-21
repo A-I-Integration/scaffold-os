@@ -6,6 +6,7 @@ import { deterministicFromText, escapeRegExp, pruefeUndFiltere, versucheDirekten
 import { serverErrorResponse } from '@/lib/auth';
 import { kiText } from '@/lib/ki-antwort'
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ─── POST: KI-Grundriss-Analyse ───
 // Nimmt eine sessionId, holt die hochgeladenen Grundrisse aus
@@ -50,6 +51,8 @@ export async function POST(req: NextRequest) {
     // Phase 63: KI-Rate-Limit (pro Nutzer, Default 20/Min)
     const rl = await kiRateLimitPruefen(req, user.id);
     if (!rl.ok) return rl.response;
+    const kiAus = await kiGuard();
+    if (kiAus) return kiAus;
 
     // Grundrisse der Session (oder des Projekts) holen (max. 4 für die Analyse)
     let grundrissQuery = supabase.from('project_media').select('storage_path, file_type');

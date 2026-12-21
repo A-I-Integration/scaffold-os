@@ -13,6 +13,9 @@ import { hatLvPreise } from '@/lib/lv-preise'
 import { istGueltigeEmail } from '@/lib/email-verlauf'
 import { leseAngebotVersand, pruefeVersand, versandText, VERSAND_WEGE, type AngebotVersand } from '@/lib/angebot-versand'
 import { lokalesDatumIso } from '@/lib/datum'
+import { datumDe, erinnerungAusFirma, fristStand, fristZaehlt, gueltigBisAb, haltefristAusFirma, istIsoTag, leseAngebotGueltigBis } from '@/lib/angebot-haltefrist'
+import { sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client'
+import { ansprechpartnerFuer, type KontaktKurz } from '@/lib/kunden-zustaendigkeit'
 
 // Angebot im Projekt: Wert, Stand, Vorschau, PDF und Versand direkt im Cockpit, ohne Wechsel auf die Seite „Schritt 6“.
 // Das PDF entsteht aus dem gespeicherten Stand mit denselben Bausteinen wie in Schritt 6 (lib/angebot-pdf, lib/dokument-layout-pdf).
@@ -46,7 +49,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   const [mailOffen, setMailOffen] = useState(false)
   // Empfänger: eigene Eingabe, sonst Vorbelegung aus Schritt 1 bzw. Kundenstamm
   const [empfaengerEingabe, setEmpfaenger] = useState<string | null>(null)
-  const [laeuft, setLaeuft] = useState<'' | 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis' | 'versand'>('')
+  const [laeuft, setLaeuft] = useState<'' | 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis' | 'versand' | 'frist'>('')
   const [annahmeOffen, setAnnahmeOffen] = useState(false)
   // Auftragsbestätigung per Mail: geht nach der Annahme von selbst auf
   const [abMailOffen, setAbMailOffen] = useState(false)
@@ -57,10 +60,41 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   const [versandLokal, setVersandLokal] = useState<AngebotVersand | null>(null)
   const versand = versandLokal ?? leseAngebotVersand(projekt.data)
   const [meldung, setMeldung] = useState<{ art: 'ok' | 'fehler'; text: string } | null>(null)
-  const empfaenger = empfaengerEingabe ?? (stand.kundenEmail || (kundeEmail || '').trim())
+  // Haltefrist: je Angebot gespeichertes „Gültig bis“, sonst Versanddatum (oder heute) + Firmen-Standard
+  const [gueltigBisLokal, setGueltigBisLokal] = useState<string | null>(null)
+  const gueltigBisGespeichert = gueltigBisLokal ?? leseAngebotGueltigBis(projekt.data)
+  const gueltigBis = gueltigBisGespeichert ?? gueltigBisAb(versand?.am ?? lokalesDatumIso(), haltefristAusFirma(firma))
+  const [fristOffen, setFristOffen] = useState(false)
+  const [fristEingabe, setFristEingabe] = useState('')
+  const projektName = typeof stand.pdf.s1.name === 'string' && stand.pdf.s1.name ? stand.pdf.s1.name : String(projekt.name || 'Projekt')
+  // Gültig-bis speichern und die Erinnerungs-Aufgabe anlegen bzw. anpassen; Fehler der Erinnerung nur melden
+  const sichereFrist = async (iso: string, zusatz: Record<string, unknown> = {}): Promise<string> => {
+    const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { ...zusatz, angebotGueltigBis: iso } }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.success) throw new Error(j.error || 'Die Haltefrist konnte nicht gespeichert werden.')
+    setGueltigBisLokal(iso)
+    const e = await sichereAngebotErinnerung(projektId, projektName, iso, erinnerungAusFirma(firma))
+    return e.ok ? (e.stand === 'keine' ? '' : ` Erinnerung als Aufgabe ${e.stand}.`) : ` Hinweis: ${e.fehler}`
+  }
+  const fristSpeichern = () => lauf('frist', async () => {
+    if (!istIsoTag(fristEingabe)) throw new Error('Bitte ein gültiges Datum eintragen.')
+    const zusatz = await sichereFrist(fristEingabe)
+    setFristOffen(false)
+    setMeldung({ art: 'ok', text: `Angebot gültig bis ${datumDe(fristEingabe)}.${zusatz}` })
+  })
+  // Vorschlag des Empfängers: der für „Angebot“ zuständige Ansprechpartner des Kunden (sonst Hauptansprechpartner), nur wenn er eine E-Mail hat
+  const [kontakte, setKontakte] = useState<KontaktKurz[]>([])
+  const vorschlag = useMemo(() => { const v = ansprechpartnerFuer(kontakte, 'angebot'); return v && v.kontakt.email ? v : null }, [kontakte])
+  const empfaenger = empfaengerEingabe ?? (vorschlag?.grund === 'zustaendig' && vorschlag.kontakt.email ? vorschlag.kontakt.email : (stand.kundenEmail || (kundeEmail || '').trim()))
 
   // Kunde wie in Schritt 6: aus Schritt 1 (customerId), sonst aus dem Projekt
   const kundeId = (typeof stand.pdf.s1.customerId === 'string' && stand.pdf.s1.customerId) || projekt.customer_id || null
+  useEffect(() => {
+    if (!kundeId || !darfBuero) return
+    let aktiv = true
+    fetch(`/api/kunden-kontakte?customer_id=${encodeURIComponent(kundeId)}`).then((r) => r.json()).then((j) => { if (aktiv && j?.success && Array.isArray(j.contacts)) setKontakte(j.contacts) }).catch(() => undefined)
+    return () => { aktiv = false }
+  }, [kundeId, darfBuero])
   // PDF aus dem gespeicherten Stand: Projektnummer, Kundennummer und CAD-Ansicht wie in Schritt 6 dazuladen
   const erzeugePdf = async (): Promise<string> => {
     const [{ erzeugeAngebotPdf }, { dataUriMitAgb }, { stelleLayoutSicher }] = await Promise.all([import('@/lib/angebot-pdf'), import('@/lib/dokument-layout-pdf'), import('@/lib/dokument-layout-client')])
@@ -76,11 +110,11 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
         } catch { return null }
       })(),
     ])
-    const roh = erzeugeAngebotPdf({ ...stand.pdf, kiResult: stand.pdf.kiResult as never, projektnummer, kundennummer, companyProfile: firma, cadAnsicht })
+    const roh = erzeugeAngebotPdf({ ...stand.pdf, kiResult: stand.pdf.kiResult as never, projektnummer, kundennummer, companyProfile: firma, cadAnsicht, gueltigBis })
     if (!roh) throw new Error('Das Angebot hat noch keine Berechnung.')
     return dataUriMitAgb(roh, 'angebot')
   }
-  const lauf = async (was: 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis' | 'versand', f: () => Promise<void>) => {
+  const lauf = async (was: 'pdf' | 'vorschau' | 'mail' | 'annahme' | 'preis' | 'versand' | 'frist', f: () => Promise<void>) => {
     setLaeuft(was); setMeldung(null)
     try { await f() } catch (e) { setMeldung({ art: 'fehler', text: e instanceof Error ? e.message : 'Das hat nicht geklappt.' }) } finally { setLaeuft('') }
   }
@@ -101,11 +135,18 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     const j = await r.json().catch(() => ({}))
     if (!r.ok || !j.success) throw new Error(j.error || 'Der Versand ist fehlgeschlagen.')
     // Stand im Projekt festhalten, wie Schritt 6 es tut
-    await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: { am: lokalesDatumIso(), weg: 'E-Mail' } } }) }).catch(() => undefined)
-    setVersandLokal({ am: lokalesDatumIso(), weg: 'E-Mail' })
+    const am = lokalesDatumIso()
+    let fristText = ''
+    if (gueltigBisGespeichert) {
+      await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: { am, weg: 'E-Mail' } } }) }).catch(() => undefined)
+    } else {
+      // erstes Versanddatum legt „Gültig bis“ fest (Versand + Haltefrist) und die Erinnerung an
+      fristText = await sichereFrist(gueltigBisAb(am, haltefristAusFirma(firma)), { angebotsStatus: 'versendet', angebotVersand: { am, weg: 'E-Mail' } }).catch((e: unknown) => ` Hinweis: ${e instanceof Error ? e.message : 'Haltefrist nicht gespeichert.'}`)
+    }
+    setVersandLokal({ am, weg: 'E-Mail' })
     onStatus?.('versendet')
     setMailOffen(false)
-    setMeldung({ art: 'ok', text: `Angebot an ${to} versendet.` })
+    setMeldung({ art: 'ok', text: `Angebot an ${to} versendet.${fristText}` })
   })
 
   // Kunde hat angenommen: derselbe Weg wie in Schritt 6 (angebotsStatus = angenommen). Der Server reserviert dann Material,
@@ -125,13 +166,18 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   const versandEintragen = () => lauf('versand', async () => {
     const p = pruefeVersand(versandAm, versandWeg, lokalesDatumIso())
     if ('fehler' in p) throw new Error(p.fehler)
-    const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: p.wert } }) })
-    const j = await r.json().catch(() => ({}))
-    if (!r.ok || !j.success) throw new Error(j.error || 'Der Versand konnte nicht gespeichert werden.')
+    let fristText = ''
+    if (gueltigBisGespeichert) {
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: p.wert } }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || 'Der Versand konnte nicht gespeichert werden.')
+    } else {
+      fristText = await sichereFrist(gueltigBisAb(p.wert.am, haltefristAusFirma(firma)), { angebotsStatus: 'versendet', angebotVersand: p.wert })
+    }
     setVersandLokal(p.wert)
     setVersandOffen(false)
     onStatus?.('versendet')
-    setMeldung({ art: 'ok', text: `Als ${versandText(p.wert)} eingetragen.` })
+    setMeldung({ art: 'ok', text: `Als ${versandText(p.wert)} eingetragen.${fristText}` })
   })
   const lagerErgebnis = projekt.data?.lagerAutomatikErgebnis
 
@@ -180,6 +226,17 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
       </div>
 
       {status === 'versendet' && versand && <p className='mt-2 text-[12.5px] text-slate-700' data-testid='angebot-versand-stand'>Angebot {versandText(versand)}</p>}
+      {stand.berechnet && fristZaehlt(status) && (() => { const fs = fristStand(gueltigBis, lokalesDatumIso(), erinnerungAusFirma(firma)); return (
+        <p className='mt-1 flex flex-wrap items-center gap-2 text-[12.5px]' data-testid='angebot-frist'>
+          <span className={fs.stufe === 'abgelaufen' ? 'font-semibold text-red-700' : fs.stufe === 'bald' ? 'font-semibold text-amber-800' : 'text-slate-700'}>{fs.stufe === 'ok' ? `Angebot ${fs.text}` : fs.text}{gueltigBisGespeichert ? '' : ' · Standard aus dem Firmenprofil'}</span>
+          {darfBuero && !fristOffen && <button type='button' className='text-[12px] underline text-slate-700' onClick={() => { setFristEingabe(gueltigBis); setFristOffen(true) }} disabled={laeuft !== ''} data-testid='angebot-frist-aendern'>Gültig bis ändern</button>}
+          {fristOffen && (<>
+            <input type='date' value={fristEingabe} onChange={(e) => setFristEingabe(e.target.value)} className='h-8 rounded border border-slate-300 px-2 text-[12.5px]' data-testid='angebot-frist-datum' />
+            <button type='button' onClick={fristSpeichern} disabled={laeuft !== ''} className='h-8 rounded border border-slate-300 bg-white px-2 text-[12.5px] font-medium' data-testid='angebot-frist-speichern'>{laeuft === 'frist' ? 'Speichert …' : 'Speichern'}</button>
+            <button type='button' onClick={() => setFristOffen(false)} className='text-[12px] underline text-slate-600'>Abbrechen</button>
+          </>)}
+        </p>
+      ) })()}
 
       <div className='mt-3 flex flex-wrap gap-2'>
         {stand.berechnet && <button type='button' onClick={ansehen} disabled={laeuft !== ''} className={knopf} data-testid='angebot-ansehen'><Eye className='h-4 w-4' aria-hidden='true' />{laeuft === 'vorschau' ? 'Erstelle …' : 'Ansehen'}</button>}
@@ -210,6 +267,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
           <AbsenderWahl zweck='angebot' />
           <label className='block text-xs text-slate-600' htmlFor='angebot-empfaenger'>E-Mail des Kunden</label>
           <input id='angebot-empfaenger' type='email' value={empfaenger} onChange={(e) => setEmpfaenger(e.target.value)} placeholder='kunde@beispiel.de' className='h-9 w-full max-w-md rounded-lg border border-slate-300 bg-white px-3 text-sm' />
+          {vorschlag?.grund === 'zustaendig' && empfaengerEingabe === null && <p className='text-[11px] text-slate-600' data-testid='angebot-empfaenger-vorschlag'>Vorschlag: {vorschlag.kontakt.name} ist beim Kunden für Angebote zuständig.</p>}
           <p className='text-[11px] text-slate-500'>Das PDF wird aus dem gespeicherten Stand erzeugt und mit der Mail verschickt. Danach steht das Angebot auf „versendet“.</p>
           <div className='flex gap-2'>
             <button type='submit' disabled={laeuft !== ''} className='inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='angebot-mail-senden'>{laeuft === 'mail' ? 'Sendet …' : 'Jetzt senden'}</button>
