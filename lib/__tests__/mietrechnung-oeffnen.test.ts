@@ -11,9 +11,20 @@ describe('Materialvermietung: Mietrechnung gleich öffnen', () => {
     expect(src).toContain('href={`/rechnungen/${a.invoice_id}`}')
     expect(src).toContain('data-testid="vermietung-rechnung-link"')
   })
+  it('speichert das PDF gleich nach dem Erstellen und per Knopf je Zeitraum', () => {
+    expect(src).toContain('async function rechnungAlsPdf(')
+    expect(src).toContain("speichereDokument(generateInvoicePDF(inv), 'rechnung'")
+    expect(src).toContain('const pdfOk = await rechnungAlsPdf(')
+    expect(src).toContain('data-testid="vermietung-rechnung-pdf"')
+  })
   it('die Schnittstelle liefert die Rechnungs-ID mit (Antwort und Zeitraum-Liste)', () => {
     const api = readFileSync(join(process.cwd(), 'app/api/materialvermietung/route.ts'), 'utf8')
     expect(api).toContain('invoice?: { id: string')
     expect(api).toContain('invoice_id,invoice_number')
+  })
+  it('die Projekt- und Anfragenliste springt direkt in die Materialvermietung des Kunden', () => {
+    const l = readFileSync(join(process.cwd(), 'components/auftragsliste/AuftragslisteSeite.tsx'), 'utf8')
+    expect(l).toContain('`/kunden/${z.kundeId}?tab=mvermietung`')
+    expect(l).toContain('data-testid="zeile-vermietung"')
   })
 })

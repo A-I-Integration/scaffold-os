@@ -7,6 +7,8 @@ import { lieferscheinAusVermietung, positionAusKatalog, katalogGewichtKg, katalo
 import { generateLieferscheinPDF } from '@/lib/lieferschein-pdf'
 import MietPreislistePicker from '@/components/kunden/MietPreislistePicker'
 import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
+import { generateInvoicePDF, type Invoice } from '@/lib/invoice-pdf'
+import { speichereDokument } from '@/lib/dokument-layout-pdf'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
 import { baueMietangebotPdf } from '@/components/kunden/mietangebot-erzeugen'
 import { bereinigePositionen, centZuEuro, mietTage, positionNettoCent, tageFuerPosition, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
@@ -125,6 +127,16 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       setMeldung({ ok: true, text: 'Der Zeitraum ist wieder frei. Du kannst ihn jetzt neu abrechnen.' })
     } catch (e) { setMeldung({ ok: false, text: 'Der Zeitraum konnte nicht freigegeben werden: ' + (e instanceof Error ? e.message : String(e)) }) } finally { setLaedt(false) }
   }
+  /** Rechnung laden und als PDF speichern (gleiche Erzeugung wie auf der Rechnungsseite). Liefert false, wenn es nicht geklappt hat. */
+  async function rechnungAlsPdf(invoiceId: string): Promise<boolean> {
+    try {
+      const j = await fetch(`/api/invoices?id=${encodeURIComponent(invoiceId)}`).then((x) => x.json())
+      if (!j?.success || !j.invoice) return false
+      const inv = j.invoice as Invoice
+      await speichereDokument(generateInvoicePDF(inv), 'rechnung', `Rechnung_${inv.invoice_number}.pdf`)
+      return true
+    } catch { return false }
+  }
   async function mietrechnungErstellen() {
     setLaedt(true)
     try {
@@ -133,6 +145,11 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       setMeldung({ ok: !r.warnung, text: r.warnung || `Rechnung ${r.rechnung?.invoice_number ?? ''} für ${datum(abrVon)} – ${datum(abrBis)} erstellt. Sie steht unter Rechnungen.`, ...(r.rechnung?.id ? { rechnungId: String(r.rechnung.id) } : {}) })
       if (Array.isArray(r.abrechnungen)) setAbrListe(r.abrechnungen)
       setAbrBis(''); setAbrSicher(false); void lade()
+      // Alles in einem Schritt: das PDF wird gleich mit gespeichert; klappt das nicht, bleibt der Link zur Rechnung
+      if (r.rechnung?.id) {
+        const pdfOk = await rechnungAlsPdf(String(r.rechnung.id))
+        setMeldung((m) => (m ? { ...m, text: `${m.text} ${pdfOk ? 'Das PDF wurde gespeichert.' : 'Das PDF konnte nicht automatisch gespeichert werden, bitte über „Rechnung öffnen“ speichern.'}` } : m))
+      }
     } catch (e) { setMeldung({ ok: false, text: 'Die Rechnung konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) }) } finally { setLaedt(false) }
   }
   const dateiRef = useRef<HTMLInputElement>(null)
@@ -388,7 +405,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
               <p className="text-sm font-semibold text-slate-900">Mietrechnung</p>
               {abrListe.length > 0 && (
                 <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white text-xs" data-testid="vermietung-abrechnungen">
-                  {abrListe.map((a, i) => <li key={a.id} className="flex justify-between gap-2 px-2 py-1"><span>{datum(a.von)} – {datum(a.bis)} · {a.wochen} {a.wochen === 1 ? 'Woche' : 'Wochen'}</span><span className="tabular-nums">{a.invoice_number ?? ''}{a.invoice_id && <a href={`/rechnungen/${a.invoice_id}`} className="ml-1 text-sky-700 underline" data-testid="vermietung-rechnung-link">öffnen</a>} · {eur(Number(a.netto))} netto{i === abrListe.length - 1 && <button type="button" disabled={laedt} onClick={() => void zeitraumZuruecknehmen(a.id, `${datum(a.von)} – ${datum(a.bis)}`)} className="ml-2 text-red-700 underline disabled:opacity-50" data-testid="vermietung-zuruecknehmen" title="Zeitraum wieder freigeben (nur bei stornierter Rechnung)">Zeitraum freigeben</button>}</span></li>)}
+                  {abrListe.map((a, i) => <li key={a.id} className="flex justify-between gap-2 px-2 py-1"><span>{datum(a.von)} – {datum(a.bis)} · {a.wochen} {a.wochen === 1 ? 'Woche' : 'Wochen'}</span><span className="tabular-nums">{a.invoice_number ?? ''}{a.invoice_id && <a href={`/rechnungen/${a.invoice_id}`} className="ml-1 text-sky-700 underline" data-testid="vermietung-rechnung-link">öffnen</a>}{a.invoice_id && <button type="button" onClick={() => void rechnungAlsPdf(String(a.invoice_id))} className="ml-1 text-sky-700 underline" data-testid="vermietung-rechnung-pdf">PDF</button>} · {eur(Number(a.netto))} netto{i === abrListe.length - 1 && <button type="button" disabled={laedt} onClick={() => void zeitraumZuruecknehmen(a.id, `${datum(a.von)} – ${datum(a.bis)}`)} className="ml-2 text-red-700 underline disabled:opacity-50" data-testid="vermietung-zuruecknehmen" title="Zeitraum wieder freigeben (nur bei stornierter Rechnung)">Zeitraum freigeben</button>}</span></li>)}
                 </ul>
               )}
               <div className="flex flex-wrap items-end gap-2">
