@@ -2,6 +2,7 @@
 
 import { use, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { speicherKnopf } from '@/lib/speicher-knopf'
 import { dekodiereGaeb, kodiereGaeb, lesePreis, leseLv, preisText, rechneSummen, runde2, schreibeX84, x84Name, type Lv } from '@/lib/gaeb-angebot'
 import { DATEI_STATUS_LABEL, type DateiStatus } from '@/lib/ausschreibung'
 
@@ -26,6 +27,7 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
   const [fehler, setFehler] = useState('')
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
   const [geaendert, setGeaendert] = useState(false)
+  const [gespeichert, setGespeichert] = useState(false)
   const [arbeit, setArbeit] = useState('')
   const original = useRef('')
 
@@ -78,7 +80,7 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
       const r = await fetch('/api/ausschreibungen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datei_id: datei.id, werte: eingabe, summe_netto: summen.netto, status: neu }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || 'Speichern fehlgeschlagen (SQL phase-173 ausgeführt?).')
-      setDatei({ ...datei, status: j.datei.status, werte: j.datei.werte }); setGeaendert(false)
+      setDatei({ ...datei, status: j.datei.status, werte: j.datei.werte }); setGeaendert(false); setGespeichert(true)
       setMeldung({ ok: true, text: status === 'fertig' ? 'Gespeichert und als fertig markiert.' : 'Gespeichert.' })
       return true
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message }); return false } finally { setArbeit('') }
@@ -109,7 +111,7 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
             <h1 className="truncate text-lg font-bold" data-testid="gaeb-titel">{lv.bezeichnung || datei.name}</h1>
             <p className="text-xs text-slate-600">{lv.positionen.length - summen.offen} von {lv.positionen.length} Positionen mit Preis · Angebotssumme netto <strong data-testid="gaeb-netto">{eur(summen.netto)}</strong> · brutto {eur(runde2(summen.netto + ust))} · Stand: {DATEI_STATUS_LABEL[datei.status]}{geaendert ? ' · nicht gespeicherte Änderungen' : ''}</p>
           </div>
-          <button type="button" disabled={!!arbeit} onClick={() => void speichere()} className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60" data-testid="gaeb-speichern">{arbeit || 'Speichern'}</button>
+          <button type="button" disabled={!!arbeit} onClick={() => void speichere()} className={`rounded-md px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60 ${speicherKnopf(geaendert, gespeichert, arbeit === 'Speichert …' ? arbeit : '').klasse}`} data-testid="gaeb-speichern" data-zustand={speicherKnopf(geaendert, gespeichert, arbeit === 'Speichert …' ? arbeit : '').zustand}>{speicherKnopf(geaendert, gespeichert, arbeit === 'Speichert …' ? arbeit : '').text}</button>
           <button type="button" disabled={!!arbeit} onClick={ladeHerunter} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-60" data-testid="gaeb-x84">Angebotsdatei (X84) herunterladen</button>
           <button type="button" disabled={!!arbeit} onClick={() => void speichere(datei.status === 'fertig' ? 'in_arbeit' : 'fertig')} className="rounded-md border border-green-300 px-3 py-1.5 text-sm text-green-800 hover:bg-green-50 disabled:opacity-60">{datei.status === 'fertig' ? 'Wieder öffnen' : 'Als fertig markieren'}</button>
         </div>

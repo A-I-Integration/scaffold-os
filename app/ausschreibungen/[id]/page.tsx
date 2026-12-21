@@ -1,5 +1,6 @@
 'use client'
 
+import { speicherKnopf } from '@/lib/speicher-knopf'
 import { use, useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import AbgabeBereich from '@/components/ausschreibung/Abgabe'
@@ -34,6 +35,8 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
   const [fehler, setFehler] = useState('')
   const [meldung, setMeldung] = useState('')
   const [bearbeiten, setBearbeiten] = useState(false)
+  const [kopfGespeichert, setKopfGespeichert] = useState(false)
+  const [kopfArbeit, setKopfArbeit] = useState('')
   const [rolle, setRolle] = useState('')
   const dateiEingabe = useRef<HTMLInputElement>(null)
   const [ziel, setZiel] = useState<string | null>(null)
@@ -58,10 +61,12 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
 
   async function aendereKopf(werte: Record<string, unknown>): Promise<boolean> {
     setMeldung('')
-    const r = await fetch('/api/ausschreibungen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...werte }) })
-    const j = await r.json().catch(() => ({}))
-    if (!r.ok || !j.success) { setMeldung(j.error || 'Speichern fehlgeschlagen.'); return false }
-    setA(j.ausschreibung); return true
+    try {
+      const r = await fetch('/api/ausschreibungen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...werte }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) { setMeldung(j.error || 'Speichern fehlgeschlagen.'); return false }
+      setA(j.ausschreibung); return true
+    } catch { setMeldung('Speichern fehlgeschlagen: keine Verbindung zum Server. Bitte erneut versuchen.'); return false }
   }
   async function aendereDatei(dateiId: string, werte: Record<string, unknown>) {
     setMeldung('')
@@ -179,6 +184,9 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
 
   const k = kennzahlen(dateien)
   const f = fristLage(a.angebotsfrist, jetztLokal())
+  const gl = (x: string | null | undefined) => (x || '').trim()
+  const kopfGeaendert = bearbeiten && (gl(form.titel) !== gl(a.titel) || gl(form.vergabenummer) !== gl(a.vergabenummer) || gl(form.auftraggeber) !== gl(a.auftraggeber) || form.angebotsfrist !== (a.angebotsfrist || '').slice(0, 16) || form.bindefrist !== (a.bindefrist || '') || gl(form.notiz) !== gl(a.notiz) || (kundeWahl !== null && kundeWahl !== (a.customer_id ?? '')))
+  const kopfKnopf = speicherKnopf(kopfGeaendert, kopfGespeichert, kopfArbeit)
   const fehlend = dateien.filter((d) => !d.hochgeladen)
   const bereiche: { titel: string; text: string; liste: Datei[]; arbeit: boolean }[] = [
     { titel: 'Formulare ausfüllen', text: 'Eigenerklärungen, Angebotsschreiben und weitere Formblätter.', liste: dateien.filter((d) => d.behandlung === 'ausfuellen'), arbeit: true },
@@ -201,11 +209,11 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
         <input id="as-datei-input" data-testid="as-datei-input" type="file" multiple className="hidden" onChange={(e) => { const f = e.target.files; void dateienHinzu(f).finally(() => { e.target.value = '' }) }} />
         <button type="button" data-testid="as-datei-hinzu" disabled={!!hochlade} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50" onClick={() => document.getElementById('as-datei-input')?.click()}>Datei hinzufügen</button>
         <select className={feld + ' !w-auto'} value={a.status} onChange={(e) => void aendereKopf({ status: e.target.value })} aria-label="Stand der Ausschreibung">{AUSSCHREIBUNG_STATUS.map((s) => <option key={s} value={s}>{AUSSCHREIBUNG_STATUS_LABEL[s]}</option>)}</select>
-        <button type="button" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => { setKundeWahl(null); setForm({ titel: a.titel, vergabenummer: a.vergabenummer || '', auftraggeber: a.auftraggeber || '', angebotsfrist: (a.angebotsfrist || '').slice(0, 16), bindefrist: a.bindefrist || '', notiz: a.notiz || '' }); setBearbeiten(!bearbeiten) }}>{bearbeiten ? 'Schließen' : 'Eckdaten bearbeiten'}</button>
+        <button type="button" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => { if (bearbeiten && kopfGeaendert && !window.confirm('Die Änderungen sind noch nicht gespeichert. Trotzdem schließen?')) return; setKopfGespeichert(false); setMeldung(''); setKundeWahl(null); setForm({ titel: a.titel, vergabenummer: a.vergabenummer || '', auftraggeber: a.auftraggeber || '', angebotsfrist: (a.angebotsfrist || '').slice(0, 16), bindefrist: a.bindefrist || '', notiz: a.notiz || '' }); setBearbeiten(!bearbeiten) }}>{bearbeiten ? 'Schließen' : 'Eckdaten bearbeiten'}</button>
       </div>
 
       {hochlade && <div data-testid="as-hochlade" className="mb-4 rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800">{hochlade}</div>}
-      {meldung && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{meldung}</div>}
+      {meldung && !bearbeiten && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{meldung}</div>}
       {fehlend.length > 0 && <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">{fehlend.length} Datei(en) wurden beim Import nicht vollständig hochgeladen: {fehlend.slice(0, 5).map((d) => d.name).join(', ')}{fehlend.length > 5 ? ' …' : ''}. Diese Ausschreibung bitte löschen und das Paket erneut importieren.</div>}
 
       {bearbeiten && (
@@ -225,7 +233,9 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
             <label className="text-sm md:col-span-2">Notiz<textarea rows={3} className={feld} maxLength={4000} value={form.notiz} onChange={(e) => setForm({ ...form, notiz: e.target.value })} /></label>
           </div>
           <div className="mt-3 flex flex-wrap gap-3">
-            <button type="button" className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700" onClick={async () => { if (await aendereKopf(kundeWahl === null ? form : { ...form, customer_id: kundeWahl })) { setBearbeiten(false); setKundeWahl(null) } }}>Speichern</button>
+            <button type="button" data-testid="as-kopf-speichern" data-zustand={kopfKnopf.zustand} disabled={!!kopfArbeit} className={`rounded-md px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${kopfKnopf.klasse}`} onClick={async () => { setKopfArbeit('Speichert …'); try { if (await aendereKopf(kundeWahl === null ? form : { ...form, customer_id: kundeWahl })) { setKopfGespeichert(true); setKundeWahl(null) } } finally { setKopfArbeit('') } }}>{kopfKnopf.text}</button>
+            {kopfGeaendert && !kopfArbeit && <span data-testid="as-kopf-hinweis" className="self-center text-xs text-orange-700">Nicht gespeichert – bitte „Speichern“ drücken</span>}
+            {meldung && <span data-testid="as-kopf-fehler" className="w-full rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{meldung}</span>}
             <button type="button" className="ml-auto rounded-md border border-red-200 px-4 py-2 text-sm text-red-600 hover:bg-red-50" onClick={loesche}>Ausschreibung löschen</button>
           </div>
         </section>
