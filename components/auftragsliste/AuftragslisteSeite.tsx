@@ -13,6 +13,7 @@ import { erinnerungAusFirma, fristStand, fristZaehlt, haltefristAusFirma, datumD
 import { verlaengertBis, type FristAktion } from '@/lib/angebot-frist-aktion'
 import { legeNachfassAufgabeAn, sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client'
 import FristAblaufPanel from '@/components/auftragsliste/FristAblaufPanel'
+import { OBJEKTARTEN, OBJEKTART_LABEL, objektartText, pruefeObjektart } from '@/lib/objektart'
 import AbsageAuswertungPanel from '@/components/auftragsliste/AbsageAuswertungPanel'
 import { ANFRAGE_DATEI_ENDUNGEN, haengeAnfrageDateienAn } from '@/lib/anfrage-neu'
 import { abgabeStatus, abgabeText } from '@/lib/abgabetermine'
@@ -67,6 +68,8 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   const erinnerungTage = erinnerungAusFirma(firma)
   const [fristPanelOffen, setFristPanelOffen] = useState(false)
   const [auswertungOffen, setAuswertungOffen] = useState(false)
+  const [objektOffen, setObjektOffen] = useState(false)
+  const [objektWahl, setObjektWahl] = useState('')
   const [nbNotiz, setNbNotiz] = useState('')
   const [nbDateien, setNbDateien] = useState<File[]>([])
 
@@ -212,6 +215,22 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     setAnlageLaedt(false)
   }
   const heute = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
+  // Objektart der gewählten Anfrage setzen oder entfernen
+  async function objektartSpeichern() {
+    if (!aktivZeile) return
+    const p = pruefeObjektart(objektWahl)
+    if (!p.ok) { setFehler(p.fehler); return }
+    setSpeichert(true); setMeldung(''); setFehler('')
+    try {
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, data: { objektart: p.wert } }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+      setMeldung(p.wert ? `Objektart von „${aktivZeile.name}“: ${OBJEKTART_LABEL[p.wert]}.` : `Objektart von „${aktivZeile.name}“ entfernt.`)
+      setObjektOffen(false)
+      await lade()
+    } catch (e) { setFehler(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.') }
+    setSpeichert(false)
+  }
   // Nach Fristablauf: Nachfassen, Verlängern, Neu kalkulieren oder Abschließen – nichts davon läuft automatisch
   async function fristAktion(a: FristAktion, tage?: number) {
     if (!aktivZeile) return
@@ -343,6 +362,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={anlageOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: PDFs (z. B. Fremdangebote) als Anlagen zum Angebot ablegen" data-testid="anlage-bearbeiten">Anlagen</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={abgabeOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Abgabetermin (Submission) eintragen" data-testid="abgabe-bearbeiten">Abgabetermin</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={() => { setFristPanelOffen((o) => !o); setAuswertungOffen(false) }} disabled={speichert || !aktivZeile || !!aktivZeile.nichtBeauftragt} title="Zeile wählen: Angebotsfrist verlängern, nachfassen, neu kalkulieren oder abschließen" data-testid="frist-oeffnen">Angebotsfrist</button>}
+          {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={() => { setObjektWahl(aktivZeile?.objektart ?? ''); setObjektOffen((o) => !o); setFristPanelOffen(false); setAuswertungOffen(false) }} disabled={speichert || !aktivZeile} title="Zeile wählen: Objektart (Wohnbau, Gewerbe …) eintragen" data-testid="objektart-oeffnen">Objektart</button>}
           {modus === 'anfragen' && <button type="button" className={KNOPF} onClick={() => { setAuswertungOffen((o) => !o); setFristPanelOffen(false) }} title="Absagen nach Grund, Kunde und Volumen auswerten" data-testid="absage-auswerten">Absagen auswerten</button>}
           {modus === 'anfragen' && !aktivZeile?.nichtBeauftragt && <button type="button" className={KNOPF} onClick={nbOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Anfrage ohne Auftrag beenden (Absage, kein Angebot, Submissionsergebnis) und archivieren" data-testid="nb-oeffnen">Nicht beauftragt …</button>}
           {modus === 'anfragen' && aktivZeile?.nichtBeauftragt && <button type="button" className={KNOPF} onClick={nbZurueck} disabled={speichert} title="Vermerk „nicht beauftragt“ entfernen und wieder in die Liste holen" data-testid="nb-zurueck">Wieder öffnen</button>}
@@ -357,6 +377,17 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
       )}
       {modus === 'anfragen' && fristPanelOffen && aktivZeile && !aktivZeile.nichtBeauftragt && (
         <FristAblaufPanel name={aktivZeile.name} gueltigBis={aktivZeile.angebotGueltigBis} heute={heute} standardTage={haltefristAusFirma(firma)} beschaeftigt={speichert} onAktion={(a, t) => void fristAktion(a, t)} onSchliessen={() => setFristPanelOffen(false)} />
+      )}
+      {modus === 'anfragen' && objektOffen && aktivZeile && (
+        <div className="flex flex-wrap items-end gap-3 border bg-[#eef4fb] px-3 py-2" style={{ borderColor: '#c9d9ea' }} data-testid="objektart-editor">
+          <span className="text-[12.5px] font-semibold">Objektart für „{aktivZeile.name}“</span>
+          <select className={FELD} value={objektWahl} onChange={(e) => setObjektWahl(e.target.value)} data-testid="objektart-wahl">
+            <option value="">nicht angegeben</option>
+            {OBJEKTARTEN.map((o) => <option key={o} value={o}>{OBJEKTART_LABEL[o]}</option>)}
+          </select>
+          <button type="button" className={KNOPF} onClick={() => void objektartSpeichern()} disabled={speichert} data-testid="objektart-speichern">{speichert ? 'Speichert …' : 'Speichern'}</button>
+          <button type="button" className={KNOPF} onClick={() => setObjektOffen(false)} disabled={speichert}>Abbrechen</button>
+        </div>
       )}
       {modus === 'anfragen' && auswertungOffen && <AbsageAuswertungPanel zeilen={zeilen} onSchliessen={() => setAuswertungOffen(false)} />}
       {modus === 'anfragen' && angebotWahlOffen && aktivZeile && (
@@ -478,7 +509,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
                 <tr key={z.id} data-zeile={z.id} onClick={() => setAktiv(z.id)} onDoubleClick={() => oeffne(z.id)}
                   style={{ background: z.id === aktiv ? '#fdeee5' : z.status === 'completed' ? '#f6f6f6' : undefined, outline: z.id === aktiv ? '1.5px solid #f07832' : undefined, outlineOffset: -1.5 }}>
                   {loeschModus && <td className={`${TD_TEXT} text-center`} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={markiert.has(z.id)} onChange={() => umschalten(z.id)} aria-label={`„${z.name}“ zum Löschen auswählen`} data-testid="zeile-markieren" /></td>}
-                  <td className={TD_TEXT} style={{ maxWidth: 280 }} title={z.name}>{z.name}{z.freiesAngebot && <Link href={`/freies-angebot/${z.freiesAngebot.id}`} onClick={(e) => e.stopPropagation()} className="ml-2 underline" style={{ color: '#1d4ed8' }} data-testid="zeile-freies-angebot">Angebot {z.freiesAngebot.nummer} ({FA_STATUS[z.freiesAngebot.status] ?? z.freiesAngebot.status})</Link>}{z.fremdAngebot && (z.fremdAngebot.kundeId ? <Link href={`/kunden/${z.fremdAngebot.kundeId}?baustelle=${z.id}&tab=subangebote`} onClick={(e) => e.stopPropagation()} className="ml-2 underline" style={{ color: '#1d4ed8' }} data-testid="zeile-fremd-angebot">Angebot {z.fremdAngebot.nummer || z.fremdAngebot.bezeichnung}{z.fremdAngebot.anzahl > 1 ? ` (+${z.fremdAngebot.anzahl - 1})` : ''}</Link> : <span className="ml-2 text-slate-500">Angebot {z.fremdAngebot.nummer || z.fremdAngebot.bezeichnung}</span>)}</td>
+                  <td className={TD_TEXT} style={{ maxWidth: 280 }} title={z.name}>{z.name}{z.objektart && <span className="ml-2 rounded bg-slate-100 px-1 text-[11px] text-slate-600" data-testid="zeile-objektart">{objektartText(z.objektart)}</span>}{z.freiesAngebot && <Link href={`/freies-angebot/${z.freiesAngebot.id}`} onClick={(e) => e.stopPropagation()} className="ml-2 underline" style={{ color: '#1d4ed8' }} data-testid="zeile-freies-angebot">Angebot {z.freiesAngebot.nummer} ({FA_STATUS[z.freiesAngebot.status] ?? z.freiesAngebot.status})</Link>}{z.fremdAngebot && (z.fremdAngebot.kundeId ? <Link href={`/kunden/${z.fremdAngebot.kundeId}?baustelle=${z.id}&tab=subangebote`} onClick={(e) => e.stopPropagation()} className="ml-2 underline" style={{ color: '#1d4ed8' }} data-testid="zeile-fremd-angebot">Angebot {z.fremdAngebot.nummer || z.fremdAngebot.bezeichnung}{z.fremdAngebot.anzahl > 1 ? ` (+${z.fremdAngebot.anzahl - 1})` : ''}</Link> : <span className="ml-2 text-slate-500">Angebot {z.fremdAngebot.nummer || z.fremdAngebot.bezeichnung}</span>)}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.kunde}>{z.kunde}</td>
                   <td className={TD_TEXT} style={{ maxWidth: 200 }} title={z.einsatzort}>{z.einsatzort}</td>
                   {((fs) => (

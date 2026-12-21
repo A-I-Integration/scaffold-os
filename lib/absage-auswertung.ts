@@ -3,13 +3,16 @@
 //
 // Grundlage sind die Anfragen mit Vermerk „nicht beauftragt“ (projects.data.nichtBeauftragt).
 // Ausgewertet wird nach Grund, Kunde und Volumen (Angebotssumme netto) sowie nach Jahr der Ablage.
-// Eine Auswertung nach Objektart gibt es nicht: eine solche Angabe wird am Projekt nicht geführt.
+// Dazu die Objektart (Wohnbau, Gewerbe …), falls am Projekt eingetragen; sonst „nicht angegeben“.
 // ============================================================
 import type { NbGrund } from '@/lib/nicht-beauftragt'
+import { objektartText } from '@/lib/objektart'
 
 export interface AbsageZeile {
   kunde: string
   angebotNetto: number
+  /** Schlüssel aus lib/objektart.ts; leer/fehlend = nicht angegeben */
+  objektart?: string
   nichtBeauftragt?: { grund: NbGrund; text: string; am: string; preisabstandProzent?: number } | null
 }
 
@@ -21,6 +24,7 @@ export interface AbsageAuswertung {
   nachGrund: AbsageGruppe[]
   nachKunde: AbsageGruppe[]
   nachVolumen: AbsageGruppe[]
+  nachObjektart: AbsageGruppe[]
   /** Mittlerer Preisabstand in Prozent, nur über Absagen mit eingetragenem Abstand; null = keine Angabe vorhanden */
   preisabstandMittel: number | null
   preisabstandAnzahl: number
@@ -69,6 +73,7 @@ export function wertAbsagenAus(zeilen: AbsageZeile[], jahr: string | null = null
     summeNetto: Math.round(relevant.reduce((s, z) => s + netto(z), 0) * 100) / 100,
     nachGrund: gruppiere(relevant.map((z) => ({ schluessel: z.nichtBeauftragt!.text || 'ohne Angabe', netto: netto(z) }))),
     nachKunde: gruppiere(relevant.map((z) => ({ schluessel: (z.kunde || '').trim() || 'ohne Kunde', netto: netto(z) }))),
+    nachObjektart: gruppiere(relevant.map((z) => ({ schluessel: objektartText(z.objektart) || 'nicht angegeben', netto: netto(z) }))),
     nachVolumen: gruppiere(relevant.map((z) => ({ schluessel: volumenKlasse(z.angebotNetto), netto: netto(z) })), VOLUMEN_KLASSEN.map((k) => k.name)),
     preisabstandMittel: abst.length ? Math.round((abst.reduce((s, p) => s + p, 0) / abst.length) * 10) / 10 : null,
     preisabstandAnzahl: abst.length,

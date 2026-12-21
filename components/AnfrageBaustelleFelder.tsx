@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ANFRAGE_DATEI_ENDUNGEN, type AnfrageBaustelle } from '@/lib/anfrage-neu'
 import { dateienAnhaengen } from '@/lib/datei-ablage'
 import DateiAblage from '@/components/DateiAblage'
+import { OBJEKTARTEN, OBJEKTART_LABEL } from '@/lib/objektart'
 
 const inputCls = 'w-full px-3 py-2 bg-white border border-black/10 rounded-lg text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]'
 
@@ -17,6 +18,10 @@ export default function AnfrageBaustelleFelder({ wert, onChange, dateien, onDate
     <div className="grid grid-cols-1 md:grid-cols-2 gap-2" data-testid="anfrage-baustelle-felder">
       <input value={wert.name} onChange={e => set('name', e.target.value)} placeholder="Bezeichnung der Baustelle, z. B. Neubau Musterweg 5" className={inputCls} data-testid="anfrage-name" />
       <input value={wert.adresse} onChange={e => set('adresse', e.target.value)} placeholder="Adresse der Baustelle" className={inputCls} data-testid="anfrage-adresse" />
+      <select value={wert.objektart || ''} onChange={e => set('objektart', e.target.value)} className={inputCls} aria-label="Objektart" data-testid="anfrage-objektart">
+        <option value="">Objektart (optional)</option>
+        {OBJEKTARTEN.map(o => <option key={o} value={o}>{OBJEKTART_LABEL[o]}</option>)}
+      </select>
       <textarea value={wert.beschreibung} onChange={e => set('beschreibung', e.target.value)} placeholder="Was wird angefragt? (Gewerk, Fassade, Zeitraum …)" className={inputCls + ' md:col-span-2 min-h-[70px]'} data-testid="anfrage-beschreibung" />
       {onDateien && (
         <div className="md:col-span-2 space-y-1" data-testid="anfrage-unterlagen">
