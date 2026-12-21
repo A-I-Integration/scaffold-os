@@ -17,7 +17,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/prognose':     ['admin', 'disponent', 'lager'],
   '/mj-katalog':   ['admin', 'disponent', 'bauleiter', 'lager'],
   '/planung':      ['admin', 'disponent', 'bauleiter'],
-  '/disposition':  ['admin', 'disponent', 'bauleiter'],
+  '/disposition':  ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],  // Mitarbeiter sehen nur den Plan (lesen), siehe app/disposition/page.tsx
   '/zeiterfassung': ['admin', 'disponent', 'bauleiter'],  // NEU: Monatsübersicht (Nr. 6)
   '/touren':       ['admin', 'disponent'],
   '/materialmanager': ['admin', 'disponent', 'bauleiter', 'lager'],  // Verladeliste je Bauabschnitt (Lager nur lesen/exportieren)

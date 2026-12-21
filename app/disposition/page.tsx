@@ -6,6 +6,7 @@ import TourenInhalt from '@/components/disposition/TourenInhalt'
 import { istAnfragePhase } from '@/lib/auftragsliste'
 import { offeneEinsaetze } from '@/lib/disposition/vorschlaege'
 import { imBaustellenZeitraum, istBeendet, wirksamesEnde } from '@/lib/disposition/konflikte'
+import DispositionPlanLesen from '@/components/DispositionPlanLesen'
 import { PHASEN, PHASEN_LABEL, SONDERZUSTAENDE, EINSATZ_ARTEN, ART_LABEL, STATUS_LABEL } from '@/lib/disposition/konstanten'
 
 // ============================================================
@@ -33,7 +34,7 @@ function montag(d: Date) { const x = new Date(d); x.setDate(x.getDate() - ((x.ge
 const name = (m: Mitarbeiter) => `${m.first_name} ${m.last_name}`.trim()
 const uhr = (e: Einsatz) => (e.start_zeit ? e.start_zeit.slice(0, 5) : '') + (e.ende_zeit ? '–' + e.ende_zeit.slice(0, 5) : '')
 
-export default function DispositionPage() {
+function DispositionVoll() {
   const [tab, setTab] = useState<Tab>('plan')
   // Direktlinks (?bereich=touren) und die alten Adressen /planung, /touren, /wochenplanung landen hier
   useEffect(() => {
@@ -619,4 +620,17 @@ function MaterialDialog({ einsatz, onClose, onSaved }: { einsatz: Einsatz; onClo
       </div>
     </div>
   )
+}
+
+// Mitarbeiter sehen von der Disposition nur den Wochenplan (lesen). Alle anderen Rollen: die volle Seite.
+export default function DispositionPage() {
+  const [rolle, setRolle] = useState<string | null>(null)
+  useEffect(() => {
+    let aktiv = true
+    fetch('/api/me', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (aktiv) setRolle(j?.success && typeof j.role === 'string' ? j.role : 'unbekannt') }).catch(() => { if (aktiv) setRolle('unbekannt') })
+    return () => { aktiv = false }
+  }, [])
+  if (rolle === null) return <div className="p-6 text-sm text-[#86868b]">lädt…</div>
+  if (rolle === 'mitarbeiter') return <DispositionPlanLesen />
+  return <DispositionVoll />
 }
