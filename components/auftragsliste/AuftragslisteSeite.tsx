@@ -58,6 +58,8 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   const [anlageLaedt, setAnlageLaedt] = useState(false)
   // Anfrage ohne Auftrag beenden (Absage, kein Angebot, Submissionsergebnis): Grund, Notiz, Unterlagen, dann Archiv
   const [nbOffen, setNbOffen] = useState(false)
+  const [sammelOffen, setSammelOffen] = useState(false)
+  const [sammelName, setSammelName] = useState('')
   const [nbGrund, setNbGrund] = useState<string>('')
   const [nbWettbewerber, setNbWettbewerber] = useState('')
   const [nbPreisabstand, setNbPreisabstand] = useState('')
@@ -283,6 +285,19 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   }
   // Ein Auftrag öffnet sich in der Aufmaß-Übersicht (Cockpit); von dort geht es in die einzelnen Schritte.
   // Eine Anfrage öffnet sich zuerst als Anfrage mit ihren Dokumenten; von dort geht es weiter ins Aufmaß.
+  // Sammelbaustelle (z. B. für Altbaustellen): nur ein Name, ohne Kunde, Angebot oder Aufmaß
+  async function sammelAnlegen() {
+    const name = sammelName.trim()
+    if (name.length < 3) { setMeldung('Bitte einen Namen für die Sammelbaustelle eintragen (mindestens 3 Zeichen).'); return }
+    setSpeichert(true); setMeldung('')
+    try {
+      const r = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, status: 'active' }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || j.success === false || j.error) { setMeldung(j.error || 'Die Sammelbaustelle konnte nicht angelegt werden.'); return }
+      setMeldung(`Sammelbaustelle „${name}“ angelegt. Sie steht jetzt beim Kommen/Gehen zur Auswahl.`)
+      setSammelOffen(false); setSammelName(''); await lade()
+    } catch { setMeldung('Die Sammelbaustelle konnte nicht angelegt werden: keine Verbindung zum Server.') } finally { setSpeichert(false) }
+  }
   const oeffne = (id: string) => router.push(modus === 'anfragen' ? `/anfragen-angebote/${id}` : `/aufmass/cockpit/${id}`)
 
   const taste = (e: KeyboardEvent) => {
@@ -367,11 +382,21 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
           {modus === 'anfragen' && !aktivZeile?.nichtBeauftragt && <button type="button" className={KNOPF} onClick={nbOeffnen} disabled={speichert || !aktivZeile} title="Zeile wählen: Anfrage ohne Auftrag beenden (Absage, kein Angebot, Submissionsergebnis) und archivieren" data-testid="nb-oeffnen">Nicht beauftragt …</button>}
           {modus === 'anfragen' && aktivZeile?.nichtBeauftragt && <button type="button" className={KNOPF} onClick={nbZurueck} disabled={speichert} title="Vermerk „nicht beauftragt“ entfernen und wieder in die Liste holen" data-testid="nb-zurueck">Wieder öffnen</button>}
           <button type="button" className={KNOPF} onClick={archivWechsel} disabled={speichert || !aktivZeile} title="Zeile wählen: ins Archiv legen bzw. aus dem Archiv holen" data-testid="archiv-wechsel">{aktivZeile?.archiviert ? 'Wiederherstellen' : 'Archivieren'}</button>
+          {modus === 'projekte' && <button type="button" className={KNOPF} onClick={() => { setSammelOffen((o) => !o); if (!sammelName) setSammelName('Optimus Altbaustellen') }} title="Projekt nur mit Namen anlegen, ohne Kunde und Angebot (z. B. für Altbaustellen)" data-testid="sammelbaustelle-neu">Sammelbaustelle anlegen</button>}
           <button type="button" className={KNOPF} onClick={() => setFilter(startFilterFuer(modus))}>Filter zurücksetzen</button>
           <button type="button" className={KNOPF} onClick={lade}>Aktualisieren</button>
           <button type="button" className={KNOPF} onClick={exportCsv} disabled={sichtbar.length === 0}>Als CSV exportieren</button>
         </span>
       </div>
+      {modus === 'projekte' && sammelOffen && (
+        <div className="flex flex-wrap items-end gap-2 rounded-md border border-slate-300 bg-white p-3" data-testid="sammelbaustelle-panel">
+          <label className="text-[12px] flex flex-col gap-0.5">Name der Sammelbaustelle
+            <input className={FELD} style={{ minWidth: 260 }} maxLength={120} value={sammelName} onChange={(e) => setSammelName(e.target.value)} data-testid="sammelbaustelle-name" />
+          </label>
+          <button type="button" className={KNOPF} onClick={() => void sammelAnlegen()} disabled={speichert} data-testid="sammelbaustelle-anlegen">{speichert ? 'Legt an …' : 'Anlegen'}</button>
+          <p className="basis-full text-[12px] text-slate-600">Ohne Kunde, Adresse und Angebot. Die Mitarbeiter wählen diese Baustelle beim Kommen aus.</p>
+        </div>
+      )}
       {modus === 'projekte' && filter.phase === 'auftraege' && anfragenAnzahl > 0 && (
         <p className="text-[12.5px]" data-testid="anfragen-hinweis">{anfragenAnzahl} {anfragenAnzahl === 1 ? 'Anfrage bzw. Angebot' : 'Anfragen bzw. Angebote'} stehen unter <Link href="/anfragen-angebote" className="underline" style={{ color: '#1d4ed8' }}>Anfragen &amp; Angebote</Link>.</p>
       )}
