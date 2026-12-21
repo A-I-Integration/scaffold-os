@@ -1,3 +1,4 @@
+import { loginKennung, istBenutzernameKennung } from '@/lib/benutzername';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { aktuellerPlan, UPGRADE_HINWEIS } from '@/lib/plan-limits';
@@ -77,7 +78,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { first_name, last_name, email, password, role } = body;
+    const { first_name, last_name, password, role } = body;
+    // E-Mail oder Benutzername: ein Benutzername wird zur internen Login-Kennung ohne Postfach
+    const email = loginKennung(String(body.email ?? ''));
+    const mitBenutzername = istBenutzernameKennung(email);
     // Statiker sind externe Ingenieurbüros: nie mit einem Mitarbeiter verknüpft und
     // ohne Mitarbeiter-Datensatz (kein Stempeln, keine Touren, keine Löhne).
     const istStatikerLogin = role === 'statiker';
@@ -202,7 +206,8 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({
           first_name,
           last_name,
-          email,
+          // bei Benutzername-Konten keine Kennung als E-Mail-Adresse des Mitarbeiters speichern (Mails gingen ins Leere)
+          email: mitBenutzername ? null : email,
           status: 'active',
           user_id: newUserId,
         }),

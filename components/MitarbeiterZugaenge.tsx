@@ -1,6 +1,7 @@
 'use client';
 
 import { zufallsPasswort } from '@/lib/passwort';
+import { loginKennung, anzeigeKennung } from '@/lib/benutzername';
 import { useState, useEffect, useCallback } from 'react';
 import PasswortNeuSetzen from '@/components/PasswortNeuSetzen';
 import DateiDrop from '@/components/DateiDrop';
@@ -139,7 +140,8 @@ export default function MitarbeiterZugaenge() {
 
   async function submit() {
     setMsg(null);
-    if (!email.trim() || !password) { setMsg({ ok: false, text: 'E-Mail und Passwort sind Pflicht.' }); return; }
+    if (!email.trim() || !password) { setMsg({ ok: false, text: 'E-Mail oder Benutzername und Passwort sind Pflicht.' }); return; }
+    if (!loginKennung(email)) { setMsg({ ok: false, text: 'Der Benutzername enthält keine gültigen Zeichen (erlaubt: Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich).' }); return; }
     if (role !== 'tagesplan' && !linkExisting && (!firstName.trim() || !lastName.trim())) {
       setMsg({ ok: false, text: 'Vor- und Nachname fehlen – oder oben einen bestehenden Mitarbeiter wählen.' });
       return;
@@ -162,7 +164,9 @@ export default function MitarbeiterZugaenge() {
       if (!json.success) throw new Error(json.error);
       setMsg({
         ok: true,
-        text: `✅ Zugang angelegt! Bitte an den Mitarbeiter weitergeben:\nE-Mail: ${email.trim()}\nPasswort: ${password}`,
+        text: email.includes('@')
+          ? `✅ Zugang angelegt! Bitte an den Mitarbeiter weitergeben:\nE-Mail: ${email.trim()}\nPasswort: ${password}`
+          : `✅ Zugang angelegt! Bitte an den Mitarbeiter weitergeben:\nBenutzername: ${anzeigeKennung(loginKennung(email))}\nPasswort: ${password}`,
       });
       setFirstName(''); setLastName(''); setEmail(''); setPassword(''); setLinkExisting('');
       load();
@@ -209,8 +213,9 @@ export default function MitarbeiterZugaenge() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm text-[#86868b] mb-1">E-Mail (Login) *</label>
-              <input type="email" value={email} onChange={e => setEmail(e.target.value)} className={inputCls} placeholder="max@firma.de" />
+              <label className="block text-sm text-[#86868b] mb-1">E-Mail oder Benutzername (Login) *</label>
+              <input type="text" autoCapitalize="none" value={email} onChange={e => setEmail(e.target.value)} className={inputCls} placeholder="max@firma.de oder max.mustermann" />
+              <p className="text-xs text-[#86868b] mt-1">Ohne Firmen-E-Mail: einfach einen Benutzernamen eintragen (z. B. max.mustermann). Passwort-vergessen per Mail gibt es dann nicht, das Passwort setzt der Chef hier neu.</p>
             </div>
             <div>
               <label className="block text-sm text-[#86868b] mb-1">Passwort *</label>
