@@ -18,7 +18,7 @@ import {
 // das Leistungsverzeichnis kalkulieren (Paket 3); unten die Prüfung, die Freigabe, das Abgabepaket und der Abgabebeleg (Pakete 4 und 5).
 // ============================================================
 
-interface Ausschreibung { id: string; titel: string; vergabenummer: string | null; auftraggeber: string | null; massnahme: string | null; leistung: string | null; angebotsfrist: string | null; bindefrist: string | null; status: AusschreibungStatus; notiz: string | null; paket_name: string | null; created_at: string; plattform_url?: string | null; freigabe_von?: string | null; freigabe_am?: string | null; beleg_name?: string | null; abgegeben_am?: string | null }
+interface Ausschreibung { id: string; titel: string; vergabenummer: string | null; auftraggeber: string | null; massnahme: string | null; leistung: string | null; angebotsfrist: string | null; bindefrist: string | null; status: AusschreibungStatus; notiz: string | null; paket_name: string | null; created_at: string; plattform_url?: string | null; freigabe_von?: string | null; freigabe_am?: string | null; customer_id?: string | null; beleg_name?: string | null; abgegeben_am?: string | null }
 interface Datei { id: string; name: string; ordner: string; groesse: number; hochgeladen: boolean; kategorie: Kategorie; behandlung: Behandlung; abgabe: Abgabe; separat: boolean; formblatt: string | null; felder: number; hinweis: string | null; status: DateiStatus; summe_netto?: number | null; werte: Record<string, string | boolean> | null; nicht_noetig_grund?: string | null; ausgefuellt_name?: string | null; ausgefuellt_am?: string | null }
 
 const jetztLokal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
@@ -40,6 +40,14 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
   const [ladeId, setLadeId] = useState<string | null>(null)
   const [hochlade, setHochlade] = useState('')
   const [form, setForm] = useState({ titel: '', vergabenummer: '', auftraggeber: '', angebotsfrist: '', bindefrist: '', notiz: '' })
+  // Kunde zur Ausschreibung verknüpfen (nur gesendet, wenn die Auswahl geändert wurde)
+  const [kunden, setKunden] = useState<{ id: string; name: string }[]>([])
+  const [kundeWahl, setKundeWahl] = useState<string | null>(null)
+  useEffect(() => {
+    let aktiv = true
+    fetch('/api/kunden').then((r) => r.json()).then((j) => { if (aktiv) setKunden((j.kunden || j.customers || []).map((x: { id: string; name: string }) => ({ id: x.id, name: x.name })).sort((p: { name: string }, q: { name: string }) => p.name.localeCompare(q.name, 'de'))) }).catch(() => {})
+    return () => { aktiv = false }
+  }, [])
 
   const lade = useCallback(() => {
     fetch(`/api/ausschreibungen?id=${id}`, { cache: 'no-store' }).then((r) => r.json())
@@ -188,11 +196,12 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-bold" data-testid="as-kopf-titel">{a.titel}</h1>
           <p className="text-sm text-slate-600">{[a.vergabenummer ? `Vergabenummer ${a.vergabenummer}` : '', a.auftraggeber].filter(Boolean).join(' · ') || 'Vergabenummer und Auftraggeber fehlen noch'}</p>
+          {a.customer_id && <p className="text-sm text-slate-600" data-testid="as-kunde">Kunde: <strong>{kunden.find((k) => k.id === a.customer_id)?.name || 'verknüpft'}</strong></p>}
         </div>
         <input id="as-datei-input" data-testid="as-datei-input" type="file" multiple className="hidden" onChange={(e) => { const f = e.target.files; void dateienHinzu(f).finally(() => { e.target.value = '' }) }} />
         <button type="button" data-testid="as-datei-hinzu" disabled={!!hochlade} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50" onClick={() => document.getElementById('as-datei-input')?.click()}>Datei hinzufügen</button>
         <select className={feld + ' !w-auto'} value={a.status} onChange={(e) => void aendereKopf({ status: e.target.value })} aria-label="Stand der Ausschreibung">{AUSSCHREIBUNG_STATUS.map((s) => <option key={s} value={s}>{AUSSCHREIBUNG_STATUS_LABEL[s]}</option>)}</select>
-        <button type="button" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => { setForm({ titel: a.titel, vergabenummer: a.vergabenummer || '', auftraggeber: a.auftraggeber || '', angebotsfrist: (a.angebotsfrist || '').slice(0, 16), bindefrist: a.bindefrist || '', notiz: a.notiz || '' }); setBearbeiten(!bearbeiten) }}>{bearbeiten ? 'Schließen' : 'Eckdaten bearbeiten'}</button>
+        <button type="button" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => { setKundeWahl(null); setForm({ titel: a.titel, vergabenummer: a.vergabenummer || '', auftraggeber: a.auftraggeber || '', angebotsfrist: (a.angebotsfrist || '').slice(0, 16), bindefrist: a.bindefrist || '', notiz: a.notiz || '' }); setBearbeiten(!bearbeiten) }}>{bearbeiten ? 'Schließen' : 'Eckdaten bearbeiten'}</button>
       </div>
 
       {hochlade && <div data-testid="as-hochlade" className="mb-4 rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800">{hochlade}</div>}
@@ -205,12 +214,18 @@ export default function AusschreibungSeite({ params }: { params: Promise<{ id: s
             <label className="text-sm md:col-span-2">Titel<input className={feld} maxLength={200} value={form.titel} onChange={(e) => setForm({ ...form, titel: e.target.value })} /></label>
             <label className="text-sm">Vergabenummer<input className={feld} value={form.vergabenummer} onChange={(e) => setForm({ ...form, vergabenummer: e.target.value })} /></label>
             <label className="text-sm">Auftraggeber / Vergabestelle<input className={feld} value={form.auftraggeber} onChange={(e) => setForm({ ...form, auftraggeber: e.target.value })} /></label>
+            <label className="text-sm md:col-span-2">Kunde verknüpfen
+              <select className={feld} value={kundeWahl ?? a.customer_id ?? ''} onChange={(e) => { setKundeWahl(e.target.value); const k = kunden.find((x) => x.id === e.target.value); if (k && !form.auftraggeber.trim()) setForm({ ...form, auftraggeber: k.name }) }} data-testid="as-kunde-wahl">
+                <option value="">– kein Kunde verknüpft –</option>
+                {kunden.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+              </select>
+            </label>
             <label className="text-sm">Ablauf der Angebotsfrist<input type="datetime-local" className={feld} value={form.angebotsfrist} onChange={(e) => setForm({ ...form, angebotsfrist: e.target.value })} /></label>
             <label className="text-sm">Bindefrist bis<input type="date" className={feld} value={form.bindefrist} onChange={(e) => setForm({ ...form, bindefrist: e.target.value })} /></label>
             <label className="text-sm md:col-span-2">Notiz<textarea rows={3} className={feld} maxLength={4000} value={form.notiz} onChange={(e) => setForm({ ...form, notiz: e.target.value })} /></label>
           </div>
           <div className="mt-3 flex flex-wrap gap-3">
-            <button type="button" className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700" onClick={async () => { if (await aendereKopf(form)) setBearbeiten(false) }}>Speichern</button>
+            <button type="button" className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700" onClick={async () => { if (await aendereKopf(kundeWahl === null ? form : { ...form, customer_id: kundeWahl })) { setBearbeiten(false); setKundeWahl(null) } }}>Speichern</button>
             <button type="button" className="ml-auto rounded-md border border-red-200 px-4 py-2 text-sm text-red-600 hover:bg-red-50" onClick={loesche}>Ausschreibung löschen</button>
           </div>
         </section>

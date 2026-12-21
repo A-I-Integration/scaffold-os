@@ -69,6 +69,11 @@ function kopfFelder(roh: any): { werte: Record<string, unknown>; fehler?: string
   const w: Record<string, unknown> = {}
   if (roh.titel !== undefined) { const t = kurz(roh.titel, 200); if (!t) return { werte: w, fehler: 'Der Titel darf nicht leer sein.' }; w.titel = t }
   for (const f of ['vergabenummer', 'auftraggeber', 'massnahme', 'leistung'] as const) if (roh[f] !== undefined) w[f] = kurz(roh[f], 300) || null
+  if (roh.customer_id !== undefined) {
+    const c = String(roh.customer_id || '')
+    if (c && !UUID.test(c)) return { werte: w, fehler: 'Der Kunde ist ungültig.' }
+    w.customer_id = c || null
+  }
   if (roh.notiz !== undefined) w.notiz = String(roh.notiz ?? '').slice(0, 4000).trim() || null
   if (roh.angebotsfrist !== undefined) { const s = String(roh.angebotsfrist || ''); if (s && !istZeitpunkt(s)) return { werte: w, fehler: 'Die Angebotsfrist ist kein gültiger Zeitpunkt.' }; w.angebotsfrist = s ? s.slice(0, 16) : null }
   if (roh.bindefrist !== undefined) { const s = String(roh.bindefrist || ''); if (s && !istDatum(s)) return { werte: w, fehler: 'Die Bindefrist ist kein gültiges Datum.' }; w.bindefrist = s || null }
