@@ -36,3 +36,21 @@ describe('Anmeldung mit Benutzername', () => {
     expect(lese('components/MitarbeiterZugaenge.tsx')).toContain('E-Mail oder Benutzername (Login)')
   })
 })
+
+import { darfPasswortSetzen } from '../passwort'
+describe('Passwort neu setzen: wer darf bei wem', () => {
+  it('Admin bei allen, Disposition nur bei Mitarbeiter, Lager und Bauleitung', () => {
+    for (const z of ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager', 'statiker', 'tagesplan']) expect(darfPasswortSetzen('admin', z)).toBe(true)
+    for (const z of ['mitarbeiter', 'lager', 'bauleiter']) expect(darfPasswortSetzen('disponent', z)).toBe(true)
+    for (const z of ['admin', 'disponent', 'statiker', 'tagesplan', '', null, undefined]) expect(darfPasswortSetzen('disponent', z as string)).toBe(false)
+  })
+  it('alle anderen Rollen dürfen nie', () => {
+    for (const a of ['bauleiter', 'mitarbeiter', 'lager', 'statiker', '']) expect(darfPasswortSetzen(a, 'mitarbeiter')).toBe(false)
+  })
+  it('die Schnittstelle erlaubt Admin und Disposition und prüft die Zielrolle serverseitig', () => {
+    const api = readFileSync(join(process.cwd(), 'app/api/admin/users/passwort/route.ts'), 'utf8')
+    expect(api.match(/pruefeRolle\(\['admin', 'disponent'\]\)/g)?.length).toBe(2)
+    expect(api).toContain('if (!darfPasswortSetzen(r.role, profil.role))')
+    expect(api).toContain('select=id,email,role')
+  })
+})
