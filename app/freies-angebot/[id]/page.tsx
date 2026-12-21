@@ -17,7 +17,7 @@ import { abArt, setzeEin, vorlageFuer, waehleArt } from '@/lib/belegvorlage-make
 import { generateAbPdf } from '@/lib/ab-pdf'
 import { briefanrede, ersetzeStandardAnrede } from '@/lib/briefanrede'
 import {
-  EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, zeitEinheit, zeitraumAus, tageZwischen, zeitFaktor, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, abMailEntwurf, abPdfName, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
+  EVENTUAL_TEXT, MAIL_PRUEFUNG, leseGrundstandzeit, setzeGrundstandzeit, zeitEinheit, dauerEinheit, zeitraumAus, tageZwischen, zeitFaktor, STANDARD_EINLEITUNG, STANDARD_SCHLUSS, STATUS, STATUS_TEXT, UST_SAETZE, bereinigePositionen, eur, leseZahl, mailEntwurf, abMailEntwurf, abPdfName, pdfName, rechneEingabe, zahlungSatz as satzAus, abPositionen,
   type AngebotStatus, type FreiePosition,
   baustellenAnsprechpartner, empfaengerVorschlag,
 } from '@/lib/freies-angebot'
@@ -35,7 +35,7 @@ import FormatTextarea, { type Baustein } from '@/components/freies-angebot/Forma
 
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; anrede?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null; ap_name?: string | null; ap_email?: string | null; ap_tel?: string | null }
-interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean; /** Textzeile ohne Menge und Preis */ hinweis?: boolean; /** Mietdauer bei Zeit-Einheiten (Stk/Tag, Stk/Wo, Stk/Monat) */ zeitraum?: string; zeitraumVon?: string; zeitraumBis?: string }
+interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean; /** Textzeile ohne Menge und Preis */ hinweis?: boolean; /** Mietdauer bei Zeit-Einheiten (bei Stk/Tag, Stk/Wo, Stk/Monat in deren Einheit, sonst in Wochen) */ zeitraum?: string; zeitraumVon?: string; zeitraumBis?: string }
 interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null; annahme_art?: string | null; annahme_durch?: string | null; annahme_datum?: string | null; annahme_notiz?: string | null; annahme_beleg_name?: string | null }
 /** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
 const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [], anlage_name: (a.anlage_name as string) ?? null, annahme_art: (a.annahme_art as string) ?? null, annahme_durch: (a.annahme_durch as string) ?? null, annahme_datum: (a.annahme_datum as string) ?? null, annahme_notiz: (a.annahme_notiz as string) ?? null, annahme_beleg_name: (a.annahme_beleg_name as string) ?? null })
@@ -687,16 +687,17 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
                   {reihe}
                 </div>
                 {(() => {
-                  const ze = zeitEinheit(z.einheit)
-                  if (!ze) return null
+                  const ze = dauerEinheit(z.einheit)
+                  const nurWochen = !zeitEinheit(z.einheit)
+                  if (z.hinweis || z.titel) return null
                   const tage = z.zeitraumVon && z.zeitraumBis ? tageZwischen(z.zeitraumVon, z.zeitraumBis) : null
                   const setzeZeitraum = (von: string, bis: string) => { const n = von && bis ? zeitraumAus(von, bis, z.einheit) : null; setzeZeile(i, { zeitraumVon: von, zeitraumBis: bis, ...(n ? { zeitraum: String(n) } : {}) }) }
                   return (
                     <div className="mt-2 grid grid-cols-2 gap-2 rounded border border-sky-200 bg-sky-50 p-2 md:grid-cols-12" data-testid="fa-mietdauer">
-                      <label className="text-xs md:col-span-2">Mietdauer ({ze.mehrzahl})<input className={feld} inputMode="numeric" value={z.zeitraum ?? ''} placeholder="z. B. 35" onChange={(e) => setzeZeile(i, { zeitraum: e.target.value })} data-testid="fa-zeitraum" /></label>
+                      <label className="text-xs md:col-span-2">Mietdauer ({ze.mehrzahl})<input className={feld} inputMode="numeric" value={z.zeitraum ?? ''} placeholder={nurWochen ? 'z. B. 52' : 'z. B. 35'} onChange={(e) => setzeZeile(i, { zeitraum: e.target.value })} data-testid="fa-zeitraum" /></label>
                       <label className="text-xs md:col-span-3">Mietbeginn<input type="date" className={feld} value={z.zeitraumVon ?? ''} onChange={(e) => setzeZeitraum(e.target.value, z.zeitraumBis ?? '')} /></label>
                       <label className="text-xs md:col-span-3">Mietende (Rückgabetag)<input type="date" className={feld} value={z.zeitraumBis ?? ''} onChange={(e) => setzeZeitraum(z.zeitraumVon ?? '', e.target.value)} /></label>
-                      <p className="text-xs text-slate-700 md:col-span-4 md:self-center">Gesamt = Menge × Mietdauer × Einzelpreis, ab dem ersten Tag (keine Grundstandzeit).{tage !== null ? ` Der Zeitraum hat ${tage} Tage${ze.tage > 1 ? `, aufgerundet ${Math.max(1, Math.ceil(tage / ze.tage))} ${ze.mehrzahl}` : ''}.` : ''}</p>
+                      <p className="text-xs text-slate-700 md:col-span-4 md:self-center">{nurWochen ? 'Optional. Mit Mietdauer gilt der Einzelpreis je Woche: Gesamt = Menge × Wochen × Einzelpreis. Ohne Mietdauer bleibt die Position wie bisher.' : 'Gesamt = Menge × Mietdauer × Einzelpreis, ab dem ersten Tag (keine Grundstandzeit).'}{tage !== null ? ` Der Zeitraum hat ${tage} Tage${ze.tage > 1 ? `, aufgerundet ${Math.max(1, Math.ceil(tage / ze.tage))} ${ze.mehrzahl}` : ''}.` : ''}</p>
                     </div>)
                 })()}
                 <div className="mt-2 text-xs">Beschreibung{!z.text.trim() && z.ep.trim() !== '' && <span className="ml-2 font-semibold text-red-700">fehlt: Ohne Beschreibung kann die Position nicht gespeichert werden.</span>}<FormatTextarea testId={`fa-pos-text-${i}`} rows={z.text.split('\n').length > 3 ? 7 : 3} className={feld} maxLength={3000} value={z.text} onChange={(t) => setzeZeile(i, { text: t })} /></div>

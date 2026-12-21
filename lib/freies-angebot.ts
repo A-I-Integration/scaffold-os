@@ -39,6 +39,10 @@ export function zeitEinheit(einheit: string): { schluessel: string; einzahl: str
   if (n === 'stk/woche') return { schluessel: 'Stk/Wo', ...ZEIT_EINHEITEN['Stk/Wo'] }
   return null
 }
+/** Einheit für die Mietdauer einer Position: bei Zeit-Einheiten (Tag, Woche, Monat) die eigene, bei allen anderen Positionen (Stk., m², pauschal …) die Woche. */
+export function dauerEinheit(einheit: string): { schluessel: string; einzahl: string; mehrzahl: string; tage: number } {
+  return zeitEinheit(einheit) ?? { schluessel: 'Stk/Wo', ...ZEIT_EINHEITEN['Stk/Wo'] }
+}
 const DATUM_ISO = /^\d{4}-\d{2}-\d{2}$/
 /** Tage von „von“ bis „bis“ einschließlich beider Tage (Mietbeginn und Rückgabetag zählen); null bei ungültigen Daten. */
 export function tageZwischen(von: string, bis: string): number | null {
@@ -49,21 +53,28 @@ export function tageZwischen(von: string, bis: string): number | null {
 }
 /** Mietdauer in der Einheit der Position aus dem Zeitraum: Tage genau, Wochen und Monate aufgerundet (angebrochen zählt voll). */
 export function zeitraumAus(von: string, bis: string, einheit: string): number | null {
-  const z = zeitEinheit(einheit); const t = tageZwischen(von, bis)
-  if (!z || t === null) return null
+  const z = dauerEinheit(einheit); const t = tageZwischen(von, bis)
+  if (t === null) return null
   return Math.max(1, Math.ceil(t / z.tage))
 }
 const tagDe = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`
-/** Zeile für das Dokument: „Mietdauer: 35 Tage (01.01.2027 bis 04.02.2027)“; leer, wenn die Position keine Zeit-Einheit hat. */
+/** Zeile für das Dokument: „Mietdauer: 35 Tage (01.01.2027 bis 04.02.2027)“; bei Positionen ohne Zeit-Einheit in Wochen mit dem Zusatz „Einzelpreis je Woche“; leer, wenn keine Mietdauer eingetragen ist. */
 export function mietdauerText(p: Pick<FreiePosition, 'einheit' | 'zeitraum' | 'zeitraumVon' | 'zeitraumBis'>): string {
-  const z = zeitEinheit(p.einheit)
-  if (!z || !p.zeitraum || p.zeitraum <= 0) return ''
+  const z = dauerEinheit(p.einheit)
+  if (!p.zeitraum || p.zeitraum <= 0) return ''
   const n = p.zeitraum
   const zeitraum = p.zeitraumVon && p.zeitraumBis && DATUM_ISO.test(p.zeitraumVon) && DATUM_ISO.test(p.zeitraumBis) ? ` (${tagDe(p.zeitraumVon)} bis ${tagDe(p.zeitraumBis)})` : ''
-  return `Mietdauer: ${n} ${n === 1 ? z.einzahl : z.mehrzahl}${zeitraum}`
+  return `Mietdauer: ${n} ${n === 1 ? z.einzahl : z.mehrzahl}${zeitraum}${zeitEinheit(p.einheit) ? '' : ' (Einzelpreis je Woche)'}`
 }
-/** Faktor für die Summe: Mietdauer bei Zeit-Einheiten, sonst 1. */
-export const zeitFaktor = (p: Pick<FreiePosition, 'einheit' | 'zeitraum'>): number => (zeitEinheit(p.einheit) && p.zeitraum && p.zeitraum > 0 ? p.zeitraum : 1)
+/** Faktor für die Summe: eingetragene Mietdauer (bei Zeit-Einheiten in deren Einheit, sonst in Wochen), ohne Mietdauer 1. */
+export const zeitFaktor = (p: Pick<FreiePosition, 'einheit' | 'zeitraum'>): number => (p.zeitraum && p.zeitraum > 0 ? p.zeitraum : 1)
+/** Menge und Einheit für Rechnung und Abrechnung: Menge × Mietdauer; bei Positionen ohne Zeit-Einheit steht dann „<Einheit> × Wo.“, damit Menge × Preis wieder die Summe ergibt. */
+export function mengeMitDauer(p: Pick<FreiePosition, 'menge' | 'einheit' | 'zeitraum'>): { menge: number; einheit: string } {
+  const f = zeitFaktor(p)
+  const menge = Math.round(p.menge * f * 1000) / 1000
+  if (f === 1 || zeitEinheit(p.einheit)) return { menge, einheit: p.einheit }
+  return { menge, einheit: `${p.einheit || 'Stk'} × Wo.` }
+}
 export const STATUS = ['entwurf', 'versendet', 'angenommen', 'abgelehnt'] as const
 export type AngebotStatus = (typeof STATUS)[number]
 export const STATUS_TEXT: Record<AngebotStatus, string> = { entwurf: 'Entwurf', versendet: 'versendet', angenommen: 'angenommen', abgelehnt: 'abgelehnt' }
@@ -115,7 +126,7 @@ export function bereinigePositionen(roh: unknown): { ok: true; positionen: Freie
     if (ep === null || Math.abs(ep) > 1e8) return { ok: false, fehler: `Position ${nr}: Der Einzelpreis ist ungültig.` }
     const einheit = String(p.einheit ?? '').trim().slice(0, LIMITS.einheit)
     const pos: FreiePosition = { text, menge: Math.round(menge * 1000) / 1000, einheit, ep: Math.round(ep * 100) / 100, eventual: p.eventual === true }
-    if (zeitEinheit(einheit)) {
+    {
       const von = typeof p.zeitraumVon === 'string' && DATUM_ISO.test(p.zeitraumVon) ? p.zeitraumVon : '', bis = typeof p.zeitraumBis === 'string' && DATUM_ISO.test(p.zeitraumBis) ? p.zeitraumBis : ''
       if (von && bis && tageZwischen(von, bis) === null) return { ok: false, fehler: `Position ${nr}: Das Mietende liegt vor dem Mietbeginn.` }
       const zr = String(p.zeitraum ?? '').trim() === '' ? null : leseZahl(p.zeitraum)
@@ -227,7 +238,7 @@ export function rechnungsPositionen(positionen: FreiePosition[]): { bezeichnung:
     if (p.hinweis) continue
     if (p.eventual) continue
     const md = mietdauerText(p)
-    aus.push({ bezeichnung: md ? `${ohneFormat(p.text)}\n${md}` : ohneFormat(p.text), menge: Math.round(p.menge * zeitFaktor(p) * 1000) / 1000, einheit: p.einheit || 'Stk', einzelpreis: p.ep, ...(titel ? { titel } : {}) })
+    aus.push({ bezeichnung: md ? `${ohneFormat(p.text)}\n${md}` : ohneFormat(p.text), menge: mengeMitDauer(p).menge, einheit: mengeMitDauer(p).einheit || 'Stk', einzelpreis: p.ep, ...(titel ? { titel } : {}) })
   }
   return aus
 }
@@ -241,7 +252,7 @@ export function abrechnungsZeilen(positionen: FreiePosition[]): AbrechZeile[] {
     if (p.titel) { titel = p.text; continue }
     if (p.hinweis) continue
     const md = mietdauerText(p)
-    aus.push({ text: md ? `${ohneFormat(p.text)}\n${md}` : ohneFormat(p.text), menge: p.eventual ? '' : zahlAnzeige(Math.round(p.menge * zeitFaktor(p) * 1000) / 1000), einheit: p.einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual, ...(titel ? { titel } : {}) })
+    aus.push({ text: md ? `${ohneFormat(p.text)}\n${md}` : ohneFormat(p.text), menge: p.eventual ? '' : zahlAnzeige(mengeMitDauer(p).menge), einheit: mengeMitDauer(p).einheit, ep: zahlAnzeige(p.ep), eventual: p.eventual, aktiv: !p.eventual, ...(titel ? { titel } : {}) })
   }
   return aus
 }
@@ -305,7 +316,7 @@ export function abPositionen(positionen: FreiePosition[], ustSatz: number) {
       return
     }
     const md = mietdauerText(p)
-    aus.push({ beschreibung: `${p.eventual ? `${EVENTUAL_TEXT} ${ohneFormat(p.text)}` : ohneFormat(p.text)}${md ? `\n${md}` : ''}`, menge: Math.round(p.menge * zeitFaktor(p) * 1000) / 1000, einheit: p.einheit, einzelpreisEur: p.ep, gesamtpreisEur: (z.gesamtCent ?? 0) / 100, ...(p.eventual ? { eventual: true } : {}), ...(mitTitel ? { nr: z.nr } : {}) })
+    aus.push({ beschreibung: `${p.eventual ? `${EVENTUAL_TEXT} ${ohneFormat(p.text)}` : ohneFormat(p.text)}${md ? `\n${md}` : ''}`, menge: mengeMitDauer(p).menge, einheit: mengeMitDauer(p).einheit, einzelpreisEur: p.ep, gesamtpreisEur: (z.gesamtCent ?? 0) / 100, ...(p.eventual ? { eventual: true } : {}), ...(mitTitel ? { nr: z.nr } : {}) })
   })
   if (titelNr >= 0) summeZeile(s.titel[titelNr])
   return { positionen: aus, nettoEur: s.nettoCent / 100, ustEur: s.ustCent / 100, bruttoEur: s.bruttoCent / 100, ustSatz: s.ustSatz }
