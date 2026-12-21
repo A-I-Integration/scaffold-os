@@ -22,7 +22,7 @@ const VORHER: Record<string, string[]> = {
   '/gestell-simulator': ['admin', 'disponent', 'lager'], '/prognose': ['admin', 'disponent', 'lager'],
   '/mitarbeiter': BUERO, '/meine-touren': ALLE, '/zeiterfassung': BAU, '/stundenzettel': ALLE, '/arbeitsschutz': BUERO,
   '/fahrzeuge': BUERO, '/datenimport': BUERO, '/datenpflege': ['admin'], '/einstellungen/dokumente': ['admin'],
-  '/einstellungen': ['admin'], '/hilfe': ALLE,
+  '/einstellungen': ['admin'], '/hilfe': ALLE, '/handbuch': ALLE,
 }
 
 describe('Menüstruktur nach Arbeitsablauf', () => {
@@ -105,7 +105,7 @@ describe('Zuordnung der Bereiche', () => {
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
     expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/herstellerverkauf', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/rwe', '/buchhaltung'])
-    expect(gruppe('verwaltung')).toEqual(['/fahrzeuge', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/hilfe'])
+    expect(gruppe('verwaltung')).toEqual(['/fahrzeuge', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/handbuch', '/hilfe'])
   })
   it('Personal je Rolle wie bisher', () => {
     const personal = (r: Rolle) => sichtbareGruppen(r).find((g) => g.key === 'personal')?.eintraege.map((e) => e.href) ?? []

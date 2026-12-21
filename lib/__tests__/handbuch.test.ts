@@ -16,9 +16,10 @@ describe('Handbuch', () => {
     const alles = JSON.stringify(HANDBUCH_THEMEN)
     expect(alles).not.toMatch(/Merola|Bänkstegge|Ahaus|Spanier|Bichler/i)
   })
-  it('Knopf „Handbuch“ steht in der Seitenleiste unten', () => {
-    const q = readFileSync(join(process.cwd(), 'components/shell/AppShell.tsx'), 'utf8')
-    expect(q).toContain('href="/handbuch"')
-    expect(q.indexOf('href="/handbuch"')).toBeGreaterThan(q.indexOf('os-nav-unterpunkt'))
+  it('Handbuch steht im Menü direkt über Hilfe', () => {
+    const q = readFileSync(join(process.cwd(), 'components/shell/nav-config.ts'), 'utf8')
+    expect(q.indexOf("href: '/handbuch'")).toBeGreaterThan(-1)
+    expect(q.indexOf("href: '/hilfe'") - q.indexOf("href: '/handbuch'")).toBeLessThan(300)
+    expect(q.indexOf("href: '/handbuch'")).toBeLessThan(q.indexOf("href: '/hilfe'"))
   })
 })
