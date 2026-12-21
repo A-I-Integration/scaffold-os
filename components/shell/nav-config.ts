@@ -49,6 +49,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     eintraege: [
       { href: '/externe-anfragen', label: 'Portal-Anfragen', icon: Inbox, roles: BUERO, stichwoerter: 'externe anfragen kundenportal anfrage link upload plan eingang' },
       { href: '/anfragen-angebote', label: 'Anfragen & Angebote', icon: FileText, roles: BUERO, stichwoerter: 'anfragen angebote interne anfrage angebot noch nicht beauftragt auftrag erteilt' },
+      { href: '/ausschreibungen', label: 'Ausschreibungsmanagement', icon: FileText, roles: ['admin', 'disponent'], stichwoerter: 'ausschreibung vergabe elvis öffentliche ausschreibung formblatt gaeb lv leistungsverzeichnis x83 x84 angebotsfrist submission' },
       { href: '/kunden', label: 'Kunden & Adressen', icon: Users, roles: BUERO },
       { href: '/auftragsliste', label: 'Projekte', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge anfragen angebote projekte liste faktura vorhaltung status offen' },
       { href: '/meine-email', label: 'E-Mail', icon: Mail, stichwoerter: 'meine e-mail mail postfach nachrichten' },
@@ -63,7 +64,6 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/cad/bruecke', label: 'Brücke', icon: Box, roles: BAU },
       { href: '/cad/traggeruest', label: 'Traggerüst-Anfrage', icon: Box, roles: BAU },
       { href: '/cad/pylon', label: 'Geneigter Körper', icon: Triangle, roles: BAU, stichwoerter: 'pylon schräg' },
-      { href: '/ausschreibungen', label: 'Ausschreibungsmanagement', icon: FileText, roles: ['admin', 'disponent'], stichwoerter: 'ausschreibung vergabe elvis öffentliche ausschreibung formblatt gaeb lv leistungsverzeichnis x83 x84 angebotsfrist submission' },
       { href: '/aufmass/massenermittlung', label: 'Massenermittlung', icon: Ruler, roles: BAU, stichwoerter: 'massenermittlung aufmass tabelle masse miete wochen vorhaltung kalkulation' },
     ],
   },
