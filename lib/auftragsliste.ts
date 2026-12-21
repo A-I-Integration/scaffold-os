@@ -14,6 +14,7 @@
 // ============================================================
 import { nichtBeauftragtAusData, nbText, type NbGrund } from '@/lib/nicht-beauftragt'
 import { leseAngebotGueltigBis } from '@/lib/angebot-haltefrist'
+import { objektartAusData } from '@/lib/objektart'
 import { anfrageStandAusData, anfrageStandText } from '@/lib/anfrage-stand'
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand'
 import { PHASEN_LABEL } from '@/lib/disposition/konstanten'
@@ -105,6 +106,8 @@ export interface AuftragsZeile {
   /** Angebotsstatus aus dem Aufmaß (erstellt, versendet, angenommen …) und je Angebot gesetztes „Gültig bis“ (ISO, '' = keins) */
   angebotsStatus: string
   angebotGueltigBis: string
+  /** Objektart (Schlüssel aus lib/objektart.ts); '' = nicht angegeben */
+  objektart: string
   /** Bearbeitungsstand der Anfrage („Anfrage in Bearbeitung · Name“); leer = keiner gesetzt */
   anfrageStand?: string
   angebotNetto: number
@@ -184,6 +187,7 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       ...((nb) => (nb ? { nichtBeauftragt: { grund: nb.grund, text: nbText(nb), notiz: nb.notiz, am: nb.am, ...(nb.wettbewerber ? { wettbewerber: nb.wettbewerber } : {}), ...(nb.preisabstandProzent !== undefined ? { preisabstandProzent: nb.preisabstandProzent } : {}) } } : {}))(nichtBeauftragtAusData(data)),
       angebotsStatus: text(data.angebotsStatus),
       angebotGueltigBis: leseAngebotGueltigBis(data) ?? '',
+      objektart: objektartAusData(data) ?? '',
       ...((st) => (st ? { anfrageStand: anfrageStandText(st) } : {}))(anfrageStandAusData(data)),
       kundeId: text(p.customer_id),
       ...(fa ? { freiesAngebot: { id: fa.id, nummer: text(fa.nummer), status: text(fa.status) } } : {}),

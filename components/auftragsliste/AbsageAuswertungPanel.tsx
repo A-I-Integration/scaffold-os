@@ -35,6 +35,7 @@ export default function AbsageAuswertungPanel({ zeilen, onSchliessen }: { zeilen
           <p className="text-[12.5px]" data-testid="absage-summe">{a.anzahl} {a.anzahl === 1 ? 'Absage' : 'Absagen'}, Angebotssumme netto {eur(a.summeNetto)} €.{a.preisabstandMittel !== null && ` Mittlerer Preisabstand ${String(a.preisabstandMittel).replace('.', ',')} % (aus ${a.preisabstandAnzahl} Angabe${a.preisabstandAnzahl === 1 ? '' : 'n'}; positiv = wir waren teurer).`}</p>
           <div className="flex flex-wrap items-start gap-4">
             <Tabelle titel="Grund" gruppen={a.nachGrund} testId="absage-grund" />
+            <Tabelle titel="Objektart" gruppen={a.nachObjektart} testId="absage-objektart" />
             <Tabelle titel="Volumen" gruppen={a.nachVolumen} testId="absage-volumen" />
             <Tabelle titel="Kunde" gruppen={a.nachKunde} testId="absage-kunde" />
           </div>

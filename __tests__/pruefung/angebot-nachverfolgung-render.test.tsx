@@ -14,7 +14,7 @@ describe('Angebot nachverfolgen: Anzeige', () => {
     const z = [{ kunde: 'A GmbH', angebotNetto: 5000, nichtBeauftragt: { grund: 'sonstiges' as const, text: 'Zu teuer', am: '2026-03-01', preisabstandProzent: 8 } }]
     const h = renderToStaticMarkup(<AbsageAuswertungPanel zeilen={z} onSchliessen={() => {}} />)
     expect(h).toContain('1 Absage')
-    for (const t of ['absage-grund', 'absage-volumen', 'absage-kunde']) expect(h).toContain(`data-testid="${t}"`)
+    for (const t of ['absage-grund', 'absage-objektart', 'absage-volumen', 'absage-kunde']) expect(h).toContain(`data-testid="${t}"`)
     expect(h).toContain('Mittlerer Preisabstand 8 %')
     expect(renderToStaticMarkup(<AbsageAuswertungPanel zeilen={[]} onSchliessen={() => {}} />)).toContain('absage-leer')
   })
