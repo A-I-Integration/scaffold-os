@@ -99,8 +99,8 @@ describe('Zuordnung der Bereiche', () => {
     expect(alleLinks('bauleiter')).toContain('/terminplan')
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
-    expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/kunden', '/auftragsliste', '/meine-email'])
-    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/ausschreibungen', '/aufmass/massenermittlung'])
+    expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/ausschreibungen', '/kunden', '/auftragsliste', '/meine-email'])
+    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/aufmass/massenermittlung'])
     expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
     expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])

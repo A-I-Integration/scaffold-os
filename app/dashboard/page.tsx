@@ -9,6 +9,7 @@ import MieteEndeCard from "@/components/dashboard/MieteEndeCard";
 import GenehmigungenCard from "@/components/dashboard/GenehmigungenCard";
 import AnfrageAbgabeCard from "@/components/dashboard/AnfrageAbgabeCard";
 import AnfrageAntwortCard from "@/components/dashboard/AnfrageAntwortCard";
+import AusschreibungFristCard from "@/components/dashboard/AusschreibungFristCard";
 import AufgabenCard from "@/components/dashboard/AufgabenCard";
 import MonatsabrechnungCard from "@/components/dashboard/MonatsabrechnungCard";
 import GeruestStatusCard from "@/components/dashboard/GeruestStatusCard";
@@ -428,6 +429,7 @@ export default function DashboardPage() {
         <GeruestStatusCard />
         <GenehmigungenCard />
         <AnfrageAbgabeCard />
+        <AusschreibungFristCard />
         <AnfrageAntwortCard />
         <AufgabenCard />
         <MonatsabrechnungCard />
