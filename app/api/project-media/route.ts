@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { serverErrorResponse } from '@/lib/auth';
+import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
+import { ROLLEN } from '@/lib/rollen';
 import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
@@ -15,6 +16,7 @@ import { filterWert } from '@/lib/filter-wert'
 // nachgeholt.
 //
 // GET  ?project_id=... → alle Dateien dieses Projekts
+// DELETE ?id=… → Datei-Eintrag und Datei im Speicher löschen (nur Büro: Admin/Disposition)
 // POST { project_id, storage_path, file_name, file_type, metadata? }
 //      → Datei-Metadaten eintragen, NACHDEM die Datei bereits
 //      client-seitig in den Storage-Bucket "project-media"
@@ -102,6 +104,27 @@ export async function POST(req: NextRequest) {
     const rows = await res.json();
     return NextResponse.json({ success: true, media: rows[0] });
   } catch (err: any) {
+    return serverErrorResponse(err);
+  }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function DELETE(req: NextRequest) {
+  const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO);
+  if (!rolle.ok) return rolle.response;
+  try {
+    const id = req.nextUrl.searchParams.get('id') ?? '';
+    if (!UUID.test(id)) return NextResponse.json({ success: false, error: 'Ungültige ID.' }, { status: 400 });
+    const r = await fetch(`${url}/rest/v1/project_media?id=eq.${id}&select=storage_path`, { headers });
+    if (!r.ok) throw new Error(await r.text());
+    const pfad = ((await r.json()) as Array<{ storage_path: string }>)[0]?.storage_path;
+    if (!pfad) return NextResponse.json({ success: false, error: 'Datei nicht gefunden.' }, { status: 404 });
+    const d = await fetch(`${url}/rest/v1/project_media?id=eq.${id}`, { method: 'DELETE', headers });
+    if (!d.ok) throw new Error(await d.text());
+    await fetch(`${url}/storage/v1/object/project-media/${pfad}`, { method: 'DELETE', headers }).catch(() => undefined);
+    return NextResponse.json({ success: true });
+  } catch (err) {
     return serverErrorResponse(err);
   }
 }
