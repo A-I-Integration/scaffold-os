@@ -841,6 +841,17 @@ export default function KundenDetailPage() {
     setUploadLaeuft(null)
   }
 
+  // Hochgeladene Datei einer Baustelle löschen (Eintrag und Datei); nur Büro, die Schnittstelle prüft die Rolle
+  async function dateiLoeschen(f: Media) {
+    if (!window.confirm(`„${f.file_name}“ endgültig löschen? Das lässt sich nicht rückgängig machen.`)) return
+    try {
+      const res = await fetch(`/api/project-media?id=${encodeURIComponent(f.id)}`, { method: 'DELETE' })
+      const json = await res.json().catch(() => null)
+      if (!res.ok || !json?.success) throw new Error(json?.error || 'Löschen fehlgeschlagen.')
+      await ladeDaten()
+    } catch (err: any) { alert(err.message || 'Löschen fehlgeschlagen.') }
+  }
+
   // NEU (Phase 37): Lieferschein erstellen – Materialliste kommt automatisch
   // aus dem KI-Ergebnis des Aufmaßes, kein erneutes Abtippen nötig.
   async function createLieferschein() {
@@ -1608,7 +1619,7 @@ export default function KundenDetailPage() {
                       {projDateien.map((f) => (
                         <li key={f.id} className="flex items-center justify-between text-xs bg-[#f5f5f7] px-3 py-2">
                           <span>{f.file_name} <span className="text-[#86868b]">· {fmtTimestamp(f.created_at)}</span></span>
-                          <a href={f.url} target="_blank" rel="noreferrer" className="text-[#e8590c] hover:underline">Öffnen</a>
+                          <span className="flex items-center gap-3"><a href={f.url} target="_blank" rel="noreferrer" className="text-[#e8590c] hover:underline">Öffnen</a><button type="button" onClick={() => void dateiLoeschen(f)} className="text-red-700 hover:underline" data-testid="datei-loeschen">Löschen</button></span>
                         </li>
                       ))}
                     </ul>
