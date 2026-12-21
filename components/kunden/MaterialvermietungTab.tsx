@@ -68,6 +68,8 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     const e = text.trim() ? mietendeAusWochen(b, w) : null
     if (e) setEnde(e)
   }
+  // Stand beim letzten Speichern: solange nichts geändert wurde, zeigt der Knopf „Gespeichert“ in Grün
+  const [gespeicherterStand, setGespeicherterStand] = useState<string | null>(null)
   const [ortId, setOrtId] = useState('')
   const [uebergabe, setUebergabe] = useState('abholung')
   const [ziel, setZiel] = useState('14')
@@ -95,7 +97,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   useEffect(() => {
     if (!offen || offen === 'neu') {
       setId(null); setStatus('entwurf'); setNummer('')
-      setBeginn(heute()); setEnde(''); setWochenText(''); setOrtId(''); setUebergabe('abholung'); setZiel('14'); setBemerkung(''); setUstSatz(19); setZeilen([])
+      setBeginn(heute()); setEnde(''); setWochenText(''); setGespeicherterStand(null); setOrtId(''); setUebergabe('abholung'); setZiel('14'); setBemerkung(''); setUstSatz(19); setZeilen([])
       return
     }
     const v = liste.find((x) => x.id === offen)
@@ -108,6 +110,8 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const tage = useMemo(() => mietTage(beginn, ende || null), [beginn, ende])
   const positionen: VermietungPosition[] = useMemo(() => zeilen.map((z) => ({ ...z, menge: Number(z.mengeText.replace(',', '.')) || 0, einzelpreis: Number(z.preisText.replace(',', '.')) || 0, ...(z.preismodell === 'listenanteil' ? { satz: Number((z.satzText ?? '').replace(',', '.')) } : { satz: undefined }) })), [zeilen])
   const summen = useMemo(() => vermietungSummen(positionen, tage, ustSatz), [positionen, tage, ustSatz])
+  const aktuellerStand = JSON.stringify({ beginn, ende: ende || null, ortId: ortId || null, uebergabe, ziel: Number(ziel), bemerkung, ustSatz, positionen: bereinigePositionen(positionen) })
+  const istGespeichert = gespeicherterStand !== null && gespeicherterStand === aktuellerStand
 
   const bearbeitbar = status === 'entwurf'
 
@@ -289,6 +293,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json())
     if (!r.success) { setMeldung({ ok: false, text: r.error || 'Speichern fehlgeschlagen.' }); return }
     setMeldung({ ok: true, text: `Entwurf gespeichert als ${r.vermietung.nummer}.` })
+    setGespeicherterStand(JSON.stringify({ beginn, ende: ende || null, ortId: ortId || null, uebergabe, ziel: Number(ziel), bemerkung, ustSatz, positionen: bereinigePositionen(positionen) }))
     setOffen(r.vermietung.id); einbettung.onGeaendert?.(r.vermietung.id); await lade(); scrollZurueck()
   }
 
@@ -447,7 +452,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
           )}
 
           <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white/95 px-1 py-2" data-testid="vermietung-speichern-leiste">
-            {bearbeitbar && <button type="button" disabled={laedt} onClick={() => void speichern()} className="h-10 rounded-lg px-4 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-speichern">Entwurf speichern</button>}
+            {bearbeitbar && <button type="button" disabled={laedt} onClick={() => void speichern()} className="h-10 rounded-lg px-4 text-sm font-semibold text-white" style={{ background: istGespeichert ? '#15803d' : '#e8590c' }} data-testid="vermietung-speichern" data-gespeichert={istGespeichert ? 'ja' : 'nein'}>{istGespeichert ? '✓ Gespeichert' : 'Entwurf speichern'}</button>}
             {bearbeitbar && id && <button type="button" disabled={laedt} onClick={() => void verwerfen()} className="h-10 rounded-lg border border-red-200 px-3 text-sm text-red-700" data-testid="vermietung-verwerfen">Entwurf verwerfen</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void lieferscheinErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-lieferschein">Lieferschein mit Teileliste (PDF)</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void mietangebotErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-angebot-pdf">Mietangebot (PDF)</button>}
