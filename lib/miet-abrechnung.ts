@@ -51,3 +51,20 @@ export function abrechnungsvorschau(positionen: VermietungPosition[], von: strin
   }
   return { von, bis, tage, wochen, zeilen, nettoCent: zeilen.reduce((a, z) => a + z.nettoCent, 0) }
 }
+
+export interface AbrechnungKurz { id: string; bis: string; invoice_id: string | null; invoice_number: string | null }
+
+/**
+ * Eine Mietrechnung zurücknehmen, damit ihr Zeitraum wieder frei ist (z. B. um einen früheren Stichtag abzurechnen).
+ * Erlaubt ist das nur für den letzten Zeitraum und nur, wenn die Rechnung storniert ist; so entstehen keine Lücken und nichts wird doppelt abgerechnet.
+ * `rechnungStatus` = Status der Rechnung ('' = Rechnung existiert nicht mehr).
+ */
+export function pruefeZuruecknehmen(liste: AbrechnungKurz[], abrechnungId: string, rechnungStatus: string): { ok: true } | { ok: false; fehler: string } {
+  const sortiert = [...liste].sort((a, b) => (a.bis < b.bis ? -1 : a.bis > b.bis ? 1 : 0))
+  const letzte = sortiert[sortiert.length - 1]
+  const ziel = liste.find((a) => a.id === abrechnungId)
+  if (!ziel || !letzte) return { ok: false, fehler: 'Diesen Abrechnungszeitraum gibt es nicht.' }
+  if (letzte.id !== ziel.id) return { ok: false, fehler: 'Es kann nur der letzte Zeitraum zurückgenommen werden.' }
+  if (rechnungStatus && rechnungStatus !== 'storniert') return { ok: false, fehler: `Die Rechnung${ziel.invoice_number ? ' ' + ziel.invoice_number : ''} ist noch nicht storniert. Bitte zuerst unter Faktura → Rechnungen stornieren.` }
+  return { ok: true }
+}

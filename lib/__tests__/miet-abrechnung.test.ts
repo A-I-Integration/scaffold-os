@@ -41,3 +41,26 @@ describe('Abrechnung mit eigenem Mietzeitraum je Position', () => {
     expect(v.zeilen).toHaveLength(0)
   })
 })
+
+import { pruefeZuruecknehmen } from '@/lib/miet-abrechnung'
+describe('Mietrechnung zurücknehmen', () => {
+  const liste = [
+    { id: 'a1', bis: '2026-06-30', invoice_id: 'i1', invoice_number: 'RE-2026-0001' },
+    { id: 'a2', bis: '2026-12-31', invoice_id: 'i2', invoice_number: 'RE-2026-0002' },
+  ]
+  it('erlaubt nur den letzten Zeitraum bei stornierter Rechnung', () => {
+    expect(pruefeZuruecknehmen(liste, 'a2', 'storniert')).toEqual({ ok: true })
+    expect(pruefeZuruecknehmen(liste, 'a1', 'storniert').ok).toBe(false)
+  })
+  it('lehnt ab, solange die Rechnung nicht storniert ist, und nennt die Nummer', () => {
+    const r = pruefeZuruecknehmen(liste, 'a2', 'offen')
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.fehler).toContain('RE-2026-0002')
+    expect(pruefeZuruecknehmen(liste, 'a2', 'bezahlt').ok).toBe(false)
+  })
+  it('gibt frei, wenn die Rechnung nicht mehr existiert; unbekannte Zeiträume werden abgelehnt', () => {
+    expect(pruefeZuruecknehmen(liste, 'a2', '')).toEqual({ ok: true })
+    expect(pruefeZuruecknehmen(liste, 'x', 'storniert').ok).toBe(false)
+    expect(pruefeZuruecknehmen([], 'a2', 'storniert').ok).toBe(false)
+  })
+})

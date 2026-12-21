@@ -3,7 +3,7 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
 import { POST as rechnungAnlegen } from '@/app/api/invoices/route'
 import { faelligAm } from '@/lib/materialverkauf'
-import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
+import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum, pruefeZuruecknehmen } from '@/lib/miet-abrechnung'
 import { bereinigePositionen, centZuEuro, mietTage, pruefeVermietung, vermietungSummen, STATUS_LABEL, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
@@ -14,6 +14,7 @@ import { bereinigePositionen, centZuEuro, mietTage, pruefeVermietung, vermietung
 // POST   { aktion: 'verwerfen', id }   (nur Entwürfe)
 // GET    ?abrechnungen=<id>   → bisherige Mietrechnungen (Zeitraum, Rechnung)
 // POST   { aktion: 'abrechnen', id, von, bis }   → Mietrechnung für den Zeitraum (Bis-Datum frei wählbar)
+// POST   { aktion: 'zuruecknehmen', id, abrechnung_id }   → letzten Zeitraum wieder freigeben (nur wenn die Rechnung storniert ist)
 // ============================================================
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -159,6 +160,27 @@ export async function POST(req: NextRequest) {
       // Ab der ersten Rechnung ist die Vermietung kein Entwurf mehr (Positionen und Preise bleiben unverändert)
       if ((v.status as VermietungStatus) === 'entwurf') await fetch(`${url}/rest/v1/material_rentals?id=eq.${v.id}`, { method: 'PATCH', headers, body: JSON.stringify({ status: 'aktiv', aktiviert_am: new Date().toISOString() }) }).catch(() => null)
       return NextResponse.json({ success: true, rechnung: rechnung.invoice, abrechnungen: await abrechnungen(id) })
+    }
+    if (aktion === 'zuruecknehmen') {
+      const id = String(body.id || '')
+      const abrId = String(body.abrechnung_id || '')
+      if (!UUID.test(id) || !UUID.test(abrId)) return fehler('Angaben ungültig.')
+      const v = await lade(id)
+      if (!v) return fehler('Vermietung nicht gefunden.', 404)
+      const liste = await abrechnungen(id)
+      const ziel = liste.find((a: { id: string }) => a.id === abrId)
+      let rechnungStatus = ''
+      if (ziel?.invoice_id && UUID.test(String(ziel.invoice_id))) {
+        const rs = await fetch(`${url}/rest/v1/invoices?id=eq.${ziel.invoice_id}&select=status`, { headers, cache: 'no-store' })
+        if (!rs.ok) throw Object.assign(new Error(await rs.text()), { roh: true })
+        const zeilen = await rs.json()
+        rechnungStatus = Array.isArray(zeilen) && zeilen[0] ? String(zeilen[0].status || 'offen') : ''
+      }
+      const p = pruefeZuruecknehmen(liste, abrId, rechnungStatus)
+      if (!p.ok) return fehler(p.fehler, 409)
+      const del = await fetch(`${url}/rest/v1/material_rental_abrechnungen?id=eq.${abrId}`, { method: 'DELETE', headers })
+      if (!del.ok) throw Object.assign(new Error(await del.text()), { roh: true })
+      return NextResponse.json({ success: true, abrechnungen: await abrechnungen(id) })
     }
     return fehler('Aktion unbekannt.')
   } catch (err) { return alsFehler(err) ?? serverErrorResponse(err, 'materialvermietung POST') }
