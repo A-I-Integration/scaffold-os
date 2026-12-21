@@ -6,6 +6,7 @@ import CookieBannerWrapper from "@/components/CookieBannerWrapper"
 import BesucherZaehler from "@/components/BesucherZaehler"
 import OfflineUnterstuetzung from "@/components/OfflineUnterstuetzung"
 import GlobalDateiDrop from "@/components/GlobalDateiDrop"
+import SpeicherRueckmeldung from "@/components/SpeicherRueckmeldung"
 
 
 // Google-Ads-Tag (Conversion-Tracking) – lädt NUR dort, wo die Env-Var
@@ -72,6 +73,7 @@ export default function RootLayout({
         <SidebarLayout>{children}</SidebarLayout>
         <OfflineUnterstuetzung />
         <GlobalDateiDrop />
+        <SpeicherRueckmeldung />
       </body>
     </html>
   )
