@@ -12,7 +12,7 @@ import { speichereDokument } from '@/lib/dokument-layout-pdf'
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
 import { baueMietangebotPdf } from '@/components/kunden/mietangebot-erzeugen'
-import { bereinigePositionen, centZuEuro, mietTage, positionNettoCent, tageFuerPosition, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
+import { bereinigePositionen, centZuEuro, mietendeAusWochen, mietTage, positionNettoCent, tageFuerPosition, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
 // SCAFFOLD OS – Kundenakte, Reiter „Materialvermietung“ (Bundle 1 von 5)
@@ -60,6 +60,14 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const [nummer, setNummer] = useState('')
   const [beginn, setBeginn] = useState(heute())
   const [ende, setEnde] = useState('')
+  // Mietdauer in Wochen: Eingabehilfe, wenn der Kunde keine Daten nennt – setzt das Mietende aus dem Mietbeginn
+  const [wochenText, setWochenText] = useState('')
+  const setzeWochen = (text: string, b: string = beginn) => {
+    setWochenText(text)
+    const w = Number(text)
+    const e = text.trim() ? mietendeAusWochen(b, w) : null
+    if (e) setEnde(e)
+  }
   const [ortId, setOrtId] = useState('')
   const [uebergabe, setUebergabe] = useState('abholung')
   const [ziel, setZiel] = useState('14')
@@ -87,13 +95,13 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   useEffect(() => {
     if (!offen || offen === 'neu') {
       setId(null); setStatus('entwurf'); setNummer('')
-      setBeginn(heute()); setEnde(''); setOrtId(''); setUebergabe('abholung'); setZiel('14'); setBemerkung(''); setUstSatz(19); setZeilen([])
+      setBeginn(heute()); setEnde(''); setWochenText(''); setOrtId(''); setUebergabe('abholung'); setZiel('14'); setBemerkung(''); setUstSatz(19); setZeilen([])
       return
     }
     const v = liste.find((x) => x.id === offen)
     if (!v) return
     setId(v.id); setStatus(v.status); setNummer(v.nummer)
-    setBeginn(v.mietbeginn); setEnde(v.mietende_vorgesehen ?? ''); setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setBemerkung(v.bemerkung ?? ''); setUstSatz(v.tax_rate)
+    setBeginn(v.mietbeginn); setEnde(v.mietende_vorgesehen ?? ''); setWochenText(''); setOrtId(v.lagerort_id ?? ''); setUebergabe(v.uebergabe); setZiel(String(v.zahlungsziel_tage)); setBemerkung(v.bemerkung ?? ''); setUstSatz(v.tax_rate)
     setZeilen(v.positions.map((p) => ({ ...p, preisText: String(p.einzelpreis).replace('.', ','), mengeText: String(p.menge).replace('.', ','), ...(p.preismodell === 'listenanteil' ? { satzText: String(p.satz ?? STANDARD_MIETSATZ).replace('.', ',') } : {}) })))
   }, [offen, liste])
 
@@ -339,8 +347,9 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
           </div>
 
           <div className="grid gap-2 sm:grid-cols-4">
-            <label className="block text-xs font-medium text-slate-600">Mietbeginn<input type="date" className={feld + ' w-full'} value={beginn} onChange={(e) => setBeginn(e.target.value)} disabled={!bearbeitbar} data-testid="vermietung-beginn" /></label>
-            <label className="block text-xs font-medium text-slate-600">Mietende (vorgesehen)<input type="date" className={feld + ' w-full'} value={ende} onChange={(e) => setEnde(e.target.value)} disabled={!bearbeitbar} data-testid="vermietung-ende" /></label>
+            <label className="block text-xs font-medium text-slate-600">Mietbeginn<input type="date" className={feld + ' w-full'} value={beginn} onChange={(e) => { setBeginn(e.target.value); if (wochenText.trim()) setzeWochen(wochenText, e.target.value) }} disabled={!bearbeitbar} data-testid="vermietung-beginn" /></label>
+            <label className="block text-xs font-medium text-slate-600">Mietende (vorgesehen)<input type="date" className={feld + ' w-full'} value={ende} onChange={(e) => { setEnde(e.target.value); setWochenText('') }} disabled={!bearbeitbar} data-testid="vermietung-ende" /></label>
+            <label className="block text-xs font-medium text-slate-600">oder Mietdauer (Wochen)<input type="number" min={1} max={520} step={1} inputMode="numeric" placeholder="z. B. 12" className={feld + ' w-full'} value={wochenText} onChange={(e) => setzeWochen(e.target.value)} disabled={!bearbeitbar} data-testid="vermietung-wochen" /><span className="mt-0.5 block text-[11px] font-normal text-slate-500">Setzt das Mietende ab Mietbeginn (1 Woche = 7 Tage).</span></label>
             <label className="block text-xs font-medium text-slate-600">Lagerort<select className={feld + ' w-full'} value={ortId} onChange={(e) => setOrtId(e.target.value)} disabled={!bearbeitbar}><option value="">—</option>{orte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
             <label className="block text-xs font-medium text-slate-600">Übergabe<select className={feld + ' w-full'} value={uebergabe} onChange={(e) => setUebergabe(e.target.value)} disabled={!bearbeitbar}><option value="abholung">Abholung durch Kunden</option><option value="lieferung">Lieferung durch uns</option></select></label>
             <label className="block text-xs font-medium text-slate-600">Zahlungsziel (Tage)<input type="number" min={0} max={120} className={feld + ' w-full'} value={ziel} onChange={(e) => setZiel(e.target.value)} disabled={!bearbeitbar} /></label>
