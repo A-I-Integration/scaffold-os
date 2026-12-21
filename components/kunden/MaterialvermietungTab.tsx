@@ -42,7 +42,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const [liste, setListe] = useState<Vermietung[]>([])
   const [artikel, setArtikel] = useState<Artikel[]>([])
   const [orte, setOrte] = useState<Ort[]>([])
-  const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
+  const [meldung, setMeldung] = useState<{ ok: boolean; text: string; rechnungId?: string } | null>(null)
   const [offen, setOffen] = useState<string | 'neu' | null>(einbettung.vermietungId)
   const [laedt, setLaedt] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -101,7 +101,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const bearbeitbar = status === 'entwurf'
 
   // Mietrechnungen: je Zeitraum eine Rechnung, das Bis-Datum ist frei wählbar
-  type Abr = { id: string; von: string; bis: string; wochen: number; netto: number; invoice_number: string | null }
+  type Abr = { id: string; von: string; bis: string; wochen: number; netto: number; invoice_number: string | null; invoice_id?: string | null }
   const [abrListe, setAbrListe] = useState<Abr[]>([])
   const [abrBis, setAbrBis] = useState('')
   const [abrSicher, setAbrSicher] = useState(false)
@@ -130,7 +130,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     try {
       const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'abrechnen', id, von: abrVon, bis: abrBis }) }).then((x) => x.json())
       if (!r.success) { setMeldung({ ok: false, text: r.error || 'Die Rechnung konnte nicht erstellt werden.' }); return }
-      setMeldung({ ok: !r.warnung, text: r.warnung || `Rechnung ${r.rechnung?.invoice_number ?? ''} für ${datum(abrVon)} – ${datum(abrBis)} erstellt. Sie steht unter Rechnungen.` })
+      setMeldung({ ok: !r.warnung, text: r.warnung || `Rechnung ${r.rechnung?.invoice_number ?? ''} für ${datum(abrVon)} – ${datum(abrBis)} erstellt. Sie steht unter Rechnungen.`, ...(r.rechnung?.id ? { rechnungId: String(r.rechnung.id) } : {}) })
       if (Array.isArray(r.abrechnungen)) setAbrListe(r.abrechnungen)
       setAbrBis(''); setAbrSicher(false); void lade()
     } catch (e) { setMeldung({ ok: false, text: 'Die Rechnung konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) }) } finally { setLaedt(false) }
@@ -286,7 +286,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
         <h2 className="text-sm font-semibold text-slate-900">Materialvermietung an {einbettung.kunde.name}</h2>
         {offen !== 'neu' && <button type="button" onClick={() => setOffen('neu')} className="h-9 rounded-lg px-3 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="vermietung-neu">+ Neue Vermietung</button>}
       </div>
-      {meldung && <p role={meldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${meldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid="vermietung-meldung">{meldung.text}</p>}
+      {meldung && <p role={meldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${meldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid="vermietung-meldung">{meldung.text}{meldung.rechnungId && <a href={`/rechnungen/${meldung.rechnungId}`} className="ml-2 font-semibold underline" data-testid="vermietung-rechnung-oeffnen">Rechnung öffnen (PDF, Versand)</a>}</p>}
 
       {/* Liste */}
       {!offen && (bereit && liste.length === 0 ? <p className="text-sm text-slate-600" data-testid="vermietung-leer">Noch keine Vermietung für diesen Kunden.</p> : (
@@ -388,7 +388,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
               <p className="text-sm font-semibold text-slate-900">Mietrechnung</p>
               {abrListe.length > 0 && (
                 <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white text-xs" data-testid="vermietung-abrechnungen">
-                  {abrListe.map((a, i) => <li key={a.id} className="flex justify-between gap-2 px-2 py-1"><span>{datum(a.von)} – {datum(a.bis)} · {a.wochen} {a.wochen === 1 ? 'Woche' : 'Wochen'}</span><span className="tabular-nums">{a.invoice_number ?? ''} · {eur(Number(a.netto))} netto{i === abrListe.length - 1 && <button type="button" disabled={laedt} onClick={() => void zeitraumZuruecknehmen(a.id, `${datum(a.von)} – ${datum(a.bis)}`)} className="ml-2 text-red-700 underline disabled:opacity-50" data-testid="vermietung-zuruecknehmen" title="Zeitraum wieder freigeben (nur bei stornierter Rechnung)">Zeitraum freigeben</button>}</span></li>)}
+                  {abrListe.map((a, i) => <li key={a.id} className="flex justify-between gap-2 px-2 py-1"><span>{datum(a.von)} – {datum(a.bis)} · {a.wochen} {a.wochen === 1 ? 'Woche' : 'Wochen'}</span><span className="tabular-nums">{a.invoice_number ?? ''}{a.invoice_id && <a href={`/rechnungen/${a.invoice_id}`} className="ml-1 text-sky-700 underline" data-testid="vermietung-rechnung-link">öffnen</a>} · {eur(Number(a.netto))} netto{i === abrListe.length - 1 && <button type="button" disabled={laedt} onClick={() => void zeitraumZuruecknehmen(a.id, `${datum(a.von)} – ${datum(a.bis)}`)} className="ml-2 text-red-700 underline disabled:opacity-50" data-testid="vermietung-zuruecknehmen" title="Zeitraum wieder freigeben (nur bei stornierter Rechnung)">Zeitraum freigeben</button>}</span></li>)}
                 </ul>
               )}
               <div className="flex flex-wrap items-end gap-2">
