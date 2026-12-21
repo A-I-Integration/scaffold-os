@@ -5,6 +5,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { ZUSATZ_FELDER, zusatzSpalteFehlt, ohneZusatz } from '@/lib/firma-zusatz';
+import { pruefeHaltefristEingabe } from '@/lib/angebot-haltefrist';
+import { normalisiereEigeneGruende } from '@/lib/nicht-beauftragt';
+import { normalisiereBranchen } from '@/lib/kunden-zustaendigkeit';
+import { kiCacheLeeren, kiSpalteFehlt } from '@/lib/ki-schalter';
 
 // ============================================================
 // SCAFFOLD OS – Firmenprofil API (Phase 14)
@@ -108,11 +112,22 @@ export async function POST(req: NextRequest) {
       'zahlungsbedingungen',
       // Bieterprofil für Ausschreibungen (phase-172)
       'bieterprofil',
+      // Angebotshaltefrist, Erinnerung und eigene Absagegründe (phase-226)
+      'angebot_haltefrist_tage', 'angebot_erinnerung_tage', 'absagegruende',
+      // Branchenliste des Betriebs (phase-227)
+      'branchen',
+      // KI-Schalter des Betriebs (phase-228)
+      'ki_aktiv',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {
       if (f in body) patch[f] = body[f] === '' ? null : body[f];
     }
+    if ('angebot_haltefrist_tage' in patch) { const e = pruefeHaltefristEingabe(patch.angebot_haltefrist_tage, 'haltefrist'); if (!e.ok) return NextResponse.json({ success: false, error: e.fehler }, { status: 400 }); patch.angebot_haltefrist_tage = e.wert; }
+    if ('angebot_erinnerung_tage' in patch) { const e = pruefeHaltefristEingabe(patch.angebot_erinnerung_tage, 'erinnerung'); if (!e.ok) return NextResponse.json({ success: false, error: e.fehler }, { status: 400 }); patch.angebot_erinnerung_tage = e.wert; }
+    if ('absagegruende' in patch) patch.absagegruende = patch.absagegruende === null ? null : normalisiereEigeneGruende(patch.absagegruende);
+    if ('ki_aktiv' in patch && patch.ki_aktiv !== null && typeof patch.ki_aktiv !== 'boolean') return NextResponse.json({ success: false, error: 'KI-Schalter: erlaubt sind an oder aus.' }, { status: 400 });
+    if ('branchen' in patch) patch.branchen = patch.branchen === null ? null : normalisiereBranchen(patch.branchen);
     if ('belegvorlagen' in patch && patch.belegvorlagen !== null) patch.belegvorlagen = normalisiereSatz(patch.belegvorlagen);
     if ('bieterprofil' in patch && patch.bieterprofil !== null) patch.bieterprofil = normalisiereBieterprofil(patch.bieterprofil);
     if ('zahlungsbedingungen' in patch && patch.zahlungsbedingungen !== null) {
@@ -137,12 +152,22 @@ export async function POST(req: NextRequest) {
     };
     let erg = await schreibe(patch);
     let hinweis: string | undefined;
+    if (!erg.ok && /angebot_haltefrist_tage|angebot_erinnerung_tage|absagegruende/.test(erg.text) && /(column|schema cache|PGRST204|42703)/i.test(erg.text)) {
+      return NextResponse.json({ success: false, error: 'Haltefrist, Erinnerung und Absagegründe konnten nicht gespeichert werden: bitte phase-226-angebot-haltefrist.sql in Supabase ausführen.' }, { status: 409 });
+    }
+    if (!erg.ok && kiSpalteFehlt(erg.text)) {
+      return NextResponse.json({ success: false, error: 'Der KI-Schalter konnte nicht gespeichert werden: bitte phase-228-ki-schalter.sql in Supabase ausführen.' }, { status: 409 });
+    }
+    if (!erg.ok && /\bbranchen\b/.test(erg.text) && /(column|schema cache|PGRST204|42703)/i.test(erg.text)) {
+      return NextResponse.json({ success: false, error: 'Die Branchenliste konnte nicht gespeichert werden: bitte phase-227-branchen-zustaendigkeit.sql in Supabase ausführen.' }, { status: 409 });
+    }
     if (!erg.ok && zusatzSpalteFehlt(erg.text)) {
       // Die neuen Spalten fehlen noch: das übrige Profil trotzdem speichern und sagen, was fehlt
       erg = await schreibe(ohneZusatz(patch));
       if (erg.ok && ZUSATZ_FELDER.some((f) => f in body && body[f] !== '' && body[f] != null)) hinweis = 'Zweite Bank, weitere Steuernummer, Fax, Handelsregister und Geschäftsführer wurden noch nicht gespeichert: bitte zuerst die SQL phase-155-firma-zweite-bank-steuer.sql und phase-198-firma-fussangaben.sql in Supabase ausführen.';
     }
     if (!erg.ok) throw new Error(erg.text);
+    if ('ki_aktiv' in patch) kiCacheLeeren();
     return NextResponse.json({ success: true, company: erg.zeile, ...(hinweis ? { hinweis } : {}) });
   } catch (err: any) {
     return serverErrorResponse(err);

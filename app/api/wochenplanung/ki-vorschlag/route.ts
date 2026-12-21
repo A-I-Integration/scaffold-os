@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch';
 import { serverErrorResponse } from '@/lib/auth';
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – KI-Vorschlag für die Wochenplanung (Phase 54)
@@ -34,6 +35,8 @@ export async function POST(req: NextRequest) {
     // Phase 63: KI-Rate-Limit (pro Nutzer, Default 20/Min)
     const rl = await kiRateLimitPruefen(req, user.id);
     if (!rl.ok) return rl.response;
+    const kiAus = await kiGuard();
+    if (kiAus) return kiAus;
 
     const { start, ende } = await req.json();
     if (!start || !ende) return NextResponse.json({ success: false, error: 'start und ende erforderlich' }, { status: 400 });

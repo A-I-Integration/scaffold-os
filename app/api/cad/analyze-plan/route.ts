@@ -6,6 +6,7 @@ import { validiere, uuid } from '@/lib/validation';
 import { z } from 'zod';
 import { pruefeRolle } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – KI-CAD-Plan-Analyse (Phase 68-M: VOLLSTAENDIGE
@@ -45,6 +46,8 @@ export async function POST(req: NextRequest) {
 
   const rl = await kiRateLimitPruefen(req, user.id);
   if (!rl.ok) return rl.response;
+  const kiAus = await kiGuard();
+  if (kiAus) return kiAus;
 
   try {
     const v = validiere(jobSchema, await req.json());

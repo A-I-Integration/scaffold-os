@@ -1,4 +1,5 @@
 import { pseudonymisiereText } from './ki-dsgvo';
+import { kiIstAktiv, KI_AUS_MELDUNG } from './ki-schalter';
 import { istClaudeModell, zuClaudeBody, vonClaudeAntwort, zuClaudeOcrBody, vonClaudeOcrAntwort, claudeApiKey, CLAUDE_URL, CLAUDE_VERSION } from './ki-claude';
 
 // ============================================================
@@ -20,6 +21,10 @@ import { istClaudeModell, zuClaudeBody, vonClaudeAntwort, zuClaudeOcrBody, vonCl
 // ============================================================
 
 export async function kiFetchMitRetry(url: string, init: RequestInit, maxVersuche = 3): Promise<Response> {
+  // KI-Schalter (Einstellungen → KI-Funktionen): aus = keine Anfrage an einen KI-Dienst, egal von welcher Stelle sie kommt.
+  if (!(await kiIstAktiv())) {
+    return new Response(JSON.stringify({ error: { message: KI_AUS_MELDUNG } }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+  }
   init = dsgvoBodyVorbereiten(init); // Phase 64: einmalig, vor dem 1. Versuch
   // Modellname "claude-…": Aufruf geht an Anthropic (Messages-API), Antwort wird ins bekannte Format übersetzt.
   const claude = claudeVorbereiten(url, init);

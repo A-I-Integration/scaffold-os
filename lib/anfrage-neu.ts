@@ -1,6 +1,7 @@
+import { istObjektart } from '@/lib/objektart'
 // Neue Anfrage von Hand anlegen: Baustelle (Projekt) im Stand „Anfrage“, optional zusammen mit neuem Kunden.
-export interface AnfrageBaustelle { name: string; adresse: string; land: string; beschreibung: string }
-export const LEERE_BAUSTELLE = (): AnfrageBaustelle => ({ name: '', adresse: '', land: 'Deutschland', beschreibung: '' })
+export interface AnfrageBaustelle { name: string; adresse: string; land: string; beschreibung: string; objektart?: string }
+export const LEERE_BAUSTELLE = (): AnfrageBaustelle => ({ name: '', adresse: '', land: 'Deutschland', beschreibung: '', objektart: '' })
 
 /** Eine Anfrage-Baustelle gilt als „ausgefüllt“, sobald irgendetwas außer dem Land eingetragen ist. */
 export const baustelleAusgefuellt = (b: AnfrageBaustelle): boolean => !!(b.name.trim() || b.adresse.trim() || b.beschreibung.trim())
@@ -15,6 +16,7 @@ export function projektAusManuellerAnfrage(b: AnfrageBaustelle, kunde: { id: str
     data: {
       step1: { name: kunde.name, adresse: adresse || '(Adresse nachtragen)', land, gewerke: ['allgemein'], dauer: '30', ...(b.beschreibung.trim() ? { bemerkung: b.beschreibung.trim().slice(0, 2000) } : {}) },
       angebotsStatus: 'erstellt',
+      ...(istObjektart(b.objektart) ? { objektart: b.objektart } : {}),
       anfrage: { id: null, nummer: null, manuell: true },
     },
   }

@@ -3,6 +3,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit';
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch';
 import { requireAuth, unauthorizedResponse, serverErrorResponse } from '@/lib/auth';
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – Lager-Prognose (Nr. 4)
@@ -142,6 +143,8 @@ export async function POST(req: NextRequest) {
   // Phase 63: KI-Rate-Limit (pro Nutzer, Default 20/Min)
   const rl = await kiRateLimitPruefen(req, auth.userId);
   if (!rl.ok) return rl.response;
+  const kiAus = await kiGuard();
+  if (kiAus) return kiAus;
   try {
     const apiKey = kiApiKey();
     if (!apiKey) {

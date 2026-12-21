@@ -55,6 +55,7 @@ import SignaturePad from '@/components/aufmaß/SignaturePad'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
 import VersionsHistorie from '@/components/VersionsHistorie'
 import KundenKontakte from '@/components/KundenKontakte'
+import KundenNotizen from '@/components/KundenNotizen'
 import KundenUnterlagen from '@/components/KundenUnterlagen'
 import KundeEmails from '@/components/KundeEmails'
 import EmailVerlaufDialog, { type EmailVerlaufEintrag } from '@/components/EmailVerlaufDialog'
@@ -84,6 +85,8 @@ import BaustellenBelege from '@/components/baustelle/BaustellenBelege'
 import NochAbzurechnen from '@/components/baustelle/NochAbzurechnen'
 import KiAngebotFenster from '@/components/KiAngebotFenster'
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung'
+import { BEWERTUNGEN, BEWERTUNG_LABEL, bonitaetHinweise, liesBetrag } from '@/lib/kunden-bonitaet'
+import { branchenAusFirma } from '@/lib/kunden-zustaendigkeit'
 import AnhangDialog from '@/components/rechnung/AnhangDialog'
 import { ladeXrechnung } from '@/lib/xrechnung-download'
 import { fetchMitSchluessel } from '@/lib/idempotenz-client'
@@ -120,6 +123,10 @@ interface Kunde {
   bundesland?: string | null
   rechnungs_email?: string | null
   kundenkategorie?: string | null
+  /** Bewertung AAA–C, Kreditlimit (€) und Vorkasse-Kennzeichen (SQL phase-224); nur Anzeige und Hinweis, keine Sperre */
+  bewertung?: string | null
+  kreditlimit?: number | string | null
+  vorkasse?: boolean | null
   /** zugeordnete Zahlungsbedingung (leer = Standard der Firma) */
   zahlungsbedingung_id?: string | null
   kundenart?: 'bau' | 'material' | 'beides'
@@ -404,6 +411,19 @@ export default function KundenDetailPage() {
     }).catch(() => setAlleKundenFehler(true))
   }, [])
   useEffect(() => { ladeAlleKunden() }, [ladeAlleKunden])
+  // Branchenliste des Betriebs (Einstellungen) als Vorschläge für das Feld Branche
+  const [firmenBranchen, setFirmenBranchen] = useState<string[]>([])
+  useEffect(() => { let aktiv = true; fetch('/api/company').then((r) => r.json()).then((j) => { if (aktiv && j?.success) setFirmenBranchen(branchenAusFirma(j.company)) }).catch(() => undefined); return () => { aktiv = false } }, [])
+  // Ansprechpartner (nur Name) für die Zuordnung von Gesprächsnotizen
+  const [notizKontakte, setNotizKontakte] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    let aktiv = true
+    fetch(`/api/kunden-kontakte?customer_id=${id}`).then((r) => r.json()).then((j) => {
+      if (!aktiv || !j?.success) return
+      setNotizKontakte(((j.contacts ?? []) as { id: string; name: string }[]).map((k) => ({ id: k.id, name: k.name })))
+    }).catch(() => undefined)
+    return () => { aktiv = false }
+  }, [id, tab])
 
   // ─── Kunde speichern ───
   async function saveKunde() {
@@ -821,6 +841,17 @@ export default function KundenDetailPage() {
     setUploadLaeuft(null)
   }
 
+  // Hochgeladene Datei einer Baustelle löschen (Eintrag und Datei); nur Büro, die Schnittstelle prüft die Rolle
+  async function dateiLoeschen(f: Media) {
+    if (!window.confirm(`„${f.file_name}“ endgültig löschen? Das lässt sich nicht rückgängig machen.`)) return
+    try {
+      const res = await fetch(`/api/project-media?id=${encodeURIComponent(f.id)}`, { method: 'DELETE' })
+      const json = await res.json().catch(() => null)
+      if (!res.ok || !json?.success) throw new Error(json?.error || 'Löschen fehlgeschlagen.')
+      await ladeDaten()
+    } catch (err: any) { alert(err.message || 'Löschen fehlgeschlagen.') }
+  }
+
   // NEU (Phase 37): Lieferschein erstellen – Materialliste kommt automatisch
   // aus dem KI-Ergebnis des Aufmaßes, kein erneutes Abtippen nötig.
   async function createLieferschein() {
@@ -1053,6 +1084,8 @@ export default function KundenDetailPage() {
     else themaOeffnen('abrechnen')
   }
   const forderungBereit = rechnungsLadung === 'ok'
+  // Kreditlimit/Vorkasse: Hinweise auf Kundenebene (offene Forderung des ganzen Kunden, nicht nur der Baustelle); nichts wird gesperrt
+  const bonitaet = useMemo(() => (kunde ? bonitaetHinweise(kunde, forderungBereit ? forderungKunde.offen : null) : []), [kunde, forderungBereit, forderungKunde])
   const sichtOffeneSumme = forderungBereit ? forderungSicht.offen : 0
   const sichtUeberfaelligSumme = forderungBereit ? forderungSicht.ueberfaellig : 0
 
@@ -1102,6 +1135,16 @@ export default function KundenDetailPage() {
               {forderungSicht.guthaben > 0 ? `Guthaben ${fmtEur(forderungSicht.guthaben)} €` : ''}{forderungSicht.guthaben > 0 && forderungSicht.ungeklaert > 0 ? ' · ' : ''}{forderungSicht.ungeklaert > 0 ? `ungeklärte Gutschrift ${fmtEur(forderungSicht.ungeklaert)} €` : ''}
             </span>
           )}
+          {kunde.bewertung && (
+            <span className="text-xs px-2 py-0.5 rounded font-semibold" style={{ background: '#eeeeee', color: '#1d1d1f' }} title={BEWERTUNG_LABEL[kunde.bewertung as keyof typeof BEWERTUNG_LABEL] ?? kunde.bewertung} data-testid="kunde-bewertung-pille">
+              Bewertung {kunde.bewertung}
+            </span>
+          )}
+          {bonitaet.filter((h) => h.art !== 'ok').map((h) => (
+            <span key={h.art} className="text-xs px-2 py-0.5 rounded font-semibold" style={{ background: h.art === 'limit' ? '#fde2e1' : '#fff1d6', color: h.art === 'limit' ? '#b42318' : '#8a5a00' }} data-testid={`bonitaet-${h.art}`}>
+              {h.text}
+            </span>
+          ))}
         </div>
         {/* ─── Reiter ─── */}
         <DokumentReiter
@@ -1115,6 +1158,11 @@ export default function KundenDetailPage() {
 
         {/* Freie Angebote (ohne Aufmaß): in der Kundenübersicht alle des Kunden; in den Reitern Angebote und Faktura die der gewählten Baustelle (Faktura mit „Rechnung vorbereiten“) */}
         {tabAktiv === 'baustellen' && !baustelle && <FreieAngeboteBlock customerId={kunde.id} />}
+        {tabAktiv === 'angebote' && bonitaet.some((h) => h.art !== 'ok') && (
+          <div className="mb-3 border px-3 py-2 text-sm" style={{ borderColor: '#f0c36d', background: '#fff8e6', color: '#7a4b00' }} data-testid="bonitaet-angebot-hinweis">
+            <span className="font-semibold">Vor dem Angebot beachten: </span>{bonitaet.filter((h) => h.art !== 'ok').map((h) => h.text).join(' ')} Das Angebot kann trotzdem erstellt werden.
+          </div>
+        )}
         {tabAktiv === 'angebote' && !imVerkauf && (baustelle ? <FreieAngeboteBlock key={baustelle.id} projectId={baustelle.id} /> : <FreieAngeboteBlock customerId={kunde.id} />)}
 
         {/* ═══════════ TAB: KUNDE ═══════════ */}
@@ -1260,7 +1308,7 @@ export default function KundenDetailPage() {
               <input value={kundeForm.name || ''} onChange={(e) => setKundeForm({ ...kundeForm, name: e.target.value })} placeholder="Name" className={inputCls} />
               <input value={kundeForm.anrede || ''} onChange={(e) => setKundeForm({ ...kundeForm, anrede: e.target.value })} placeholder="Anrede (z. B. Herr, Frau, Firma)" className={inputCls} data-testid="kunde-anrede" />
               <input value={kundeForm.webseite || ''} onChange={(e) => setKundeForm({ ...kundeForm, webseite: e.target.value })} placeholder="Webseite" className={inputCls} data-testid="kunde-webseite" />
-              <StammdatenFelder wert={kundeForm} onChange={(patch) => setKundeForm((f) => ({ ...f, ...patch }))} inputCls={inputCls} kategorien={vorschlagsliste(KUNDENKATEGORIEN_VORGABE, [kundeForm.kundenkategorie])} branchen={vorschlagsliste([], [kundeForm.branche])} beschriftung="label" />
+              <StammdatenFelder wert={kundeForm} onChange={(patch) => setKundeForm((f) => ({ ...f, ...patch }))} inputCls={inputCls} kategorien={vorschlagsliste(KUNDENKATEGORIEN_VORGABE, [kundeForm.kundenkategorie])} branchen={vorschlagsliste(firmenBranchen, [kundeForm.branche])} beschriftung="label" />
             </div>
             {/* NEU (Phase 95): optionale DATEV-Einzeldebitoren-Kontonummer –
                 vom Steuerberater vergeben, leer lassen = weiter Sammelkonto
@@ -1312,6 +1360,22 @@ export default function KundenDetailPage() {
                   <option value="">Standard der Firma</option>
                   {zahlungsbedingungen.map((b) => <option key={b.id} value={b.id}>{b.name} ({bedingungKurz(b)})</option>)}
                 </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Bewertung (eigene Einstufung)</label>
+                <select value={kundeForm.bewertung || ''} onChange={(e) => setKundeForm({ ...kundeForm, bewertung: e.target.value || null })} className={inputCls} data-testid="kunde-bewertung">
+                  <option value="">nicht bewertet</option>
+                  {BEWERTUNGEN.map((b) => <option key={b} value={b}>{BEWERTUNG_LABEL[b]}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Kreditlimit in € (leer = kein Limit)</label>
+                <input inputMode="decimal" value={kundeForm.kreditlimit == null ? '' : String(kundeForm.kreditlimit).replace('.', ',')} onChange={(e) => { const n = liesBetrag(e.target.value); setKundeForm({ ...kundeForm, kreditlimit: e.target.value.trim() === '' ? null : Number.isNaN(n) ? e.target.value : n }) }} placeholder="z. B. 25000" className={inputCls} data-testid="kunde-kreditlimit" />
+                <p className="text-[11px] text-[#86868b] mt-1">Übersteigen die offenen Forderungen das Limit, zeigt die Kundenakte einen Hinweis. Gesperrt wird nichts.</p>
+              </div>
+              <div className="flex items-center gap-2 pt-5">
+                <input id="kunde-vorkasse" type="checkbox" checked={!!kundeForm.vorkasse} onChange={(e) => setKundeForm({ ...kundeForm, vorkasse: e.target.checked })} data-testid="kunde-vorkasse" />
+                <label htmlFor="kunde-vorkasse" className="text-sm text-[#1d1d1f]">Nur gegen Vorkasse</label>
               </div>
               <div>
                 <label className="block text-xs text-[#86868b] mb-1">USt-IdNr. (optional)</label>
@@ -1416,6 +1480,7 @@ export default function KundenDetailPage() {
         )}
 
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenKontakte customerId={kunde.id} /></div>}
+        {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenNotizen customerId={kunde.id} baustellen={projects.map((p) => ({ id: p.id, name: [p.name || 'Unbenannte Baustelle', p.adresse].filter(Boolean).join(' · ') }))} kontakte={notizKontakte} /></div>}
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenUnterlagen customerId={kunde.id} /></div>}
         {tabAktiv === 'emails' && (
           <div className="max-w-4xl space-y-4">
@@ -1517,7 +1582,10 @@ export default function KundenDetailPage() {
                   {projBilder.length > 0 ? (
                     <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                       {projBilder.map((f) => (
-                        <a key={f.id} href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={f.file_name} className="w-full h-16 object-cover border border-black/10" /></a>
+                        <div key={f.id} className="relative">
+                          <a href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={f.file_name} className="w-full h-16 object-cover border border-black/10" /></a>
+                          <button type="button" onClick={() => void dateiLoeschen(f)} title="Bild löschen" aria-label="Bild löschen" className="absolute right-0 top-0 bg-white/90 px-1 text-xs leading-4 text-red-700" data-testid="datei-loeschen">×</button>
+                        </div>
                       ))}
                     </div>
                   ) : (
@@ -1554,7 +1622,7 @@ export default function KundenDetailPage() {
                       {projDateien.map((f) => (
                         <li key={f.id} className="flex items-center justify-between text-xs bg-[#f5f5f7] px-3 py-2">
                           <span>{f.file_name} <span className="text-[#86868b]">· {fmtTimestamp(f.created_at)}</span></span>
-                          <a href={f.url} target="_blank" rel="noreferrer" className="text-[#e8590c] hover:underline">Öffnen</a>
+                          <span className="flex items-center gap-3"><a href={f.url} target="_blank" rel="noreferrer" className="text-[#e8590c] hover:underline">Öffnen</a><button type="button" onClick={() => void dateiLoeschen(f)} className="text-red-700 hover:underline" data-testid="datei-loeschen">Löschen</button></span>
                         </li>
                       ))}
                     </ul>

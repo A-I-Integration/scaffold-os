@@ -4,6 +4,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry, KI_UEBERLASTET_MELDUNG } from '@/lib/ki-fetch'
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
 import { normalisiereVorlage, PLATZHALTER, VORLAGE_ARTEN, VORLAGE_ART_LABEL, type VorlageArt } from '@/lib/belegvorlage-maker'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – Belegvorlage aus einer hochgeladenen Datei übernehmen (nur Admin)
@@ -37,6 +38,8 @@ export async function POST(req: NextRequest) {
   try {
     const rl = await kiRateLimitPruefen(req, r.userId)
     if (!rl.ok) return rl.response
+    const kiAus = await kiGuard()
+    if (kiAus) return kiAus
     const body = await req.json().catch(() => ({}))
     const art = body?.art as VorlageArt
     if (!(VORLAGE_ARTEN as readonly string[]).includes(art)) return NextResponse.json({ success: false, error: 'Dokumentart ungültig.' }, { status: 400 })

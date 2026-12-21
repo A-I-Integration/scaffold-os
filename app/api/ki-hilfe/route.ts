@@ -7,6 +7,7 @@ import { sucheEintraege, KEINE_ANTWORT } from '@/lib/hilfe-wissen'
 import { pruefeHilfeAntwort } from '@/lib/hilfe-antwort'
 import type { Rolle } from '@/components/shell/nav-config'
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
+import { kiGuard } from '@/lib/ki-schalter'
 
 // ============================================================
 // SCAFFOLD OS – Hilfe-Assistent: POST { frage } → { antwort, links, gefunden }
@@ -30,6 +31,8 @@ export async function POST(req: NextRequest) {
   try {
     const rl = await kiRateLimitPruefen(req, r.userId)
     if (!rl.ok) return rl.response
+    const kiAus = await kiGuard()
+    if (kiAus) return kiAus
     const body = await req.json().catch(() => ({}))
     const frage = typeof body?.frage === 'string' ? body.frage.trim() : ''
     if (frage.length < 3) return NextResponse.json({ success: false, error: 'Bitte eine Frage eingeben.' }, { status: 400 })

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { buildTeamVorschlag } from '@/lib/team-vorschlag';
 import { serverErrorResponse } from '@/lib/auth';
+import { kiGuard } from '@/lib/ki-schalter'
 
 // POST /api/team-vorschlag { project_id, datum, gewerke? }
 export async function POST(req: NextRequest) {
@@ -14,6 +15,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Kein Zugriff' }, { status: 403 });
     }
 
+    const kiAus = await kiGuard();
+    if (kiAus) return kiAus;
     const { project_id, datum, gewerke } = await req.json();
     if (!project_id || !datum) return NextResponse.json({ success: false, error: 'project_id und datum erforderlich' }, { status: 400 });
 

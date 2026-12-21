@@ -3,6 +3,7 @@ import { pruefeKundenPreis } from '@/lib/kunden-preis';
 import { NextRequest, NextResponse } from 'next/server';
 import { aehnlicheKunden, istAuftraggeberart, kundentypFuer, type KundeKurz } from '@/lib/kunden-dubletten';
 import { BUNDESLAENDER } from '@/lib/kunden-stammdaten';
+import { BONITAET_FELDER, pruefeBonitaet } from '@/lib/kunden-bonitaet';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { naechsteNummer } from '@/lib/kundennummer';
@@ -32,7 +33,7 @@ const headers = {
 const ROLES = ['admin', 'disponent'];
 
 // Felder, die angelegt / geändert werden dürfen (Whitelist)
-const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer', 'zahlungsbedingung_id', 'mobil', 'webseite', 'branche', 'anrede', 'auftraggeberart', 'hausnummer', 'adresszusatz', 'bundesland', 'rechnungs_email', 'kundenkategorie'];
+const FELDER = ['name', 'contact_person', 'email', 'phone', 'street', 'zip', 'city', 'notes', 'is_active', 'datev_konto', 'kundentyp', 'ust_id', 'leitweg_id', 'bauleister_nachweis_bis', 'preis_modus', 'festpreis_m2', 'festpreis_pauschale', 'fahrt_nach_km', 'fahrt_satz_pro_km', 'land', 'kundenart', 'kundennummer', 'zahlungsbedingung_id', 'mobil', 'webseite', 'branche', 'anrede', 'auftraggeberart', 'hausnummer', 'adresszusatz', 'bundesland', 'rechnungs_email', 'kundenkategorie', 'bewertung', 'kreditlimit', 'vorkasse'];
 
 async function callerRole(): Promise<string | null> {
   try {
@@ -113,6 +114,11 @@ const STAMM_SPALTEN = STAMM_FELDER.join(',');
 const STAMM_FEHLT = 'Hausnummer, Adresszusatz, Bundesland, Rechnungs-E-Mail und Kundenkategorie konnten nicht gespeichert werden: bitte phase-222-kunden-stammdaten.sql in Supabase ausführen.';
 const hatStamm = (clean: Record<string, unknown>) => STAMM_FELDER.some((f) => f in clean);
 const stammSpalteFehlt = (t: string) => /hausnummer|adresszusatz|bundesland|rechnungs_email|kundenkategorie/i.test(t);
+// Bewertung, Kreditlimit, Vorkasse (SQL phase-224); fehlen die Spalten noch, wird ohne sie gespeichert bzw. gelesen
+const BONITAET_SPALTEN = BONITAET_FELDER.join(',');
+const BONITAET_FEHLT = 'Bewertung, Kreditlimit und Vorkasse konnten nicht gespeichert werden: bitte phase-224-kunden-bonitaet.sql in Supabase ausführen.';
+const hatBonitaet = (clean: Record<string, unknown>) => BONITAET_FELDER.some((f) => f in clean);
+const bonitaetSpalteFehlt = (t: string) => /bewertung|kreditlimit|vorkasse/i.test(t);
 function stammPruefen(clean: Record<string, unknown>): string | null {
   for (const f of STAMM_FELDER) {
     if (clean[f] === undefined) continue;
@@ -173,7 +179,8 @@ export async function GET(req: NextRequest) {
     // Mit Kundenart (SQL phase-148) und Land; fehlen Spalten noch, läuft die Abfrage ohne sie (Kundenart dann überall 'bau').
     // Mit Zahlungsbedingung (SQL phase-170); fehlt die Spalte noch, läuft die Abfrage ohne sie.
     // Mit den Zusatzfeldern (SQL phase-203); fehlen sie noch, läuft die Abfrage wie bisher ohne sie.
-    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${STAMM_SPALTEN},${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
+    let res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${BONITAET_SPALTEN},${STAMM_SPALTEN},${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
+    if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${STAMM_SPALTEN},${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${ZUSATZ_SPALTEN},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', `,${ZUSATZ_SPALTEN_203},land,kundenart,kundennummer,zahlungsbedingung_id,created_at`)}`, { headers });
     if (!res.ok) res = await fetch(`${url}/rest/v1/customers?${query.replace(',created_at', ',land,kundenart,kundennummer,zahlungsbedingung_id,created_at')}`, { headers });
@@ -228,9 +235,12 @@ export async function POST(req: NextRequest) {
     if (zusatzFehler) return NextResponse.json({ success: false, error: zusatzFehler }, { status: 400 });
     const stammFehler = stammPruefen(clean);
     if (stammFehler) return NextResponse.json({ success: false, error: stammFehler }, { status: 400 });
+    const bonitaetFehler = pruefeBonitaet(clean);
+    if (bonitaetFehler) return NextResponse.json({ success: false, error: bonitaetFehler }, { status: 400 });
     // Nur gefüllte Zusatzfelder mitschicken: so bleibt das Anlegen ohne die SQL unverändert möglich
     for (const f of ZUSATZ_FELDER) if (clean[f] === null) delete clean[f];
     for (const f of STAMM_FELDER) if (clean[f] === null) delete clean[f];
+    for (const f of BONITAET_FELDER) if (clean[f] === null || clean[f] === false) delete clean[f];
 
     // Dublettenprüfung (Kundenformular): gleicher oder ähnlicher Name, gleiche E-Mail, Telefonnummer oder Anschrift.
     // Nur wenn das Formular sie anfordert, damit automatische Anlagen (CAD, Aufmaß) wie bisher laufen.
@@ -280,6 +290,14 @@ export async function POST(req: NextRequest) {
       res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
     }
     let landWarnung: string | undefined;
+    if (!res.ok && hatBonitaet(clean)) {
+      const t = await res.text();
+      if (bonitaetSpalteFehlt(t)) {
+        for (const f of BONITAET_FELDER) delete clean[f];
+        res = await fetch(`${url}/rest/v1/customers`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+        landWarnung = BONITAET_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
     if (!res.ok && hatStamm(clean)) {
       const t = await res.text();
       if (stammSpalteFehlt(t)) {
@@ -359,6 +377,8 @@ export async function PATCH(req: NextRequest) {
     if (zusatzFehler2) return NextResponse.json({ success: false, error: zusatzFehler2 }, { status: 400 });
     const stammFehler2 = stammPruefen(clean);
     if (stammFehler2) return NextResponse.json({ success: false, error: stammFehler2 }, { status: 400 });
+    const bonitaetFehler2 = pruefeBonitaet(clean);
+    if (bonitaetFehler2) return NextResponse.json({ success: false, error: bonitaetFehler2 }, { status: 400 });
     if (Object.keys(clean).length === 0) {
       return NextResponse.json({ success: false, error: 'Keine erlaubten Felder dabei.' }, { status: 400 });
     }
@@ -371,6 +391,15 @@ export async function PATCH(req: NextRequest) {
       body: JSON.stringify(clean),
     });
     let landWarnung: string | undefined;
+    if (!res.ok && hatBonitaet(clean)) {
+      const t = await res.text();
+      if (bonitaetSpalteFehlt(t)) {
+        for (const f of BONITAET_FELDER) delete clean[f];
+        if (Object.keys(clean).filter((k) => k !== 'updated_at').length === 0) return NextResponse.json({ success: false, error: BONITAET_FEHLT }, { status: 409 });
+        res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, { method: 'PATCH', headers: { ...headers, 'Prefer': 'return=representation' }, body: JSON.stringify(clean) });
+        landWarnung = BONITAET_FEHLT;
+      } else res = new Response(t, { status: 400 });
+    }
     if (!res.ok && hatStamm(clean)) {
       const t = await res.text();
       if (stammSpalteFehlt(t)) {

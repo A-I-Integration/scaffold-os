@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { Mic, Square, Loader2 } from 'lucide-react';
 import KiHinweis from '@/components/KiHinweis';
+import { useKiAktiv } from '@/lib/ki-aktiv-client'
 
 // ============================================================
 // Sprachnotiz (Phase 18) – Aufnehmen am Handy, KI transkribiert,
@@ -11,6 +12,7 @@ import KiHinweis from '@/components/KiHinweis';
 // ============================================================
 
 export default function SprachNotiz({ onText }: { onText: (text: string) => void }) {
+  const kiAktiv = useKiAktiv()
   const [aufnahme, setAufnahme] = useState(false);
   const [laedt, setLaedt] = useState(false);
   const [fehler, setFehler] = useState('');
@@ -61,6 +63,7 @@ export default function SprachNotiz({ onText }: { onText: (text: string) => void
     }
   }
 
+  if (kiAktiv === false) return null // KI-Schalter aus (Einstellungen → KI-Funktionen)
   return (
     <div className="mt-3">
       {!aufnahme && !laedt && (

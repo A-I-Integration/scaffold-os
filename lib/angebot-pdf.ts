@@ -11,6 +11,7 @@ import { zeichneProjektnummer, zeichneKopfName } from '@/lib/invoice-pdf';
 import { zeichneKopf, schliesseDokumentAb, akzent } from '@/lib/dokument-layout-pdf';
 import { fahrtText } from '@/lib/kunden-preis';
 import { gueltigeZusatzpositionen } from '@/lib/schlussrechnung';
+import { datumDe, gueltigBisAb, haltefristAusFirma, istIsoTag } from '@/lib/angebot-haltefrist';
 import { passeBildEin, type GeladenesBild } from '@/lib/angebot-3d-ansicht';
 import { gewerkeVonStep1 } from '@/lib/aufmass-projekt-session';
 import type { KIAnalysis } from '@/types/scaffold';
@@ -55,6 +56,8 @@ export interface AngebotPdfEingabe {
   /** Ergebnis von berechneAngebot (lib/schlussrechnung) plus kranTage/kranTagessatz */
   ang: any;
   cadAnsicht: GeladenesBild | null;
+  /** „Gültig bis“ (JJJJ-MM-TT); fehlt es, gilt heute + Haltefrist des Firmenprofils (Standard 30 Tage) */
+  gueltigBis?: string | null;
 }
 
 export function erzeugeAngebotPdf(e: AngebotPdfEingabe): string | null {
@@ -91,7 +94,7 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
   doc.setFillColor(248, 250, 252); doc.rect(108, y, 88, 30, 'F');
   doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('ANGEBOTSDATEN', 112, y + 6);
   doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9);
-  doc.text(`Datum: ${new Date().toLocaleDateString('de-DE')}`, 112, y + 14); doc.text(`Gültig bis: ${new Date(Date.now() + 30 * 86400000).toLocaleDateString('de-DE')}`, 112, y + 20); doc.text(`Gerüstklasse: ${kiResult.scaffoldClass || '-'}`, 112, y + 26);
+  doc.text(`Datum: ${new Date().toLocaleDateString('de-DE')}`, 112, y + 14); doc.text(`Gültig bis: ${datumDe(e.gueltigBis && istIsoTag(e.gueltigBis) ? e.gueltigBis : gueltigBisAb(new Date().toISOString().slice(0, 10), haltefristAusFirma(companyProfile)))}`, 112, y + 20); doc.text(`Gerüstklasse: ${kiResult.scaffoldClass || '-'}`, 112, y + 26);
   y = 82 + (projBoxH - 30);
   const riskColor = kiResult.riskLevel === 'red' ? [239, 68, 68] : kiResult.riskLevel === 'yellow' ? [245, 158, 11] : [16, 185, 129];
   doc.setTextColor(riskColor[0], riskColor[1], riskColor[2]); doc.setFontSize(9); doc.setFont('helvetica', 'bold');

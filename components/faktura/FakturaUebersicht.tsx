@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { FileText, AlertTriangle, CheckCircle2, BarChart3, FilePlus2, ClipboardList, Layers, ReceiptText, Undo2, Mail, BellRing } from 'lucide-react';
 import { WIN } from '@/components/win/Win';
 import { fmtDate } from '@/lib/invoice-pdf';
-import { berechneKennzahlen, ueberfaelligeRechnungen, baldFaellig, offenJeRechnung } from '@/lib/faktura-kennzahlen';
+import { berechneKennzahlen, ueberfaelligeRechnungen, baldFaellig, offenJeRechnung, umsatzJeJahr } from '@/lib/faktura-kennzahlen';
 import { versandStandFuer } from '@/lib/versand-status';
 import { type FakturaDaten, eur } from './daten';
 import { Kachel, Karte, BereichLink, type BereichSprung } from './ui';
@@ -16,6 +16,8 @@ export default function FakturaUebersicht({ daten, onBereich, imKundenordner = f
   const offenJe = useMemo(() => offenJeRechnung(rechnungen), [rechnungen]);
   const ueberfaellig = useMemo(() => (forderungBereit ? ueberfaelligeRechnungen(rechnungen, heute) : []), [forderungBereit, rechnungen, heute]);
   const bald = useMemo(() => (forderungBereit ? baldFaellig(rechnungen, heute, 7) : []), [forderungBereit, rechnungen, heute]);
+  // Umsatz je Jahr und gesamt (nur in der Kundenakte): dieselbe Regel wie die Kachel „Umsatz <Jahr>“, für alle Jahre
+  const jahre = useMemo(() => (imKundenordner ? umsatzJeJahr(rechnungen) : null), [imKundenordner, rechnungen]);
 
   // Versandstand aus dem Versandprotokoll (nur Rechnungen, die noch gelten)
   const versand = useMemo(() => {
@@ -51,6 +53,39 @@ export default function FakturaUebersicht({ daten, onBereich, imKundenordner = f
         <Kachel ton="#e8590c" icon={<BarChart3 className="h-5 w-5" />} titel={`Umsatz ${heute.slice(0, 4)} (netto)`} wert={eur(kz.umsatzJahr)}
           unten={kz.umsatzVeraenderungProzent === null ? 'kein Vorjahresvergleich' : `${kz.umsatzVeraenderungProzent >= 0 ? '+' : ''}${String(kz.umsatzVeraenderungProzent).replace('.', ',')} % zum Vorjahr`} />
       </div>
+
+      {jahre && (
+        <Karte titel="Umsatz je Jahr (netto)" icon={<BarChart3 className="h-4 w-4" style={{ color: WIN.akzent }} />}>
+          {jahre.jahre.length === 0 ? (
+            <p className="text-[13px]" style={{ color: WIN.textGedaempft }}>Noch keine Rechnungen.</p>
+          ) : (
+            <table className="w-full text-[12.5px]" data-testid="umsatz-je-jahr">
+              <thead>
+                <tr style={{ color: WIN.textGedaempft }}>
+                  <th className="text-left font-medium py-0.5">Jahr</th>
+                  <th className="text-right font-medium py-0.5">Rechnungen</th>
+                  <th className="text-right font-medium py-0.5">Umsatz netto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {jahre.jahre.map((j) => (
+                  <tr key={j.jahr}>
+                    <td className="py-0.5">{j.jahr}</td>
+                    <td className="py-0.5 text-right tabular-nums">{j.anzahl}</td>
+                    <td className="py-0.5 text-right tabular-nums">{eur(j.netto)}</td>
+                  </tr>
+                ))}
+                <tr className="font-semibold border-t" style={{ borderColor: WIN.randHell }}>
+                  <td className="py-0.5">Gesamt seit Beginn</td>
+                  <td className="py-0.5 text-right tabular-nums">{jahre.anzahl}</td>
+                  <td className="py-0.5 text-right tabular-nums" data-testid="umsatz-gesamt">{eur(jahre.gesamt)}</td>
+                </tr>
+              </tbody>
+            </table>
+          )}
+          <p className="text-[11.5px] mt-1" style={{ color: WIN.textGedaempft }}>Nach Rechnungsdatum. Stornierte Rechnungen zählen nicht, Gutschriften mindern den Umsatz.</p>
+        </Karte>
+      )}
 
       <Karte titel="Braucht Aufmerksamkeit" icon={<BellRing className="h-4 w-4" style={{ color: WIN.akzent }} />}>
         <div data-testid="aufmerksamkeit" className="space-y-3">
