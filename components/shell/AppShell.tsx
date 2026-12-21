@@ -5,7 +5,7 @@ import HilfeAssistent from '@/components/HilfeAssistent'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react'
+import { BookOpen, ChevronDown, ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react'
 import { starteNeuesAufmass } from '@/lib/aufmass-projekt-session'
 import { useOhneBuntSymbole } from '../win/useOhneBuntSymbole'
 import {
@@ -184,7 +184,11 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
         </div>
       </div>
 
-      <div className="mt-2 flex items-center gap-2.5 border-t border-[var(--os-nav-linie)] px-1.5 pt-3">
+      <Link href="/handbuch" data-testid="nav-handbuch" aria-current={pathname === '/handbuch' ? 'page' : undefined}
+        className={`mt-2 flex items-center gap-2.5 border-t border-[var(--os-nav-linie)] px-3 pb-2 pt-3 text-[15px] hover:bg-white/5 ${pathname === '/handbuch' ? 'font-medium text-white' : 'opacity-80 hover:opacity-100'}`}>
+        <BookOpen className="h-5 w-5" /> Handbuch
+      </Link>
+      <div className="flex items-center gap-2.5 px-1.5 pt-1">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-[#303944] text-[14px] font-semibold text-white">
           {(name || '?').split(/[\s@]+/).filter(Boolean).slice(0, 2).map((t) => t[0]?.toUpperCase()).join('') || '?'}
         </span>
