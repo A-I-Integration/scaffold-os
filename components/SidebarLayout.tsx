@@ -58,6 +58,25 @@ export default function SidebarLayout({ children }: { children: React.ReactNode 
     return () => { subscription.unsubscribe(); };
   }, []);
 
+  // Die Anmeldung läuft über den Server (/api/auth/anmelden): der Browser-Client bekommt davon kein Ereignis.
+  // Darum nach jedem Seitenwechsel prüfen, ob jetzt eine Sitzung da ist (z. B. gleich nach dem Login),
+  // sonst erscheint die Seite ohne Menü, bis man neu lädt.
+  useEffect(() => {
+    if (user) return
+    let aktiv = true
+    ;(async () => {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session || !aktiv) return
+      const { data: { user: u } } = await supabase.auth.getUser()
+      if (!u || !aktiv) return
+      setUser(u)
+      const { data } = await supabase.from('profiles').select('role, full_name').eq('id', u.id).single()
+      if (aktiv) setProfile(data)
+    })()
+    return () => { aktiv = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname, user])
+
   async function handleLogout() {
     await loescheOfflineKopien();
     await supabase.auth.signOut();
