@@ -12,6 +12,7 @@ import NeueMailDialog from '@/components/NeueMailDialog'
 import GenehmigungAnfrageDialog from '@/components/GenehmigungAnfrageDialog'
 import { absageVorlage } from '@/lib/absage-vorlage'
 import { pruefeNichtBeauftragt, nichtBeauftragtAusData, NB_LABEL, type NbGrund } from '@/lib/nicht-beauftragt'
+import Aenderungsverlauf from '@/components/Aenderungsverlauf'
 import BesichtigungProtokoll from '@/components/BesichtigungProtokoll'
 import { besichtigungenAusData, type Besichtigung } from '@/lib/besichtigung'
 import { ANFRAGE_STAENDE, ANFRAGE_STAND_LABEL, anfrageStandAusData, istAnfrageStand, type AnfrageStandEintrag } from '@/lib/anfrage-stand'
@@ -245,6 +246,8 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         <GenehmigungAnfrageDialog projektId={projektId} projektName={name} adresse={adresse} dokumente={dokumente}
           onClose={() => setGenehmigungOffen(false)} onSent={() => setMailTick((t) => t + 1)} />
       )}
+      <Aenderungsverlauf tabelle="projects" id={projektId} titel="Änderungsverlauf Anfrage" />
+
       {absageOffen && kunde && (
         <NeueMailDialog
           kunde={{ id: kundeId as string, name: kunde.name, email: kunde.email }}
