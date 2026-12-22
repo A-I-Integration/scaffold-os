@@ -9,7 +9,7 @@ import { angebotWege } from '@/lib/angebot-wege'
 import { STATUS_TEXT as FA_STATUS_TEXT } from '@/lib/freies-angebot'
 import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as eurRoh } from '@/components/fachtabelle/dicht'
 import { eigeneGruendeAusFirma, nbAusOption, nbOptionen, nbText, pruefeNichtBeauftragt } from '@/lib/nicht-beauftragt'
-import { erinnerungAusFirma, fristStand, fristZaehlt, haltefristAusFirma, datumDe } from '@/lib/angebot-haltefrist'
+import { erinnerungAusFirma, fristStandMitKennzeichnung, fristZaehlt, haltefristAusFirma, datumDe } from '@/lib/angebot-haltefrist'
 import { verlaengertBis, type FristAktion } from '@/lib/angebot-frist-aktion'
 import { legeNachfassAufgabeAn, sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client'
 import FristAblaufPanel from '@/components/auftragsliste/FristAblaufPanel'
@@ -240,13 +240,20 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
     if (a === 'abschliessen') { setFristPanelOffen(false); nbOeffnen(); return }
     setSpeichert(true); setMeldung(''); setFehler('')
     try {
-      if (a === 'nachfassen') {
+      if (a === 'abgelaufen') {
+        const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, data: { angebotAbgelaufenAm: heute } }) })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
+        setMeldung(`Angebot „${aktivZeile.name}“ ist als abgelaufen gekennzeichnet.`)
+        setFristPanelOffen(false)
+        await lade()
+      } else if (a === 'nachfassen') {
         const e = await legeNachfassAufgabeAn(aktivZeile.id, aktivZeile.name, aktivZeile.angebotGueltigBis, heute)
         if (!e.ok) throw new Error(e.fehler)
         setMeldung(`Aufgabe „Angebot nachfassen“ für „${aktivZeile.name}“ ${e.stand === 'angelegt' ? 'angelegt' : 'auf heute gesetzt'}.`)
       } else {
         const neu = verlaengertBis(heute, aktivZeile.angebotGueltigBis, tage ?? haltefristAusFirma(firma))
-        const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, data: { angebotGueltigBis: neu } }) })
+        const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, data: { angebotGueltigBis: neu, angebotAbgelaufenAm: '' } }) })
         const j = await r.json().catch(() => ({}))
         if (!r.ok || !j.success) throw new Error(j.error || `Fehler ${r.status}`)
         const e = await sichereAngebotErinnerung(aktivZeile.id, aktivZeile.name, neu, erinnerungTage)
@@ -542,7 +549,7 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
                       {z.nichtBeauftragt ? 'Nicht beauftragt' : modus === 'anfragen' && z.anfrageStand ? z.anfrageStand : STATUS[z.status]}
                       {fs && fs.stufe !== 'ok' && <span className="ml-1 rounded px-1 text-[11px] font-semibold" style={{ background: fs.stufe === 'abgelaufen' ? '#fde2e1' : '#fff1d6', color: fs.stufe === 'abgelaufen' ? '#b42318' : '#8a5a00' }} data-testid="zeile-frist">{fs.stufe === 'abgelaufen' ? 'Angebot abgelaufen' : fs.tage === 0 ? 'läuft heute ab' : `läuft in ${fs.tage} T. ab`}</span>}
                     </td>
-                  ))(modus === 'anfragen' && !z.nichtBeauftragt && z.angebotGueltigBis && fristZaehlt(z.angebotsStatus) ? fristStand(z.angebotGueltigBis, heute, erinnerungTage) : null)}
+                  ))(modus === 'anfragen' && !z.nichtBeauftragt && z.angebotGueltigBis && fristZaehlt(z.angebotsStatus) ? fristStandMitKennzeichnung(z.angebotGueltigBis, z.angebotAbgelaufenAm, heute, erinnerungTage) : null)}
                   <td className={TD_TEXT} data-testid="zeile-phase">{PHASEN_LABEL[z.phase] ?? z.phase}</td>
                   {HAKEN.map((h) => <td key={h.key} className={`${TD_TEXT} text-center`}>{z[h.key] ? '■' : ''}</td>)}
                   {modus === 'anfragen' && (() => {

@@ -13,7 +13,7 @@
 // Nachträge sind hier nicht eingerechnet (siehe Auftragsstand im Kundenordner).
 // ============================================================
 import { nichtBeauftragtAusData, nbText, type NbGrund } from '@/lib/nicht-beauftragt'
-import { leseAngebotGueltigBis } from '@/lib/angebot-haltefrist'
+import { leseAbgelaufenAm, leseAngebotGueltigBis } from '@/lib/angebot-haltefrist'
 import { objektartAusData } from '@/lib/objektart'
 import { anfrageStandAusData, anfrageStandText } from '@/lib/anfrage-stand'
 import { angebotNettoAusProjekt } from '@/lib/auftragsstand'
@@ -106,6 +106,8 @@ export interface AuftragsZeile {
   /** Angebotsstatus aus dem Aufmaß (erstellt, versendet, angenommen …) und je Angebot gesetztes „Gültig bis“ (ISO, '' = keins) */
   angebotsStatus: string
   angebotGueltigBis: string
+  /** Datum, an dem das Büro das Angebot als abgelaufen gekennzeichnet hat; leer = nicht gekennzeichnet */
+  angebotAbgelaufenAm: string
   /** Objektart (Schlüssel aus lib/objektart.ts); '' = nicht angegeben */
   objektart: string
   /** Bearbeitungsstand der Anfrage („Anfrage in Bearbeitung · Name“); leer = keiner gesetzt */
@@ -187,6 +189,7 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       ...((nb) => (nb ? { nichtBeauftragt: { grund: nb.grund, text: nbText(nb), notiz: nb.notiz, am: nb.am, ...(nb.wettbewerber ? { wettbewerber: nb.wettbewerber } : {}), ...(nb.preisabstandProzent !== undefined ? { preisabstandProzent: nb.preisabstandProzent } : {}) } } : {}))(nichtBeauftragtAusData(data)),
       angebotsStatus: text(data.angebotsStatus),
       angebotGueltigBis: leseAngebotGueltigBis(data) ?? '',
+      angebotAbgelaufenAm: leseAbgelaufenAm(data) ?? '',
       objektart: objektartAusData(data) ?? '',
       ...((st) => (st ? { anfrageStand: anfrageStandText(st) } : {}))(anfrageStandAusData(data)),
       kundeId: text(p.customer_id),

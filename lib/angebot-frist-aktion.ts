@@ -2,18 +2,19 @@
 // SCAFFOLD OS – Was nach Ablauf der Angebotsfrist passiert (reine Logik, ohne Datenbank)
 //
 // Läuft die Haltefrist ab oder ist sie abgelaufen, wählt das Büro selbst, wie es weitergeht:
-//   nachfassen · verlängern · neu kalkulieren · abschließen (nicht beauftragt).
+//   nachfassen · verlängern · neu kalkulieren · als abgelaufen kennzeichnen · abschließen (nicht beauftragt).
 // Nichts davon läuft automatisch: der Angebotsstatus ändert sich erst durch eine dieser Auswahlen.
 // ============================================================
 import { HALTEFRIST_MAX, HALTEFRIST_MIN, datumDe, plusTage } from '@/lib/angebot-haltefrist'
 
-export const FRIST_AKTIONEN = ['nachfassen', 'verlaengern', 'neu_kalkulieren', 'abschliessen'] as const
+export const FRIST_AKTIONEN = ['nachfassen', 'verlaengern', 'neu_kalkulieren', 'abgelaufen', 'abschliessen'] as const
 export type FristAktion = (typeof FRIST_AKTIONEN)[number]
 
 export const FRIST_AKTION_TEXT: Record<FristAktion, { titel: string; text: string }> = {
   nachfassen: { titel: 'Nachfassen', text: 'Aufgabe „Angebot nachfassen“ für heute anlegen.' },
   verlaengern: { titel: 'Verlängern', text: 'Neues „Gültig bis“ setzen; die Erinnerung wird angepasst.' },
   neu_kalkulieren: { titel: 'Neu kalkulieren', text: 'Angebot neu erstellen (Wege zur Auswahl).' },
+  abgelaufen: { titel: 'Als abgelaufen kennzeichnen', text: 'Das Angebot bleibt erhalten und gilt als abgelaufen; die Liste zeigt es dauerhaft so.' },
   abschliessen: { titel: 'Abschließen', text: 'Als nicht beauftragt ablegen (Grund wählen) und archivieren.' },
 }
 
