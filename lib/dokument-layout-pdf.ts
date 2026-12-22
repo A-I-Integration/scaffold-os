@@ -148,6 +148,35 @@ function haengeAgbTextAn(doc: jsPDF, layout: DokumentLayout): number | null {
   return erste
 }
 
+/** Eine Zeile wie „3. Rückgabe des Mietmaterials“ ist eine Überschrift (nummeriert, kurz, ohne Satzpunkt am Ende). */
+export function istMietbedingungUeberschrift(z: string): boolean {
+  const t = z.trim()
+  return /^\d{1,2}\.\s+\S/.test(t) && t.length <= 70 && !/[.:;]$/.test(t)
+}
+
+/** Mietbedingungen als Text auf eigenen Seiten (Überschriften fett, Absätze mit Abstand). Rückgabe: erste Seite oder null, wenn kein Text da ist. */
+export function haengeMietbedingungenAn(doc: jsPDF, text: string, farbe: string, oben = 28, unten = 270): number | null {
+  const roh = text.replace(/\r\n/g, '\n').trim()
+  if (!roh) return null
+  const erste = doc.getNumberOfPages() + 1
+  doc.addPage()
+  const [r, g, b] = hexZuRgb(farbe)
+  let y = oben
+  doc.setTextColor(r, g, b); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Mietbedingungen', 14, y); y += 8
+  for (const zeile of roh.split('\n')) {
+    if (!zeile.trim()) { y += 2; continue }
+    const ueber = istMietbedingungUeberschrift(zeile)
+    doc.setFont('helvetica', ueber ? 'bold' : 'normal'); doc.setFontSize(ueber ? 9.5 : 8.5)
+    const teile: string[] = doc.splitTextToSize(zeile.trim(), 182)
+    const hoehe = teile.length * 4.4 + (ueber ? 2 : 1.5)
+    if (y + hoehe + (ueber ? 8 : 0) > unten) { doc.addPage(); y = oben }
+    if (ueber) { y += 2; doc.setTextColor(r, g, b) } else doc.setTextColor(51, 65, 85)
+    doc.text(teile, 14, y, { lineHeightFactor: 1.3 })
+    y += hoehe
+  }
+  return erste
+}
+
 /** Bricht zu lange Fußzeilen-Zeilen auf die verfügbare Breite um (sonst laufen sie über den Seitenrand und werden abgeschnitten). */
 function umbrechen(doc: jsPDF, zeilen: string[], breite: number): string[] {
   return zeilen.flatMap((z) => (z ? (doc.splitTextToSize(z, breite) as string[]) : [z]))
