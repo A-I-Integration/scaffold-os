@@ -21,7 +21,7 @@ export function verkaufStatusText(art: VerkaufArt, status: string, angebot: Ange
   if (status === 'abgerechnet') return 'Abgerechnet'
   if (status === 'abrechnung') return 'Wird abgerechnet'
   if (art === 'hersteller') return angebot ? ANGEBOT_TEXT[angebot] : 'Entwurf (Angebot noch nicht versendet)'
-  return 'Entwurf'
+  return angebot === 'versendet' ? 'Entwurf (Angebot versendet)' : 'Entwurf'
 }
 
 /** Rechnung beim Herstellerverkauf erst nach Annahme; beim Lager-Verkauf wie bisher immer. */
