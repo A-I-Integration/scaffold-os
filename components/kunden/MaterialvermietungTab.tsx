@@ -13,6 +13,10 @@ import { speichereDokument } from '@/lib/dokument-layout-pdf'
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
 import { baueMietangebotPdf } from '@/components/kunden/mietangebot-erzeugen'
+import { generateAbPdf } from '@/lib/ab-pdf'
+import { abArt, vorlageFuer, waehleArt } from '@/lib/belegvorlage-maker'
+import { abMailEntwurf, abPdfName } from '@/lib/freies-angebot'
+import { mietAbAusPositionen } from '@/lib/miet-ab'
 import MietPruefung from '@/components/kunden/MietPruefung'
 import AbsenderWahl from '@/components/AbsenderWahl'
 import { absenderFeld } from '@/lib/mail-absender-wahl'
@@ -60,7 +64,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const [laedt, setLaedt] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   // Vorschau des Mietangebots (PDF) vor dem Herunterladen bzw. Versenden
-  const [vorschau, setVorschau] = useState<{ url: string; name: string; endeOffen: boolean; base64: string } | null>(null)
+  const [vorschau, setVorschau] = useState<{ url: string; name: string; endeOffen: boolean; base64: string; art: 'angebot' | 'ab'; nr: string } | null>(null)
   // Mietangebot direkt aus der Vorschau per Mail senden
   const [mail, setMail] = useState<{ an: string; betreff: string; text: string; sendet: boolean; meldung: { ok: boolean; text: string } | null }>({ an: '', betreff: '', text: '', sendet: false, meldung: null })
   const [bereit, setBereit] = useState(false)
@@ -266,14 +270,15 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     if (!vorschau) return
     const a = document.createElement('a'); a.href = vorschau.url; a.download = vorschau.name
     document.body.appendChild(a); a.click(); a.remove()
-    setMeldung({ ok: true, text: `Mietangebot heruntergeladen (${vorschau.name}).` })
+    setMeldung({ ok: true, text: `${vorschau.art === 'ab' ? 'Auftragsbestätigung' : 'Mietangebot'} heruntergeladen (${vorschau.name}).` })
   }
 
   async function mietangebotSenden() {
     if (!vorschau) return
     const fehler = pruefeMietangebotMail({ empfaenger: mail.an, betreff: mail.betreff, text: mail.text, gespeichert: !!id && !!nummer })
     if (fehler) { setMail((m) => ({ ...m, meldung: { ok: false, text: fehler } })); return }
-    if (!window.confirm(`Mietangebot ${nummer} jetzt an ${mail.an.trim()} senden?`)) return
+    const ab = vorschau.art === 'ab'
+    if (!window.confirm(`${ab ? 'Auftragsbestätigung' : 'Mietangebot'} ${vorschau.nr} jetzt an ${mail.an.trim()} senden?`)) return
     setMail((m) => ({ ...m, sendet: true, meldung: null }))
     try {
       const res = await fetch(`/api/kunden/${einbettung.kunde.id}/mail`, {
@@ -282,10 +287,10 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       })
       const j = await res.json().catch(() => ({}))
       if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
-      // Stand „versendet“ merken (Anfragen & Angebote); schlägt das fehl, ist die Mail trotzdem raus
-      const stand = await fetch('/api/material-angebote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, art: 'miete', aktion: 'versendet' }) }).then((x) => x.json()).catch(() => null)
+      // Stand „versendet“ merken (Anfragen & Angebote, nur beim Angebot); schlägt das fehl, ist die Mail trotzdem raus
+      const stand = ab ? { success: true } : await fetch('/api/material-angebote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, art: 'miete', aktion: 'versendet' }) }).then((x) => x.json()).catch(() => null)
       const hinweise = [j.protokolliert === false ? 'Sie konnte nicht im Mail-Verlauf gespeichert werden.' : 'Sie steht im Mail-Verlauf des Kunden.', stand?.success ? '' : 'Der Stand „versendet“ konnte nicht gesetzt werden.'].filter(Boolean).join(' ')
-      setMail((m) => ({ ...m, sendet: false, meldung: { ok: true, text: `Mietangebot an ${m.an.trim()} gesendet. ${hinweise}` } }))
+      setMail((m) => ({ ...m, sendet: false, meldung: { ok: true, text: `${ab ? 'Auftragsbestätigung' : 'Mietangebot'} an ${m.an.trim()} gesendet. ${hinweise}` } }))
     } catch (e) {
       setMail((m) => ({ ...m, sendet: false, meldung: { ok: false, text: e instanceof Error ? e.message : 'Senden fehlgeschlagen' } }))
     }
@@ -301,12 +306,43 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       const { doc, name } = baueMietangebotPdf({ nummer: nummer || 'Entwurf', kunde: einbettung.kunde, beginn: rechenBeginn, ende: effEnde, mietdauerWochen: beginnOffen ? wochenZahl : null, ustSatz, positionen: bereinigePositionen(positionen), bemerkung, uebergabe, firma })
       const url = URL.createObjectURL(doc.output('blob'))
       const base64 = doc.output('datauristring').split(',')[1] || ''
-      setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return { url, name, endeOffen: !effEnde, base64 } })
+      setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return { url, name, endeOffen: !effEnde, base64, art: 'angebot', nr: nummer || '' } })
       setMail({ an: '', betreff: mietangebotBetreff(nummer || 'Entwurf'), text: mietangebotText(einbettung.kunde.ansprech), sendet: false, meldung: null })
       void ladeEmpfaengerVorschlag(einbettung.kunde.id, 'angebot').then((v) => { if (v) setMail((m) => (m.an ? m : { ...m, an: v })) })
       setMeldung(null)
     } catch (e) {
       setMeldung({ ok: false, text: 'Mietangebot konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) })
+    }
+  }
+
+  // Auftragsbestätigung zur Miete: Nummer vom Server (einmalig), PDF mit der Belegvorlage und den Mietbedingungen
+  async function abErzeugen() {
+    try {
+      if (!id || !nummer) { setMeldung({ ok: false, text: 'Bitte die Miete zuerst speichern.' }); return }
+      const fehler = beginnFehler ? [beginnFehler] : pruefeVermietung({ customer_name: einbettung.kunde.name, mietbeginn: rechenBeginn, mietende_vorgesehen: effEnde, tax_rate: ustSatz, positions: bereinigePositionen(positionen) }, true)
+      if (fehler.length) { setMeldung({ ok: false, text: fehler[0] }); return }
+      const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'ab_nummer', id }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j.success) { setMeldung({ ok: false, text: j.error || 'Die Nummer der Auftragsbestätigung konnte nicht vergeben werden.' }); return }
+      const firma = await fetch('/api/company').then((x) => x.json()).then((k) => (k?.success ? k.company : null)).catch(() => null)
+      await stelleLayoutSicher()
+      const f = (firma || {}) as Record<string, unknown>
+      const m = mietAbAusPositionen(bereinigePositionen(positionen), rechenBeginn, effEnde, ustSatz)
+      const doc = generateAbPdf({
+        abNummer: j.ab_nummer, bestellnummer: null, kundenNr: null, objekt: null, datum: new Date().toISOString().slice(0, 10), kundenname: einbettung.kunde.name, ansprechpartner: einbettung.kunde.ansprech || null,
+        kundenadresse: (einbettung.kunde.adresse || '').split('\n').flatMap((l) => (l.includes(',') ? l.split(/,\s*/) : [l])).map((l) => l.trim()).filter(Boolean),
+        positionen: m.positionen, nettoEur: m.nettoEur, ustSatz, ustEur: m.ustEur, bruttoEur: m.bruttoEur, zahlungsziel: null, rechnungen: [], firma: f, vorlage: vorlageFuer(waehleArt(abArt(''), f), f), mietbedingungen: true,
+      })
+      const name = abPdfName(j.ab_nummer)
+      const url = URL.createObjectURL(doc.output('blob'))
+      const base64 = doc.output('datauristring').split(',')[1] || ''
+      const entwurf = abMailEntwurf({ abNummer: j.ab_nummer, objekt: null, ansprechpartner: einbettung.kunde.ansprech || null })
+      setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return { url, name, endeOffen: m.offen > 0, base64, art: 'ab', nr: j.ab_nummer } })
+      setMail({ an: '', betreff: entwurf.betreff, text: entwurf.nachricht, sendet: false, meldung: null })
+      void ladeEmpfaengerVorschlag(einbettung.kunde.id, 'auftrag').then((v) => { if (v) setMail((x) => (x.an ? x : { ...x, an: v })) })
+      setMeldung(null)
+    } catch (e) {
+      setMeldung({ ok: false, text: 'Auftragsbestätigung konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) })
     }
   }
 
@@ -370,7 +406,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={schliesseVorschau} data-testid="mietangebot-vorschau">
           <div className="flex h-[92vh] w-full max-w-4xl flex-col rounded-xl bg-white p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-slate-900">Vorschau: Mietangebot</h3>
+              <h3 className="text-sm font-semibold text-slate-900">{vorschau.art === 'ab' ? 'Vorschau: Auftragsbestätigung' : 'Vorschau: Mietangebot'}</h3>
               {vorschau.endeOffen && <span className="text-xs text-amber-700">Ohne Mietende steht die Summe als „offen“ im Angebot – bitte das Mietende eintragen.</span>}
               <div className="ml-auto flex gap-2">
                 <button type="button" onClick={ladeVorschauHerunter} className="h-9 rounded-lg px-3 text-sm font-semibold text-white" style={{ background: '#e8590c' }} data-testid="mietangebot-herunterladen">Herunterladen</button>
@@ -385,7 +421,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
               <textarea value={mail.text} onChange={(e) => setMail((m) => ({ ...m, text: e.target.value }))} rows={4} aria-label="Nachricht" className="w-full rounded border border-slate-300 px-2 py-1 text-sm" data-testid="mietangebot-mail-text" />
               <AbsenderWahl zweck="angebot" />
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => void mietangebotSenden()} disabled={mail.sendet} className="h-9 rounded-lg bg-slate-800 px-3 text-sm font-semibold text-white disabled:opacity-50" data-testid="mietangebot-senden">{mail.sendet ? 'Sendet …' : 'Mietangebot per E-Mail senden'}</button>
+                <button type="button" onClick={() => void mietangebotSenden()} disabled={mail.sendet} className="h-9 rounded-lg bg-slate-800 px-3 text-sm font-semibold text-white disabled:opacity-50" data-testid="mietangebot-senden">{mail.sendet ? 'Sendet …' : vorschau.art === 'ab' ? 'Auftragsbestätigung per E-Mail senden' : 'Mietangebot per E-Mail senden'}</button>
                 {mail.meldung && <span role={mail.meldung.ok ? 'status' : 'alert'} className={`text-sm ${mail.meldung.ok ? 'text-emerald-700' : 'text-red-700'}`} data-testid="mietangebot-mail-meldung">{mail.meldung.text}</span>}
               </div>
             </div>
@@ -528,6 +564,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
             {bearbeitbar && id && <button type="button" disabled={laedt} onClick={() => void verwerfen()} className="h-10 rounded-lg border border-red-200 px-3 text-sm text-red-700" data-testid="vermietung-verwerfen">Entwurf verwerfen</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void lieferscheinErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-lieferschein">Lieferschein mit Teileliste (PDF)</button>}
             {id && <button type="button" disabled={laedt} onClick={() => void mietangebotErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-angebot-pdf">Mietangebot (PDF)</button>}
+            {id && <button type="button" disabled={laedt} onClick={() => void abErzeugen()} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800" data-testid="vermietung-ab-pdf">Auftragsbestätigung (PDF)</button>}
           </div>
         </div>
       )}
