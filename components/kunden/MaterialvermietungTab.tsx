@@ -13,6 +13,8 @@ import { speichereDokument } from '@/lib/dokument-layout-pdf'
 import { useRechnungVersenden } from '@/components/RechnungVersendenDialog'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
 import { baueMietangebotPdf } from '@/components/kunden/mietangebot-erzeugen'
+import MietPruefung from '@/components/kunden/MietPruefung'
+import type { MietPruefungen } from '@/lib/miet-pruefung'
 import { bereinigePositionen, centZuEuro, mietendeAusWochen, mietTage, positionNettoCent, tageFuerPosition, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
@@ -30,6 +32,7 @@ interface Vermietung {
   lagerort_id: string | null; uebergabe: string; zahlungsziel_tage: number; bemerkung: string | null; tax_rate: number
   positions: VermietungPosition[]; netto_vorschau: number; invoice_number: string | null
   beginn_offen?: boolean; mietdauer_wochen?: number | null
+  pruefung?: MietPruefungen | null
 }
 
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
@@ -473,6 +476,10 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
               )}
             </div>
           )}
+
+          {id && (() => { const v = liste.find((x) => x.id === id); return v && v.positions.length > 0 ? (
+            <MietPruefung vermietung={v} onAktualisiert={(neu) => { setListe((l) => l.map((x) => (x.id === v.id ? { ...x, ...neu } as Vermietung : x))); if (neu.status) setStatus(neu.status as VermietungStatus) }} />
+          ) : null })()}
 
           <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white/95 px-1 py-2" data-testid="vermietung-speichern-leiste">
             {speicherFehler && <p role="alert" className="basis-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="vermietung-speicherfehler">Nicht gespeichert: {speicherFehler}</p>}
