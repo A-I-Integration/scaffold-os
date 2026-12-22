@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { speichereDokument } from '@/lib/dokument-layout-pdf';
 import { rechnungsEmail } from '@/lib/kunden-stammdaten'
 import { branchenAusFirma } from '@/lib/kunden-zustaendigkeit'
@@ -503,6 +505,7 @@ export default function KundenPage() {
             <button type="button" className={KNOPF} onClick={exportCsv} data-testid="kunden-csv">CSV-Export</button>
             <button type="button" className={KNOPF} onClick={() => setKiAnfrage(true)} data-testid="ki-anfrage-oeffnen">KI-Angebot</button>
             <a href="/kunden/import" className={`${KNOPF} inline-flex items-center`}>Import</a>
+            <Link href="/kunden/daten-pruefen" className={`${KNOPF} inline-flex items-center`} data-testid="kunden-daten-pruefen">Daten prüfen</Link>
             <button type="button" className={KNOPF_HAUPT} style={{ background: '#d9622b' }} onClick={neuAnlegen}>Neuer Kunde</button>
           </span>
         </div>
