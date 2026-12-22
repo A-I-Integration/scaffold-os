@@ -21,6 +21,7 @@ import {
   type AngebotStatus, type FreiePosition,
   baustellenAnsprechpartner, empfaengerVorschlag,
 } from '@/lib/freies-angebot'
+import { fasseZuPauschale, summeAuswahl, zusammenfassbareIndizes } from '@/lib/freies-angebot-pauschale'
 import SchreibenEinlesenDialog from '@/components/freies-angebot/SchreibenEinlesenDialog'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
 import { ZEILE_KFM, ZEILE_PL, einzelNamen, ohneSammelzeilen, leseZeile, setzeZeile as setzeBuerozeile, type Buerokraft } from '@/lib/sachbearbeiter'
@@ -94,6 +95,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const [mengenCa, setMengenCa] = useState(false)
   const hatMengenCaSpalte = useRef(false)
   const [zeilen, setZeilen] = useState<Zeile[]>([leereZeile()])
+  // „Zu einer Pauschale zusammenfassen“: Auswahl der Positionen und Pauschalpreis
+  const [pauschale, setPauschale] = useState<{ wahl: number[]; preis: string } | null>(null)
   const [kundenSuche, setKundenSuche] = useState('')
   const [neuerKunde, setNeuerKunde] = useState<null | { name: string; kundentyp: string; contact_person: string; street: string; zip: string; city: string; email: string }>(null)
   const [mail, setMail] = useState<null | { to: string; betreff: string; nachricht: string }>(null)
@@ -778,6 +781,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
             </select>
           )}
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leereZeile()]); setGeaendert(true) }} data-testid="fa-zeile-neu">Position hinzufügen</button>
+          <button type="button" className={knopf} disabled={zusammenfassbareIndizes(zeilen).length < 2} onClick={() => setPauschale((p) => (p ? null : { wahl: zusammenfassbareIndizes(zeilen), preis: '' }))} data-testid="fa-pauschale-offen">Positionen zu einer Pauschale zusammenfassen</button>
           <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={mengenCa} onChange={(e) => { setMengenCa(e.target.checked); setGeaendert(true) }} data-testid="fa-mengen-ca" />Mengen sind ca.-Angaben (Aufmaß folgt vor Ort)</label>
           {katalog.length > 0 && (
             <select className={`${feld} w-auto max-w-sm`} value="" aria-label="Aus Leistungskatalog hinzufügen" onChange={(e) => { ausKatalog(e.target.value); e.target.value = '' }} data-testid="fa-katalog">
@@ -791,6 +795,22 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           <button type="button" className={knopf} onClick={() => setSchreibenOffen(true)} data-testid="fa-schreiben-einlesen">Bestehendes Schreiben einlesen (PDF)</button>
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, { text: 'Miete nach der Grundstandzeit', menge: '1,00', einheit: 'Stk/Wo.', ep: '', eventual: true }]); setGeaendert(true) }} data-testid="fa-miete-neu">Miete nach Grundstandzeit hinzufügen</button>
         </div>
+        {pauschale && (
+          <div className="mt-3 rounded-md border border-slate-300 bg-slate-50 p-3 text-sm" data-testid="fa-pauschale">
+            <p className="mb-2 font-semibold">Positionen zu einer Pauschale zusammenfassen</p>
+            <p className="mb-2 text-xs text-slate-600">Die Texte aller gewählten Positionen bleiben in der Pauschale stehen. Titel, Textzeilen und Eventualpositionen („nur EP“) bleiben unverändert. Mengen und Einzelpreise der gewählten Positionen entfallen, es zählt der Pauschalpreis.</p>
+            <ul className="mb-2 space-y-1">
+              {zusammenfassbareIndizes(zeilen).map((i) => (
+                <li key={i}><label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={pauschale.wahl.includes(i)} onChange={(e) => setPauschale((p) => (p ? { ...p, wahl: e.target.checked ? [...p.wahl, i] : p.wahl.filter((x) => x !== i) } : p))} /><span>{zeilen[i].text.split('\n')[0].slice(0, 110)} <span className="text-xs text-slate-500">({zeilen[i].menge} {zeilen[i].einheit} × {zeilen[i].ep || '–'} €)</span></span></label></li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-sm">Pauschalpreis netto in € (leer = Summe der gewählten: {summeAuswahl(zeilen, pauschale.wahl).toLocaleString('de-DE', { minimumFractionDigits: 2 })})<input className={feld} inputMode="decimal" value={pauschale.preis} onChange={(e) => setPauschale((p) => (p ? { ...p, preis: e.target.value } : p))} data-testid="fa-pauschale-preis" /></label>
+              <button type="button" className={knopf} disabled={pauschale.wahl.length < 2} data-testid="fa-pauschale-ok" onClick={() => { const neu = fasseZuPauschale(zeilen, pauschale.wahl, pauschale.preis); if (!neu) { setMeldung({ ok: false, text: 'Bitte mindestens zwei Positionen wählen und einen gültigen Pauschalpreis eintragen.' }); return } setZeilen(neu); setGeaendert(true); setPauschale(null); setMeldung({ ok: true, text: 'Die Positionen sind zu einer Pauschale zusammengefasst. Bitte speichern.' }) }}>Zusammenfassen</button>
+              <button type="button" className={knopf} onClick={() => setPauschale(null)}>Abbrechen</button>
+            </div>
+          </div>
+        )}
         {!positionen.ok && <p className="mt-2 text-sm text-red-700">{positionen.fehler}</p>}
 
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
