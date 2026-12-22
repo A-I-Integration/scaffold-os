@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
 import { POST as rechnungAnlegen } from '@/app/api/invoices/route'
+import { naechsteNummerServer } from '@/lib/nummernkreise-server'
 import { faelligAm } from '@/lib/materialverkauf'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum, pruefeZuruecknehmen } from '@/lib/miet-abrechnung'
 import { PHASEN, MAX_FOTOS, MAX_FOTO_BYTES, abschlussFehlt, bereinigePruefung, neuePruefung, bildArt, fotoPfadOk, type MietPruefungen, type PruefPhase } from '@/lib/miet-pruefung'
@@ -184,6 +185,23 @@ export async function POST(req: NextRequest) {
       const neu = await speichere({ ...alle, [phase]: { ...bisher, fotos: bisher.fotos.filter((f) => f.pfad !== pfad) } })
       await fetch(`${url}/storage/v1/object/project-media/${pfad}`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => {})
       return NextResponse.json({ success: true, vermietung: neu })
+    }
+    // Auftragsbestätigung: vergibt die Nummer aus dem Nummernkreis einmalig je Vermietung und liefert sie zurück
+    if (aktion === 'ab_nummer') {
+      const id = String(body.id || '')
+      if (!UUID.test(id)) return fehler('Vermietung ungültig.')
+      const v = await lade(id)
+      if (!v) return fehler('Vermietung nicht gefunden.', 404)
+      if (v.ab_nummer) return NextResponse.json({ success: true, ab_nummer: String(v.ab_nummer) })
+      const nr = await naechsteNummerServer('order_confirm')
+      if (!nr) return fehler('Für die Auftragsbestätigung ist keine Nummer vergeben. Bitte den Nummernkreis für Auftragsbestätigungen in den Einstellungen prüfen.', 422)
+      const res = await fetch(`${url}/rest/v1/material_rentals?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ ab_nummer: nr }) })
+      if (!res.ok) {
+        const t = await res.text()
+        if (/ab_nummer/.test(t) && /PGRST204|42703|does not exist|schema cache|Could not find/i.test(t)) return fehler('Die Auftragsbestätigung braucht noch eine Datenbank-Erweiterung (supabase/phase-236-vermietung-ab-nummer.sql im Supabase SQL-Editor ausführen).', 503)
+        throw Object.assign(new Error(t), { roh: true })
+      }
+      return (await res.json()).length ? NextResponse.json({ success: true, ab_nummer: nr }) : fehler('Die Nummer konnte nicht gespeichert werden.', 409)
     }
     if (aktion === 'verwerfen') {
       const id = String(body.id || '')
