@@ -148,6 +148,17 @@ export default function DokumenteMaker() {
             {hinweise.length > 0 && <ul className="mt-3 space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs">{hinweise.map((h) => <li key={h}>{h}</li>)}</ul>}
           </section>
 
+          <section className="rounded-xl border border-slate-200 bg-white p-4" data-testid="maker-mailsignatur">
+            <h2 className="mb-3 font-semibold">E-Mail-Signatur (Mails an Kunden)</h2>
+            <div className="space-y-3 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={layout.mailsignatur.an} onChange={(e) => set('mailsignatur', { an: e.target.checked })} />Signatur mit Logo unter Angebote, Rechnungen und Auftragsbestätigungen setzen, die aus der App verschickt werden</label>
+              {layout.mailsignatur.an && (
+                <label className="block">Text der Signatur (leer = Name, Anschrift, Telefon, E-Mail und Webseite aus den Firmendaten)<textarea className={feld} rows={5} maxLength={1000} value={layout.mailsignatur.text} onChange={(e) => set('mailsignatur', { text: e.target.value })} data-testid="mailsignatur-text" /></label>
+              )}
+              <p className="text-xs text-slate-500">{layout.logo.pfad ? 'Das Logo oben unter „Logo“ wird mitgeschickt.' : 'Es ist noch kein Logo hochgeladen: die Signatur erscheint ohne Logo.'} Manche Mailprogramme zeigen Bilder erst nach „Bilder laden“.</p>
+            </div>
+          </section>
+
           <section className="rounded-xl border border-slate-200 bg-white p-4" data-testid="maker-mietbedingungen">
             <h2 className="mb-3 font-semibold">Mietbedingungen (Mietangebot)</h2>
             <label className="block text-sm">Text der Mietbedingungen<textarea className={feld} rows={10} maxLength={LIMITS.agbText} value={layout.mietbedingungen.text} onChange={(e) => set('mietbedingungen', { text: e.target.value })} placeholder={'1. Pflege und sachgemäße Behandlung\nText …'} /></label>

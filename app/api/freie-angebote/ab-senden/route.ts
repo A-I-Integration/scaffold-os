@@ -1,3 +1,4 @@
+import { ladeMailSignaturHtml, haengeSignaturAn } from '@/lib/mail-signatur'
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand'
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
     const apiKey = process.env.RESEND_API_KEY
     if (!apiKey && !(await mailVersandMoeglich())) return fehler('E-Mail-Versand ist nicht eingerichtet.', 503)
     const dateiname = abPdfName(a.ab_nummer)
-    const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><p>${esc(nachricht).replace(/\n/g, '<br>')}</p></div>`
+    const html = haengeSignaturAn(`<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><p>${esc(nachricht).replace(/\n/g, '<br>')}</p></div>`, await ladeMailSignaturHtml())
     const resend = await mailClient(apiKey, 'angebot', b.absender_id)
     const { data, error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
