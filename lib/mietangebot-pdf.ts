@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { centZuEuro, mietTage, mietWochen, positionNettoCent, tageFuerPosition, STANDARD_MIETSATZ, vermietungSummen, herstellerWertCent, wochenmieteJeEinheit, type VermietungPosition } from '@/lib/materialvermietung'
-import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout, fussPlatzMm } from '@/lib/dokument-layout-pdf'
+import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout, fussPlatzMm, haengeMietbedingungenAn } from '@/lib/dokument-layout-pdf'
 
 // ============================================================
 // SCAFFOLD OS – Mietangebot (PDF) zur Materialvermietung
@@ -175,6 +175,7 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   if (z > unten) neueSeite()
   doc.setFontSize(8); doc.setTextColor(100, 116, 139)
   doc.text('Ein Angebot ist keine Rechnung.', 14, z)
+  if (layout) haengeMietbedingungenAn(doc, layout.layout.mietbedingungen.text, layout.layout.farbe, OBEN, doc.internal.pageSize.getHeight() - randUnten)
   if (layout) {
     const seiten = doc.getNumberOfPages()
     for (let n = 2; n <= seiten; n++) {

@@ -148,6 +148,12 @@ export default function DokumenteMaker() {
             {hinweise.length > 0 && <ul className="mt-3 space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs">{hinweise.map((h) => <li key={h}>{h}</li>)}</ul>}
           </section>
 
+          <section className="rounded-xl border border-slate-200 bg-white p-4" data-testid="maker-mietbedingungen">
+            <h2 className="mb-3 font-semibold">Mietbedingungen (Mietangebot)</h2>
+            <label className="block text-sm">Text der Mietbedingungen<textarea className={feld} rows={10} maxLength={LIMITS.agbText} value={layout.mietbedingungen.text} onChange={(e) => set('mietbedingungen', { text: e.target.value })} placeholder={'1. Pflege und sachgemäße Behandlung\nText …'} /></label>
+            <p className="mt-1 text-xs text-slate-500">Der Text kommt auf eigene Seiten hinter jedes Mietangebot der Materialvermietung. Zeilen wie „1. Überschrift“ werden fett gedruckt. Bleibt das Feld leer, werden keine Mietbedingungen angehängt.</p>
+          </section>
+
           <section className="rounded-xl border border-slate-200 bg-white p-4" data-testid="maker-agb">
             <h2 className="mb-3 font-semibold">AGB (Rückseite)</h2>
             <div className="space-y-3 text-sm">
