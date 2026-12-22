@@ -99,6 +99,8 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   // Mengen nur ca.-Angaben (Angebot ohne Aufmaß); die Spalte wird nur gesendet, wenn sie gebraucht wird oder schon da ist
   const [mengenCa, setMengenCa] = useState(false)
   const hatMengenCaSpalte = useRef(false)
+  const [mietbedingungen, setMietbedingungen] = useState(false)
+  const hatMietbedingungenSpalte = useRef(false)
   const [zeilen, setZeilen] = useState<Zeile[]>([leereZeile()])
   // „Zu einer Pauschale zusammenfassen“: Auswahl der Positionen und Pauschalpreis
   const [pauschale, setPauschale] = useState<{ wahl: number[]; preis: string } | null>(null)
@@ -262,6 +264,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           setGespeichert(alsGespeichert(a)); setBestellnummer(a.bestellnummer || '')
           setKopf({ nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis || '', kundeId: a.customer_id || '', projektId: a.project_id || '', objekt: a.objekt || '', sachbearbeiter: a.sachbearbeiter || '', einleitung: a.einleitung || '', schlusstext: a.schlusstext || '', zahlungsbedingung: a.zahlungsbedingung || '', ust: String(a.ust_satz).replace('.', ',') })
           setMengenCa(a.mengen_ca === true); hatMengenCaSpalte.current = 'mengen_ca' in a
+          setMietbedingungen(a.mietbedingungen === true); hatMietbedingungenSpalte.current = 'mietbedingungen' in a
           const pos = (a.positionen || []) as FreiePosition[]
           setZeilen(pos.length ? pos.map(zeileAusPosition) : [leereZeile()])
         }
@@ -339,7 +342,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     try {
       const daten = {
         nummer: kopf.nummer.trim(), datum: kopf.datum, gueltig_bis: kopf.gueltigBis, customer_id: kopf.kundeId || null, project_id: kopf.projektId || null, objekt: kopf.objekt, sachbearbeiter: kopf.sachbearbeiter,
-        einleitung: kopf.einleitung, schlusstext: kopf.schlusstext, zahlungsbedingung: kopf.zahlungsbedingung, ust_satz: ustSatz, positionen: positionen.positionen, bestellnummer, ...(mengenCa || hatMengenCaSpalte.current ? { mengen_ca: mengenCa } : {}), ...extra,
+        einleitung: kopf.einleitung, schlusstext: kopf.schlusstext, zahlungsbedingung: kopf.zahlungsbedingung, ust_satz: ustSatz, positionen: positionen.positionen, bestellnummer, ...(mengenCa || hatMengenCaSpalte.current ? { mengen_ca: mengenCa } : {}), ...(mietbedingungen || hatMietbedingungenSpalte.current ? { mietbedingungen } : {}), ...extra,
       }
       const r = await fetch('/api/freie-angebote', { method: gespeichert ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(gespeichert ? { id: gespeichert.id, ...daten } : daten) })
       const j = await r.json().catch(() => ({}))
@@ -359,7 +362,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     return erzeugeFreiesAngebotPdf({
       nummer, datum: kopf.datum, gueltigBis: kopf.gueltigBis || null, kundeName: kunde?.name || '', kundeAnschrift: anschrift(kunde), kundennummer: kunde?.kundennummer || null,
       objekt: kopf.objekt.trim() || null, sachbearbeiter: kopf.sachbearbeiter.trim() || null, einleitung: kopf.einleitung.trim() || null, positionen: gespeichert?.positionen_angebot ?? (positionen.ok ? positionen.positionen : []),
-      ustSatz, zahlungsbedingung: kopf.zahlungsbedingung.trim() || null, schlusstext: kopf.schlusstext.trim() || null, mengenCa, firma,
+      ustSatz, zahlungsbedingung: kopf.zahlungsbedingung.trim() || null, schlusstext: kopf.schlusstext.trim() || null, mengenCa, mietbedingungen, firma,
     })
   }
   /** Vorschau des aktuellen Stands, ohne zu speichern. Ohne Nummer steht „Entwurf“ im Dokument. */
@@ -469,7 +472,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     return generateAbPdf({
       abNummer, bestellnummer: bestellnummer.trim() || null, kundenNr: kunde.kundennummer || null, objekt: kopf.objekt.trim() || null, datum: heuteIso(), kundenname: kunde.name, ansprechpartner: kunde.contact_person || null, anrede: kunde.anrede || null, kundentyp: kunde.kundentyp || null,
       kundenadresse: [kunde.street || '', [kunde.zip, kunde.city].filter(Boolean).join(' '), kunde.land && kunde.land !== 'Deutschland' ? kunde.land : ''].filter(Boolean),
-      ...abPositionen(positionen.ok ? positionen.positionen : [], ustSatz), zahlungsziel: kopf.zahlungsbedingung.trim() || null, rechnungen: [], aufAbschlagVorEur: zahl(aufAbVor), aufAbschlagNachEur: zahl(aufAbNach), firma: f, vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), f), f),
+      ...abPositionen(positionen.ok ? positionen.positionen : [], ustSatz), zahlungsziel: kopf.zahlungsbedingung.trim() || null, rechnungen: [], aufAbschlagVorEur: zahl(aufAbVor), aufAbschlagNachEur: zahl(aufAbNach), mietbedingungen, firma: f, vorlage: vorlageFuer(waehleArt(abArt(bestellnummer), f), f),
     })
   }
   /** Auftragsbestätigung zum angenommenen Angebot: Vorlage mit/ohne Bestellnummer, Nummer aus dem Nummernkreis. */
@@ -809,6 +812,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           <button type="button" className={knopf} onClick={() => { setZeilen((l) => [...l, leereZeile()]); setGeaendert(true) }} data-testid="fa-zeile-neu">Position hinzufügen</button>
           <button type="button" className={knopf} disabled={zusammenfassbareIndizes(zeilen).length < 2} onClick={() => setPauschale((p) => (p ? null : { wahl: zusammenfassbareIndizes(zeilen), preis: '' }))} data-testid="fa-pauschale-offen">Positionen zu einer Pauschale zusammenfassen</button>
           <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={mengenCa} onChange={(e) => { setMengenCa(e.target.checked); setGeaendert(true) }} data-testid="fa-mengen-ca" />Mengen sind ca.-Angaben (Aufmaß folgt vor Ort)</label>
+          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={mietbedingungen} onChange={(e) => { setMietbedingungen(e.target.checked); setGeaendert(true) }} data-testid="fa-mietbedingungen" />Mietbedingungen hinter Angebot und Auftragsbestätigung anhängen (Text unter Einstellungen → Dokumente)</label>
           {katalog.length > 0 && (
             <select className={`${feld} w-auto max-w-sm`} value="" aria-label="Aus Leistungskatalog hinzufügen" onChange={(e) => { ausKatalog(e.target.value); e.target.value = '' }} data-testid="fa-katalog">
               <option value="">Aus Leistungskatalog hinzufügen …</option>
