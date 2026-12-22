@@ -34,6 +34,9 @@ export const DATEI_STATUS_LABEL: Record<DateiStatus, string> = { offen: 'offen',
 
 export const AUSSCHREIBUNG_STATUS = ['in_bearbeitung', 'abgegeben', 'beauftragt', 'nicht_erhalten', 'verworfen'] as const
 export type AusschreibungStatus = (typeof AUSSCHREIBUNG_STATUS)[number]
+/** „Auftrag nicht erhalten“ liegt im Archiv: die Ausschreibung bleibt erhalten, steht aber nicht mehr in der laufenden Liste (dort per „Archiv anzeigen“ erreichbar). */
+export const istArchiviert = (status: string | null | undefined): boolean => status === 'nicht_erhalten'
+
 export const AUSSCHREIBUNG_STATUS_LABEL: Record<AusschreibungStatus, string> = { in_bearbeitung: 'in Bearbeitung', abgegeben: 'abgegeben', beauftragt: 'Auftrag erhalten', nicht_erhalten: 'Auftrag nicht erhalten', verworfen: 'nicht teilgenommen' }
 
 export interface Einordnung {

@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import {
-  ABGABE_LABEL, AUSSCHREIBUNG_STATUS_LABEL, BEHANDLUNG_LABEL, BEHANDLUNGEN, KATEGORIE_LABEL, fristLage, fristText, groesseText, kennzahlen, ordneEin, titelAus, LEERE_ECKDATEN, LIMITS,
+  ABGABE_LABEL, istArchiviert, AUSSCHREIBUNG_STATUS_LABEL, BEHANDLUNG_LABEL, BEHANDLUNGEN, KATEGORIE_LABEL, fristLage, fristText, groesseText, kennzahlen, ordneEin, titelAus, LEERE_ECKDATEN, LIMITS,
   type AusschreibungStatus, type Behandlung, type DateiKurz, type Eckdaten,
 } from '@/lib/ausschreibung'
 import { mimeVon, type Paket, type PaketDatei } from '@/lib/ausschreibung-import'
@@ -26,6 +26,7 @@ export default function AusschreibungenSeite() {
   const router = useRouter()
   const [liste, setListe] = useState<Zeile[] | null>(null)
   const [fehler, setFehler] = useState('')
+  const [archivZeigen, setArchivZeigen] = useState(false)
   const lade = useCallback(() => {
     fetch('/api/ausschreibungen', { cache: 'no-store' }).then((r) => r.json())
       .then((j) => { if (j.success) { setListe(j.ausschreibungen || []); setFehler('') } else setFehler(j.error || 'Die Ausschreibungen konnten nicht geladen werden.') })
@@ -187,12 +188,18 @@ export default function AusschreibungenSeite() {
       {!fehler && liste === null && <p className="text-sm text-slate-500">Lade Ausschreibungen …</p>}
       {liste && liste.length === 0 && !paket && <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">Noch keine Ausschreibung importiert. Das Paket von der Vergabeplattform als ZIP-Datei herunterladen und hier importieren.</div>}
       {loeschFehler && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{loeschFehler}</div>}
-      {liste && liste.length > 0 && (
+      {liste && liste.some((a) => istArchiviert(a.status)) && (
+        <div className="mb-2 flex justify-end">
+          <button type="button" onClick={() => setArchivZeigen((v) => !v)} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs hover:bg-slate-50" data-testid="as-archiv-umschalten">{archivZeigen ? 'Archiv ausblenden' : `Archiv anzeigen (${liste.filter((a) => istArchiviert(a.status)).length})`}</button>
+        </div>
+      )}
+      {liste && liste.length > 0 && liste.every((a) => istArchiviert(a.status)) && !archivZeigen && <p className="mb-2 text-sm text-slate-600" data-testid="as-nur-archiv">Es gibt keine laufenden Ausschreibungen. Archivierte (Auftrag nicht erhalten) siehst Du über „Archiv anzeigen“.</p>}
+      {liste && liste.length > 0 && !(liste.every((a) => istArchiviert(a.status)) && !archivZeigen) && (
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-sm" data-testid="as-liste">
             <thead className="bg-slate-50 text-left text-slate-600"><tr><th className="px-3 py-2 font-medium">Ausschreibung</th><th className="px-3 py-2 font-medium">Angebotsfrist</th><th className="px-3 py-2 font-medium">Bearbeitung</th><th className="px-3 py-2 font-medium">Dateien</th><th className="px-3 py-2 font-medium">Stand</th><th className="px-3 py-2 font-medium"><span className="sr-only">Aktionen</span></th></tr></thead>
             <tbody>
-              {liste.map((a) => {
+              {liste.filter((a) => archivZeigen || !istArchiviert(a.status)).map((a) => {
                 const k = kennzahlen(a.dateien), f = fristLage(a.angebotsfrist, jetzt), laeuft = a.status === 'in_bearbeitung'
                 return (
                   <tr key={a.id} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50" onClick={() => router.push(`/ausschreibungen/${a.id}`)}>
