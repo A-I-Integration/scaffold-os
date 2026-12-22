@@ -9,6 +9,8 @@ import type { DokumentZeile } from '@/lib/dokumente'
 import FreieAngeboteBlock, { useFreieAngebote } from '@/components/FreieAngeboteBlock'
 import { angebotWege } from '@/lib/angebot-wege'
 import NeueMailDialog from '@/components/NeueMailDialog'
+import MailAblegenDialog from '@/components/MailAblegenDialog'
+import { RICHTUNG_LABEL } from '@/lib/mail-ablegen'
 import GenehmigungAnfrageDialog from '@/components/GenehmigungAnfrageDialog'
 import { absageVorlage } from '@/lib/absage-vorlage'
 import { pruefeNichtBeauftragt, nichtBeauftragtAusData, NB_LABEL, type NbGrund } from '@/lib/nicht-beauftragt'
@@ -28,7 +30,8 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
   const [adresse, setAdresse] = useState('')
   const [genehmigungOffen, setGenehmigungOffen] = useState(false)
   const [mailTick, setMailTick] = useState(0)
-  const [schriftverkehr, setSchriftverkehr] = useState<{ id: string; subject: string; to_email: string; sent_at: string; attachment_name?: string | null }[]>([])
+  const [schriftverkehr, setSchriftverkehr] = useState<{ id: string; subject: string; to_email: string; sent_at: string; attachment_name?: string | null; type?: string | null; richtung?: string | null; gegenseite?: string | null }[]>([])
+  const [mailAblegen, setMailAblegen] = useState(false)
   const [abgelegt, setAbgelegt] = useState(false)
   const [stand, setStand] = useState<AnfrageStandEintrag | null>(null)
   const [beauftragt, setBeauftragt] = useState(false)
@@ -208,21 +211,26 @@ export default function AnfrageDetailSeite({ params }: { params: Promise<{ proje
         <button type="button" onClick={() => setGenehmigungOffen(true)} className="rounded-lg border border-black/10 bg-[#f5f5f7] px-3 py-2 text-sm font-semibold hover:bg-black/5" data-testid="anfrage-genehmigung-oeffnen">Genehmigung anfragen …</button>
       </section>
       <section className="rounded-xl border border-black/10 bg-white p-4 space-y-2" data-testid="anfrage-schriftverkehr">
-        <h2 className="font-semibold">Schriftverkehr dieser Anfrage</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-semibold">Schriftverkehr dieser Anfrage</h2>
+          <button type="button" onClick={() => setMailAblegen(true)} data-testid="anfrage-mail-ablegen" className="rounded-lg border border-black/10 px-2.5 py-1 text-xs font-semibold text-[#1d1d1f] hover:bg-black/5">+ Mail ablegen</button>
+        </div>
+        <p className="text-xs text-[#86868b]">Auch Mails, die du erhalten hast, lassen sich hier ablegen (aus Outlook oder als Datei).</p>
         {neueAntworten > 0 && <p className="rounded-lg bg-[#eef4fb] px-3 py-2 text-sm font-semibold text-[#1d4e89]" data-testid="anfrage-neue-antworten">{neueAntworten === 1 ? 'Neue Antwort eingegangen und hier abgelegt.' : `${neueAntworten} neue Antworten eingegangen und hier abgelegt.`}</p>}
         {schriftverkehr.length === 0 ? (
-          <p className="text-sm text-[#86868b]">Noch keine Mails zu dieser Anfrage gesendet.</p>
+          <p className="text-sm text-[#86868b]">Noch keine Mails zu dieser Anfrage gesendet oder abgelegt.</p>
         ) : (
           <ul className="divide-y divide-black/5">
             {schriftverkehr.map((m) => (
               <li key={m.id} className="py-2 text-sm" data-testid="anfrage-mail">
                 <span className="font-medium">{m.subject}</span>
-                <span className="text-[#86868b]"> · an {m.to_email} · {de(m.sent_at)}{m.attachment_name ? ` · mit Anhang` : ''}</span>
+                <span className="text-[#86868b]"> · {m.type === 'abgelegt' ? `${RICHTUNG_LABEL[m.richtung || ''] || 'Abgelegt'} · ${m.gegenseite || m.to_email}` : `an ${m.to_email}`} · {de(m.sent_at)}{m.attachment_name ? ` · mit Anhang` : ''}</span>
               </li>
             ))}
           </ul>
         )}
       </section>
+      {mailAblegen && <MailAblegenDialog projectId={projektId} customerId={kundeId} kontext={{ kundeEmail: kunde?.email ?? null, kundeName: kunde?.name, projektName: name || undefined, adresse: adresse || undefined }} onClose={() => setMailAblegen(false)} onGespeichert={() => setMailTick((t) => t + 1)} />}
       <section className="rounded-xl border border-black/10 bg-white p-4 space-y-3" data-testid="anfrage-absage">
         <h2 className="font-semibold">Kein Angebot abgeben</h2>
         {abgelegt ? (
