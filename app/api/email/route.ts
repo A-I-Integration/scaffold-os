@@ -1,3 +1,4 @@
+import { ladeMailSignaturHtml } from '@/lib/mail-signatur'
 import { NextResponse } from 'next/server';
 import { requireAuth, unauthorizedResponse, serverErrorResponse, pruefeRolle } from '@/lib/auth';
 import { ROLLEN } from '@/lib/rollen';
@@ -150,10 +151,12 @@ export async function POST(req: Request) {
     const trackRef = mailType === 'angebot' ? projectId : (invoiceNumber || projectName);
     const pixel = `<img src="${appUrl}/api/track/open?typ=${mailType}&ref=${encodeURIComponent(trackRef)}" width="1" height="1" alt="" style="display:none" />`;
 
+    const signaturHtml = await ladeMailSignaturHtml();
     const htmlBody = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2 style="color: #f59e0b;">SCAFFOLD OS</h2>
           ${innerHtml}
+          ${signaturHtml}
           <p style="color: #64748b; font-size: 12px; margin-top: 30px;">
             Diese E-Mail wurde automatisch von SCAFFOLD OS versendet.<br>
             Bei Fragen antworten Sie einfach auf diese E-Mail.

@@ -40,6 +40,8 @@ export interface DokumentLayout {
   agb: { modus: AgbModus; text: string; pdfPfad: string | null; fuer: Record<DokumentArt, boolean> }
   /** Mietbedingungen: kommen als eigene Seiten hinter jedes Mietangebot (Materialvermietung); leer = keine */
   mietbedingungen: { text: string }
+  /** Signatur unter den E-Mails an Kunden (Angebot, Rechnung, Auftragsbestätigung): Text (leer = aus den Firmendaten) und das Logo aus diesem Layout */
+  mailsignatur: { an: boolean; text: string }
 }
 
 export const STANDARD_LAYOUT: DokumentLayout = {
@@ -50,6 +52,7 @@ export const STANDARD_LAYOUT: DokumentLayout = {
   fuss: { adresse: true, kontakt: true, steuer: true, bank: true, freitext: '', ausrichtung: 'mitte', seitenzahl: true, anordnung: 'standard' },
   agb: { modus: 'aus', text: '', pdfPfad: null, fuer: { rechnung: true, angebot: true, auftragsbestaetigung: false, lieferschein: false } },
   mietbedingungen: { text: '' },
+  mailsignatur: { an: false, text: '' },
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/
@@ -67,6 +70,7 @@ export function normalisiereLayout(roh: unknown): DokumentLayout {
   const f = (r.fuss && typeof r.fuss === 'object' ? r.fuss : {}) as Record<string, any>
   const a = (r.agb && typeof r.agb === 'object' ? r.agb : {}) as Record<string, any>
   const mb = (r.mietbedingungen && typeof r.mietbedingungen === 'object' ? r.mietbedingungen : {}) as Record<string, unknown>
+  const ms = (r.mailsignatur && typeof r.mailsignatur === 'object' ? r.mailsignatur : {}) as Record<string, unknown>
   const fuer = (a.fuer && typeof a.fuer === 'object' ? a.fuer : {}) as Record<string, any>
   const lFuer = (l.fuer && typeof l.fuer === 'object' ? l.fuer : {}) as Record<string, any>
   const h = Number(l.hoeheMm)
@@ -92,6 +96,7 @@ export function normalisiereLayout(roh: unknown): DokumentLayout {
       fuer: { rechnung: bool(fuer.rechnung, true), angebot: bool(fuer.angebot, true), auftragsbestaetigung: bool(fuer.auftragsbestaetigung, false), lieferschein: bool(fuer.lieferschein, false) },
     },
     mietbedingungen: { text: text(mb.text, LIMITS.agbText) },
+    mailsignatur: { an: bool(ms.an, false), text: text(ms.text, 1000) },
   }
 }
 

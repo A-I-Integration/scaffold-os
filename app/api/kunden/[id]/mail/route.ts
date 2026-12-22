@@ -5,6 +5,7 @@ import { istGueltigeEmail } from '@/lib/email-verlauf';
 import { textZuHtml } from '@/lib/email-kunde';
 import { sperreFuerExterneVerwendung, markiereVersandFehler, pruefeProjektnummerImDokument, FEHLVERSAND_NICHT_PROTOKOLLIERT, SperreFehler } from '@/lib/cad/projektnummer-sperre';
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
+import { ladeMailSignaturHtml, haengeSignaturAn } from '@/lib/mail-signatur'
 import { freieAnhaengeAusBody } from '@/lib/mail-anhaenge';
 
 // ============================================================
@@ -129,12 +130,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const blattHtml = blattLinks.length
       ? `<p style="margin-top:16px"><strong>${linkTitel}</strong></p><ul>${blattLinks.map((l: { name: string; url: string }) => `<li><a href="${esc(l.url)}">${esc(l.name)}</a></li>`).join('')}</ul>`
       : '';
-    const htmlBody = `
+    const htmlBody = haengeSignaturAn(`
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <h2 style="color: #f59e0b;">SCAFFOLD OS</h2>
         ${textZuHtml(text)}
         ${blattHtml}
-      </div>`;
+      </div>`, await ladeMailSignaturHtml());
     const hauptAnhang = pdfBase64
       ? [{ filename: pdfName, content: pdfBase64 }, ...zusatz]
       : altPdfBase64 && altAngebot

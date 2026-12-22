@@ -1,3 +1,4 @@
+import { ladeMailSignaturHtml, haengeSignaturAn } from '@/lib/mail-signatur'
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand'
@@ -84,7 +85,7 @@ export async function POST(req: NextRequest) {
       } catch { link = '' }
     }
     const knopf = link ? `<p style="margin:24px 0"><a href="${link}" style="display:inline-block;background:#e8590c;color:#ffffff;padding:12px 22px;text-decoration:none;border-radius:6px;font-weight:bold">Angebot online ansehen und annehmen</a></p><p style="color:#64748b;font-size:12px">Der Link gilt ${LINK_TAGE} Tage.</p>` : ''
-    const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><p>${esc(nachricht).replace(/\n/g, '<br>')}</p>${knopf}</div>`
+    const html = haengeSignaturAn(`<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><p>${esc(nachricht).replace(/\n/g, '<br>')}</p>${knopf}</div>`, await ladeMailSignaturHtml())
     const resend = await mailClient(apiKey, 'angebot', b.absender_id)
     const { data, error } = await resend.emails.send({
       from: process.env.MAIL_FROM || 'SCAFFOLD OS <onboarding@resend.dev>',
