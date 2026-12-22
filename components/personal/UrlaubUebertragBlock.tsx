@@ -19,6 +19,7 @@ export default function UrlaubUebertragBlock({ employeeId, onGeaendert }: { empl
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [stand, setStand] = useState(0);
+  const [aendern, setAendern] = useState<Eintrag | null>(null);
 
   useEffect(() => {
     let aktuell = true;
@@ -39,7 +40,23 @@ export default function UrlaubUebertragBlock({ employeeId, onGeaendert }: { empl
     } catch { setMeldung({ ok: false, text: 'Speichern fehlgeschlagen' }); return false; }
     finally { setLaeuft(false); }
   }
-  async function loeschen(id: string) {
+  async function speichern() {
+    const alt = aendern;
+    const ok = await senden({ employee_id: employeeId, jahr, tage, notiz }, alt ? 'Resturlaub geändert.' : 'Resturlaub gespeichert.');
+    if (!ok) return;
+    // Wurde beim Ändern das Jahr korrigiert, fällt der Eintrag mit dem falschen Jahr weg.
+    if (alt && String(alt.jahr) !== jahr.trim()) await loeschen(alt.id, false);
+    setTage(''); setNotiz(''); setAendern(null);
+  }
+  function aendernStarten(u: Eintrag) {
+    setAendern(u); setJahr(String(u.jahr)); setTage(zahlDe(Number(u.tage))); setNotiz(u.notiz || ''); setMeldung(null);
+  }
+  function aendernAbbrechen() {
+    setAendern(null); setTage(''); setNotiz('');
+    setJahr(String(new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0)));
+  }
+  async function loeschen(id: string, nachfragen = true) {
+    if (nachfragen && !window.confirm('Diesen Resturlaub wirklich löschen?')) return;
     setLaeuft(true); setMeldung(null);
     const res = await fetch(`/api/mitarbeiter-urlaubsuebertrag?id=${id}`, { method: 'DELETE' });
     const j = await res.json().catch(() => ({}));
@@ -57,15 +74,24 @@ export default function UrlaubUebertragBlock({ employeeId, onGeaendert }: { empl
         <input value={jahr} onChange={e => setJahr(e.target.value)} inputMode="numeric" placeholder="Jahr" className={inputCls} aria-label="Gilt im Jahr" data-testid="urlaub-uebertrag-jahr" />
         <input value={tage} onChange={e => setTage(e.target.value)} inputMode="decimal" placeholder="Resttage (z. B. 7,5)" className={inputCls} data-testid="urlaub-uebertrag-tage" />
         <input value={notiz} onChange={e => setNotiz(e.target.value)} placeholder="Notiz (optional)" className={inputCls} />
-        <button type="button" disabled={laeuft || !tage.trim()} onClick={async () => { if (await senden({ employee_id: employeeId, jahr, tage, notiz }, 'Resturlaub gespeichert.')) { setTage(''); setNotiz(''); } }}
-          className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 text-sm font-medium disabled:opacity-60" data-testid="urlaub-uebertrag-speichern">Resturlaub speichern</button>
+        <button type="button" disabled={laeuft || !tage.trim()} onClick={speichern}
+          className="rounded-lg bg-black/10 hover:bg-black/15 px-3 py-2 text-sm font-medium disabled:opacity-60" data-testid="urlaub-uebertrag-speichern">{aendern ? 'Änderung speichern' : 'Resturlaub speichern'}</button>
       </div>
+      {aendern && (
+        <p className="text-xs text-[#86868b]" data-testid="urlaub-uebertrag-aendern-hinweis">
+          Du änderst den Eintrag für {aendern.jahr}. Jahr, Tage und Notiz kannst du oben korrigieren.{' '}
+          <button type="button" onClick={aendernAbbrechen} className="underline" data-testid="urlaub-uebertrag-abbrechen">Abbrechen</button>
+        </p>
+      )}
       {liste.length > 0 && (
         <ul className="text-sm space-y-1" data-testid="urlaub-uebertrag-liste">
           {liste.map(u => (
             <li key={u.id} className="flex justify-between border-t border-black/5 pt-1">
-              <span>{u.jahr}: {zahlDe(Number(u.tage))} Tage Resturlaub{u.notiz ? ` – ${u.notiz}` : ''}</span>
-              <button type="button" onClick={() => loeschen(u.id)} className="text-xs text-red-600 hover:underline">Löschen</button>
+              <span>{u.jahr}: {zahlDe(Number(u.tage))} Tage Resturlaub (aus {u.jahr - 1}){u.notiz ? ` – ${u.notiz}` : ''}</span>
+              <span className="flex gap-3">
+                <button type="button" onClick={() => aendernStarten(u)} className="text-xs text-[#e8590c] hover:underline" data-testid="urlaub-uebertrag-aendern">Ändern</button>
+                <button type="button" onClick={() => loeschen(u.id)} className="text-xs text-red-600 hover:underline">Löschen</button>
+              </span>
             </li>
           ))}
         </ul>
