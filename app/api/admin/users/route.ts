@@ -61,7 +61,7 @@ export async function GET() {
 
   try {
     const res = await fetch(
-      `${url}/rest/v1/employees?select=id,first_name,last_name,email,status,user_id&order=last_name.asc`,
+      `${url}/rest/v1/employees?select=id,first_name,last_name,email,status,user_id,home_address&order=last_name.asc`,
       { headers: adminHeaders }
     );
     if (!res.ok) throw new Error(await res.text());
