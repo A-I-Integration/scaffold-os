@@ -17,6 +17,7 @@ import { rechnungsEmail } from '@/lib/kunden-stammdaten'
 import { AUFTRAGGEBERARTEN, AUFTRAGGEBERART_LABEL, auftraggeberartAus, kundentypFuer } from '@/lib/kunden-dubletten'
 import StammdatenFelder from '@/components/kunden/StammdatenFelder'
 import KundenZeitleiste from '@/components/kunden/KundenZeitleiste'
+import KundenDeckungsbeitragKarte from '@/components/kunden/KundenDeckungsbeitrag'
 import { KUNDENKATEGORIEN_VORGABE, vorschlagsliste } from '@/lib/kunden-stammdaten'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import FremdAngebotBlock from '@/components/FremdAngebotBlock'
@@ -1485,6 +1486,7 @@ export default function KundenDetailPage() {
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><Aenderungsverlauf tabelle="customers" id={kunde.id} titel="Änderungsverlauf Kunde" /></div>}
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenNotizen customerId={kunde.id} baustellen={projects.map((p) => ({ id: p.id, name: [p.name || 'Unbenannte Baustelle', p.adresse].filter(Boolean).join(' · ') }))} kontakte={notizKontakte} /></div>}
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenUnterlagen customerId={kunde.id} /></div>}
+        {tabAktiv === 'kunde' && <div className="mt-4"><KundenDeckungsbeitragKarte customerId={kunde.id} /></div>}
         {tabAktiv === 'zeitleiste' && (
           <KundenZeitleiste projekte={projects as never[]} rechnungen={kundenInvoices as never[]} mails={alleEmails as never[]} />
         )}
