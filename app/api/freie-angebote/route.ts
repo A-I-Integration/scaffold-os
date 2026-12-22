@@ -4,6 +4,7 @@ import { LIMITS, STATUS, bereinigePositionen, naechsteNummer, rechne } from '@/l
 import { naechsteNummerServer } from '@/lib/nummernkreise-server'
 import { setzePhaseBeauftragt } from '@/lib/angebot-annahme'
 import { filterWert } from '@/lib/filter-wert'
+import { sicherungNoetig } from '@/lib/freies-angebot-fassung'
 
 // ============================================================
 // SCAFFOLD OS – Freie Angebote (Admin + Disposition): Angebot ohne Aufmaß mit frei geschriebenen Positionen
@@ -141,6 +142,15 @@ export async function PATCH(req: NextRequest) {
     if ('nummer' in f.werte) {
       if (!f.werte.nummer) return fehler('Die Angebotsnummer darf nicht leer sein.')
       if (await nummerVergeben(String(f.werte.nummer), id)) return fehler(`Die Angebotsnummer ${f.werte.nummer} ist schon vergeben.`, 409)
+    }
+    // Ändern sich die Positionen, nachdem das Angebot angenommen wurde, bleibt der Stand bei Annahme erhalten (Angebots-PDF, Vergleich).
+    // Fehlt die Spalte noch (SQL phase-232), wird ohne diese Sicherung gespeichert.
+    if ('positionen' in f.werte) {
+      try {
+        const alt = (await rest(`freie_angebote?id=eq.${filterWert(id)}&select=status,positionen,positionen_angebot`))[0]
+        const stand = sicherungNoetig(alt, f.werte.positionen)
+        if (stand) f.werte.positionen_angebot = stand
+      } catch { /* Spalte fehlt noch oder Angebot nicht lesbar: ohne Sicherung weiter */ }
     }
     if (f.werte.status === 'angenommen') {
       // Annahme im Büro gesetzt: Zeitpunkt festhalten und die Nummer der Auftragsbestätigung vergeben (vor Phase 176 ohne beides)

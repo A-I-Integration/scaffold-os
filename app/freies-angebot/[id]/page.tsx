@@ -21,6 +21,7 @@ import {
   type AngebotStatus, type FreiePosition,
   baustellenAnsprechpartner, empfaengerVorschlag,
 } from '@/lib/freies-angebot'
+import { leseAngebotsstand, nettoVergleich } from '@/lib/freies-angebot-fassung'
 import { fasseZuPauschale, summeAuswahl, zusammenfassbareIndizes } from '@/lib/freies-angebot-pauschale'
 import SchreibenEinlesenDialog from '@/components/freies-angebot/SchreibenEinlesenDialog'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
@@ -37,9 +38,11 @@ import FormatTextarea, { type Baustein } from '@/components/freies-angebot/Forma
 interface Kunde { id: string; name: string; contact_person?: string | null; email?: string | null; street?: string | null; zip?: string | null; city?: string | null; land?: string | null; kundentyp?: string | null; anrede?: string | null; kundennummer?: string | null; zahlungsbedingung_id?: string | null }
 interface Projekt { id: string; name: string; adresse?: string | null; ap_name?: string | null; ap_email?: string | null; ap_tel?: string | null }
 interface Zeile { text: string; menge: string; einheit: string; ep: string; eventual: boolean; titel?: boolean; /** Textzeile ohne Menge und Preis */ hinweis?: boolean; /** Mietdauer bei Zeit-Einheiten (bei Stk/Tag, Stk/Wo, Stk/Monat in deren Einheit, sonst in Wochen) */ zeitraum?: string; zeitraumVon?: string; zeitraumBis?: string }
-interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null; annahme_art?: string | null; annahme_durch?: string | null; annahme_datum?: string | null; annahme_notiz?: string | null; annahme_beleg_name?: string | null }
+interface Gespeichert { id: string; nummer: string; status: AngebotStatus; versendet_am: string | null; versendet_an: string | null; annahme_token?: string | null; angenommen_am?: string | null; angenommen_von?: string | null; antwort_notiz?: string | null; ab_nummer?: string | null; bestellnummer?: string | null; ab_erstellt_am?: string | null; rechnungen?: { id: string; nummer: string }[]; anlage_name?: string | null; annahme_art?: string | null; annahme_durch?: string | null; annahme_datum?: string | null; annahme_notiz?: string | null; annahme_beleg_name?: string | null; positionen_angebot?: FreiePosition[] | null }
 /** übernimmt aus der Antwort der API, was die Seite vom gespeicherten Angebot braucht */
-const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [], anlage_name: (a.anlage_name as string) ?? null, annahme_art: (a.annahme_art as string) ?? null, annahme_durch: (a.annahme_durch as string) ?? null, annahme_datum: (a.annahme_datum as string) ?? null, annahme_notiz: (a.annahme_notiz as string) ?? null, annahme_beleg_name: (a.annahme_beleg_name as string) ?? null })
+/** Wandelt eine gespeicherte Position in eine Zeile des Editors. */
+const zeileAusPosition = (p: FreiePosition): Zeile => (p.hinweis ? leererHinweis(p.text) : p.titel ? { text: p.text, menge: '', einheit: '', ep: '', eventual: false, titel: true } : { text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), ...(p.zeitraum ? { zeitraum: String(p.zeitraum) } : {}), ...(p.zeitraumVon ? { zeitraumVon: p.zeitraumVon } : {}), ...(p.zeitraumBis ? { zeitraumBis: p.zeitraumBis } : {}), eventual: p.eventual })
+const alsGespeichert = (a: Record<string, unknown>): Gespeichert => ({ id: String(a.id), nummer: String(a.nummer), status: a.status as AngebotStatus, versendet_am: (a.versendet_am as string) ?? null, versendet_an: (a.versendet_an as string) ?? null, annahme_token: (a.annahme_token as string) ?? null, angenommen_am: (a.angenommen_am as string) ?? null, angenommen_von: (a.angenommen_von as string) ?? null, antwort_notiz: (a.antwort_notiz as string) ?? null, ab_nummer: (a.ab_nummer as string) ?? null, bestellnummer: (a.bestellnummer as string) ?? null, ab_erstellt_am: (a.ab_erstellt_am as string) ?? null, rechnungen: Array.isArray(a.rechnungen) ? (a.rechnungen as { id: string; nummer: string }[]) : [], anlage_name: (a.anlage_name as string) ?? null, annahme_art: (a.annahme_art as string) ?? null, annahme_durch: (a.annahme_durch as string) ?? null, annahme_datum: (a.annahme_datum as string) ?? null, annahme_notiz: (a.annahme_notiz as string) ?? null, annahme_beleg_name: (a.annahme_beleg_name as string) ?? null , positionen_angebot: leseAngebotsstand(a.positionen_angebot) })
 
 const feld = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm'
 const knopf = 'rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50'
@@ -258,7 +261,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           setKopf({ nummer: a.nummer, datum: a.datum, gueltigBis: a.gueltig_bis || '', kundeId: a.customer_id || '', projektId: a.project_id || '', objekt: a.objekt || '', sachbearbeiter: a.sachbearbeiter || '', einleitung: a.einleitung || '', schlusstext: a.schlusstext || '', zahlungsbedingung: a.zahlungsbedingung || '', ust: String(a.ust_satz).replace('.', ',') })
           setMengenCa(a.mengen_ca === true); hatMengenCaSpalte.current = 'mengen_ca' in a
           const pos = (a.positionen || []) as FreiePosition[]
-          setZeilen(pos.length ? pos.map((p) => (p.hinweis ? leererHinweis(p.text) : p.titel ? { text: p.text, menge: '', einheit: '', ep: '', eventual: false, titel: true } : { text: p.text, menge: zahlText(p.menge), einheit: p.einheit, ep: zahlText(p.ep), ...(p.zeitraum ? { zeitraum: String(p.zeitraum) } : {}), ...(p.zeitraumVon ? { zeitraumVon: p.zeitraumVon } : {}), ...(p.zeitraumBis ? { zeitraumBis: p.zeitraumBis } : {}), eventual: p.eventual })) : [leereZeile()])
+          setZeilen(pos.length ? pos.map(zeileAusPosition) : [leereZeile()])
         }
         setBereit(true)
         // Nicht gespeicherten Entwurf von diesem Gerät anbieten (wird erst nach dem Laden geprüft, damit er nicht mit leeren Feldern verglichen wird)
@@ -334,7 +337,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     try {
       const daten = {
         nummer: kopf.nummer.trim(), datum: kopf.datum, gueltig_bis: kopf.gueltigBis, customer_id: kopf.kundeId || null, project_id: kopf.projektId || null, objekt: kopf.objekt, sachbearbeiter: kopf.sachbearbeiter,
-        einleitung: kopf.einleitung, schlusstext: kopf.schlusstext, zahlungsbedingung: kopf.zahlungsbedingung, ust_satz: ustSatz, positionen: positionen.positionen, ...(mengenCa || hatMengenCaSpalte.current ? { mengen_ca: mengenCa } : {}), ...extra,
+        einleitung: kopf.einleitung, schlusstext: kopf.schlusstext, zahlungsbedingung: kopf.zahlungsbedingung, ust_satz: ustSatz, positionen: positionen.positionen, bestellnummer, ...(mengenCa || hatMengenCaSpalte.current ? { mengen_ca: mengenCa } : {}), ...extra,
       }
       const r = await fetch('/api/freie-angebote', { method: gespeichert ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(gespeichert ? { id: gespeichert.id, ...daten } : daten) })
       const j = await r.json().catch(() => ({}))
@@ -353,7 +356,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
     await stelleLayoutSicher()
     return erzeugeFreiesAngebotPdf({
       nummer, datum: kopf.datum, gueltigBis: kopf.gueltigBis || null, kundeName: kunde?.name || '', kundeAnschrift: anschrift(kunde), kundennummer: kunde?.kundennummer || null,
-      objekt: kopf.objekt.trim() || null, sachbearbeiter: kopf.sachbearbeiter.trim() || null, einleitung: kopf.einleitung.trim() || null, positionen: positionen.ok ? positionen.positionen : [],
+      objekt: kopf.objekt.trim() || null, sachbearbeiter: kopf.sachbearbeiter.trim() || null, einleitung: kopf.einleitung.trim() || null, positionen: gespeichert?.positionen_angebot ?? (positionen.ok ? positionen.positionen : []),
       ustSatz, zahlungsbedingung: kopf.zahlungsbedingung.trim() || null, schlusstext: kopf.schlusstext.trim() || null, mengenCa, firma,
     })
   }
@@ -633,6 +636,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           <label className="text-sm">Datum<input type="date" className={feld} value={kopf.datum} onChange={(e) => setze({ datum: e.target.value })} /></label>
           <label className="text-sm">Gültig bis<input type="date" className={feld} value={kopf.gueltigBis} onChange={(e) => setze({ gueltigBis: e.target.value })} /></label>
           <label className="text-sm md:col-span-3">Objekt<input className={feld} maxLength={300} placeholder="z. B. Musterstraße 2, 12345 Musterstadt" value={kopf.objekt} onChange={(e) => setze({ objekt: e.target.value })} /></label>
+          <label className="text-sm md:col-span-3">Bestellnummer des Kunden (falls vorhanden; steht auf Auftragsbestätigung und Rechnung)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => { setBestellnummer(e.target.value); setGeaendert(true) }} data-testid="fa-bestellnummer-kopf" /></label>
           <label className="text-sm md:col-span-2">Baustelle zuordnen
             <select className={feld} value={kopf.projektId} disabled={!kunde} data-testid="fa-projekt-wahl" onChange={(e) => { const p = projekte.find((x) => x.id === e.target.value); setze({ projektId: e.target.value, ...(p && !kopf.objekt.trim() && p.adresse && !p.adresse.startsWith('(') ? { objekt: p.adresse } : {}) }) }}>
               <option value="">{kunde ? 'keine Zuordnung' : 'zuerst Kunde wählen'}</option>
@@ -876,6 +880,16 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
           )}
           {gespeichert.status === 'angenommen' && (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {gespeichert.positionen_angebot && positionen.ok && JSON.stringify(bereinigePositionen(gespeichert.positionen_angebot)) !== JSON.stringify(positionen) && (() => {
+                const v = nettoVergleich(gespeichert.positionen_angebot, positionen.positionen)
+                const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
+                return (
+                  <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm md:col-span-3" data-testid="fa-stand-annahme">
+                    <p>Die Positionen weichen vom angenommenen Angebot ab (netto bei Annahme {eur(v.angebotEur)}, jetzt {eur(v.aktuellEur)}). Das Angebots-PDF zeigt weiter den Stand bei Annahme; Auftragsbestätigung und Abrechnung nutzen die jetzigen Positionen.</p>
+                    <button type="button" className={knopf + ' mt-2'} data-testid="fa-stand-annahme-zurueck" onClick={() => { const p = gespeichert.positionen_angebot as FreiePosition[]; setZeilen(p.map(zeileAusPosition)); setGeaendert(true); setMeldung({ ok: true, text: 'Die Positionen sind auf den Stand bei Annahme zurückgesetzt. Bitte speichern.' }) }}>Positionen auf den Stand bei Annahme zurücksetzen</button>
+                  </div>
+                )
+              })()}
               <label className="text-sm">Bestellnummer des Kunden (falls vorhanden)<input className={feld} maxLength={80} value={bestellnummer} onChange={(e) => setBestellnummer(e.target.value)} /></label>
               <label className="text-sm">Auf-/Abschlag vor Steuer in € (optional, Abschlag mit Minus)<input className={feld} inputMode="decimal" value={aufAbVor} onChange={(e) => setAufAbVor(e.target.value)} data-testid="fa-ab-aufab-vor" /></label>
               <label className="text-sm">Auf-/Abschlag nach Steuer in € (optional)<input className={feld} inputMode="decimal" value={aufAbNach} onChange={(e) => setAufAbNach(e.target.value)} data-testid="fa-ab-aufab-nach" /></label>
