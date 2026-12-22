@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { enthaelt, fuelle, platzhalterIn, PLATZHALTER, STANDARD_TEXT, unbekannte } from '@/lib/serienbrief'
 
@@ -40,12 +40,43 @@ describe('Serienbrief: Oberfläche und Sicherheit', () => {
   })
 })
 
-import { baueSerienbriefPdf } from '@/lib/serienbrief-pdf'
-describe('Serienbrief: PDF', () => {
-  it('ein Brief je Seite, langer Text läuft auf eine weitere Seite', () => {
-    const kurz = baueSerienbriefPdf([{ betreff: 'A', text: 'Hallo' }, { betreff: 'B', text: 'Hallo' }], { name: 'Firma', ort: 'Ort' }, '21.12.2026')
-    expect(kurz.getNumberOfPages()).toBe(2)
-    const lang = baueSerienbriefPdf([{ betreff: 'A', text: Array.from({ length: 120 }, (_, i) => `Zeile ${i}`).join('\n') }], { name: 'Firma', ort: '' }, '21.12.2026')
-    expect(lang.getNumberOfPages()).toBeGreaterThan(1)
+import { baueSerienbriefPdf, anschriftZeilen } from '@/lib/serienbrief-pdf'
+import { setzeAktivesLayout } from '@/lib/dokument-layout-pdf'
+import { STANDARD_LAYOUT } from '@/lib/dokument-layout'
+
+const firma = { company_name: 'Muster GmbH', street: 'Musterweg 1', zip: '12345', city: 'Musterstadt', phone: '0123 456', email: 'info@muster.example' }
+async function seitenTexte(bytes: Uint8Array): Promise<string[]> {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const dok = await pdfjs.getDocument({ data: bytes, verbosity: 0 }).promise
+  const aus: string[] = []
+  for (let n = 1; n <= dok.numPages; n++) aus.push(((await (await dok.getPage(n)).getTextContent()).items as { str: string }[]).map((i) => i.str).join(' '))
+  return aus
+}
+
+describe('Serienbrief: PDF auf Firmenpapier', () => {
+  afterEach(() => setzeAktivesLayout(null))
+  it('anschriftZeilen: Name, Straße, PLZ Ort; ohne Adresse nur der Name', () => {
+    expect(anschriftZeilen('Max Mustermann', 'Hauptstraße 5, 54340 Longuich')).toEqual(['Max Mustermann', 'Hauptstraße 5', '54340 Longuich'])
+    expect(anschriftZeilen('Max Mustermann', '')).toEqual(['Max Mustermann'])
+    expect(anschriftZeilen('Max Mustermann', null)).toEqual(['Max Mustermann'])
+  })
+  it('ein Brief je Seite mit Anschrift, Ort und Datum, Betreff, Text und Fußzeile; langer Text läuft auf eine weitere Seite', async () => {
+    setzeAktivesLayout({ layout: STANDARD_LAYOUT, logo: null, agbPdf: null })
+    const kurz = await seitenTexte(await baueSerienbriefPdf([
+      { betreff: 'Betreff A', text: 'Text A', empfaenger: ['Anna Beispiel', 'Weg 1', '12345 Ort'] },
+      { betreff: 'Betreff B', text: 'Text B', empfaenger: ['Berta Beispiel'] },
+    ], firma, '22.12.2026'))
+    expect(kurz).toHaveLength(2)
+    expect(kurz[0]).toContain('Anna Beispiel'); expect(kurz[0]).toContain('12345 Ort'); expect(kurz[0]).toContain('Musterstadt, 22.12.2026')
+    expect(kurz[0]).toContain('Betreff A'); expect(kurz[0]).toContain('Text A'); expect(kurz[0]).toContain('Muster GmbH')
+    expect(kurz[1]).toContain('Berta Beispiel'); expect(kurz[1]).not.toContain('Anna Beispiel')
+    const lang = await seitenTexte(await baueSerienbriefPdf([{ betreff: 'A', text: Array.from({ length: 120 }, (_, i) => `Zeile ${i}`).join('\n'), empfaenger: ['X'] }], firma, '22.12.2026'))
+    expect(lang.length).toBeGreaterThan(1)
+  })
+  it('Verdrahtung: Zugangsliste liefert die Adresse nur dem Admin, die Seite reicht sie an den Brief', () => {
+    const r = readFileSync('app/api/admin/users/passwort/route.ts', 'utf8')
+    expect(r).toContain("r.role === 'admin'"); expect(r).toContain('home_address'); expect(r).toContain('adresse: adressen.get(p.id)')
+    const c = readFileSync('components/personal/Serienbrief.tsx', 'utf8')
+    expect(c).toContain('anschriftZeilen(z.name, z.adresse)'); expect(c).toContain('stelleLayoutSicher()')
   })
 })

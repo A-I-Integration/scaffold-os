@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { anzeigeKennung } from '@/lib/benutzername'
 import { zufallsPasswort } from '@/lib/passwort'
-import { baueSerienbriefPdf } from '@/lib/serienbrief-pdf'
+import { anschriftZeilen, baueSerienbriefPdf } from '@/lib/serienbrief-pdf'
+import { stelleLayoutSicher } from '@/lib/dokument-layout-client'
 import { enthaelt, fuelle, PLATZHALTER, STANDARD_BETREFF, STANDARD_TEXT, unbekannte } from '@/lib/serienbrief'
 
 // ============================================================
@@ -12,7 +13,7 @@ import { enthaelt, fuelle, PLATZHALTER, STANDARD_BETREFF, STANDARD_TEXT, unbekan
 // Zugang ein NEUES zufälliges Startpasswort (das bisherige gilt dann nicht mehr). Passwörter stehen nur im PDF, nirgends sonst.
 // ============================================================
 
-interface Zugang { id: string; name: string; email: string; rolle: string; ich: boolean }
+interface Zugang { id: string; name: string; email: string; rolle: string; ich: boolean; adresse?: string }
 const feld = 'w-full rounded-xl border border-black/15 bg-white px-3 py-2.5 text-sm'
 const heute = () => new Date().toLocaleDateString('de-DE')
 
@@ -23,6 +24,7 @@ export default function Serienbrief() {
   const [text, setText] = useState(STANDARD_TEXT)
   const [auswahl, setAuswahl] = useState<Record<string, boolean>>({})
   const [firma, setFirma] = useState({ name: '', ort: '' })
+  const [firmaDaten, setFirmaDaten] = useState<Record<string, unknown>>({})
   const [busy, setBusy] = useState(false)
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -30,7 +32,7 @@ export default function Serienbrief() {
     fetch('/api/admin/users/passwort', { cache: 'no-store' }).then((r) => r.json())
       .then((j) => { if (j.success) setZugaenge(j.zugaenge || []); else setLaedtFehler(j.error || 'Die Zugänge konnten nicht geladen werden.') })
       .catch(() => setLaedtFehler('Die Zugänge konnten nicht geladen werden.'))
-    fetch('/api/company').then((r) => r.json()).then((j) => { if (j?.success && j.company) setFirma({ name: String(j.company.company_name || ''), ort: String(j.company.city || '') }) }).catch(() => undefined)
+    fetch('/api/company').then((r) => r.json()).then((j) => { if (j?.success && j.company) { setFirmaDaten(j.company as Record<string, unknown>); setFirma({ name: String(j.company.company_name || ''), ort: String(j.company.city || '') }) } }).catch(() => undefined)
   }, [])
 
   const mitPasswort = enthaelt(text, 'Passwort')
@@ -51,7 +53,7 @@ export default function Serienbrief() {
     if (gewaehlt.length === 0) { setMeldung({ ok: false, text: 'Bitte mindestens einen Zugang auswählen.' }); return }
     if (mitPasswort && !window.confirm(`Für ${gewaehlt.length} ${gewaehlt.length === 1 ? 'Zugang wird' : 'Zugänge werden'} ein NEUES Passwort vergeben. Das bisherige Passwort gilt danach nicht mehr. Die neuen Passwörter stehen nur in der PDF, die jetzt erstellt wird. Fortfahren?`)) return
     setBusy(true)
-    const briefe: { betreff: string; text: string }[] = []
+    const briefe: { betreff: string; text: string; empfaenger: string[] }[] = []
     const fehlgeschlagen: string[] = []
     try {
       for (const z of gewaehlt) {
@@ -62,11 +64,14 @@ export default function Serienbrief() {
           if (!r?.success) { fehlgeschlagen.push(`${z.name || anzeigeKennung(z.email)}${r?.error ? ` (${r.error})` : ''}`); continue }
         }
         const w = werteFuer(z, pw)
-        briefe.push({ betreff: fuelle(betreff, w), text: fuelle(text, w) })
+        briefe.push({ betreff: fuelle(betreff, w), text: fuelle(text, w), empfaenger: anschriftZeilen(z.name, z.adresse) })
       }
       if (briefe.length) {
-        const doc = baueSerienbriefPdf(briefe, firma, heute())
-        doc.save(`Serienbrief Mitarbeiter ${new Date().toISOString().slice(0, 10)}.pdf`)
+        await stelleLayoutSicher()
+        const bytes = await baueSerienbriefPdf(briefe, firmaDaten, heute())
+        const url = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }))
+        const a = document.createElement('a'); a.href = url; a.download = `Serienbrief Mitarbeiter ${new Date().toISOString().slice(0, 10)}.pdf`; a.click()
+        setTimeout(() => URL.revokeObjectURL(url), 10000)
       }
       const teile = [`${briefe.length} ${briefe.length === 1 ? 'Brief' : 'Briefe'} erstellt und als PDF heruntergeladen.`]
       if (mitPasswort && briefe.length) teile.push('Die neuen Passwörter stehen nur in dieser PDF, bitte sicher aufbewahren und nach dem Austeilen vernichten.')

@@ -28,7 +28,15 @@ export async function GET() {
   try {
     const res = await fetch(`${url}/rest/v1/profiles?select=id,full_name,email,role&order=full_name.asc&limit=1000`, { headers })
     if (!res.ok) throw new Error(await res.text())
-    const zugaenge = ((await res.json()) as Profil[]).filter((p) => p.id === r.userId && r.role === 'admin' || darfPasswortSetzen(r.role, p.role)).map((p) => ({ id: p.id, name: p.full_name || '', email: p.email || '', rolle: p.role || '', ich: p.id === r.userId }))
+    // Wohnadresse aus dem Mitarbeiterstamm für den Brief (nur Admin; ohne Eintrag oder bei Fehler bleibt sie leer)
+    const adressen = new Map<string, string>()
+    if (r.role === 'admin') {
+      try {
+        const e = await fetch(`${url}/rest/v1/employees?select=user_id,home_address&user_id=not.is.null&limit=2000`, { headers })
+        if (e.ok) for (const x of (await e.json()) as { user_id: string; home_address: string | null }[]) if (x.user_id && x.home_address) adressen.set(x.user_id, x.home_address)
+      } catch { /* ohne Adressen weiter */ }
+    }
+    const zugaenge = ((await res.json()) as Profil[]).filter((p) => p.id === r.userId && r.role === 'admin' || darfPasswortSetzen(r.role, p.role)).map((p) => ({ id: p.id, name: p.full_name || '', email: p.email || '', rolle: p.role || '', ich: p.id === r.userId, adresse: adressen.get(p.id) || '' }))
     return NextResponse.json({ success: true, zugaenge }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) { return serverErrorResponse(err, 'admin/users/passwort GET') }
 }
