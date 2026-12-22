@@ -16,7 +16,7 @@ export interface MaterialAngebotZeile {
   netto: number
   /** ISO-Zeitpunkt, an dem das Angebot als verschickt eingetragen wurde; null = noch nicht */
   versendetAm: string | null
-  /** nur Verkauf: Kunde hat angenommen / abgelehnt */
+  /** Kunde hat angenommen / abgelehnt (Verkauf: angebot_status, Miete: angebot_entscheidung) */
   entscheidung: 'angenommen' | 'abgelehnt' | null
 }
 
@@ -40,7 +40,8 @@ export function mieteZuZeile(r: Roh): MaterialAngebotZeile {
   return {
     art: 'miete', id: s(r.id), nummer: s(r.nummer), kundeId: s(r.customer_id) || null, kunde: s(r.customer_name),
     datum: s(r.created_at).slice(0, 10), netto: n(r.netto_vorschau),
-    versendetAm: s(r.angeboten_am) || null, entscheidung: null,
+    versendetAm: s(r.angeboten_am) || null,
+    entscheidung: s(r.angebot_entscheidung) === 'angenommen' ? 'angenommen' : s(r.angebot_entscheidung) === 'abgelehnt' ? 'abgelehnt' : null,
   }
 }
 

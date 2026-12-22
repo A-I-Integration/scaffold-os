@@ -40,6 +40,7 @@ interface Vermietung {
   positions: VermietungPosition[]; netto_vorschau: number; invoice_number: string | null
   beginn_offen?: boolean; mietdauer_wochen?: number | null
   pruefung?: MietPruefungen | null
+  angebot_entscheidung?: 'angenommen' | 'abgelehnt' | null
 }
 
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
@@ -389,6 +390,18 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     } catch { setSpeicherFehler('Speichern fehlgeschlagen: keine Verbindung zum Server. Bitte erneut versuchen.') } finally { setSpeichertGerade(false) }
   }
 
+  const entscheidung = liste.find((x) => x.id === id)?.angebot_entscheidung ?? null
+  async function entscheidungSetzen(aktion: 'angenommen' | 'abgelehnt' | 'offen') {
+    if (!id) return
+    setLaedt(true)
+    try {
+      const r = await fetch('/api/material-angebote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ art: 'miete', id, aktion }) }).then((x) => x.json())
+      if (!r.success) { setMeldung({ ok: false, text: r.error || 'Der Angebotsstand konnte nicht geändert werden.' }); return }
+      setListe((l) => l.map((x) => (x.id === id ? { ...x, angebot_entscheidung: r.entscheidung ?? null } : x)))
+      setMeldung({ ok: true, text: aktion === 'angenommen' ? 'Als angenommen eingetragen. Die Auftragsbestätigung erzeugst du unten mit „Auftragsbestätigung (PDF)“.' : aktion === 'abgelehnt' ? 'Als abgelehnt eingetragen.' : 'Angebotsstand zurückgesetzt.' })
+    } catch { setMeldung({ ok: false, text: 'Der Angebotsstand konnte nicht geändert werden.' }) } finally { setLaedt(false) }
+  }
+
   async function verwerfen() {
     if (!id || !confirm('Diesen Entwurf verwerfen?')) return
     const r = await fetch('/api/materialvermietung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktion: 'verwerfen', id }) }).then((x) => x.json())
@@ -439,7 +452,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
         <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white" data-testid="vermietung-liste">
           {liste.map((v) => (
             <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 cursor-pointer" onClick={() => setOffen(v.id)} data-testid="vermietung-zeile">
-              <div className="min-w-0"><p className="text-sm font-semibold text-slate-900">{v.nummer} <span className="font-normal text-slate-500">· {STATUS_LABEL[v.status]}</span></p><p className="text-xs text-slate-500">Mietbeginn {datum(v.mietbeginn)}{v.mietende_vorgesehen ? ` · vorgesehen bis ${datum(v.mietende_vorgesehen)}` : ''}</p></div>
+              <div className="min-w-0"><p className="text-sm font-semibold text-slate-900">{v.nummer} <span className="font-normal text-slate-500">· {STATUS_LABEL[v.status]}{v.status === 'entwurf' && v.angebot_entscheidung ? (v.angebot_entscheidung === 'angenommen' ? ' · angenommen' : ' · abgelehnt') : ''}</span></p><p className="text-xs text-slate-500">Mietbeginn {datum(v.mietbeginn)}{v.mietende_vorgesehen ? ` · vorgesehen bis ${datum(v.mietende_vorgesehen)}` : ''}</p></div>
               <p className="text-sm font-semibold tabular-nums text-slate-900">{eur(v.netto_vorschau || 0)}</p>
             </li>
           ))}
@@ -529,6 +542,17 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
             <p className="text-xs" style={{ color: '#cbd5e1' }}>Mietzeit {tage !== null ? `${tage} Tage` : 'offen'}{summen.offenePositionen > 0 ? ` · ${summen.offenePositionen} Positionen ohne Zeit` : ''}</p>
             <p className="text-sm font-semibold tabular-nums" data-testid="vermietung-netto">Netto Vorschau: {eur(centZuEuro(summen.nettoCent))}</p>
           </div>
+
+          {id && status === 'entwurf' && (
+            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2" data-testid="vermietung-angebotsstand">
+              <p className="text-sm font-semibold text-slate-900">Angebotsstand: <span className="font-normal" data-testid="vermietung-angebotsstand-text">{entscheidung === 'angenommen' ? 'Kunde hat angenommen' : entscheidung === 'abgelehnt' ? 'Kunde hat abgelehnt' : 'noch offen'}</span></p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={laedt || entscheidung === 'angenommen'} onClick={() => void entscheidungSetzen('angenommen')} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 disabled:opacity-50" data-testid="vermietung-angenommen">Kunde hat angenommen</button>
+                <button type="button" disabled={laedt || entscheidung === 'abgelehnt'} onClick={() => void entscheidungSetzen('abgelehnt')} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 disabled:opacity-50" data-testid="vermietung-abgelehnt">Kunde hat abgelehnt</button>
+                {entscheidung && <button type="button" disabled={laedt} onClick={() => void entscheidungSetzen('offen')} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800" data-testid="vermietung-entscheidung-offen">Zurück auf offen</button>}
+              </div>
+            </div>
+          )}
 
           {id && status !== 'abgerechnet' && (
             <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2" data-testid="vermietung-abrechnung">
