@@ -16,6 +16,7 @@ import { bedingungenDerFirma, bedingungKurz, type Zahlungsbedingung } from '@/li
 import { rechnungsEmail } from '@/lib/kunden-stammdaten'
 import { AUFTRAGGEBERARTEN, AUFTRAGGEBERART_LABEL, auftraggeberartAus, kundentypFuer } from '@/lib/kunden-dubletten'
 import StammdatenFelder from '@/components/kunden/StammdatenFelder'
+import KundenZeitleiste from '@/components/kunden/KundenZeitleiste'
 import { KUNDENKATEGORIEN_VORGABE, vorschlagsliste } from '@/lib/kunden-stammdaten'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import FremdAngebotBlock from '@/components/FremdAngebotBlock'
@@ -202,18 +203,18 @@ const fmtTimestamp = (d: string | null) => (d ? new Date(d).toLocaleDateString('
 
 const LEER_POSITION = { bezeichnung: '', menge: '1', einheit: 'Stk.', einzelpreis: '' }
 // Der Reiter heißt jetzt „Faktura“ (Schlüssel bleibt 'rechnungen', damit alte Links ?tab=rechnungen weiter funktionieren).
-const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'mverkauf', 'mvermietung'] as const
+const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'mverkauf', 'mvermietung', 'zeitleiste'] as const
 type Tab = typeof TABS[number]
 // Zwei Ebenen: Kunde (Übersicht aller Baustellen, Stammdaten, alle Rechnungen/Mails) und Baustelle (alles zu genau diesem Projekt)
 // Alle Reiter gibt es auch auf Kundenebene: Reiter, die zu genau einer Baustelle gehören (Leistungsverzeichnis, Mappe, Zeiten), fragen dort die Baustelle ab.
-const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'mvermietung', 'emails']
+const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'mvermietung', 'emails', 'zeitleiste']
 // Materialkunden haben keine Projekte: statt Baustellen gibt es Materialverkäufe, Rechnungen (mit Zahlungen), Materialvermietung und E-Mails.
-const MATERIAL_TABS: Tab[] = ['baustellen', 'kunde', 'rechnungen', 'mvermietung', 'emails']
+const MATERIAL_TABS: Tab[] = ['baustellen', 'kunde', 'rechnungen', 'mvermietung', 'emails', 'zeitleiste']
 // Ebene eines einzelnen Materialverkaufs (wie die Baustelle): Verkauf bearbeiten, Angebot, Rechnung samt Abwicklung.
 const VERKAUF_TABS: Tab[] = ['mverkauf', 'angebote', 'rechnungen']
 const BAUSTELLEN_TABS: Tab[] = ['kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails']
 const TAB_LABEL: Record<Tab, string> = {
-  mverkauf: 'Materialverkauf', mvermietung: 'Materialvermietung', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', subangebote: 'Sub-Angebote', lv: 'Leistungsverzeichnis', regie: 'Regieberichte', genehmigungen: 'Genehmigungen', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails',
+  mverkauf: 'Materialverkauf', mvermietung: 'Materialvermietung', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', subangebote: 'Sub-Angebote', lv: 'Leistungsverzeichnis', regie: 'Regieberichte', genehmigungen: 'Genehmigungen', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails', zeitleiste: 'Zeitleiste',
 }
 
 // Gleicher Namensabgleich wie auf der Kunden-Übersicht (app/kunden/page.tsx):
@@ -1484,6 +1485,10 @@ export default function KundenDetailPage() {
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><Aenderungsverlauf tabelle="customers" id={kunde.id} titel="Änderungsverlauf Kunde" /></div>}
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenNotizen customerId={kunde.id} baustellen={projects.map((p) => ({ id: p.id, name: [p.name || 'Unbenannte Baustelle', p.adresse].filter(Boolean).join(' · ') }))} kontakte={notizKontakte} /></div>}
         {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenUnterlagen customerId={kunde.id} /></div>}
+        {tabAktiv === 'zeitleiste' && (
+          <KundenZeitleiste projekte={projects as never[]} rechnungen={kundenInvoices as never[]} mails={alleEmails as never[]} />
+        )}
+
         {tabAktiv === 'emails' && (
           <div className="max-w-4xl space-y-4">
             {/* Alles, was SCAFFOLD OS an diesen Kunden verschickt hat (Angebote + Rechnungen) – unabhängig von einer Kunden-E-Mail/Postfach */}
