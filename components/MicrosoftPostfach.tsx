@@ -20,6 +20,9 @@ export default function MicrosoftPostfach() {
   const [arbeitet, setArbeitet] = useState(false);
   const [fehler, setFehler] = useState<string | null>(null);
   const [meldung, setMeldung] = useState<string | null>(null);
+  // Lesezugriff (Outlook-Mails in Aufträgen): null = wird geprüft
+  const [lesen, setLesen] = useState<{ erteilt: boolean; adresse: string | null } | null>(null);
+  const [pruefe, setPruefe] = useState(false);
 
   async function ladeKonto() {
     try {
@@ -29,8 +32,18 @@ export default function MicrosoftPostfach() {
     } catch { /* Anzeige bleibt "nicht verbunden" */ } finally { setLaden(false); }
   }
 
+  async function lesenPruefen() {
+    setPruefe(true);
+    try {
+      const res = await fetch('/api/outlook/mails?status=1');
+      const json = await res.json();
+      setLesen(json.success && json.verbunden ? { erteilt: !!json.lesen, adresse: json.adresse || null } : { erteilt: false, adresse: null });
+    } catch { setLesen({ erteilt: false, adresse: null }); } finally { setPruefe(false); }
+  }
+
   useEffect(() => {
     ladeKonto();
+    Promise.resolve().then(lesenPruefen);
     const q = new URLSearchParams(window.location.search);
     const m = q.get('microsoft');
     if (m === 'ok') setMeldung('Microsoft-Postfach verbunden. Ab jetzt gehen Mails aus SCAFFOLD OS von dieser Adresse raus.');
@@ -103,7 +116,17 @@ export default function MicrosoftPostfach() {
             <div className="rounded-xl border border-sky-500/30 p-3 space-y-2" data-testid="microsoft-lesen-block">
               <p className="text-sm font-semibold text-[#1d1d1f]">Outlook-Mails in Aufträgen anzeigen</p>
               <p className="text-xs text-[#86868b]">Mit dieser zusätzlichen Freigabe schlägt SCAFFOLD OS bei einem Auftrag passende Mails aus dem Postfach vor. Du legst jede Mail mit einem Klick selbst ab, nichts passiert automatisch. Abgelegte Mails werden in Outlook mit der Kategorie „In SCAFFOLD OS abgelegt“ gekennzeichnet. Dafür fragt Microsoft nach dem Recht „Mails lesen und schreiben“. Dieselbe Adresse dazu bitte noch einmal verbinden.</p>
-              <button onClick={() => verbinden(true)} disabled={arbeitet} className="rounded-xl border border-sky-600/40 text-sky-700 hover:bg-sky-500/10 disabled:opacity-50 px-4 py-2 text-sm font-semibold" data-testid="microsoft-lesen-erlauben">Lesezugriff erlauben (neu verbinden)</button>
+              <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="microsoft-lesen-status">
+                {lesen === null || pruefe ? (
+                  <span className="text-[#86868b]">Lesezugriff wird geprüft…</span>
+                ) : lesen.erteilt ? (
+                  <span className="rounded-full bg-green-500/15 text-green-700 px-3 py-1 font-semibold" data-testid="microsoft-lesen-erteilt">✓ Lesezugriff erteilt{lesen.adresse ? ` (${lesen.adresse})` : ''}</span>
+                ) : (
+                  <span className="rounded-full bg-amber-500/15 text-amber-700 px-3 py-1 font-semibold" data-testid="microsoft-lesen-offen">Lesezugriff noch nicht erteilt</span>
+                )}
+                <button onClick={lesenPruefen} disabled={pruefe} className="text-xs text-sky-700 underline disabled:opacity-50" data-testid="microsoft-lesen-pruefen">Status neu prüfen</button>
+              </div>
+              <button onClick={() => verbinden(true)} disabled={arbeitet} className="rounded-xl border border-sky-600/40 text-sky-700 hover:bg-sky-500/10 disabled:opacity-50 px-4 py-2 text-sm font-semibold" data-testid="microsoft-lesen-erlauben">{lesen?.erteilt ? 'Lesezugriff erneuern (neu verbinden)' : 'Lesezugriff erlauben (neu verbinden)'}</button>
             </div>
           )}
           {konten.length > 0 && (
