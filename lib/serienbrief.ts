@@ -47,7 +47,7 @@ export function fuelle(text: string, werte: Werte): string {
   })
 }
 
-export interface MitarbeiterOhneZugang { id: string; first_name: string | null; last_name: string | null; email: string | null; status: string; user_id: string | null }
+export interface MitarbeiterOhneZugang { id: string; first_name: string | null; last_name: string | null; email: string | null; status: string; user_id: string | null; home_address?: string | null }
 
 /** Mitarbeiter, für die es noch keinen Zugang gibt und die noch aktiv sind. */
 export function ohneZugang(liste: MitarbeiterOhneZugang[]): MitarbeiterOhneZugang[] {

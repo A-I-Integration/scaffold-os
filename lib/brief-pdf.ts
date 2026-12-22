@@ -19,7 +19,10 @@ const FOLGE_Y = 28
 /** Ein Absatz ist fett, wenn er ein Paragraphenkopf („§ 1 …“) oder die Betreffzeile ist. */
 export const istFettZeile = (z: string) => /^§\s*\d+/.test(z.trim()) || /^Betreff:/i.test(z.trim())
 
-export function erzeugeBriefPdf(titel: string, text: string, cs: Record<string, unknown>, unterschrift?: BriefUnterschrift): jsPDF {
+/** Formeller Brief: Anschrift des Empfängers (links, im Fenster), Ort und Datum rechts, fette Betreffzeile vor dem Text. */
+export interface BriefKopfOptionen { empfaenger?: string[]; datum?: string; betreff?: string }
+
+export function erzeugeBriefPdf(titel: string, text: string, cs: Record<string, unknown>, unterschrift?: BriefUnterschrift, opts?: BriefKopfOptionen): jsPDF {
   const doc = new jsPDF('p', 'mm', 'a4')
   const B = doc.internal.pageSize.getWidth()
   if (!zeichneKopf(doc, titel, cs, undefined, { brief: true })) {
@@ -35,6 +38,19 @@ export function erzeugeBriefPdf(titel: string, text: string, cs: Record<string, 
   }
 
   let y = ERSTE_SEITE_Y
+  if (opts && (opts.empfaenger?.length || opts.datum || opts.betreff)) {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(15, 23, 42)
+    const anschrift = (opts.empfaenger || []).map((z) => z.trim()).filter(Boolean).slice(0, 6)
+    anschrift.forEach((z, i) => doc.text(z, L, 56 + i * ZEILE))
+    const ortDatum = [String(cs.city || ''), opts.datum || ''].filter(Boolean).join(', ')
+    if (ortDatum) doc.text(ortDatum, B - L, 56, { align: 'right' })
+    y = 56 + Math.max(anschrift.length, 1) * ZEILE + 14
+    if (opts.betreff?.trim()) {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(11)
+      for (const z of doc.splitTextToSize(opts.betreff.trim(), B - 2 * L) as string[]) { doc.text(z, L, y); y += ZEILE + 0.6 }
+      y += 5
+    }
+  }
   const neueSeite = () => { doc.addPage(); y = FOLGE_Y }
   doc.setFontSize(10)
   for (const roh of text.replace(/\r\n/g, '\n').split('\n')) {

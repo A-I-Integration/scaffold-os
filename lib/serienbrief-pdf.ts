@@ -1,29 +1,27 @@
-import { jsPDF } from 'jspdf'
+import { erzeugeBriefPdf } from '@/lib/brief-pdf'
 
-// Ein Brief je Seite (bei langem Text mehrere Seiten). Schlicht gehalten: Firma oben, Datum, Betreff, Text.
-export interface BriefEingabe { betreff: string; text: string }
+// ============================================================
+// SCAFFOLD OS – Serienbrief an Mitarbeiter als PDF auf dem Briefpapier der Firma
+// Jeder Brief ist ein eigenes Dokument mit Logo, Kopf und Fußzeile aus dem Dokumenten-Maker (Einstellungen → Dokumente), mit Anschrift des
+// Mitarbeiters, Ort und Datum, fetter Betreffzeile und Text. Die Briefe werden zu einer PDF zusammengefügt; Seitenzahlen zählen je Brief.
+// Vorher im Browser `stelleLayoutSicher()` aufrufen, damit Logo und Briefpapier gelten.
+// ============================================================
+export interface BriefEingabe { betreff: string; text: string; /** Anschrift des Empfängers, eine Zeile je Eintrag (Name, Straße, PLZ Ort) */ empfaenger: string[] }
 
-export function baueSerienbriefPdf(briefe: BriefEingabe[], firma: { name: string; ort: string }, datum: string): jsPDF {
-  const doc = new jsPDF()
-  const w = doc.internal.pageSize.getWidth()
-  const h = doc.internal.pageSize.getHeight()
-  briefe.forEach((b, i) => {
-    if (i > 0) doc.addPage()
-    doc.setTextColor(15, 23, 42)
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(14)
-    if (firma.name) doc.text(firma.name, 20, 22)
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10)
-    doc.text([firma.ort, datum].filter(Boolean).join(', '), w - 20, 22, { align: 'right' })
-    doc.setDrawColor(203, 213, 225); doc.line(20, 27, w - 20, 27)
-    let y = 42
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12)
-    const kopf = doc.splitTextToSize(b.betreff, w - 40)
-    doc.text(kopf, 20, y); y += kopf.length * 6 + 6
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(11)
-    for (const zeile of doc.splitTextToSize(b.text, w - 40) as string[]) {
-      if (y > h - 25) { doc.addPage(); y = 25 }
-      doc.text(zeile, 20, y); y += 5.6
-    }
-  })
-  return doc
+/** „Straße, PLZ Ort“ (so steht die Wohnadresse im Mitarbeiterstamm) in Zeilen. Ohne Angabe bleibt nur der Name. */
+export function anschriftZeilen(name: string, adresse: string | null | undefined): string[] {
+  const teile = String(adresse || '').split(',').map((t) => t.trim()).filter(Boolean)
+  return [name.trim(), ...teile].filter(Boolean)
+}
+
+export async function baueSerienbriefPdf(briefe: BriefEingabe[], cs: Record<string, unknown>, datum: string): Promise<Uint8Array> {
+  const { PDFDocument } = await import('pdf-lib')
+  const aus = await PDFDocument.create()
+  for (const b of briefe) {
+    const doc = erzeugeBriefPdf('', b.text, cs, undefined, { empfaenger: b.empfaenger, datum, betreff: b.betreff })
+    const einzel = await PDFDocument.load(doc.output('arraybuffer'))
+    const seiten = await aus.copyPages(einzel, einzel.getPageIndices())
+    seiten.forEach((s) => aus.addPage(s))
+  }
+  return aus.save()
 }
