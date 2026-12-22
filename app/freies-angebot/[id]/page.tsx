@@ -22,6 +22,7 @@ import {
   baustellenAnsprechpartner, empfaengerVorschlag,
 } from '@/lib/freies-angebot'
 import { leseAngebotsstand, nettoVergleich } from '@/lib/freies-angebot-fassung'
+import FassungsVergleich from '@/components/freies-angebot/FassungsVergleich'
 import { fasseZuPauschale, summeAuswahl, zusammenfassbareIndizes } from '@/lib/freies-angebot-pauschale'
 import SchreibenEinlesenDialog from '@/components/freies-angebot/SchreibenEinlesenDialog'
 import LvEinlesenDialog from '@/components/freies-angebot/LvEinlesenDialog'
@@ -900,6 +901,7 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
                 return (
                   <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm md:col-span-3" data-testid="fa-stand-annahme">
                     <p>Die Positionen weichen vom angenommenen Angebot ab (netto bei Annahme {eur(v.angebotEur)}, jetzt {eur(v.aktuellEur)}). Das Angebots-PDF zeigt weiter den Stand bei Annahme; Auftragsbestätigung und Abrechnung nutzen die jetzigen Positionen.</p>
+                    <FassungsVergleich alt={gespeichert.positionen_angebot as FreiePosition[]} neu={positionen.positionen} />
                     <button type="button" className={knopf + ' mt-2'} data-testid="fa-stand-annahme-zurueck" onClick={() => { const p = gespeichert.positionen_angebot as FreiePosition[]; setZeilen(p.map(zeileAusPosition)); setGeaendert(true); setMeldung({ ok: true, text: 'Die Positionen sind auf den Stand bei Annahme zurückgesetzt. Bitte speichern.' }) }}>Positionen auf den Stand bei Annahme zurücksetzen</button>
                   </div>
                 )
