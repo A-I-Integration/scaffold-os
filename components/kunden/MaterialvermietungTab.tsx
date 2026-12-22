@@ -268,7 +268,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       if (fehler.length) { setMeldung({ ok: false, text: fehler[0] }); return }
       const firma = await fetch('/api/company').then((r) => r.json()).then((j) => (j?.success ? j.company : null)).catch(() => null)
       await stelleLayoutSicher()
-      const { doc, name } = baueMietangebotPdf({ nummer: nummer || 'Entwurf', kunde: einbettung.kunde, beginn: rechenBeginn, ende: effEnde, mietdauerWochen: beginnOffen ? wochenZahl : null, ustSatz, positionen: bereinigePositionen(positionen), bemerkung, firma })
+      const { doc, name } = baueMietangebotPdf({ nummer: nummer || 'Entwurf', kunde: einbettung.kunde, beginn: rechenBeginn, ende: effEnde, mietdauerWochen: beginnOffen ? wochenZahl : null, ustSatz, positionen: bereinigePositionen(positionen), bemerkung, uebergabe, firma })
       const url = URL.createObjectURL(doc.output('blob'))
       setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return { url, name, endeOffen: !effEnde } })
       setMeldung(null)
