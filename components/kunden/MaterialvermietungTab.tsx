@@ -14,6 +14,9 @@ import { useRechnungVersenden } from '@/components/RechnungVersendenDialog'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum } from '@/lib/miet-abrechnung'
 import { baueMietangebotPdf } from '@/components/kunden/mietangebot-erzeugen'
 import MietPruefung from '@/components/kunden/MietPruefung'
+import AbsenderWahl from '@/components/AbsenderWahl'
+import { absenderFeld } from '@/lib/mail-absender-wahl'
+import { mietangebotBetreff, mietangebotText, pruefeMietangebotMail } from '@/lib/mietangebot-mail'
 import type { MietPruefungen } from '@/lib/miet-pruefung'
 import { bereinigePositionen, centZuEuro, mietendeAusWochen, mietTage, positionNettoCent, tageFuerPosition, PREISMODELL_LABEL, PREISMODELLE, STANDARD_MIETSATZ, pruefeVermietung, STATUS_LABEL, UST_SAETZE, vermietungSummen, type Preismodell, type VermietungPosition, type VermietungStatus } from '@/lib/materialvermietung'
 
@@ -57,7 +60,9 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
   const [laedt, setLaedt] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   // Vorschau des Mietangebots (PDF) vor dem Herunterladen bzw. Versenden
-  const [vorschau, setVorschau] = useState<{ url: string; name: string; endeOffen: boolean } | null>(null)
+  const [vorschau, setVorschau] = useState<{ url: string; name: string; endeOffen: boolean; base64: string } | null>(null)
+  // Mietangebot direkt aus der Vorschau per Mail senden
+  const [mail, setMail] = useState<{ an: string; betreff: string; text: string; sendet: boolean; meldung: { ok: boolean; text: string } | null }>({ an: '', betreff: '', text: '', sendet: false, meldung: null })
   const [bereit, setBereit] = useState(false)
   const [migration, setMigration] = useState<string | null>(null)
 
@@ -264,6 +269,28 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
     setMeldung({ ok: true, text: `Mietangebot heruntergeladen (${vorschau.name}).` })
   }
 
+  async function mietangebotSenden() {
+    if (!vorschau) return
+    const fehler = pruefeMietangebotMail({ empfaenger: mail.an, betreff: mail.betreff, text: mail.text, gespeichert: !!id && !!nummer })
+    if (fehler) { setMail((m) => ({ ...m, meldung: { ok: false, text: fehler } })); return }
+    if (!window.confirm(`Mietangebot ${nummer} jetzt an ${mail.an.trim()} senden?`)) return
+    setMail((m) => ({ ...m, sendet: true, meldung: null }))
+    try {
+      const res = await fetch(`/api/kunden/${einbettung.kunde.id}/mail`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: mail.an.trim(), subject: mail.betreff.trim(), text: mail.text, pdfBase64: vorschau.base64, pdfName: vorschau.name, materialAngebot: true, zweck: 'angebot', ...absenderFeld('angebot') }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!j.success) throw new Error(j.error || 'Senden fehlgeschlagen')
+      // Stand „versendet“ merken (Anfragen & Angebote); schlägt das fehl, ist die Mail trotzdem raus
+      const stand = await fetch('/api/material-angebote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, art: 'miete', aktion: 'versendet' }) }).then((x) => x.json()).catch(() => null)
+      const hinweise = [j.protokolliert === false ? 'Sie konnte nicht im Mail-Verlauf gespeichert werden.' : 'Sie steht im Mail-Verlauf des Kunden.', stand?.success ? '' : 'Der Stand „versendet“ konnte nicht gesetzt werden.'].filter(Boolean).join(' ')
+      setMail((m) => ({ ...m, sendet: false, meldung: { ok: true, text: `Mietangebot an ${m.an.trim()} gesendet. ${hinweise}` } }))
+    } catch (e) {
+      setMail((m) => ({ ...m, sendet: false, meldung: { ok: false, text: e instanceof Error ? e.message : 'Senden fehlgeschlagen' } }))
+    }
+  }
+
   // Mietangebot (PDF): Positionen mit Art.-Nr., Stück, Kurztext, Mietzeitraum und Miete
   async function mietangebotErzeugen() {
     try {
@@ -273,7 +300,10 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       await stelleLayoutSicher()
       const { doc, name } = baueMietangebotPdf({ nummer: nummer || 'Entwurf', kunde: einbettung.kunde, beginn: rechenBeginn, ende: effEnde, mietdauerWochen: beginnOffen ? wochenZahl : null, ustSatz, positionen: bereinigePositionen(positionen), bemerkung, uebergabe, firma })
       const url = URL.createObjectURL(doc.output('blob'))
-      setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return { url, name, endeOffen: !effEnde } })
+      const base64 = doc.output('datauristring').split(',')[1] || ''
+      setVorschau((alt) => { if (alt) URL.revokeObjectURL(alt.url); return { url, name, endeOffen: !effEnde, base64 } })
+      setMail({ an: '', betreff: mietangebotBetreff(nummer || 'Entwurf'), text: mietangebotText(einbettung.kunde.ansprech), sendet: false, meldung: null })
+      void ladeEmpfaengerVorschlag(einbettung.kunde.id, 'angebot').then((v) => { if (v) setMail((m) => (m.an ? m : { ...m, an: v })) })
       setMeldung(null)
     } catch (e) {
       setMeldung({ ok: false, text: 'Mietangebot konnte nicht erstellt werden: ' + (e instanceof Error ? e.message : String(e)) })
@@ -348,6 +378,17 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
               </div>
             </div>
             <iframe src={vorschau.url} title="Vorschau Mietangebot" className="w-full flex-1 rounded border border-slate-200" />
+            <div className="mt-2 space-y-1.5 border-t border-slate-200 pt-2" data-testid="mietangebot-mail">
+              <h4 className="text-sm font-semibold text-slate-900">Per E-Mail senden</h4>
+              <input value={mail.an} onChange={(e) => setMail((m) => ({ ...m, an: e.target.value }))} placeholder="E-Mail des Kunden" aria-label="Empfänger" className="w-full rounded border border-slate-300 px-2 py-1 text-sm" data-testid="mietangebot-mail-an" />
+              <input value={mail.betreff} onChange={(e) => setMail((m) => ({ ...m, betreff: e.target.value }))} aria-label="Betreff" className="w-full rounded border border-slate-300 px-2 py-1 text-sm" data-testid="mietangebot-mail-betreff" />
+              <textarea value={mail.text} onChange={(e) => setMail((m) => ({ ...m, text: e.target.value }))} rows={4} aria-label="Nachricht" className="w-full rounded border border-slate-300 px-2 py-1 text-sm" data-testid="mietangebot-mail-text" />
+              <AbsenderWahl zweck="angebot" />
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => void mietangebotSenden()} disabled={mail.sendet} className="h-9 rounded-lg bg-slate-800 px-3 text-sm font-semibold text-white disabled:opacity-50" data-testid="mietangebot-senden">{mail.sendet ? 'Sendet …' : 'Mietangebot per E-Mail senden'}</button>
+                {mail.meldung && <span role={mail.meldung.ok ? 'status' : 'alert'} className={`text-sm ${mail.meldung.ok ? 'text-emerald-700' : 'text-red-700'}`} data-testid="mietangebot-mail-meldung">{mail.meldung.text}</span>}
+              </div>
+            </div>
           </div>
         </div>
       )}
