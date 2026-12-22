@@ -11,6 +11,7 @@ import { FELD, KNOPF, TD_TEXT, TH_C, TH_L, TH_R, Fehlerzeile, Seitenkopf, eur as
 import { eigeneGruendeAusFirma, nbAusOption, nbOptionen, nbText, pruefeNichtBeauftragt } from '@/lib/nicht-beauftragt'
 import { erinnerungAusFirma, fristStand, fristZaehlt, haltefristAusFirma, datumDe } from '@/lib/angebot-haltefrist'
 import { verlaengertBis, type FristAktion } from '@/lib/angebot-frist-aktion'
+import { vertragsHinweis } from '@/lib/vertragspruefung'
 import { legeNachfassAufgabeAn, sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client'
 import FristAblaufPanel from '@/components/auftragsliste/FristAblaufPanel'
 import { OBJEKTARTEN, OBJEKTART_LABEL, objektartText, pruefeObjektart } from '@/lib/objektart'
@@ -94,7 +95,8 @@ export default function AuftragslisteSeite({ modus = 'projekte' }: { modus?: Lis
   // Kunde hat bestätigt: Phase auf „Beauftragt“ (dieselbe Phase wie in der Disposition)
   async function auftragErteilt() {
     if (!aktivZeile || !istAnfragePhase(aktivZeile.phase)) return
-    if (!window.confirm(`„${aktivZeile.name}“ als beauftragt markieren? Der Kunde hat den Auftrag bestätigt.`)) return
+    const vHinweis = vertragsHinweis(aktivZeile.vertragsStand)
+    if (!window.confirm(`${vHinweis ? vHinweis + ' Trotzdem fortfahren?\n\n' : ''}„${aktivZeile.name}“ als beauftragt markieren? Der Kunde hat den Auftrag bestätigt.`)) return
     setSpeichert(true); setMeldung(''); setFehler('')
     try {
       const r = await fetch('/api/disposition/baustellen', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: aktivZeile.id, dispo_phase: 'beauftragt' }) })
