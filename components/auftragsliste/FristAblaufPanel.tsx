@@ -45,6 +45,7 @@ export default function FristAblaufPanel({ name, gueltigBis, heute, standardTage
           <button type="button" className={KNOPF + ' self-start'} disabled={beschaeftigt} onClick={verlaengern} data-testid="frist-verlaengern-los">Verlängern</button>
         </Karte>
         <Karte art="neu_kalkulieren"><button type="button" className={KNOPF + ' self-start'} disabled={beschaeftigt} onClick={() => onAktion('neu_kalkulieren')} data-testid="frist-neu-los">Wege zeigen</button></Karte>
+        <Karte art="abgelaufen"><button type="button" className={KNOPF + ' self-start'} disabled={beschaeftigt} onClick={() => onAktion('abgelaufen')} data-testid="frist-abgelaufen-los">Kennzeichnen</button></Karte>
         <Karte art="abschliessen"><button type="button" className={KNOPF + ' self-start'} disabled={beschaeftigt} onClick={() => onAktion('abschliessen')} data-testid="frist-abschliessen-los">Grund wählen</button></Karte>
         <button type="button" className={KNOPF + ' self-start'} onClick={onSchliessen}>Schließen</button>
       </div>

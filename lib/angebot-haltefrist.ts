@@ -99,3 +99,15 @@ export function erinnerungsAufgabe(gueltigBis: string, erinnerungTage: number, p
     beschreibung: `Das Angebot ist gültig bis ${datumDe(gueltigBis)}. Beim Kunden nachfragen, verlängern oder als nicht beauftragt ablegen.`,
   }
 }
+
+/** Liest das Datum, an dem das Büro das Angebot als abgelaufen gekennzeichnet hat (projects.data.angebotAbgelaufenAm); leer oder ungültig → null */
+export function leseAbgelaufenAm(data: Record<string, unknown> | null | undefined): string | null {
+  const v = data?.angebotAbgelaufenAm
+  return istIsoTag(v) ? v : null
+}
+
+/** Stand für die Liste: ein gekennzeichnetes Angebot zeigt dauerhaft „abgelaufen“, sonst gilt die Rechnung nach Datum */
+export function fristStandMitKennzeichnung(gueltigBis: string, abgelaufenAm: string, heute: string, erinnerungTage = ERINNERUNG_STANDARD_TAGE): FristStand {
+  if (istIsoTag(abgelaufenAm)) return { stufe: 'abgelaufen', tage: tageBisIso(abgelaufenAm, heute), text: `Als abgelaufen gekennzeichnet am ${datumDe(abgelaufenAm)}${gueltigBis ? ` (gültig bis ${datumDe(gueltigBis)})` : ''}` }
+  return fristStand(gueltigBis, heute, erinnerungTage)
+}
