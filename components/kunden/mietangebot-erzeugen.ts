@@ -11,6 +11,7 @@ export interface MietangebotFormular {
   ustSatz: number
   positionen: VermietungPosition[]
   bemerkung: string
+  uebergabe?: string | null
   firma: Record<string, unknown> | null
 }
 
@@ -19,7 +20,7 @@ export function baueMietangebotPdf(e: MietangebotFormular): { doc: ReturnType<ty
   const doc = erzeugeMietangebotPdf({
     nummer: e.nummer, datum: new Date().toISOString().slice(0, 10), kundeName: e.kunde.name, kundeAdresse: e.kunde.adresse || null,
     ansprechpartner: e.kunde.ansprech ?? null, objekt: null, mietbeginn: e.beginn, mietende: e.ende, mietdauerWochen: e.mietdauerWochen ?? null, taxRate: e.ustSatz,
-    positions: e.positionen, bemerkung: e.bemerkung.trim() || null, firma: e.firma,
+    positions: e.positionen, bemerkung: e.bemerkung.trim() || null, firma: e.firma, uebergabe: e.uebergabe ?? null,
   })
   const name = `Mietangebot_${e.nummer.replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`
   return { doc, name }

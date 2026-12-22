@@ -27,6 +27,23 @@ export interface MietangebotEingabe {
   positions: VermietungPosition[]
   bemerkung: string | null
   firma: Record<string, unknown> | null
+  /** „abholung“ (Kunde holt ab) oder „lieferung“ (wir liefern): steht im Angebot unter dem Mietzeitraum */
+  uebergabe?: string | null
+}
+
+/** Einleitungstext oben im Mietangebot, vor den Positionen. */
+export const EINLEITUNG_MIETANGEBOT = ['Sehr geehrte Damen und Herren,', 'vielen Dank für Ihre Anfrage. In der Anlage erhalten Sie unser Angebot für die Miete.']
+
+/** Text zur Übergabe (Abholung oder Anlieferung) fürs Angebot; leer, wenn nichts gewählt ist. */
+export function uebergabeText(u: string | null | undefined): string {
+  if (u === 'lieferung') return 'Anlieferung durch uns'
+  if (u === 'abholung') return 'Abholung durch den Kunden'
+  return ''
+}
+
+/** Adresse in Zeilen: Straße, darunter PLZ und Ort (Trennung an Zeilenumbruch oder Komma). */
+export function adresseZeilen(adresse: string | null | undefined): string[] {
+  return (adresse || '').split('\n').flatMap((l) => (l.includes(',') ? l.split(/,\s*/) : [l])).map((l) => l.trim()).filter(Boolean)
 }
 
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
@@ -58,7 +75,7 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   let y = 85
   if (briefbogen) {
     zeichneKopf(doc, 'MIETANGEBOT', f, 'angebot', { brief: true })
-    const adresse = (e.kundeAdresse || '').split('\n').flatMap((l) => (l.includes(',') ? l.split(/,\s*/) : [l])).map((l) => l.trim()).filter(Boolean)
+    const adresse = adresseZeilen(e.kundeAdresse)
     const rechts = [[f.city, tag(e.datum)].filter(Boolean).join(', '), ...(e.ansprechpartner ? [`Ansprechpartner: ${e.ansprechpartner}`] : [])]
     y = zeichneBriefkopf(doc, f, { empfaenger: [e.kundeName, ...adresse], rechts, titel: [['Mietangebot:', e.nummer]] })
     doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
@@ -75,7 +92,7 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
     doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('ANGEBOT FÜR', 18, oben + 6)
     doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9)
     doc.text(e.kundeName, 18, oben + 14)
-    if (e.kundeAdresse) doc.text(doc.splitTextToSize(e.kundeAdresse, 80), 18, oben + 20)
+    adresseZeilen(e.kundeAdresse).slice(0, 3).forEach((l, i) => doc.text(l, 18, oben + 20 + i * 4.5))
     doc.setFillColor(248, 250, 252); doc.rect(108, oben, 88, 30, 'F')
     doc.setTextColor(71, 85, 105); doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.text('ANGEBOTSDATEN', 112, oben + 6)
     doc.setFont('helvetica', 'normal'); doc.setTextColor(15, 23, 42); doc.setFontSize(9)
@@ -85,6 +102,9 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   }
 
   doc.setFontSize(9); doc.setTextColor(15, 23, 42)
+  // Einleitung vor den Positionen
+  doc.text(EINLEITUNG_MIETANGEBOT[0], 14, y); y += 6
+  const einl = doc.splitTextToSize(EINLEITUNG_MIETANGEBOT[1], w - 28); doc.text(einl, 14, y); y += einl.length * 4.5 + 4
   if (e.objekt) { doc.setFont('helvetica', 'bold'); doc.text(`Objekt: ${e.objekt}`, 14, y); doc.setFont('helvetica', 'normal'); y += 6 }
   // Positionen mit demselben Mietzeitraum bilden einen Block (Reihenfolge wie eingegeben). Gibt es nur einen, bleibt das Angebot wie bisher.
   const eff = (p: VermietungPosition) => (p.von ? { von: p.von, bis: p.bis || null } : { von: e.mietbeginn, bis: e.mietende })
@@ -100,6 +120,7 @@ export function erzeugeMietangebotPdf(e: MietangebotEingabe): jsPDF {
   const randUnten = layout ? Math.max(briefbogen ? 34 : 28, fussPlatzMm(doc, f)) : 0
   const untenTabelle = layout ? doc.internal.pageSize.getHeight() - randUnten : 250
   if (!mehrere) { doc.text(`Mietzeitraum: ${zeitraum}${wochenText(tage)}`, 14, y); y += 6 }
+  if (uebergabeText(e.uebergabe)) { doc.text(`Übergabe: ${uebergabeText(e.uebergabe)}`, 14, y); y += 6 }
 
   const mitListe = positionen.some((p) => p.preismodell === 'listenanteil')
   const gesamt = (p: VermietungPosition) => { const n = positionNettoCent(p, tageFuerPosition(p, tage)); return n === null ? 'offen' : eur(centZuEuro(n)) }
