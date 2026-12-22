@@ -4,7 +4,7 @@ import SymbolIcon from '@/components/aufmaß/SymbolIcon';
 import WizardKopf from '@/components/aufmaß/WizardKopf';
 import { ArrowRight, ClipboardList } from 'lucide-react';
 import { useState, useEffect, useRef, Suspense } from 'react';
-import { ansprechpartnerAusKunde } from '@/lib/kunde-vorbelegung';
+import { ansprechpartnerAusKunde, ansprechpartnerAusZustaendigem, type KundeKontakt } from '@/lib/kunde-vorbelegung';
 import { findeDoppelte, strasseSchluessel, type ProjektKurz, type DoppeltTreffer } from '@/lib/projekt-doppelt';
 import { istAnfragePhase } from '@/lib/auftragsliste';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -118,6 +118,13 @@ function Schritt1Content() {
   const doppelte: DoppeltTreffer[] = !projectId && alleProjekte ? findeDoppelte({ name: form.name, adresse: form.adresse }, alleProjekte, leseEntwurfId()) : [];
   const [neuerKundeLaeuft, setNeuerKundeLaeuft] = useState(false);
 
+  // Ist beim Kunden ein Ansprechpartner ausdrücklich für „Baustelle“ zuständig, ersetzt er den Kunden-Ansprechpartner (nur Vorschlag)
+  const zustaendigenEintragen = (k: KundeKontakt & { id: string }) => {
+    fetch(`/api/kunden-kontakte?customer_id=${encodeURIComponent(k.id)}`).then((r) => r.json())
+      .then((j) => { if (j?.success && Array.isArray(j.contacts)) setForm((prev) => ansprechpartnerAusZustaendigem(prev, j.contacts, k, 'baustelle')) })
+      .catch(() => undefined)
+  }
+
   useEffect(() => {
     fetch('/api/kunden').then(r => r.json()).then(j => { if (j.success) setKundenListe(j.kunden || []) }).catch(() => {});
   }, []);
@@ -133,6 +140,7 @@ function Schritt1Content() {
     if (!k) return;
     kundeVorgewaehlt.current = true;
     setForm((prev) => ansprechpartnerAusKunde({ ...prev, name: k.name, customerId: k.id }, k));
+    zustaendigenEintragen(k);
   }, [kundeParam, projectId, kundenListe]);
 
   const [sessionId, setSessionId] = useState<string>('');
@@ -463,6 +471,7 @@ function Schritt1Content() {
                             handleChange('name', k.name);
                             handleChange('customerId', k.id);
                             setForm((prev) => ansprechpartnerAusKunde(prev, k));
+                            zustaendigenEintragen(k);
                             if (!form.adresse && k.street) {
                               handleChange('adresse', [k.street, [k.zip, k.city].filter(Boolean).join(' ')].filter(Boolean).join(', '));
                               if (k.land) handleChange('land', k.land);

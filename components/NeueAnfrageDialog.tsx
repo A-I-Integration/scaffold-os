@@ -9,6 +9,7 @@ import { ANFRAGE_DATEI_ENDUNGEN, LEERE_BAUSTELLE, haengeAnfrageDateienAn, legeAn
 import { dateienAnhaengen, dateienAusDrop } from '@/lib/datei-ablage'
 import { LEERER_KONTAKT, type KontaktEntwurf } from '@/lib/kunden-kontakte'
 import { neuerKundeDaten } from '@/lib/anfrage-kunde'
+import { ansprechpartnerFuer, type KontaktKurz } from '@/lib/kunden-zustaendigkeit'
 import VermittlerWahlFelder from '@/components/VermittlerWahlFelder'
 import { LEERE_VERMITTLER_WAHL, pruefeVermittlerWahl, speichereVermittlerFuerProjekt } from '@/lib/vermittler-client'
 
@@ -21,6 +22,15 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
   const [art, setArt] = useState<'neu' | 'bestehend'>('neu')
   const [kunden, setKunden] = useState<KundeKurz[]>([])
   const [kundeId, setKundeId] = useState('')
+  // Ansprechpartner des gewählten Kunden, der ausdrücklich für „Anfrage“ zuständig ist (nur Hinweis, wird nichts gespeichert)
+  const [zustaendig, setZustaendig] = useState<KontaktKurz | null>(null)
+  const kundeWaehlen = (id: string) => {
+    setKundeId(id); setZustaendig(null)
+    if (!id) return
+    fetch(`/api/kunden-kontakte?customer_id=${encodeURIComponent(id)}`).then(r => r.json())
+      .then(j => { if (j?.success && Array.isArray(j.contacts)) { const v = ansprechpartnerFuer(j.contacts as KontaktKurz[], 'anfrage'); setZustaendig(v && v.grund === 'zustaendig' ? v.kontakt : null) } })
+      .catch(() => undefined)
+  }
   const [k, setK] = useState({ name: '', email: '', phone: '', street: '', zip: '', city: '', privat: false })
   const [ap, setAp] = useState<KontaktEntwurf>(LEERER_KONTAKT())
   const [b, setB] = useState(LEERE_BAUSTELLE())
@@ -115,8 +125,9 @@ export default function NeueAnfrageDialog({ onZu }: { onZu: () => void }) {
             <p className="md:col-span-2 text-xs text-[#86868b]">Weitere Ansprechpartner und alle übrigen Kundendaten lassen sich danach im Kunden ergänzen.</p>
           </div>
         ) : (
-          <select value={kundeId} onChange={e => setKundeId(e.target.value)} className={inputCls} data-testid="anfrage-kunde-wahl"><option value="">Kunde wählen …</option>{kunden.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+          <select value={kundeId} onChange={e => kundeWaehlen(e.target.value)} className={inputCls} data-testid="anfrage-kunde-wahl"><option value="">Kunde wählen …</option>{kunden.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
         )}
+        {art === 'bestehend' && zustaendig && <p className="text-xs text-[#424245]" data-testid="anfrage-zustaendig">Zuständig für Anfragen: <strong>{zustaendig.name}</strong>{zustaendig.email ? ` · ${zustaendig.email}` : ''}</p>}
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-[#424245]">Wer fragt an?</h3>
           <VermittlerWahlFelder wert={vm} onChange={setVm} />
