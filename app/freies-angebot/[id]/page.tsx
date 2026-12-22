@@ -190,6 +190,15 @@ export default function FreiesAngebotSeite({ params }: { params: Promise<{ id: s
   const kunde = kunden.find((k) => k.id === kopf.kundeId) || null
   const projekte = kopf.kundeId && projektStand.kundeId === kopf.kundeId ? projektStand.liste : []
   const bedingungen = useMemo(() => bedingungenDerFirma(firma), [firma])
+  // Ist eine Baustelle zugeordnet, das Feld „Objekt“ aber leer (z. B. Angebot aus der Baustelle heraus begonnen), steht die Adresse der Baustelle automatisch drin
+  useEffect(() => {
+    if (kopf.objekt.trim() || !kopf.projektId) return
+    const p = (kopf.kundeId && projektStand.kundeId === kopf.kundeId ? projektStand.liste : []).find((x) => x.id === kopf.projektId)
+    const adresse = (p?.adresse || '').trim()
+    if (!adresse || adresse.startsWith('(')) return
+    void Promise.resolve().then(() => setKopf((k) => (k.objekt.trim() || k.projektId !== kopf.projektId ? k : { ...k, objekt: adresse })))
+    setGeaendert(true)
+  }, [kopf.objekt, kopf.projektId, kopf.kundeId, projektStand])
 
   /** Texte aus der Belegvorlage für Angebote (gewerblich/privat), sonst Standardtexte. */
   function vorlagenTexte(k: Kunde | null, f: Record<string, unknown> | null, nummer: string, objekt: string) {
