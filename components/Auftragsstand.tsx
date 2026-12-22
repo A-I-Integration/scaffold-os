@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { normalisiereNachtraege, nachtragNummer, NACHTRAG_STATUS_LABEL } from '@/lib/nachtrag'
 import { berechneBaustellenErgebnis, type PersonalZeile } from '@/lib/baustellen-ergebnis'
+import SollIstKalkulation from '@/components/SollIstKalkulation'
 import { summiereEingang } from '@/lib/eingangsrechnung'
 import { kontrolleBaustelle, korrekturkette } from '@/lib/abrechnung-pruefung'
 import { AKTION_LABEL, historieKurz } from '@/lib/abrechnung-historie'
@@ -171,6 +172,15 @@ export default function Auftragsstand({ project, invoices, onRechnungStellen, on
             </>
           )}
         </div>
+      )}
+
+      {baustelleAnsicht && ergebnis && (
+        <SollIstKalkulation
+          projectId={project.id}
+          ist={{ stunden: ergebnis.stunden, personalkosten: ergebnis.personalkosten, spesen: ergebnis.spesen, fremdkosten: ergebnis.fremdkosten, kostenGesamt: ergebnis.kostenGesamt }}
+          auftragswertNetto={stand.auftragswert} prozentAbgerechnet={stand.prozentAbgerechnet}
+          vorschlagStunden={Number(project.data?.kiResult?.estimatedLaborHours) > 0 ? Number(project.data.kiResult.estimatedLaborHours) : null}
+        />
       )}
 
       {!baustelleAnsicht && onRechnungStellen && (
