@@ -1,3 +1,4 @@
+import { empfaengerFuer, type KontaktKurz } from '@/lib/kunden-zustaendigkeit'
 import { kundennummerZu } from '@/lib/kundennummer-server'
 import { generateMahnungPDF, generateZahlungserinnerungPDF, type Invoice } from '@/lib/invoice-pdf'
 import { sperreFuerExterneVerwendung, markiereVersandFehler, erwarteteProjektnummer, FEHLVERSAND_NICHT_PROTOKOLLIERT, SperreFehler } from '@/lib/cad/projektnummer-sperre'
@@ -39,10 +40,17 @@ export async function ladeMahnEinstellungen(): Promise<{ pauschale: number; zins
 async function kundenEmail(inv: Invoice): Promise<string | undefined> {
   // Rechnungs-E-Mail vor allgemeiner E-Mail (SQL phase-222); fehlt die Spalte noch, nur E-Mail
   const lese = async (filter: string) => {
-    let r = await fetch(`${url()}/rest/v1/customers?${filter}&select=email,rechnungs_email&limit=1`, { headers: hdr() })
-    if (!r.ok) r = await fetch(`${url()}/rest/v1/customers?${filter}&select=email&limit=1`, { headers: hdr() })
+    let r = await fetch(`${url()}/rest/v1/customers?${filter}&select=id,email,rechnungs_email&limit=1`, { headers: hdr() })
+    if (!r.ok) r = await fetch(`${url()}/rest/v1/customers?${filter}&select=id,email&limit=1`, { headers: hdr() })
     const row = r.ok ? (await r.json())?.[0] : undefined
-    return row ? (String(row.rechnungs_email ?? '').trim() || String(row.email ?? '').trim() || undefined) : undefined
+    if (!row) return undefined
+    // Zuständiger Ansprechpartner für „Mahnung“ (mit E-Mail) vor Rechnungs-E-Mail und allgemeiner E-Mail; fehlt die Spalte noch, gilt die alte Reihenfolge
+    let kontakte: KontaktKurz[] = []
+    try {
+      const k = await fetch(`${url()}/rest/v1/customer_contacts?customer_id=eq.${encodeURIComponent(String(row.id))}&select=id,name,email,is_primary,zustaendig_fuer`, { headers: hdr() })
+      if (k.ok) kontakte = await k.json()
+    } catch { /* ohne Ansprechpartner weiter */ }
+    return empfaengerFuer('mahnung', kontakte, row)?.email || undefined
   }
   const cid = (inv as any).customer_id
   if (cid) {

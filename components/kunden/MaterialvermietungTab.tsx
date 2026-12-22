@@ -1,4 +1,5 @@
 'use client'
+import { ladeEmpfaengerVorschlag } from '@/lib/empfaenger-vorschlag'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { holePdfZeilen } from '@/lib/fremdangebot-pdftext'
@@ -162,7 +163,7 @@ export default function MaterialvermietungTab({ einbettung }: { einbettung: Einb
       const j = await fetch(`/api/invoices?id=${encodeURIComponent(invoiceId)}`).then((x) => x.json())
       if (!j?.success || !j.invoice) { setMeldung({ ok: false, text: 'Die Rechnung konnte nicht geladen werden.' }); return }
       let vorschlag = ''
-      try { const k = await fetch('/api/kunden?id=' + encodeURIComponent(einbettung.kunde.id)).then((x) => x.json()); vorschlag = k?.kunden?.[0]?.email || '' } catch { /* keine Vorbelegung */ }
+      vorschlag = await ladeEmpfaengerVorschlag(einbettung.kunde.id, 'rechnung')
       versand.starten(j.invoice as Invoice, vorschlag)
     } catch { setMeldung({ ok: false, text: 'Die Rechnung konnte nicht geladen werden.' }) }
   }

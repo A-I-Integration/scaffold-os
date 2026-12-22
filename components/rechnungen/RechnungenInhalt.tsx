@@ -1,4 +1,5 @@
-'use client';
+'use client'
+import { ladeEmpfaengerVorschlag } from '@/lib/empfaenger-vorschlag';
 
 import { frageUndSchliesseAb } from '@/lib/projekt-abschluss';
 import { anlageAnRechnungHaengen } from '@/lib/aufmass-anlage-client';
@@ -704,10 +705,8 @@ export function RechnungenInhalt({ umfang, neuSignal = 0, entwurfId: entwurfVonA
     }
     try {
       if (inv.customer_id) {
-        const kRes = await fetch('/api/kunden?id=' + inv.customer_id);
-        const kJson = await kRes.json();
-        const kundenEmail = kJson?.kunden?.[0]?.email;
-        if (kundenEmail && String(kundenEmail).includes('@')) return String(kundenEmail);
+        const vorschlag = await ladeEmpfaengerVorschlag(inv.customer_id, 'rechnung');
+        if (vorschlag) return vorschlag;
       }
     } catch {
       // Auch hier: kein Fehler nach außen, nur keine Vorbelegung.

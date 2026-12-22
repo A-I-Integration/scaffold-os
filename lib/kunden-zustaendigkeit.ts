@@ -47,6 +47,28 @@ export function ansprechpartnerFuer<T extends KontaktKurz>(kontakte: ReadonlyArr
   return haupt ? { kontakt: haupt, grund: 'haupt' } : null
 }
 
+export interface KundeMailQuelle { email?: string | null; rechnungs_email?: string | null }
+export type EmpfaengerGrund = 'zustaendig' | 'rechnungsmail' | 'kunde' | 'haupt'
+
+const mailOk = (v: unknown): string => { const t = String(v ?? '').trim(); return t.includes('@') ? t : '' }
+
+/**
+ * Empfänger-Vorschlag für Auftragsbestätigung, Rechnung und Mahnung (immer nur ein Vorschlag, im Dialog änderbar):
+ *   1. ausdrücklich zuständiger Ansprechpartner für diese Vorgangsart (mit E-Mail)
+ *   2. bei Rechnung und Mahnung: Rechnungs-E-Mail des Kunden
+ *   3. allgemeine E-Mail des Kunden
+ *   4. Hauptansprechpartner (mit E-Mail), wenn der Kunde selbst keine E-Mail hat
+ */
+export function empfaengerFuer<T extends KontaktKurz>(art: Vorgangsart, kontakte: ReadonlyArray<T>, kunde?: KundeMailQuelle | null): { email: string; grund: EmpfaengerGrund } | null {
+  const mitMail = kontakte.filter((k) => mailOk(k.email))
+  const v = ansprechpartnerFuer(mitMail, art)
+  if (v && v.grund === 'zustaendig') return { email: mailOk(v.kontakt.email), grund: 'zustaendig' }
+  if (art === 'rechnung' || art === 'mahnung') { const r = mailOk(kunde?.rechnungs_email); if (r) return { email: r, grund: 'rechnungsmail' } }
+  const k = mailOk(kunde?.email)
+  if (k) return { email: k, grund: 'kunde' }
+  return v ? { email: mailOk(v.kontakt.email), grund: 'haupt' } : null
+}
+
 /** Branchenliste des Betriebs bereinigen: leer, doppelt (ohne Groß/Klein) und spitze Klammern fliegen raus */
 export function normalisiereBranchen(v: unknown): string[] {
   const roh: unknown[] = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\r?\n|;/) : []

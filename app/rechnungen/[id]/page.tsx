@@ -1,4 +1,5 @@
 'use client'
+import { ladeEmpfaengerVorschlag } from '@/lib/empfaenger-vorschlag'
 
 // ============================================================
 // SCAFFOLD OS – Rechnungsakte
@@ -277,7 +278,7 @@ export default function RechnungAktePage() {
     if (!inv) return
     let vorschlag = mails.find((m) => m.to_email)?.to_email || ''
     if (!vorschlag && inv.customer_id) {
-      try { const k = await (await fetch('/api/kunden?id=' + inv.customer_id)).json(); vorschlag = k?.kunden?.[0]?.email || '' } catch { /* keine Vorbelegung */ }
+      vorschlag = await ladeEmpfaengerVorschlag(inv.customer_id, 'rechnung')
     }
     versand.starten(inv, vorschlag)
   })
