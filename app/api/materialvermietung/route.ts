@@ -4,6 +4,7 @@ import { ROLLEN } from '@/lib/rollen'
 import { POST as rechnungAnlegen } from '@/app/api/invoices/route'
 import { faelligAm } from '@/lib/materialverkauf'
 import { abrechnungsvorschau, naechsterBeginn, pruefeZeitraum, pruefeZuruecknehmen } from '@/lib/miet-abrechnung'
+import { PHASEN, MAX_FOTOS, MAX_FOTO_BYTES, abschlussFehlt, bereinigePruefung, neuePruefung, bildArt, fotoPfadOk, type MietPruefungen, type PruefPhase } from '@/lib/miet-pruefung'
 import { bereinigePositionen, centZuEuro, mietendeAusWochen, mietTage, pruefeVermietung, vermietungSummen, STATUS_LABEL, type VermietungStatus } from '@/lib/materialvermietung'
 
 // ============================================================
@@ -14,6 +15,8 @@ import { bereinigePositionen, centZuEuro, mietendeAusWochen, mietTage, pruefeVer
 // POST   { aktion: 'verwerfen', id }   (nur Entwürfe)
 // GET    ?abrechnungen=<id>   → bisherige Mietrechnungen (Zeitraum, Rechnung)
 // POST   { aktion: 'abrechnen', id, von, bis }   → Mietrechnung für den Zeitraum (Bis-Datum frei wählbar)
+// POST   { aktion: 'pruefung_speichern', id, phase: 'uebergabe'|'rueckgabe', datum, zeilen, bemerkung, geprueft_von, abschliessen? }
+// POST   { aktion: 'foto_hochladen', id, phase, name, daten }   /   { aktion: 'foto_loeschen', id, phase, pfad }
 // POST   { aktion: 'zuruecknehmen', id, abrechnung_id }   → letzten Zeitraum wieder freigeben (nur wenn die Rechnung storniert ist)
 // ============================================================
 
@@ -29,8 +32,10 @@ const tabelleFehlt = (t: string) => /material_rentals|material_rental_abrechnung
 const MIGRATION_ABR = 'Die Datenbank-Erweiterung für die Mietrechnungen fehlt noch (supabase/phase-165-vermietung-abrechnung.sql im Supabase SQL-Editor ausführen).'
 const MIGRATION = 'Die Datenbank-Erweiterung für die Materialvermietung fehlt noch (supabase/phase-164-materialvermietung.sql im Supabase SQL-Editor ausführen).'
 
+const MIGRATION_PRUEFUNG = 'Die Datenbank-Erweiterung für Übergabe- und Rückgabeprüfung fehlt noch (supabase/phase-233-vermietung-pruefung.sql im Supabase SQL-Editor ausführen).'
 const alsFehler = (err: unknown) => {
   const t = err instanceof Error ? err.message : String(err)
+  if (/pruefung/.test(t) && /PGRST204|42703|does not exist|schema cache|Could not find/i.test(t)) return fehler(MIGRATION_PRUEFUNG, 503)
   if (/material_rental_abrechnungen/.test(t) && /PGRST205|42P01|does not exist|schema cache/i.test(t)) return fehler(MIGRATION_ABR, 503)
   if (tabelleFehlt(t)) return fehler(MIGRATION, 503)
   return null
@@ -120,6 +125,65 @@ export async function POST(req: NextRequest) {
       const res = await fetch(`${url}/rest/v1/material_rentals`, { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ ...werte, created_by: r.userId }) })
       if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true })
       return NextResponse.json({ success: true, vermietung: (await res.json())[0] })
+    }
+    if (aktion === 'pruefung_speichern' || aktion === 'foto_hochladen' || aktion === 'foto_loeschen') {
+      const id = String(body.id || '')
+      const phase = String(body.phase || '') as PruefPhase
+      if (!UUID.test(id)) return fehler('Vermietung ungültig.')
+      if (!(PHASEN as readonly string[]).includes(phase)) return fehler('Phase ungültig (Übergabe oder Rückgabe).')
+      const v = await lade(id)
+      if (!v) return fehler('Vermietung nicht gefunden.', 404)
+      const heuteIso = new Date().toISOString().slice(0, 10)
+      const positions = bereinigePositionen(v.positions)
+      const alle = ((v.pruefung && typeof v.pruefung === 'object' ? v.pruefung : {}) as MietPruefungen)
+      const bisher = alle[phase]
+      const speichere = async (neu: MietPruefungen, extra: object = {}) => {
+        const res = await fetch(`${url}/rest/v1/material_rentals?id=eq.${id}`, { method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ pruefung: neu, ...extra }) })
+        if (!res.ok) throw Object.assign(new Error(await res.text()), { roh: true })
+        return (await res.json())[0]
+      }
+      if (aktion === 'pruefung_speichern') {
+        const b = bereinigePruefung(body, positions, bisher, heuteIso)
+        if (!b.ok) return fehler(b.fehler, 400)
+        const abschliessen = body.abschliessen === true
+        if (abschliessen) {
+          const f = abschlussFehlt(b.pruefung)
+          if (f.length) return fehler(`Zum Abschließen fehlt noch: ${f.join(', ')}.`, 422, { fehler: f })
+          b.pruefung.abgeschlossen = true
+        }
+        // Rückgabe abgeschlossen: das Material ist zurück. Der Status wechselt nur aus Entwurf, Angeboten oder Aktiv; Abgerechnetes bleibt abgerechnet.
+        const statusNeu = abschliessen && phase === 'rueckgabe' && ['entwurf', 'angeboten', 'aktiv'].includes(String(v.status))
+        const neu = await speichere({ ...alle, [phase]: b.pruefung }, statusNeu ? { status: 'zurueckgegeben', zurueckgegeben_am: new Date().toISOString() } : {})
+        return NextResponse.json({ success: true, vermietung: neu })
+      }
+      if (aktion === 'foto_hochladen') {
+        const aktuell = bisher ?? neuePruefung(positions, heuteIso)
+        if (aktuell.fotos.length >= MAX_FOTOS) return fehler(`Es sind höchstens ${MAX_FOTOS} Fotos je ${phase === 'uebergabe' ? 'Übergabe' : 'Rückgabe'} möglich.`, 422)
+        const b64 = typeof body.daten === 'string' ? body.daten.replace(/^data:[^,]*,/, '') : ''
+        const bytes = b64 ? new Uint8Array(Buffer.from(b64, 'base64')) : new Uint8Array(0)
+        if (bytes.length === 0) return fehler('Die Datei ist leer.')
+        if (bytes.length > MAX_FOTO_BYTES) return fehler(`Das Foto ist zu groß (höchstens ${(MAX_FOTO_BYTES / 1_000_000).toLocaleString('de-DE')} MB).`, 413)
+        const art = bildArt(bytes)
+        if (!art) return fehler('Bitte ein Foto als JPEG, PNG oder WebP hochladen.', 415)
+        const pfad = `vermietung/${id}/${phase}-${Date.now()}.${art}`
+        const up = await fetch(`${url}/storage/v1/object/project-media/${pfad}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': art === 'png' ? 'image/png' : art === 'webp' ? 'image/webp' : 'image/jpeg', 'x-upsert': 'false' }, body: Buffer.from(bytes) })
+        if (!up.ok) throw new Error(await up.text())
+        const foto = { pfad, name: String(body.name || 'Foto').replace(/[^\wäöüÄÖÜß .-]/g, '').slice(0, 80) || 'Foto', am: new Date().toISOString() }
+        try {
+          const neu = await speichere({ ...alle, [phase]: { ...aktuell, fotos: [...aktuell.fotos, foto] } })
+          return NextResponse.json({ success: true, vermietung: neu, foto })
+        } catch (e) {
+          await fetch(`${url}/storage/v1/object/project-media/${pfad}`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => {})
+          throw e
+        }
+      }
+      // foto_loeschen
+      const pfad = body.pfad
+      if (!fotoPfadOk(pfad, id)) return fehler('Foto ungültig.')
+      if (!bisher || !bisher.fotos.some((f) => f.pfad === pfad)) return fehler('Das Foto gehört nicht zu dieser Prüfung.', 404)
+      const neu = await speichere({ ...alle, [phase]: { ...bisher, fotos: bisher.fotos.filter((f) => f.pfad !== pfad) } })
+      await fetch(`${url}/storage/v1/object/project-media/${pfad}`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => {})
+      return NextResponse.json({ success: true, vermietung: neu })
     }
     if (aktion === 'verwerfen') {
       const id = String(body.id || '')
