@@ -15,7 +15,7 @@ import { leseAngebotVersand, pruefeVersand, versandText, VERSAND_WEGE, type Ange
 import { lokalesDatumIso } from '@/lib/datum'
 import { datumDe, erinnerungAusFirma, fristStand, fristZaehlt, gueltigBisAb, haltefristAusFirma, istIsoTag, leseAngebotGueltigBis } from '@/lib/angebot-haltefrist'
 import { sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client'
-import { ansprechpartnerFuer, type KontaktKurz } from '@/lib/kunden-zustaendigkeit'
+import { ansprechpartnerFuer, empfaengerFuer, type KontaktKurz } from '@/lib/kunden-zustaendigkeit'
 
 // Angebot im Projekt: Wert, Stand, Vorschau, PDF und Versand direkt im Cockpit, ohne Wechsel auf die Seite „Schritt 6“.
 // Das PDF entsteht aus dem gespeicherten Stand mit denselben Bausteinen wie in Schritt 6 (lib/angebot-pdf, lib/dokument-layout-pdf).
@@ -252,7 +252,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
       {abMailOffen && darfBuero && (
         <AbMailFormular
           projektId={projektId}
-          kundeEmail={stand.kundenEmail || (kundeEmail || '').trim()}
+          kundeEmail={empfaengerFuer('auftrag', kontakte)?.grund === 'zustaendig' ? (empfaengerFuer('auftrag', kontakte)?.email ?? '') : (stand.kundenEmail || (kundeEmail || '').trim())}
           onAbbrechen={() => setAbMailOffen(false)}
           onFertig={(e) => {
             setAbMailOffen(false)
