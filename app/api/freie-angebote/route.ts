@@ -60,6 +60,7 @@ function felder(b: Record<string, unknown>): { werte: Record<string, unknown>; f
   if ('annahme_notiz' in b) w.annahme_notiz = text(b.annahme_notiz, 1000) || null
   if ('annahme_datum' in b) { const d = text(b.annahme_datum, 10); if (d && !istDatum(d)) return { werte: w, fehler: 'Das Datum der Auftragserteilung ist ungültig.' }; w.annahme_datum = d || null }
   if ('mengen_ca' in b) w.mengen_ca = b.mengen_ca === true
+  if ('mietbedingungen' in b) w.mietbedingungen = b.mietbedingungen === true
   if ('bestellnummer' in b) w.bestellnummer = text(b.bestellnummer, 80) || null
   if (b.ab_erstellt === true) w.ab_erstellt_am = new Date().toISOString()
   if ('positionen' in b) { const p = bereinigePositionen(b.positionen); if (!p.ok) return { werte: w, fehler: p.fehler }; w.positionen = p.positionen; w.netto = rechne(p.positionen, 0).nettoCent / 100 }

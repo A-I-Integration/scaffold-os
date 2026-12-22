@@ -10,7 +10,7 @@
 import { anschriftZeilen, sachbearbeiterZeilen } from '@/lib/anschrift-zeilen'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { zeichneKopf, schliesseDokumentAb, akzent } from './dokument-layout-pdf'
+import { zeichneKopf, schliesseDokumentAb, akzent, holeAktivesLayout, haengeMietbedingungenAn } from './dokument-layout-pdf'
 import { zeichneKopfName } from './invoice-pdf'
 import { setzeEin, type Belegvorlage } from './belegvorlage-maker'
 import { briefanrede } from './briefanrede'
@@ -49,6 +49,8 @@ export interface AbDaten {
   rechnungen: AbRechnung[]
   firma: Record<string, any>
   vorlage: Belegvorlage
+  /** Mietbedingungen (Einstellungen → Dokumente) auf eigenen Seiten hinter der Auftragsbestätigung */
+  mietbedingungen?: boolean
 }
 
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -210,6 +212,7 @@ export function generateAbPdf(d: AbDaten): jsPDF {
   if (firmenname) { doc.text(firmenname, L, y); y += 8 }
   absatz(t(v.fusshinweis))
 
+  if (d.mietbedingungen) { const l = holeAktivesLayout(); if (l) haengeMietbedingungenAn(doc, l.layout.mietbedingungen.text, l.layout.farbe, 28, 297 - 28) }
   if (!schliesseDokumentAb(doc, 'auftragsbestaetigung', cs)) {
     const seiten = doc.getNumberOfPages()
     for (let i = 1; i <= seiten; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(110, 110, 110); doc.text(`Seite ${i} von ${seiten}`, R, 290, { align: 'right' }) }
