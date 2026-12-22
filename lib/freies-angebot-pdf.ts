@@ -2,7 +2,7 @@ import { umbrechen, zeichneZeile, type RichZeile } from '@/lib/rich-text'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { EVENTUAL_TEXT, MENGEN_CA_TEXT, eur, rechne, type FreiePosition, mietdauerText } from '@/lib/freies-angebot'
-import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout } from '@/lib/dokument-layout-pdf'
+import { zeichneKopf, zeichneBriefkopf, schliesseDokumentAb, akzent, holeAktivesLayout, haengeMietbedingungenAn } from '@/lib/dokument-layout-pdf'
 import { zeichneKopfName } from '@/lib/invoice-pdf'
 
 // ============================================================
@@ -25,6 +25,8 @@ export interface FreiesAngebotPdfEingabe {
   positionen: FreiePosition[]
   /** Mengen sind ca.-Angaben: Hinweis unter der Summe */
   mengenCa?: boolean
+  /** Mietbedingungen (Einstellungen → Dokumente) auf eigenen Seiten hinter dem Angebot */
+  mietbedingungen?: boolean
   ustSatz: number
   zahlungsbedingung: string | null
   schlusstext: string | null
@@ -187,6 +189,7 @@ export function erzeugeFreiesAngebotPdf(e: FreiesAngebotPdfEingabe): jsPDF {
     z += 2.5
   }
   // Kopfzeile der Folgeseiten und Seitenzahl. Druckt das Dokumenten-Layout die Seitenzahl selbst (unten rechts), steht sie nur dort.
+  if (e.mietbedingungen) { const l = holeAktivesLayout(); if (l) haengeMietbedingungenAn(doc, l.layout.mietbedingungen.text, l.layout.farbe, OBEN, doc.internal.pageSize.getHeight() - (briefbogen ? 34 : 28)) }
   const seiten = doc.getNumberOfPages()
   const layoutZaehlt = briefbogen || !!holeAktivesLayout()?.layout.fuss.seitenzahl && seiten > 1
   for (let n = 1; n <= seiten; n++) {
