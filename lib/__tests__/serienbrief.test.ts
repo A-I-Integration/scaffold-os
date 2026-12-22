@@ -79,4 +79,10 @@ describe('Serienbrief: PDF auf Firmenpapier', () => {
     const c = readFileSync('components/personal/Serienbrief.tsx', 'utf8')
     expect(c).toContain('anschriftZeilen(z.name, z.adresse)'); expect(c).toContain('stelleLayoutSicher()')
   })
+  it('Mitarbeiter ohne Zugang werden angezeigt statt zu fehlen', () => {
+    const r = readFileSync('app/api/admin/users/passwort/route.ts', 'utf8')
+    expect(r).toContain('ohneZugang'); expect(r).toContain('status.eq.active'); expect(r).toContain('!mitLogin.has(x.user_id)')
+    const c = readFileSync('components/personal/Serienbrief.tsx', 'utf8')
+    expect(c).toContain('data-testid="serienbrief-ohne-zugang"'); expect(c).toContain('setOhneZugang(')
+  })
 })

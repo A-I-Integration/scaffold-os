@@ -19,6 +19,7 @@ const heute = () => new Date().toLocaleDateString('de-DE')
 
 export default function Serienbrief() {
   const [zugaenge, setZugaenge] = useState<Zugang[] | null>(null)
+  const [ohneZugang, setOhneZugang] = useState<string[]>([])
   const [laedtFehler, setLaedtFehler] = useState('')
   const [betreff, setBetreff] = useState(STANDARD_BETREFF)
   const [text, setText] = useState(STANDARD_TEXT)
@@ -30,7 +31,7 @@ export default function Serienbrief() {
 
   useEffect(() => {
     fetch('/api/admin/users/passwort', { cache: 'no-store' }).then((r) => r.json())
-      .then((j) => { if (j.success) setZugaenge(j.zugaenge || []); else setLaedtFehler(j.error || 'Die Zugänge konnten nicht geladen werden.') })
+      .then((j) => { if (j.success) { setZugaenge(j.zugaenge || []); setOhneZugang(Array.isArray(j.ohneZugang) ? j.ohneZugang : []) } else setLaedtFehler(j.error || 'Die Zugänge konnten nicht geladen werden.') })
       .catch(() => setLaedtFehler('Die Zugänge konnten nicht geladen werden.'))
     fetch('/api/company').then((r) => r.json()).then((j) => { if (j?.success && j.company) { setFirmaDaten(j.company as Record<string, unknown>); setFirma({ name: String(j.company.company_name || ''), ort: String(j.company.city || '') }) } }).catch(() => undefined)
   }, [])
@@ -114,6 +115,12 @@ export default function Serienbrief() {
             </li>
           ))}
         </ul>
+        {ohneZugang.length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="serienbrief-ohne-zugang">
+            <p className="font-medium">Noch kein Zugang ({ohneZugang.length}): {ohneZugang.join(', ')}</p>
+            <p className="mt-1">Für diese Mitarbeiter gibt es noch keinen Login, deshalb lässt sich kein Brief mit Zugangsdaten erstellen. Den Zugang legst du unter „Zugänge &amp; Lohnabrechnung“ an, danach erscheinen sie hier.</p>
+          </div>
+        )}
       </div>
 
       <div className="rounded-2xl border border-black/10 bg-[#f5f5f7] p-4 space-y-1">

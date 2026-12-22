@@ -36,8 +36,18 @@ export async function GET() {
         if (e.ok) for (const x of (await e.json()) as { user_id: string; home_address: string | null }[]) if (x.user_id && x.home_address) adressen.set(x.user_id, x.home_address)
       } catch { /* ohne Adressen weiter */ }
     }
-    const zugaenge = ((await res.json()) as Profil[]).filter((p) => p.id === r.userId && r.role === 'admin' || darfPasswortSetzen(r.role, p.role)).map((p) => ({ id: p.id, name: p.full_name || '', email: p.email || '', rolle: p.role || '', ich: p.id === r.userId, adresse: adressen.get(p.id) || '' }))
-    return NextResponse.json({ success: true, zugaenge }, { headers: { 'Cache-Control': 'no-store' } })
+    const profile = (await res.json()) as Profil[]
+    // Aktive Mitarbeiter ohne Zugang: stehen im Personalstamm, haben aber keinen Login (für den Serienbrief nur zur Anzeige)
+    let ohneZugang: string[] = []
+    try {
+      const e = await fetch(`${url}/rest/v1/employees?select=first_name,last_name,user_id,status&or=(status.is.null,status.eq.active)&order=last_name.asc&limit=2000`, { headers })
+      if (e.ok) {
+        const mitLogin = new Set(profile.map((p) => p.id))
+        ohneZugang = ((await e.json()) as { first_name: string | null; last_name: string | null; user_id: string | null }[]).filter((x) => !x.user_id || !mitLogin.has(x.user_id)).map((x) => [x.first_name, x.last_name].filter(Boolean).join(' ')).filter(Boolean)
+      }
+    } catch { /* ohne diese Anzeige weiter */ }
+    const zugaenge = profile.filter((p) => p.id === r.userId && r.role === 'admin' || darfPasswortSetzen(r.role, p.role)).map((p) => ({ id: p.id, name: p.full_name || '', email: p.email || '', rolle: p.role || '', ich: p.id === r.userId, adresse: adressen.get(p.id) || '' }))
+    return NextResponse.json({ success: true, zugaenge, ohneZugang }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) { return serverErrorResponse(err, 'admin/users/passwort GET') }
 }
 
