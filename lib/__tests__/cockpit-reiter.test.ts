@@ -71,3 +71,13 @@ describe('Cockpit: Grundriss aus Schritt 1 kommt von selbst an', () => {
     expect(quelle).toContain('if (offenBleibt.length > 0 || !gespeichert)')
   })
 })
+
+describe('Cockpit: Fußleiste „Weiter“ verwirft die Eingabe nicht mehr', () => {
+  it('speichert, wenn der Bereich schon offen ist, und öffnet danach den nächsten', () => {
+    expect(quelle).toContain('if (bereichEdit && bereichEdit.nr === c.naechster!.nr)')
+    expect(quelle).toContain("'Speichern & weiter'")
+    expect(quelle).toContain('async function bereichSpeichern(): Promise<boolean>')
+    expect(quelle).toContain('weiterNachSpeichern.current = true')
+    expect(quelle).toContain('bereichOeffnen(nr)')
+  })
+})
