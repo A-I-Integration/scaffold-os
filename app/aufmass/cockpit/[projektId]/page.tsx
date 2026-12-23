@@ -571,10 +571,10 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     if ((nr === 3 || nr === 4 || nr === 5) && cockpit.art !== 'bruecke') bereichOeffnen(nr)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projekt, cockpit])
-  async function bereichSpeichern() {
+  async function bereichSpeichern(): Promise<boolean> {
     const e = bereichEdit
-    if (!e) return
-    if (e.nr === 3 && !e.form.geruesttyp) { setBereichEdit({ ...e, meldung: 'Bitte wähle einen Gerüsttyp aus.' }); return }
+    if (!e) return false
+    if (e.nr === 3 && !e.form.geruesttyp) { setBereichEdit({ ...e, meldung: 'Bitte wähle einen Gerüsttyp aus.' }); return false }
     setLaeuft(true)
     try {
       const d = mitAbgeleitetenSchritten(projekt?.data)
@@ -596,9 +596,19 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...neu } } : p))
       for (const [k, v] of Object.entries(neu)) aktualisiereSchrittCache(Number(k.slice(4)), projektId, v)
       setBereichEdit(null); setGesichert(true)
-    } catch (err: unknown) { setBereichEdit((x) => (x ? { ...x, meldung: err instanceof Error ? err.message : 'Speichern fehlgeschlagen.' } : x)) }
+      return true
+    } catch (err: unknown) { setBereichEdit((x) => (x ? { ...x, meldung: err instanceof Error ? err.message : 'Speichern fehlgeschlagen.' } : x)); return false }
     finally { setLaeuft(false) }
   }
+  // „Speichern & weiter“ in der Fußleiste: nach dem Speichern öffnet sich der nächste offene Schritt von selbst
+  const weiterNachSpeichern = useRef(false)
+  useEffect(() => {
+    if (!weiterNachSpeichern.current || !cockpit || bereichEdit) return
+    weiterNachSpeichern.current = false
+    const nr = cockpit.naechster?.nr
+    if ((nr === 3 || nr === 4 || nr === 5) && cockpit.art !== 'bruecke') bereichOeffnen(nr)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projekt])
   function imCadOeffnen() {
     const d = mitAbgeleitetenSchritten(projekt?.data)
     const r = aufmassZuCad({ step2: d.step2 as Record<string, unknown> | undefined, step3: d.step3 as Record<string, unknown> | undefined, kiResult: (d.kiResult as object | undefined) ?? null })
@@ -1337,8 +1347,12 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             {darfPreise && kalk.vorhanden && kennzahl('Angebot (netto)', euro(kalk.netto), veraltet === true ? 'veraltet' : undefined, 'cockpit-kalk-fuss')}
           </div>
           {c.naechster && c.naechster.nr >= 3 && c.naechster.nr <= 5 && c.art !== 'bruecke' ? (
-            <button type='button' onClick={() => bereichOeffnen(c.naechster!.nr as 3 | 4 | 5)} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
-              Weiter: {c.naechster.nr}. {c.naechster.name} <ArrowRight className='h-4 w-4' aria-hidden='true' />
+            <button type='button' disabled={laeuft} onClick={() => {
+                // Ist der Bereich schon offen, speichert der Knopf die Eingabe (vorher öffnete er ihn neu und verwarf die Auswahl)
+                if (bereichEdit && bereichEdit.nr === c.naechster!.nr) { weiterNachSpeichern.current = true; void bereichSpeichern().then((ok) => { if (!ok) weiterNachSpeichern.current = false }); return }
+                bereichOeffnen(c.naechster!.nr as 3 | 4 | 5)
+              }} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
+              {bereichEdit && bereichEdit.nr === c.naechster.nr ? 'Speichern & weiter' : `Weiter: ${c.naechster.nr}. ${c.naechster.name}`} <ArrowRight className='h-4 w-4' aria-hidden='true' />
             </button>
           ) : c.naechster && c.naechster.nr === 2 && c.art !== 'bruecke' ? (
             <button type='button' onClick={() => { setBereichEdit(null); const i = c.fassaden.findIndex((f) => !f.erfasst); oeffne(i >= 0 ? i : 0); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className='inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white' style={{ background: AKZENT }} data-testid='cockpit-naechster' title={c.naechster.stand}>
