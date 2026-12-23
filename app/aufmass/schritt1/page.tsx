@@ -2,7 +2,7 @@
 
 import SymbolIcon from '@/components/aufmaß/SymbolIcon';
 import WizardKopf from '@/components/aufmaß/WizardKopf';
-import { ArrowRight, ClipboardList } from 'lucide-react';
+import { ArrowRight, ChevronDown, ClipboardList } from 'lucide-react';
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { ansprechpartnerAusKunde, ansprechpartnerAusZustaendigem, type KundeKontakt } from '@/lib/kunde-vorbelegung';
 import { findeDoppelte, strasseSchluessel, type ProjektKurz, type DoppeltTreffer } from '@/lib/projekt-doppelt';
@@ -82,6 +82,7 @@ function Schritt1Content() {
   const projectId = searchParams.get('id');
 
   const [form, setForm] = useState({ ...LEERES_FORM });
+  const [mehrAngaben, setMehrAngaben] = useState(false);
   // NEU (Phase 34): echte Kunden-Verknüpfung statt reinem Namensvergleich.
   const [kundenListe, setKundenListe] = useState<{ id: string; name: string; street?: string; zip?: string; city?: string; contact_person?: string | null; phone?: string | null; email?: string | null; land?: string | null }[]>([]);
   const [zeigeKundenDropdown, setZeigeKundenDropdown] = useState(false);
@@ -409,7 +410,7 @@ function Schritt1Content() {
           </div>
         )}
 
-        <div className="grid items-start gap-3 lg:grid-cols-2 xl:grid-cols-3">
+        <div className={`grid items-start gap-3 lg:grid-cols-2 ${mehrAngaben ? 'xl:grid-cols-3' : ''}`}>
           {/* ── Links: Projekt ── */}
           <div className="space-y-3">
           {/* ─── PROJEKTART ─── */}
@@ -565,7 +566,13 @@ function Schritt1Content() {
               </div>
             </div>
           </div>
-          {/* ─── NOTIZEN ─── */}
+          {/* Weitere Angaben (Ansprechpartner, Bauleiter, Termine, Notizen) stehen erst nach einem Klick da: oben bleibt nur, was jede Baustelle braucht */}
+          <button type="button" onClick={() => setMehrAngaben((v) => !v)} aria-expanded={mehrAngaben} data-testid="start-mehr-angaben"
+            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-slate-50">
+            <span>{mehrAngaben ? 'Weniger anzeigen' : 'Weitere Angaben'}<span className="ml-2 font-normal text-slate-500">Ansprechpartner, Bauleiter, Termine, Notizen</span></span>
+            <ChevronDown className={`h-4 w-4 shrink-0 transition ${mehrAngaben ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+          {mehrAngaben && (
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Notizen</h3>
             <textarea
@@ -578,8 +585,10 @@ function Schritt1Content() {
             {/* NEU (Phase 18): Sprachnotiz – sprechen statt tippen */}
             <SprachNotiz onText={(t) => handleChange('notizen', (form.notizen ? form.notizen + '\n' : '') + t)} />
           </div>
+          )}
           </div>
           {/* ── Mitte: Kontakte und Termine ── */}
+          {mehrAngaben && (
           <div className="space-y-3">
           {/* ─── ANSPRECHPARTNER ─── */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
@@ -717,8 +726,9 @@ function Schritt1Content() {
             </div>
           </div>
           </div>
+          )}
           {/* ── Rechts: Gewerke und Erfassung ── */}
-          <div className="space-y-3 lg:col-span-2 xl:col-span-1">
+          <div className={`space-y-3 ${mehrAngaben ? 'lg:col-span-2 xl:col-span-1' : ''}`}>
           {/* ─── GEWERKE ─── */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <h3 className="mb-3 text-[13px] font-semibold text-slate-900">Gewerke</h3>
