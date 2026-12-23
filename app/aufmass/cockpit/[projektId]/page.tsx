@@ -72,9 +72,29 @@ const UNTERGRUND: Record<string, string> = { beton: 'Beton / Estrich', asphalt: 
 const MATERIAL_ZEILEN: [string, string][] = [['arbeitsbuehnen', 'Arbeitsbühnen (Stk)'], ['rahmen', 'Rahmen (Stk)'], ['diagonale', 'Diagonalen (Stk)'], ['spindeltreppe', 'Spindeltreppen (Stk)'], ['gelander', 'Geländer (Stk)'], ['anker', 'Anker (Stk)']]
 
 const ANGEBOT_STATUS: Record<string, string> = { erstellt: 'erstellt', versendet: 'versendet', gelesen: 'vom Kunden gelesen', angenommen: 'angenommen', korrektur: 'Korrektur gewünscht', abgelehnt: 'abgelehnt' }
+
+// Reiter im Projekt-Cockpit: je Reiter nur ein Bereich, damit nichts unten versteckt liegt
+type Reiter = 'aufmass' | 'geruest' | 'material' | 'angebot' | 'abrechnung'
+const REITER: { id: Reiter; name: string }[] = [
+  { id: 'aufmass', name: 'Aufmaß & Gebäude' },
+  { id: 'geruest', name: 'Gerüst & Sicherheit' },
+  { id: 'material', name: 'Material & Termine' },
+  { id: 'angebot', name: 'Angebot' },
+  { id: 'abrechnung', name: 'Abrechnung' },
+]
+// Sprungmarken des Projektablaufs (z. B. „Zum Angebot“) wählen den passenden Reiter
+const SPRUNG_REITER: Record<string, Reiter> = {
+  '#cockpit-aufmass': 'aufmass', '#cockpit-freimeldungen': 'aufmass',
+  '#cockpit-angebot': 'angebot',
+  '#cockpit-abrechnung': 'abrechnung',
+  '#cockpit-material': 'material', '#cockpit-ladeliste': 'material',
+}
+
 export default function AufmassCockpitSeite({ params }: { params: Promise<{ projektId: string }> }) {
   const { projektId } = use(params)
   const [projekt, setProjekt] = useState<{ name?: unknown; adresse?: unknown; data?: Record<string, unknown> | null } | null>(null)
+  const [reiter, setReiter] = useState<Reiter>('aufmass')
+  const editorRef = useRef<HTMLDivElement>(null)
   // zählt hoch, wenn im Block „Abrechnung“ eine Rechnung angelegt wurde (der Projektablauf lädt dann seine Anzahl neu)
   const [rechnungenStand, setRechnungenStand] = useState(0)
   const cockpit = useMemo(() => (projekt ? cockpitAus(projekt) : null), [projekt])
@@ -442,17 +462,58 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     if (await speichere(r.step2, 0)) { setGrundrissMeldung({ ok: true, text: h !== null ? `${r.fassaden} Fassaden aus dem Plan übernommen, alle mit ${planHoehe.trim()} m Höhe. Bitte die Fassaden ansehen und speichern, damit sie als geprüft gelten.` : `${r.fassaden} Fassaden aus dem Plan übernommen. Bitte je Fassade die Höhe eintragen und speichern, damit sie als geprüft gilt.` }); setPdfPlan(null); setPlanAuswertung(false) }
     else setGrundrissMeldung({ ok: false, text: 'Die Übernahme konnte nicht gespeichert werden.' })
   }
+  // Plan aus Schritt 1: Die erkannten Maße gehen von selbst ins Aufmaß (nur leere Felder; eine nur geschätzte Höhe nie still).
+  // Was dabei offen bleibt, zeigt die Vorschau mit den beiden Knöpfen. Die Marke im Browser wird erst nach dem Speichern gelöscht.
+  const grundrissAuto = useRef(false)
   useEffect(() => {
+    if (!projekt || grundrissAuto.current) return
+    let d: Record<string, unknown> | null = null
     try {
       if (localStorage.getItem('scaffold_grundriss_fresh') !== '1') return
-      const d = JSON.parse(localStorage.getItem('scaffold_grundriss_daten') || 'null')
-      localStorage.removeItem('scaffold_grundriss_fresh')
-      if (!d || typeof d !== 'object' || Object.keys(d).length === 0) return
-      let pl: PlanImport | null = null
-      try { pl = JSON.parse(localStorage.getItem('scaffold_plan_import') || 'null') } catch { pl = null }
-      Promise.resolve().then(() => { setGrundrissDaten(d as Record<string, unknown>); if (pl && Array.isArray(pl.geschosse)) setPdfPlan(pl); setAusSchritt1(true); setPlanAuswertung(true); setBereichEdit(null) })
-    } catch { /* ohne Browser-Speicher: Auswertung im Projekt neu starten */ }
-  }, [projektId])
+      d = JSON.parse(localStorage.getItem('scaffold_grundriss_daten') || 'null')
+    } catch { return }
+    grundrissAuto.current = true
+    const markeWeg = () => { try { localStorage.removeItem('scaffold_grundriss_fresh') } catch { /* ohne Browser-Speicher */ } }
+    if (!d || typeof d !== 'object' || Object.keys(d).length === 0) { markeWeg(); return }
+    const daten: Record<string, unknown> = d
+    let pl: PlanImport | null = null
+    try { pl = JSON.parse(localStorage.getItem('scaffold_plan_import') || 'null') } catch { pl = null }
+    setGrundrissDaten(daten)
+    if (pl && Array.isArray(pl.geschosse)) setPdfPlan(pl)
+    const ohneSchaetzung = daten.hoehe ? daten : { ...daten, hoehe_geschaetzt: undefined }
+    const r = cockpit?.art === 'bruecke' ? { step2: {} as Record<string, unknown>, geaendert: 0 } : uebernimmGrundriss(step2, ohneSchaetzung, false)
+    void (async () => {
+      const gespeichert = r.geaendert > 0 ? await speichere(r.step2, 0) : true
+      if (gespeichert) markeWeg()
+      const stand = gespeichert && r.geaendert > 0 ? r.step2 : step2
+      const offenBleibt = grundrissVorschau(stand, daten).filter((z) => z.alt !== z.neu)
+      if (gespeichert && r.geaendert > 0) {
+        setGrundrissMeldung({ ok: true, text: `${r.geaendert} ${r.geaendert === 1 ? 'Angabe' : 'Angaben'} aus dem Grundriss ins Aufmaß übernommen. Bitte die Hauptfassade prüfen.${offenBleibt.some((z) => z.geschaetzt) ? ' Die Höhe ist nur geschätzt und noch nicht eingetragen.' : ''}` })
+      }
+      if (offenBleibt.length > 0 || !gespeichert) { setAusSchritt1(true); setPlanAuswertung(true); setBereichEdit(null) }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projekt])
+  // Öffnet sich ein Bereich zum Bearbeiten, wechselt der Reiter dorthin und die Eingabe liegt sichtbar oben
+  useEffect(() => {
+    if (!bereichEdit) return
+    setReiter(bereichEdit.nr === 2 ? 'aufmass' : bereichEdit.nr === 5 ? 'material' : 'geruest')
+    const t = setTimeout(() => editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bereichEdit?.nr])
+  // Links wie „Zum Angebot“ (#cockpit-angebot) wählen den Reiter und springen zum Block
+  useEffect(() => {
+    const pruefe = () => {
+      const ziel = SPRUNG_REITER[window.location.hash]
+      if (!ziel) return
+      setReiter(ziel)
+      for (const ms of [80, 500, 1500]) setTimeout(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), ms)
+    }
+    pruefe()
+    window.addEventListener('hashchange', pruefe)
+    return () => window.removeEventListener('hashchange', pruefe)
+  }, [])
   const uploadSitzung = useMemo(() => { try { return (typeof window !== 'undefined' && localStorage.getItem('scaffold_session_id')) || 'cockpit' } catch { return 'cockpit' } }, [])
   async function grundrissUebernehmen(ersetzen: boolean) {
     if (!grundrissDaten) return
@@ -547,6 +608,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   if (!cockpit) return <main className='mx-auto max-w-5xl p-6 text-sm text-[#86868b]'>Aufmaß wird geladen …</main>
 
   const c = cockpit
+  const aktReiter: Reiter = c.art === 'bruecke' && reiter === 'geruest' ? 'aufmass' : reiter
   const schrittLink = (nr: number) => `/aufmass/schritt${nr}?id=${projektId}`
   const tafel = 'rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
   const tafelKopf = 'border-b border-slate-100 px-4 py-3 text-[13px] font-semibold text-slate-900'
@@ -600,22 +662,187 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       {projekt && <Projektablauf projekt={{ ...projekt, id: projektId }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onPhase={(phase) => setProjekt((p) => (p ? { ...p, dispo_phase: phase } : p))} onData={(teil) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...teil } } : p))} rechnungenStand={rechnungenStand} />}
       {/* Aufgaben zum Projekt: verteilen, Fälligkeit, abhaken */}
       {projekt && <ProjektAufgaben projektId={projektId} projekt={projekt as { name?: unknown; adresse?: unknown }} />}
+      {/* Reiter: je Bereich eine Ansicht statt einer langen Seite */}
+      <nav className='z-20 flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white/95 p-1.5 shadow-sm backdrop-blur lg:sticky lg:top-2' aria-label='Bereiche des Projekts' data-testid='cockpit-reiter'>
+        {REITER.filter((t) => t.id !== 'geruest' || c.art !== 'bruecke').map((t) => (
+          <button key={t.id} type='button' aria-current={aktReiter === t.id ? 'page' : undefined} onClick={() => setReiter(t.id)} data-testid={`cockpit-reiter-${t.id}`}
+            className={`h-10 flex-1 whitespace-nowrap rounded-xl px-3 text-sm font-semibold transition ${aktReiter === t.id ? 'text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'}`}
+            style={aktReiter === t.id ? { background: AKZENT } : undefined}>{t.name}</button>
+        ))}
+      </nav>
+      {/* Bearbeiten eines Bereichs (Gebäude, Gerüst, Sicherheit, Material): immer oben unter den Reitern */}
+      {bereichEdit && (
+        <div ref={editorRef} className='scroll-mt-16'>
+        <section className={`${tafel} min-w-0`} aria-label='Bereich bearbeiten' data-testid='cockpit-bereich-editor'>
+          <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
+            <h2 className='text-[15px] font-semibold text-slate-900'>{bereichEdit.nr === 2 ? 'Gebäude – Balkone, Dach und weitere Angaben' : bereichEdit.nr === 3 ? 'Gerüst – Typ und Aufbau' : bereichEdit.nr === 4 ? 'Sicherheit und Umgebung' : 'Material und Termine'}</h2>
+            <div className='flex gap-2'>
+              <button type='button' onClick={() => setBereichEdit(null)} className={`${knopf} h-9`}>Abbrechen</button>
+              <button type='button' disabled={laeuft} onClick={() => void bereichSpeichern()} className='h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-bereich-speichern'>Speichern</button>
+            </div>
+          </div>
+          <div className='p-4'>
+            {bereichEdit.nr === 2 && (
+              <div className='columns-1 gap-3 xl:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid' data-testid='cockpit-gebaeude-formular'>
+                <GebaeudeAngabenFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} gewerke={gewerkeVonStep1(mitAbgeleitetenSchritten(projekt?.data).step1)} mitBreite />
+              </div>
+            )}
+            {bereichEdit.nr === 3 && (
+              <GeruestFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} abschnitte={bereichEdit.abschnitte}
+                abschnittTypAendern={(i, typ) => setBereichEdit({ ...bereichEdit, abschnitte: bereichEdit.abschnitte.map((a, k) => (k === i ? { ...a, geruesttyp: typ } : a)) })}
+                geruestTypen={sichtbareGeruesttypen(angeboten, [bereichEdit.form.geruesttyp, ...bereichEdit.abschnitte.map((a) => a.geruesttyp || '')])} />
+            )}
+            {bereichEdit.nr === 4 && <SicherheitFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} />}
+            {bereichEdit.nr === 5 && <MaterialFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} />}
+            {bereichEdit.meldung && <p role='alert' className='mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800' data-testid='cockpit-bereich-meldung'>{bereichEdit.meldung}</p>}
+          </div>
+        </section>
+        </div>
+      )}
+
+      {aktReiter === 'angebot' && (
+        <>
       {/* Angebot aus dem Aufmaß: Wert, Stand, Vorschau, PDF und Versand im Projekt (Preise werden weiter in Schritt 6 bearbeitet) */}
       {projekt && c.art !== 'bruecke' && <AngebotBlock projektId={projektId} projekt={projekt as { name?: unknown; data?: Record<string, unknown> | null; customer_id?: string | null }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onStatus={(status) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), angebotsStatus: status } } : p))} onData={(teil) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...teil } } : p))} onNeuLaden={() => { fetch(`/api/projects?id=${encodeURIComponent(projektId)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j?.success && j.project) setProjekt(j.project) }).catch(() => { /* Stand bleibt */ }) }} />}
       {/* Angebote ohne Aufmaß (Pauschalen, Miete, Fremdleistungen) gehören zum Projekt und stehen deshalb hier oben */}
       <FreieAngeboteBlock projectId={projektId} />
       {(rolle === 'admin' || rolle === 'disponent') && <NachunternehmerAngebote projectId={projektId} customerId={(projekt as { customer_id?: string | null } | null)?.customer_id} />}
       {projekt && (rolle === 'admin' || rolle === 'disponent') && <ProjektKorrespondenz projectId={projektId} customerId={(projekt as { customer_id?: string | null }).customer_id} projekt={projekt as { name?: unknown; adresse?: unknown }} />}
-      {/* Aufmaß als Positionsliste (schneller Weg ins Angebot); die Erfassung nach Fassaden steht darunter */}
-      <div id='cockpit-aufmass' className='scroll-mt-4'>{projekt && <Schnellaufmass projektId={projektId} projektName={c.projekt} customerId={(projekt as { customer_id?: string | null }).customer_id} gespeichert={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} darfAngebot={rolle === 'admin' || rolle === 'disponent'} fassaden={c.art === 'bruecke' ? [] : c.fassaden.map((f) => ({ name: f.name, laengeM: f.laengeM, hoeheM: f.hoeheM }))} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), schnellaufmass: wert } } : p))} />}</div>
-      {/* Nachaufmaß nach dem Aufbau: zweiter Stand neben dem Angebots-Aufmaß, ersetzt es oder bleibt daneben */}
-      {projekt && c.art !== 'bruecke' && <Nachaufmass projektId={projektId} gespeichert={(projekt.data as { nachaufmass?: unknown } | null)?.nachaufmass} step2={(step2 ?? {}) as Record<string, unknown>} darfEntscheiden={rolle === 'admin' || rolle === 'disponent'} onGespeichert={(teil) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...teil } } : p))} />}
+          <div className='grid items-start gap-3 lg:grid-cols-2'>
+          <section className={tafel} data-testid='cockpit-planung'>
+            <h2 className={tafelKopf}>Planung und Angebot</h2>
+            <div className='space-y-2 p-4'>
+              <p className={zeileFeld}><span>Material</span><span className='font-semibold text-slate-900'>{c.schritte[5]?.fertig ? 'berechnet' : 'noch nicht berechnet'}</span></p>
+              {geruestFlaeche > 0 && <p className={zeileFeld}><span>Gerüstfläche</span><span className='font-semibold text-slate-900'>{zahl(geruestFlaeche)} m²</span></p>}
+              {c.schritte[5]?.fertig && angebotsStatusText && <p className={zeileFeld}><span>Angebot</span><span className='font-semibold text-slate-900' data-testid='cockpit-angebotsstatus'>{angebotsStatusText}</span></p>}
+              <p className='text-[11px] text-slate-500'>Materialberechnung, Preise, PDF, Versand und Rechnung laufen weiter in Schritt 6.</p>
+              <Link href={schrittLink(6)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-planung-oeffnen'>Planung und Angebot öffnen</Link>
+            </div>
+          </section>
+          </div>
+        </>
+      )}
+      {aktReiter === 'abrechnung' && (
+        <>
       {/* Abrechnung im Projekt: Abschlag (65 %, Miete 100 %), Schlussrechnung und die Rechnungen dieses Projekts, ohne Wechsel auf die Kundenseite */}
       {projekt && <ProjektAbrechnung projektId={projektId} projekt={projekt as { name?: unknown; data?: Record<string, unknown> | null; customer_id?: string | null }} darfBuero={rolle === 'admin' || rolle === 'disponent'} onRechnungAngelegt={() => setRechnungenStand((n) => n + 1)} />}
+        </>
+      )}
+      {aktReiter === 'material' && (
+        <>
       {/* Material für das Lager: berechnete Stückliste, Verladeliste (PDF/Excel) und Übergabe ans Lager mit Aufbautag, im Projekt */}
       {projekt && darfCad && <MaterialBlock projektId={projektId} projekt={projekt} darfLager={rolle === 'admin' || rolle === 'disponent'} onLager={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), ladelisteLager: wert } } : p))} />}
       {/* Ladeliste von Hand (ohne berechnete Stückliste): Grundlage der Verladeliste für das Lager */}
       {projekt && darfCad && <Ladeliste projektId={projektId} lagerGespeichert={(projekt.data as { ladelisteLager?: unknown } | null)?.ladelisteLager} darfLager={rolle === 'admin' || rolle === 'disponent'} onLager={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), ladelisteLager: wert } } : p))} gespeichert={(projekt.data as { ladeliste?: unknown } | null)?.ladeliste} aufmass={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} systemVorgabe={(projekt.data as { step3?: { system?: string } } | null)?.step3?.system} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), ladeliste: wert } } : p))} />}
+          <div className='grid items-start gap-3 lg:grid-cols-2'>
+          {c.art !== 'bruecke' && (
+            <section className={tafel} data-testid='cockpit-material'>
+              <h2 className={tafelKopf}>Material und Termine</h2>
+              <div className='space-y-2 p-4'>
+                {MATERIAL_ZEILEN.some(([k]) => feldText(s5[k]) !== '') ? MATERIAL_ZEILEN.filter(([k]) => feldText(s5[k]) !== '').map(([k, name]) => (
+                  <p key={k} className={zeileFeld}><span>{name}</span><span className='font-semibold text-slate-900'>{feldText(s5[k])}</span></p>
+                )) : <p className='text-sm text-slate-600'>Noch keine Angabe.</p>}
+                <button type='button' onClick={() => bereichOeffnen(5)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-material-bearbeiten'>Material bearbeiten</button>
+              </div>
+            </section>
+          )}
+
+          <form className={tafel} onSubmit={(e) => { e.preventDefault(); void termineSpeichern() }} data-testid='cockpit-standzeit'>
+            <h2 className={tafelKopf}>Standzeit und Miete</h2>
+            <div className='space-y-3 p-4'>
+              <div className='grid grid-cols-2 gap-3'>
+                <label className='block text-xs font-medium text-slate-600'>Aufbau<input type='date' className={feld} value={terminEingabe.aufbau} onChange={(e) => setTermine({ ...terminEingabe, aufbau: e.target.value })} data-testid='cockpit-aufbau' /></label>
+                <label className='block text-xs font-medium text-slate-600'>Abbau<input type='date' className={feld} value={terminEingabe.abbau} onChange={(e) => setTermine({ ...terminEingabe, abbau: e.target.value })} data-testid='cockpit-abbau' /></label>
+              </div>
+              <p className={zeileFeld}><span>Standzeit</span><span className='font-semibold text-slate-900' data-testid='cockpit-standzeit-wochen'>{wochen !== null ? `${wochen} ${wochen === 1 ? 'Woche' : 'Wochen'}` : 'Termine fehlen'}</span></p>
+              {miete.bedingung ? (
+                <div className='space-y-1.5 rounded-lg bg-slate-50 p-3 text-sm' data-testid='cockpit-miete'>
+                  <p className='text-xs text-slate-600'>{miete.bedingung}</p>
+                  {miete.mietwochen !== null && <p className={zeileFeld}><span>Berechnete Mietwochen</span><span className='font-semibold text-slate-900'>{miete.mietwochen}</span></p>}
+                  {miete.preisProWoche !== null && <p className={zeileFeld}><span>Miete je Woche</span><span className='font-semibold text-slate-900'>{euro(miete.preisProWoche)}</span></p>}
+                  {miete.betrag !== null && <p className={`${zeileFeld} border-t border-slate-200 pt-1.5`}><span>Miete gesamt (netto)</span><span className='text-base font-semibold text-slate-900' data-testid='cockpit-miete-betrag'>{euro(miete.betrag)}</span></p>}
+                  {miete.offen && <p className='text-xs text-amber-800'>{miete.offen}</p>}
+                </div>
+              ) : <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-miete-offen'>{miete.offen}</p>}
+              <Link href={schrittLink(6)} className='block text-xs font-semibold hover:underline' style={{ color: AKZENT }}>Mietregel und Preise im Angebot (Schritt 6) festlegen</Link>
+              {terminMeldung && <p role='alert' className='rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{terminMeldung}</p>}
+              {termine !== null && <button type='submit' disabled={laeuft} className='h-10 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40' style={{ background: AKZENT }} data-testid='cockpit-termine-speichern'>Termine speichern</button>}
+            </div>
+          </form>
+
+          <section className={tafel} data-testid='cockpit-uebergabe'>
+            <h2 className={tafelKopf}>Übergabe</h2>
+            <div className='space-y-2 p-4'>
+              <p className={zeileFeld}><span>Übergeben am</span><span className='font-semibold text-slate-900' data-testid='cockpit-uebergabe-datum'>{datumText(ueStand.uebergabeDatum) || 'noch nicht'}</span></p>
+              <p className={zeileFeld}><span>Beginn der Vorhaltung</span><span className='font-semibold text-slate-900' data-testid='cockpit-vorhaltung-beginn'>{datumText(ueStand.beginn) || 'nicht vereinbart'}</span></p>
+              {ueStand.abbauFreigabe && <p className={zeileFeld}><span>Freigabe zum Abbau</span><span className='font-semibold text-slate-900'>{datumText(ueStand.abbauFreigabe)}</span></p>}
+              {ueStand.abbauDatum && <p className={zeileFeld}><span>Abgebaut am</span><span className='font-semibold text-slate-900'>{datumText(ueStand.abbauDatum)}</span></p>}
+              {uebergabeNeu ? (
+                <div className='space-y-2 rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm' data-testid='cockpit-uebergabe-wahl'>
+                  <p className='font-semibold text-slate-900'>Protokoll vom {datumText(uebergabeNeu.datum)} liegt in der Baustellenmappe. Was soll übernommen werden?</p>
+                  {([
+                    ['datumEintragen', 'Übergabedatum in die Vorhaltung eintragen', true],
+                    ['beginnSetzen', ueStand.beginnFrei ? 'Vorhaltung beginnt an diesem Tag' : 'Beginn der Vorhaltung ist schon vereinbart oder abgerechnet', ueStand.beginnFrei],
+                    ['fassadenGruen', 'Alle Fassaden auf „Abgenommen“ setzen', c.art !== 'bruecke'],
+                  ] as const).map(([key, text, moeglich]) => (
+                    <label key={key} className={`flex items-start gap-2 ${moeglich ? 'text-slate-800' : 'text-slate-400'}`}>
+                      <input type='checkbox' className='mt-0.5 h-4 w-4' disabled={!moeglich} checked={moeglich && uebergabeNeu.wahl[key]} onChange={(e) => setUebergabeNeu({ ...uebergabeNeu, wahl: { ...uebergabeNeu.wahl, [key]: e.target.checked } })} data-testid={`cockpit-uebergabe-${key}`} />{text}
+                    </label>
+                  ))}
+                  <p className='text-[11px] text-slate-500'>Preis, kostenlose Vorhaltezeit und Abrechnung legst du weiter in der Vorhaltung beim Kunden fest. Abgerechnet wird nie von selbst.</p>
+                  <div className='flex gap-2'>
+                    <button type='button' disabled={laeuft} onClick={() => void uebergabeUebernehmen()} className='h-10 flex-1 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-uebergabe-uebernehmen'>Übernehmen</button>
+                    <button type='button' disabled={laeuft} onClick={() => setUebergabeNeu(null)} className={knopf}>Nichts übernehmen</button>
+                  </div>
+                </div>
+              ) : (
+                <div className='pt-1 text-sm text-slate-900' data-testid='cockpit-uebergabe-protokoll'>
+                  <Uebergabeprotokoll projectId={projektId} titel='Übergabeprotokoll mit Unterschrift' onAbgelegt={(u) => { setUebergabeMeldung(null); setUebergabeNeu({ datum: u.datum, wahl: { datumEintragen: true, beginnSetzen: uebergabeStand(projekt?.data).beginnFrei, fassadenGruen: c.art !== 'bruecke' } }) }} />
+                </div>
+              )}
+              {uebergabeMeldung && <p role={uebergabeMeldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${uebergabeMeldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid='cockpit-uebergabe-meldung'>{uebergabeMeldung.text}</p>}
+            </div>
+          </section>
+          </div>
+        </>
+      )}
+      {aktReiter === 'geruest' && (
+          <div className='grid items-start gap-3 lg:grid-cols-2'>
+          {c.art !== 'bruecke' && (
+            <section className={tafel} data-testid='cockpit-geruest'>
+              <h2 className={tafelKopf}>Gerüst</h2>
+              <div className='space-y-2 p-4'>
+                <p className={zeileFeld}><span>Gerüstsystem</span><span className='text-right font-semibold text-slate-900'>{geruest.system}</span></p>
+                <p className={zeileFeld}><span>Gerüsttyp</span><span className='text-right font-semibold text-slate-900'>{geruest.typ}</span></p>
+                <p className={zeileFeld}><span>Feldlänge</span><span className='font-semibold text-slate-900'>{geruest.feld}</span></p>
+                {(() => { const b = abschnitteBerechnet.find((x) => x.bezeichnung.trim().toLowerCase() === (aktiv?.name ?? '').trim().toLowerCase()); return b ? <p className={zeileFeld}><span>{aktivName}: Felder × Lagen</span><span className='font-semibold text-slate-900' data-testid='cockpit-lagen'>{b.fields} × {b.levels}</span></p> : null })()}
+                <button type='button' onClick={geruestOeffnen} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-geruest-bearbeiten'>Gerüst bearbeiten</button>
+              </div>
+            </section>
+          )}
+
+          {c.art !== 'bruecke' && (
+            <section className={tafel} data-testid='cockpit-sicherheit'>
+              <h2 className={tafelKopf}>Sicherheit und Umgebung</h2>
+              <div className='space-y-2 p-4'>
+                {Object.keys(s4).length > 0 ? (<>
+                  <p className={zeileFeld}><span>Ankerung</span><span className='text-right font-semibold text-slate-900'>{ANKERUNG[feldText(s4.ankerung)] || 'offen'}{feldText(s4.ankerAbstand) ? ` · ${feldText(s4.ankerAbstand).replace('.', ',')} m` : ''}</span></p>
+                  <p className={zeileFeld}><span>Untergrund</span><span className='text-right font-semibold text-slate-900'>{UNTERGRUND[feldText(s4.untergrund)] || 'offen'}</span></p>
+                  <p className={zeileFeld}><span>Windlast-Zone</span><span className='font-semibold text-slate-900'>{feldText(s4.windzone) ? `Zone ${feldText(s4.windzone)}` : 'offen'}</span></p>
+                  {Array.isArray(s4.gefahren) && s4.gefahren.length > 0 && <p className={zeileFeld}><span>Besondere Gefahren</span><span className='text-right font-semibold text-slate-900'>{(s4.gefahren as unknown[]).map(String).join(', ')}</span></p>}
+                </>) : <p className='text-sm text-slate-600'>Noch nicht erfasst.</p>}
+                <button type='button' onClick={() => bereichOeffnen(4)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-sicherheit-bearbeiten'>Sicherheit bearbeiten</button>
+              </div>
+            </section>
+          )}
+          </div>
+      )}
+      {aktReiter === 'aufmass' && (
+        <>
+      {/* Aufmaß als Positionsliste (schneller Weg ins Angebot); die Erfassung nach Fassaden steht darunter */}
+      <div id='cockpit-aufmass' className='scroll-mt-4'>{projekt && <Schnellaufmass projektId={projektId} projektName={c.projekt} customerId={(projekt as { customer_id?: string | null }).customer_id} gespeichert={(projekt.data as { schnellaufmass?: unknown } | null)?.schnellaufmass} darfAngebot={rolle === 'admin' || rolle === 'disponent'} fassaden={c.art === 'bruecke' ? [] : c.fassaden.map((f) => ({ name: f.name, laengeM: f.laengeM, hoeheM: f.hoeheM }))} onGespeichert={(wert) => setProjekt((p) => (p ? { ...p, data: { ...(p.data || {}), schnellaufmass: wert } } : p))} />}</div>
+      {/* Nachaufmaß nach dem Aufbau: zweiter Stand neben dem Angebots-Aufmaß, ersetzt es oder bleibt daneben */}
+      {projekt && c.art !== 'bruecke' && <Nachaufmass projektId={projektId} gespeichert={(projekt.data as { nachaufmass?: unknown } | null)?.nachaufmass} step2={(step2 ?? {}) as Record<string, unknown>} darfEntscheiden={rolle === 'admin' || rolle === 'disponent'} onGespeichert={(teil) => setProjekt((p) => (p ? { ...p, data: { ...(p.data ?? {}), ...teil } } : p))} />}
       {/* Die sechs Schritte des Aufmaßes */}
       <h2 className='px-2 text-xs font-semibold uppercase tracking-wide text-slate-500'>Aufmaß nach Fassaden</h2>
       <Schrittleiste schritte={c.schritte} hervor={bereichEdit ? bereichEdit.nr : c.naechster?.nr ?? null} href={schrittLink} intern={(nr) => nr >= 2 && nr <= 5 && c.art !== 'bruecke'} onWahl={(nr) => { if (nr === 2) { setBereichEdit(null); if (offen === null) oeffne(0) } else bereichOeffnen(nr as 3 | 4 | 5) }} />
@@ -709,7 +936,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
               <button type='button' onClick={() => setPlanAuswertung(false)} className={`${knopf} h-9`}>Schließen</button>
             </div>
             <div className='space-y-4 p-4'>
-              {ausSchritt1 && <p className='rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900' data-testid='cockpit-grundriss-aus-schritt1'>Die Auswertung deines Plans aus Schritt 1 liegt vor. Prüfe unten, was erkannt wurde, und übernimm es mit einem Klick ins Aufmaß.</p>}
+              {ausSchritt1 && <p className='rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900' data-testid='cockpit-grundriss-aus-schritt1'>Die Auswertung deines Plans aus Schritt 1 liegt vor. Das meiste ist schon im Aufmaß. Prüfe unten, was noch offen ist, und übernimm es mit einem Klick.</p>}
               <p className='text-xs text-slate-600'>Grundriss oder Ansicht als PDF oder Bild hochladen. Aus Vektor-Plänen werden die Maße aus den Zeichenlinien gelesen, sonst schätzt die KI. Übernommen wird erst auf deinen Klick.</p>
               <GrundrissUpload sessionId={uploadSitzung} projectId={projektId} onDaten={grundrissMelden} onPlan={setPdfPlan} />
               {planSeiten && planSeiten.fassaden.length > 0 && (
@@ -755,32 +982,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
           </section>
         )}
         {!planAuswertung && grundrissMeldung?.ok && <p role='status' className='rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800' data-testid='cockpit-grundriss-erfolg'>{grundrissMeldung.text}</p>}
-        {bereichEdit ? (
-        <section className={`${tafel} min-w-0`} aria-label='Bereich bearbeiten' data-testid='cockpit-bereich-editor'>
-          <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
-            <h2 className='text-[15px] font-semibold text-slate-900'>{bereichEdit.nr === 2 ? 'Gebäude – Balkone, Dach und weitere Angaben' : bereichEdit.nr === 3 ? 'Gerüst – Typ und Aufbau' : bereichEdit.nr === 4 ? 'Sicherheit und Umgebung' : 'Material und Termine'}</h2>
-            <div className='flex gap-2'>
-              <button type='button' onClick={() => setBereichEdit(null)} className={`${knopf} h-9`}>Abbrechen</button>
-              <button type='button' disabled={laeuft} onClick={() => void bereichSpeichern()} className='h-9 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-bereich-speichern'>Speichern</button>
-            </div>
-          </div>
-          <div className='p-4'>
-            {bereichEdit.nr === 2 && (
-              <div className='columns-1 gap-3 xl:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid' data-testid='cockpit-gebaeude-formular'>
-                <GebaeudeAngabenFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} gewerke={gewerkeVonStep1(mitAbgeleitetenSchritten(projekt?.data).step1)} mitBreite />
-              </div>
-            )}
-            {bereichEdit.nr === 3 && (
-              <GeruestFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} abschnitte={bereichEdit.abschnitte}
-                abschnittTypAendern={(i, typ) => setBereichEdit({ ...bereichEdit, abschnitte: bereichEdit.abschnitte.map((a, k) => (k === i ? { ...a, geruesttyp: typ } : a)) })}
-                geruestTypen={sichtbareGeruesttypen(angeboten, [bereichEdit.form.geruesttyp, ...bereichEdit.abschnitte.map((a) => a.geruesttyp || '')])} />
-            )}
-            {bereichEdit.nr === 4 && <SicherheitFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} />}
-            {bereichEdit.nr === 5 && <MaterialFormular form={bereichEdit.form} setForm={(f) => setBereichEdit({ ...bereichEdit, form: f })} />}
-            {bereichEdit.meldung && <p role='alert' className='mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800' data-testid='cockpit-bereich-meldung'>{bereichEdit.meldung}</p>}
-          </div>
-        </section>
-        ) : (
+        {!bereichEdit && (
         <section className={`${tafel} min-w-0`} aria-label='Fassadenansicht'>
           <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3'>
             <h2 className='text-[15px] font-semibold text-slate-900'>{c.art === 'bruecke' ? 'Brücke' : `${aktivName} – Aufmaß`}</h2>
@@ -1083,114 +1285,6 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
             </form>
           )}
 
-          {c.art !== 'bruecke' && (
-            <section className={tafel} data-testid='cockpit-geruest'>
-              <h2 className={tafelKopf}>Gerüst</h2>
-              <div className='space-y-2 p-4'>
-                <p className={zeileFeld}><span>Gerüstsystem</span><span className='text-right font-semibold text-slate-900'>{geruest.system}</span></p>
-                <p className={zeileFeld}><span>Gerüsttyp</span><span className='text-right font-semibold text-slate-900'>{geruest.typ}</span></p>
-                <p className={zeileFeld}><span>Feldlänge</span><span className='font-semibold text-slate-900'>{geruest.feld}</span></p>
-                {(() => { const b = abschnitteBerechnet.find((x) => x.bezeichnung.trim().toLowerCase() === (aktiv?.name ?? '').trim().toLowerCase()); return b ? <p className={zeileFeld}><span>{aktivName}: Felder × Lagen</span><span className='font-semibold text-slate-900' data-testid='cockpit-lagen'>{b.fields} × {b.levels}</span></p> : null })()}
-                <button type='button' onClick={geruestOeffnen} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-geruest-bearbeiten'>Gerüst bearbeiten</button>
-              </div>
-            </section>
-          )}
-
-          {c.art !== 'bruecke' && (
-            <section className={tafel} data-testid='cockpit-sicherheit'>
-              <h2 className={tafelKopf}>Sicherheit und Umgebung</h2>
-              <div className='space-y-2 p-4'>
-                {Object.keys(s4).length > 0 ? (<>
-                  <p className={zeileFeld}><span>Ankerung</span><span className='text-right font-semibold text-slate-900'>{ANKERUNG[feldText(s4.ankerung)] || 'offen'}{feldText(s4.ankerAbstand) ? ` · ${feldText(s4.ankerAbstand).replace('.', ',')} m` : ''}</span></p>
-                  <p className={zeileFeld}><span>Untergrund</span><span className='text-right font-semibold text-slate-900'>{UNTERGRUND[feldText(s4.untergrund)] || 'offen'}</span></p>
-                  <p className={zeileFeld}><span>Windlast-Zone</span><span className='font-semibold text-slate-900'>{feldText(s4.windzone) ? `Zone ${feldText(s4.windzone)}` : 'offen'}</span></p>
-                  {Array.isArray(s4.gefahren) && s4.gefahren.length > 0 && <p className={zeileFeld}><span>Besondere Gefahren</span><span className='text-right font-semibold text-slate-900'>{(s4.gefahren as unknown[]).map(String).join(', ')}</span></p>}
-                </>) : <p className='text-sm text-slate-600'>Noch nicht erfasst.</p>}
-                <button type='button' onClick={() => bereichOeffnen(4)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-sicherheit-bearbeiten'>Sicherheit bearbeiten</button>
-              </div>
-            </section>
-          )}
-
-          {c.art !== 'bruecke' && (
-            <section className={tafel} data-testid='cockpit-material'>
-              <h2 className={tafelKopf}>Material und Termine</h2>
-              <div className='space-y-2 p-4'>
-                {MATERIAL_ZEILEN.some(([k]) => feldText(s5[k]) !== '') ? MATERIAL_ZEILEN.filter(([k]) => feldText(s5[k]) !== '').map(([k, name]) => (
-                  <p key={k} className={zeileFeld}><span>{name}</span><span className='font-semibold text-slate-900'>{feldText(s5[k])}</span></p>
-                )) : <p className='text-sm text-slate-600'>Noch keine Angabe.</p>}
-                <button type='button' onClick={() => bereichOeffnen(5)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-material-bearbeiten'>Material bearbeiten</button>
-              </div>
-            </section>
-          )}
-
-          <section className={tafel} data-testid='cockpit-planung'>
-            <h2 className={tafelKopf}>Planung und Angebot</h2>
-            <div className='space-y-2 p-4'>
-              <p className={zeileFeld}><span>Material</span><span className='font-semibold text-slate-900'>{c.schritte[5]?.fertig ? 'berechnet' : 'noch nicht berechnet'}</span></p>
-              {geruestFlaeche > 0 && <p className={zeileFeld}><span>Gerüstfläche</span><span className='font-semibold text-slate-900'>{zahl(geruestFlaeche)} m²</span></p>}
-              {c.schritte[5]?.fertig && angebotsStatusText && <p className={zeileFeld}><span>Angebot</span><span className='font-semibold text-slate-900' data-testid='cockpit-angebotsstatus'>{angebotsStatusText}</span></p>}
-              <p className='text-[11px] text-slate-500'>Materialberechnung, Preise, PDF, Versand und Rechnung laufen weiter in Schritt 6.</p>
-              <Link href={schrittLink(6)} className='block pt-1 text-xs font-semibold hover:underline' style={{ color: AKZENT }} data-testid='cockpit-planung-oeffnen'>Planung und Angebot öffnen</Link>
-            </div>
-          </section>
-
-          <form className={tafel} onSubmit={(e) => { e.preventDefault(); void termineSpeichern() }} data-testid='cockpit-standzeit'>
-            <h2 className={tafelKopf}>Standzeit und Miete</h2>
-            <div className='space-y-3 p-4'>
-              <div className='grid grid-cols-2 gap-3'>
-                <label className='block text-xs font-medium text-slate-600'>Aufbau<input type='date' className={feld} value={terminEingabe.aufbau} onChange={(e) => setTermine({ ...terminEingabe, aufbau: e.target.value })} data-testid='cockpit-aufbau' /></label>
-                <label className='block text-xs font-medium text-slate-600'>Abbau<input type='date' className={feld} value={terminEingabe.abbau} onChange={(e) => setTermine({ ...terminEingabe, abbau: e.target.value })} data-testid='cockpit-abbau' /></label>
-              </div>
-              <p className={zeileFeld}><span>Standzeit</span><span className='font-semibold text-slate-900' data-testid='cockpit-standzeit-wochen'>{wochen !== null ? `${wochen} ${wochen === 1 ? 'Woche' : 'Wochen'}` : 'Termine fehlen'}</span></p>
-              {miete.bedingung ? (
-                <div className='space-y-1.5 rounded-lg bg-slate-50 p-3 text-sm' data-testid='cockpit-miete'>
-                  <p className='text-xs text-slate-600'>{miete.bedingung}</p>
-                  {miete.mietwochen !== null && <p className={zeileFeld}><span>Berechnete Mietwochen</span><span className='font-semibold text-slate-900'>{miete.mietwochen}</span></p>}
-                  {miete.preisProWoche !== null && <p className={zeileFeld}><span>Miete je Woche</span><span className='font-semibold text-slate-900'>{euro(miete.preisProWoche)}</span></p>}
-                  {miete.betrag !== null && <p className={`${zeileFeld} border-t border-slate-200 pt-1.5`}><span>Miete gesamt (netto)</span><span className='text-base font-semibold text-slate-900' data-testid='cockpit-miete-betrag'>{euro(miete.betrag)}</span></p>}
-                  {miete.offen && <p className='text-xs text-amber-800'>{miete.offen}</p>}
-                </div>
-              ) : <p className='rounded-lg bg-slate-50 p-3 text-xs text-slate-600' data-testid='cockpit-miete-offen'>{miete.offen}</p>}
-              <Link href={schrittLink(6)} className='block text-xs font-semibold hover:underline' style={{ color: AKZENT }}>Mietregel und Preise im Angebot (Schritt 6) festlegen</Link>
-              {terminMeldung && <p role='alert' className='rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800'>{terminMeldung}</p>}
-              {termine !== null && <button type='submit' disabled={laeuft} className='h-10 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40' style={{ background: AKZENT }} data-testid='cockpit-termine-speichern'>Termine speichern</button>}
-            </div>
-          </form>
-
-          <section className={tafel} data-testid='cockpit-uebergabe'>
-            <h2 className={tafelKopf}>Übergabe</h2>
-            <div className='space-y-2 p-4'>
-              <p className={zeileFeld}><span>Übergeben am</span><span className='font-semibold text-slate-900' data-testid='cockpit-uebergabe-datum'>{datumText(ueStand.uebergabeDatum) || 'noch nicht'}</span></p>
-              <p className={zeileFeld}><span>Beginn der Vorhaltung</span><span className='font-semibold text-slate-900' data-testid='cockpit-vorhaltung-beginn'>{datumText(ueStand.beginn) || 'nicht vereinbart'}</span></p>
-              {ueStand.abbauFreigabe && <p className={zeileFeld}><span>Freigabe zum Abbau</span><span className='font-semibold text-slate-900'>{datumText(ueStand.abbauFreigabe)}</span></p>}
-              {ueStand.abbauDatum && <p className={zeileFeld}><span>Abgebaut am</span><span className='font-semibold text-slate-900'>{datumText(ueStand.abbauDatum)}</span></p>}
-              {uebergabeNeu ? (
-                <div className='space-y-2 rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm' data-testid='cockpit-uebergabe-wahl'>
-                  <p className='font-semibold text-slate-900'>Protokoll vom {datumText(uebergabeNeu.datum)} liegt in der Baustellenmappe. Was soll übernommen werden?</p>
-                  {([
-                    ['datumEintragen', 'Übergabedatum in die Vorhaltung eintragen', true],
-                    ['beginnSetzen', ueStand.beginnFrei ? 'Vorhaltung beginnt an diesem Tag' : 'Beginn der Vorhaltung ist schon vereinbart oder abgerechnet', ueStand.beginnFrei],
-                    ['fassadenGruen', 'Alle Fassaden auf „Abgenommen“ setzen', c.art !== 'bruecke'],
-                  ] as const).map(([key, text, moeglich]) => (
-                    <label key={key} className={`flex items-start gap-2 ${moeglich ? 'text-slate-800' : 'text-slate-400'}`}>
-                      <input type='checkbox' className='mt-0.5 h-4 w-4' disabled={!moeglich} checked={moeglich && uebergabeNeu.wahl[key]} onChange={(e) => setUebergabeNeu({ ...uebergabeNeu, wahl: { ...uebergabeNeu.wahl, [key]: e.target.checked } })} data-testid={`cockpit-uebergabe-${key}`} />{text}
-                    </label>
-                  ))}
-                  <p className='text-[11px] text-slate-500'>Preis, kostenlose Vorhaltezeit und Abrechnung legst du weiter in der Vorhaltung beim Kunden fest. Abgerechnet wird nie von selbst.</p>
-                  <div className='flex gap-2'>
-                    <button type='button' disabled={laeuft} onClick={() => void uebergabeUebernehmen()} className='h-10 flex-1 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-50' style={{ background: AKZENT }} data-testid='cockpit-uebergabe-uebernehmen'>Übernehmen</button>
-                    <button type='button' disabled={laeuft} onClick={() => setUebergabeNeu(null)} className={knopf}>Nichts übernehmen</button>
-                  </div>
-                </div>
-              ) : (
-                <div className='pt-1 text-sm text-slate-900' data-testid='cockpit-uebergabe-protokoll'>
-                  <Uebergabeprotokoll projectId={projektId} titel='Übergabeprotokoll mit Unterschrift' onAbgelegt={(u) => { setUebergabeMeldung(null); setUebergabeNeu({ datum: u.datum, wahl: { datumEintragen: true, beginnSetzen: uebergabeStand(projekt?.data).beginnFrei, fassadenGruen: c.art !== 'bruecke' } }) }} />
-                </div>
-              )}
-              {uebergabeMeldung && <p role={uebergabeMeldung.ok ? 'status' : 'alert'} className={`rounded-lg border p-3 text-sm ${uebergabeMeldung.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid='cockpit-uebergabe-meldung'>{uebergabeMeldung.text}</p>}
-            </div>
-          </section>
-
           {darfFreimeldungSehen && (
             <section className={tafel} id='cockpit-freimeldungen' data-testid='cockpit-freimeldungen'>
               <h2 className={tafelKopf}>Freimeldungen vom Auftraggeber</h2>
@@ -1220,6 +1314,8 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
           )}
         </div>
       </div>
+        </>
+      )}
 
       {/* Fußleiste: Projektübersicht und nächster Schritt */}
       <footer className='z-10 rounded-2xl lg:sticky lg:bottom-2 border border-slate-200 bg-white/95 shadow-[0_4px_16px_rgba(15,23,42,0.10)] backdrop-blur' aria-label='Projektübersicht'>
