@@ -95,6 +95,11 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
   const [projekt, setProjekt] = useState<{ name?: unknown; adresse?: unknown; data?: Record<string, unknown> | null } | null>(null)
   const [reiter, setReiter] = useState<Reiter>('aufmass')
   const editorRef = useRef<HTMLDivElement>(null)
+  // Reiter wechseln: ein offenes Formular (Gerüst, Sicherheit, Material, Gebäude) gehört zu seinem Reiter und schließt sich beim Verlassen
+  const waehleReiter = (id: Reiter) => {
+    setReiter(id)
+    setBereichEdit((e) => (e && (e.nr === 2 ? 'aufmass' : e.nr === 5 ? 'material' : 'geruest') !== id ? null : e))
+  }
   // zählt hoch, wenn im Block „Abrechnung“ eine Rechnung angelegt wurde (der Projektablauf lädt dann seine Anzahl neu)
   const [rechnungenStand, setRechnungenStand] = useState(0)
   const cockpit = useMemo(() => (projekt ? cockpitAus(projekt) : null), [projekt])
@@ -507,7 +512,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
     const pruefe = () => {
       const ziel = SPRUNG_REITER[window.location.hash]
       if (!ziel) return
-      setReiter(ziel)
+      waehleReiter(ziel)
       for (const ms of [80, 500, 1500]) setTimeout(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), ms)
     }
     pruefe()
@@ -665,7 +670,7 @@ export default function AufmassCockpitSeite({ params }: { params: Promise<{ proj
       {/* Reiter: je Bereich eine Ansicht statt einer langen Seite */}
       <nav className='z-20 flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white/95 p-1.5 shadow-sm backdrop-blur lg:sticky lg:top-2' aria-label='Bereiche des Projekts' data-testid='cockpit-reiter'>
         {REITER.filter((t) => t.id !== 'geruest' || c.art !== 'bruecke').map((t) => (
-          <button key={t.id} type='button' aria-current={aktReiter === t.id ? 'page' : undefined} onClick={() => setReiter(t.id)} data-testid={`cockpit-reiter-${t.id}`}
+          <button key={t.id} type='button' aria-current={aktReiter === t.id ? 'page' : undefined} onClick={() => waehleReiter(t.id)} data-testid={`cockpit-reiter-${t.id}`}
             className={`h-10 flex-1 whitespace-nowrap rounded-xl px-3 text-sm font-semibold transition ${aktReiter === t.id ? 'text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'}`}
             style={aktReiter === t.id ? { background: AKZENT } : undefined}>{t.name}</button>
         ))}

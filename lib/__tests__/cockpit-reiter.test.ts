@@ -35,6 +35,12 @@ describe('Cockpit: Reiter statt langer Seite', () => {
     expect(quelle).toContain('{!bereichEdit && (')
   })
 
+  it('schließt ein offenes Formular, wenn man den Reiter wechselt', () => {
+    expect(quelle).toContain('const waehleReiter = (id: Reiter) => {')
+    expect(quelle).toContain('onClick={() => waehleReiter(t.id)}')
+    expect(quelle).toContain("setBereichEdit((e) => (e && (e.nr === 2 ? 'aufmass' : e.nr === 5 ? 'material' : 'geruest') !== id ? null : e))")
+  })
+
   it('Sprungmarken des Projektablaufs wählen den Reiter', () => {
     expect(quelle).toContain("'#cockpit-angebot': 'angebot'")
     expect(quelle).toContain("'#cockpit-abrechnung': 'abrechnung'")
