@@ -63,6 +63,8 @@ interface Props {
   onModellUebernehmen?: (building: BuildingParams) => void
   /** Der obere „Echtes Gebäude laden“-Knopf schickt eine einzelne GLB damit durch denselben Import (ein Upload genügt). */
   registrierePlanUpload?: (fn: ((datei: File) => Promise<void>) | null) => void
+  /** Ein neuer Upload ersetzt das Bauwerk: das alte „Echte Gebäude“ (Aussehen) der Seite darf nicht stehen bleiben */
+  onNeuerUpload?: () => void
   /** Der Startbildschirm der Seite öffnet damit den Umriss-Zeichner. */
   registriereZeichner?: (fn: ((offen?: boolean) => void) | null) => void
   /** Meldet der Seite, dass ein gelesener Import auf Bestätigung wartet (Einheit, Höhen, Werte prüfen). */
@@ -76,7 +78,7 @@ interface Props {
   reiterWunsch?: { tab: 'werkzeuge' | 'gebaeude' | 'geruest' | 'system'; n: number; /** Abschnitt, zu dem gescrollt wird (und der sich öffnet) */ ziel?: 'tueren' | 'balkon' | 'gelaende' | 'ausrichtung' }
 }
 
-export default function BuildingForm({ reiterWunsch, building, systemId, onChange, onSystemChange, onGenerate, onLadeProjektdatei, onAussehen, onModellUebernehmen, registrierePlanUpload, registriereZeichner, onImportWartet, warnings, zusatz, werkzeuge }: Props) {
+export default function BuildingForm({ reiterWunsch, building, systemId, onChange, onSystemChange, onGenerate, onLadeProjektdatei, onAussehen, onNeuerUpload, onModellUebernehmen, registrierePlanUpload, registriereZeichner, onImportWartet, warnings, zusatz, werkzeuge }: Props) {
   const [activeTab, setActiveTab] = useState<'werkzeuge' | 'gebaeude' | 'geruest' | 'system'>('gebaeude')
   const [wunschGesehen, setWunschGesehen] = useState<number | undefined>(reiterWunsch?.n)
   if (reiterWunsch && reiterWunsch.n !== wunschGesehen) { setWunschGesehen(reiterWunsch.n); setActiveTab(reiterWunsch.tab) }
@@ -260,6 +262,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     }
     setPlanGeschossHoehen(null)
     setTurmVorschlag(null)
+    onNeuerUpload?.() // ein neuer Plan ersetzt das angezeigte alte Gebäude (z. B. einen früheren Kirchturm)
     // Mehrere Vektor-PDFs (Grundriss + Ansichten): zuerst gemeinsam lesen und als Vorschlag zur Bestätigung zeigen
     if (weitere.length > 0 && [file, ...weitere].every((d) => /\.pdf$/i.test(d.name))) {
       try {
