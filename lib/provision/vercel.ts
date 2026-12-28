@@ -37,7 +37,21 @@ function teamQuery(): string {
 export interface VercelEnvVar {
   key: string;
   value: string;
-  secret?: boolean; // true → 'encrypted', false → 'plain'
+  // true → Geheimnis (Typ 'sensitive': im Vercel-Dashboard nicht mehr lesbar), false → 'plain'
+  secret?: boolean;
+}
+
+export type VercelGeheimTyp = 'sensitive' | 'encrypted';
+
+// Baut die Variablenliste für die Vercel-API. 'sensitive' ist nur für production und preview erlaubt
+// (genau diese Ziele werden hier gesetzt). 'encrypted' bleibt als Rückfall, falls die API 'sensitive' ablehnt.
+export function vercelEnvVariablen(envVars: VercelEnvVar[], geheimTyp: VercelGeheimTyp = 'sensitive') {
+  return envVars.map((v) => ({
+    key: v.key,
+    value: v.value,
+    target: ['production', 'preview'],
+    type: v.secret === false ? 'plain' : geheimTyp,
+  }));
 }
 
 // ─── Kunden-Projekt anlegen (mit Repo-Verknüpfung + Env-Vars) ───
@@ -47,23 +61,30 @@ export interface VercelEnvVar {
 export async function createVercelProject(slug: string, envVars: VercelEnvVar[]): Promise<string> {
   const repo = process.env.VERCEL_GIT_REPO || 'A-I-Integration/scaffold-os';
 
-  const res = await fetch(`${VERCEL}/v11/projects${teamQuery()}`, {
-    method: 'POST',
-    headers: vercelHeaders(),
-    body: JSON.stringify({
-      name: `scaffold-os-${slug}`,
-      framework: 'nextjs',
-      gitRepository: { type: 'github', repo },
-      environmentVariables: envVars.map((v) => ({
-        key: v.key,
-        value: v.value,
-        target: ['production', 'preview'],
-        type: v.secret === false ? 'plain' : 'encrypted',
-      })),
-    }),
-  });
+  const anlegen = (geheimTyp: VercelGeheimTyp) =>
+    fetch(`${VERCEL}/v11/projects${teamQuery()}`, {
+      method: 'POST',
+      headers: vercelHeaders(),
+      body: JSON.stringify({
+        name: `scaffold-os-${slug}`,
+        framework: 'nextjs',
+        gitRepository: { type: 'github', repo },
+        environmentVariables: vercelEnvVariablen(envVars, geheimTyp),
+      }),
+    });
 
-  const json: any = await res.json().catch(() => ({}));
+  let res = await anlegen('sensitive');
+  let json: any = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg0 = json.error?.message || json.message || '';
+    // Lehnt die API den Typ 'sensitive' ab, mit dem bisherigen Typ 'encrypted' noch einmal versuchen.
+    // Das Projekt wurde dann nicht angelegt, ein zweiter Versuch ist also gefahrlos.
+    if (/sensitive|environment|env\b|type/i.test(msg0)) {
+      console.warn('[vercel] Typ sensitive abgelehnt, weiche auf encrypted aus:', msg0);
+      res = await anlegen('encrypted');
+      json = await res.json().catch(() => ({}));
+    }
+  }
   if (!res.ok) {
     const msg = json.error?.message || json.message || JSON.stringify(json);
     throw new Error(`Vercel-Projekt konnte nicht angelegt werden: ${msg}`);
