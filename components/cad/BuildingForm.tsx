@@ -13,7 +13,7 @@ import BalkonEditor from './BalkonEditor'
 import TuerEditor from './TuerEditor'
 import UmrissEditor from './UmrissEditor'
 import UmrissZeichner from './UmrissZeichner'
-import { vereinigeGeschosse } from '@/lib/cad/geschoss-umriss'
+import { vereinigeGeschosse, gleicheUmrisse } from '@/lib/cad/geschoss-umriss'
 import { figurenZuDxf, type ZPunkt } from '@/lib/cad/dxf-zeichnen'
 import { GERUEST_SYSTEME } from '@/lib/calculations/geruest-systeme'
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client'
@@ -1065,7 +1065,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
             {planGeschossHoehen && (
               <div className='rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-[11px] text-[#424245]'>
                 <p className='font-semibold'>Geschosshöhen aus „{planGeschossHoehen.name}“ prüfen</p>
-                <p>Erkannt wurden nur ausdrücklich beschriftete OKFF-/OK-FFB-Koten. Vorbelegt ist die Oberkante der Außenwand: beim Geschoss die Fußboden-Kote des nächsten Geschosses, beim obersten die Traufe (falls im Plan genannt). Bitte jede Höhe mit dem Plan vergleichen. Bestätigte Höhen werden mit der passenden Geschosskontur an die Fassadenanalyse übergeben und im 3D als gestuftes Gebäude gezeichnet. Die Höhe gilt als Oberkante der Außenwand dieses Geschosses, nicht als Fußboden-Höhe.</p>
+                <p>Erkannt wurden nur ausdrücklich beschriftete OKFF-/OK-FFB-Koten. Vorbelegt ist die Oberkante der Außenwand: beim Geschoss die Fußboden-Kote des nächsten Geschosses, beim obersten die Traufe (falls im Plan genannt). Bitte jede Höhe mit dem Plan vergleichen. Bestätigte Höhen werden mit der passenden Geschosskontur an die Fassadenanalyse übergeben und im 3D als gestuftes Gebäude gezeichnet; der Gebäudeumriss wird dabei aus allen Geschossen über dem Gelände vereinigt, damit das Gerüst an Rücksprüngen auf der richtigen Höhe endet. Die Höhe gilt als Oberkante der Außenwand dieses Geschosses, nicht als Fußboden-Höhe.</p>
                 {planGeschossHoehen.vorschlaege.map((v, i) => (
                   <label key={`${v.ebene}-${i}`} className='flex flex-wrap items-center gap-2'>
                     <span className='min-w-28'>{v.ebene === 0 ? 'Erdgeschoss' : v.ebene === 99 ? 'Dachgeschoss' : v.ebene === -1 ? 'Kellergeschoss' : `${v.ebene}. Obergeschoss`}</span>
@@ -1078,20 +1078,39 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                     const befuellt = planGeschossHoehen.werte.filter((w) => w.trim() !== '')
                     const gueltig = befuellt.length > 0 && befuellt.every((w) => Number.isFinite(Number(w.replace(',', '.'))))
                     if (!gueltig) { setAnalyseHinweis('❌ Bitte mindestens eine Geschosshöhe als Zahl in Metern eintragen (leere Geschosse, z. B. der Keller, werden ausgelassen).'); return }
-                    const bestaetigteGeschosse = planGeschossHoehen.vorschlaege.flatMap((v, i) => {
+                    const bestaetigtMitEbene = planGeschossHoehen.vorschlaege.flatMap((v, i) => {
                       const kontur = planFassadenKonturen.find((g) => g.ebene === v.ebene)
                       const obenM = Number(planGeschossHoehen.werte[i].replace(',', '.'))
                       return kontur && kontur.umriss.length >= 3 && Number.isFinite(obenM) && obenM > 0
-                        ? [{ name: kontur.titel || v.titel, obenM, umriss: kontur.umriss }]
+                        ? [{ name: kontur.titel || v.titel, obenM, umriss: kontur.umriss, ebene: v.ebene }]
                         : []
                     })
+                    const bestaetigteGeschosse = bestaetigtMitEbene.map((g) => ({ name: g.name, obenM: g.obenM, umriss: g.umriss }))
                     if (bestaetigteGeschosse.length === 0) {
                       setAnalyseHinweis('❌ Keine bestätigte Geschosshöhe besitzt eine passende, vollständige Grundrisskontur. Fassadenanalyse bleibt deaktiviert.')
                       return
                     }
-                    onChange({ ...building, fassadenGeschosse: bestaetigteGeschosse })
+                    // Geschosse über dem Gelände zu EINEM Umriss vereinigen, an jeder Höhenstufe geteilt (Rücksprung, Terrasse, Anbau).
+                    // Die Höhe je Kante leitet die Gerüst-Berechnung aus den bestätigten Geschossen ab: Kanten ohne höheres Geschoss darüber enden an ihrem Geschoss.
+                    // Ein von Hand geänderter Umriss bleibt unangetastet (nur wenn der Umriss noch einer der Geschosskonturen entspricht).
+                    const ueberGelaende = bestaetigtMitEbene.filter((g) => g.ebene >= 0 && g.ebene < 99).sort((a, b) => a.ebene - b.ebene)
+                    let neuesGebaeude: BuildingParams = { ...building, fassadenGeschosse: bestaetigteGeschosse }
+                    let umrissText = ''
+                    if (ueberGelaende.length >= 2) {
+                      const unveraendert = !building.umriss || building.umriss.length < 3 || ueberGelaende.some((g) => gleicheUmrisse(building.umriss!, g.umriss))
+                      if (!unveraendert) umrissText = ' Der Umriss wurde von dir geändert und bleibt deshalb unverändert.'
+                      else {
+                        const vg = vereinigeGeschosse(ueberGelaende)
+                        if (vg.ok) {
+                          const box = umrissBox(vg.umriss)
+                          neuesGebaeude = { ...neuesGebaeude, umriss: vg.umriss, umrissKantenHoeheM: undefined, sections: undefined, lengthM: Math.round(box.lengthM * 100) / 100, widthM: Math.round(box.widthM * 100) / 100 }
+                          umrissText = ` Der Gebäudeumriss ist aus ${ueberGelaende.length} Geschossen vereinigt (${vg.umriss.length} Ecken, an den Stufen geteilt). Kanten ohne höheres Geschoss darüber enden an der Oberkante ihres Geschosses. ${vg.hinweise.join(' ')}`
+                        } else umrissText = ` Der Umriss blieb unverändert: ${vg.fehler}`
+                      }
+                    }
+                    onChange(neuesGebaeude)
                     setPlanGeschossHoehen((aktuell) => aktuell ? { ...aktuell, bestaetigt: true } : aktuell)
-                    setAnalyseHinweis(`${bestaetigteGeschosse.length} bestätigte Geschosskontur(en) an die CAD-Fassadenanalyse übergeben. Die vorhandene Gerüst-Feldberechnung bleibt unverändert; Rücksprünge werden noch nicht automatisch eingerüstet.`)
+                    setAnalyseHinweis(`${bestaetigteGeschosse.length} bestätigte Geschosskontur(en) an die CAD-Fassadenanalyse übergeben.${umrissText}`)
                   }}>Höhen bestätigen</button>
                   {planGeschossHoehen.bestaetigt && <span className='text-green-700 font-semibold'>Bestätigt</span>}
                   <button type='button' className='rounded-lg bg-white border border-black/15 px-3 py-1' onClick={() => setPlanGeschossHoehen(null)}>Schließen</button>
