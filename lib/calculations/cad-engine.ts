@@ -3417,21 +3417,30 @@ function generateGrundrissUmriss(model: CADModel): Projection2D | null {
   // Lange Kanten zuerst. Ein Maß steht 1,7 m außerhalb der Kantenmitte; liegt dort ein Gerüstfeld oder schon ein anderer Text
   // (kurze Vorsprünge, Rücksprünge), wandert es nach außen oder ein Stück an der Kante entlang – nie über Gerüst oder andere Maße.
   const gesetzteMasse: Array<{ x0: number; x1: number; z0: number; z1: number }> = []
+  const imUmriss = (px: number, pz: number): boolean => {
+    let drin = false
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j]
+      if ((a.z > pz) !== (b.z > pz) && px < ((b.x - a.x) * (pz - a.z)) / (b.z - a.z) + a.x) drin = !drin
+    }
+    return drin
+  }
   const beruehrt = (r: { x0: number; x1: number; z0: number; z1: number }, o: { x0: number; x1: number; z0: number; z1: number }) => r.x0 < o.x1 && r.x1 > o.x0 && r.z0 < o.z1 && r.z1 > o.z0
   ;[...umrissKanten(poly)].sort((a, b) => b.laengeM - a.laengeM).forEach((k) => {
     const h = building.umrissKantenHoeheM?.[k.index]
     const text = `${k.laengeM.toFixed(2).replace('.', ',')} m${h ? ` · H ${h.toFixed(2).replace('.', ',')}` : ''}`
-    const halbB = text.length * 0.075 + 0.1, hoehe = 0.5 // Textgröße im Plan in Metern (Schätzung für die Überlappungsprüfung)
+    // Schrift ist in Bildschirmpunkten festgelegt, ihre Größe in Metern hängt vom Maßstab ab (bei „Einpassen“ typisch 20–27 Punkte je Meter): vorsichtig geschätzt
+    const halbB = text.length * 0.18 + 0.15, hoehe = 0.7
     const mitteX = (k.von.x + k.bis.x) / 2, mitteZ = (k.von.z + k.bis.z) / 2
     const kandidaten: Array<{ x: number; z: number; kosten: number }> = []
-    for (let a = 0; a < 10; a++) for (const v of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {
+    for (let a = 0; a < 12; a++) for (const v of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.4, -2.4, 3, -3]) {
       const ab = 1.7 + a * 0.5
       kandidaten.push({ x: mitteX + k.n[0] * ab + k.u[0] * v, z: mitteZ + k.n[1] * ab + k.u[1] * v, kosten: a * 0.5 + Math.abs(v) * 0.4 })
     }
     kandidaten.sort((p, q) => p.kosten - q.kosten)
     const frei = kandidaten.find((c) => {
       const r = { x0: c.x - halbB, x1: c.x + halbB, z0: c.z - hoehe, z1: c.z + 0.1 }
-      return !gesetzteMasse.some((g) => beruehrt(r, g)) && !feldRechtecke.some((g) => beruehrt(r, g))
+      return !gesetzteMasse.some((g) => beruehrt(r, g)) && !feldRechtecke.some((g) => beruehrt(r, g)) && ![[c.x, c.z], [r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1]].some(([px, pz]) => imUmriss(px, pz))
     }) ?? kandidaten[0]
     gesetzteMasse.push({ x0: frei.x - halbB, x1: frei.x + halbB, z0: frei.z - hoehe, z1: frei.z + 0.1 })
     elements.push({ id: `kantenmass-${k.index}`, type: 'text', x: frei.x, y: frei.z, text, fill: '#b45309' })
