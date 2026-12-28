@@ -28,7 +28,10 @@ export default function AusrichtungBereich({ building, onChange }: { building: B
   return (
     <section aria-label='Gebäudeausrichtung' data-cad-ziel='ausrichtung' data-testid='ausrichtung' className='mt-3 rounded-xl border p-3'>
       <h3 className='mb-1 text-xs font-semibold text-[#1d1d1f]'>Gebäudeausrichtung</h3>
-      <p className='mb-2 text-[10px] text-[#86868b]'>Nordrichtung in Grad: die Himmelsrichtung, in die „oben“ im Grundriss zeigt (die Rückseite des Gebäudes). 0° = Norden, 90° = Osten, 180° = Süden, 270° = Westen. Das Modell wird nicht gedreht. Ohne Angabe heißen die Ansichten weiter vorne, hinten, links und rechts.</p>
+      <details className='mb-2'>
+        <summary className='cursor-pointer select-none text-[10px] text-[#86868b]'>Was bedeutet das?</summary>
+        <p className='mt-1 text-[10px] text-[#86868b]'>Nordrichtung in Grad: die Himmelsrichtung, in die „oben“ im Grundriss zeigt (die Rückseite des Gebäudes). 0° = Norden, 90° = Osten, 180° = Süden, 270° = Westen. Das Modell wird nicht gedreht. Ohne Angabe heißen die Ansichten weiter vorne, hinten, links und rechts.</p>
+      </details>
       <div className='flex flex-wrap items-center gap-2'>
         <label className='text-[11px] text-[#424245]' htmlFor='nordrichtung'>Nordrichtung (°)</label>
         <input id='nordrichtung' inputMode='decimal' value={entwurf ?? (grad != null ? komma(grad) : '')} placeholder='nicht angegeben'

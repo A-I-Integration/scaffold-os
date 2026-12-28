@@ -90,6 +90,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
       const el = document.querySelector<HTMLElement>(`[data-cad-ziel="${ziel}"]`)
       if (!el) return
       if (el instanceof HTMLDetailsElement) el.open = true
+      for (let d = el.parentElement?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true
       el.scrollIntoView({ block: 'center', behavior: 'smooth' })
     }, 60)
     return () => clearTimeout(t)
@@ -848,7 +849,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
             <label className={`flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-4 text-center cursor-pointer transition-colors ${analyseLaeuft ? 'border-black/10 bg-black/5' : 'border-[#e8590c]/40 hover:bg-[#fff4ed]'}`}>
               <span className='text-xl'>{analyseLaeuft ? '⏳' : '📐'}</span>
               <span className='text-xs font-semibold text-[#424245]'>{nwdFortschritt ? 'NWD wird umgewandelt (ohne KI)…' : ifcFortschritt ? 'IFC wird gelesen (ohne KI)…' : analyseLaeuft ? 'KI wertet aus…' : 'Grundriss/Foto hochladen (KI-Auswertung)'}</span>
-              <span className='text-[10px] text-[#86868b]'>Erlaubt: JPG, PNG, Webp, PDF, DXF (Beschriftungen werden gelesen), PLY (Punktwolke), Scans E57/PTX/LAS/XYZ (Gebäudehülle als 3D-Modell, ohne KI), OBJ/STL/GLB (3D-Modell, z. B. aus SketchUp: nur Außenmaße; GLB: Y oben, Meter), mehrere Pläne/Fotos gemeinsam (bis 5), IFC (BIM-Modell: Geschosse, Umriss und Teile werden ohne KI gelesen, bis 200 MB), NWD (Navisworks, bis 200 MB: Umwandlung in der Autodesk-Cloud, begrenzt auf 1 pro Minute und ein Tageslimit; IFC/OBJ ist schneller). DWG/SKP: bitte als DXF/OBJ/STL/IFC/PDF exportieren. Maße werden nur übernommen, wo eindeutig belegt; bitte prüfen</span>
+              <span className='text-[10px] text-[#86868b]'>Bilder, PDF, DXF, IFC, 3D-Modelle, Scans</span>
               {/* Phase 75: 'accept' komplett entfernt. Der macOS-Dialog hat
                     DXF/PLY trotz Eintrag im accept-Attribut ausgegraut
                     (Safari-Filter + Cache). Jetzt zeigt der Dialog ALLE
@@ -876,6 +877,10 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                 </span>
               )}
             </label>
+            <details className='rounded-lg border border-black/10 bg-white px-3 py-1.5' data-testid='upload-formate'>
+              <summary className='cursor-pointer select-none text-[11px] font-medium text-[#424245]'>Welche Dateien sind erlaubt?</summary>
+              <p className='mt-1.5 text-[10px] leading-snug text-[#86868b]'>Erlaubt: JPG, PNG, Webp, PDF, DXF (Beschriftungen werden gelesen), PLY (Punktwolke), Scans E57/PTX/LAS/XYZ (Gebäudehülle als 3D-Modell, ohne KI), OBJ/STL/GLB (3D-Modell, z. B. aus SketchUp: nur Außenmaße; GLB: Y oben, Meter), mehrere Pläne/Fotos gemeinsam (bis 5), IFC (BIM-Modell: Geschosse, Umriss und Teile werden ohne KI gelesen, bis 200 MB), NWD (Navisworks, bis 200 MB: Umwandlung in der Autodesk-Cloud, begrenzt auf 1 pro Minute und ein Tageslimit; IFC/OBJ ist schneller). DWG/SKP: bitte als DXF/OBJ/STL/IFC/PDF exportieren. Maße werden nur übernommen, wo eindeutig belegt; bitte prüfen</p>
+            </details>
             <button type='button' onClick={() => setZeichnerOffen(true)} className='block w-full rounded-xl border border-black/10 bg-white px-3 py-2.5 text-center text-sm font-medium text-[#1d1d1f] hover:bg-black/5 transition-colors' title='Ecken im Plan anklicken statt Maße einzutippen'>
               ✏️ Umriss per Klick zeichnen
             </button>
@@ -886,8 +891,13 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) onLadeProjektdatei(f); e.target.value = '' }} />
               </label>
             )}
-            <AdresseImportPanel building={building} onChange={onChange} onHinweis={setAnalyseHinweis} />
-            <Lod2Panel building={building} onChange={onChange} onHinweis={setAnalyseHinweis} />
+            <details className='rounded-xl border border-black/10 bg-white' data-testid='weitere-wege'>
+              <summary className='cursor-pointer select-none px-3 py-2.5 text-sm font-medium text-[#1d1d1f]'>Weitere Wege zum Gebäude (Adresse, amtliches 3D-Modell)</summary>
+              <div className='space-y-3 px-3 pb-3'>
+                <AdresseImportPanel building={building} onChange={onChange} onHinweis={setAnalyseHinweis} />
+                <Lod2Panel building={building} onChange={onChange} onHinweis={setAnalyseHinweis} />
+              </div>
+            </details>
             {modellImport && (() => {
               const m0 = masseAusQuader(modellImport.quader, modellImport.einheit, modellImport.oben)
               // Höhe ab Unterkante Bauwerk (Fußspindeln unter dem Gelände zählen nicht), wie bei den erkannten Gebäudeteilen
