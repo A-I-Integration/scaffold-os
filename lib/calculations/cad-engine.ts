@@ -3402,6 +3402,7 @@ function generateGrundrissUmriss(model: CADModel): Projection2D | null {
   elements.push({ id: 'building', type: 'path', x: 0, y: 0, d: pfad(poly.map((q) => [q.x, q.z])), fill: '#e2e8f0', stroke: '#475569', strokeWidth: 2 })
   const rahmenB = model.system?.rahmenBreitenM[0] || 0.73
   const alle: Array<[number, number]> = poly.map((q) => [q.x, q.z])
+  const feldRechtecke: Array<{ x0: number; x1: number; z0: number; z1: number }> = []
   untersteFelderJeStandflaeche(fields).filter((f) => f.kante !== undefined && f.yaw !== undefined).forEach((f) => {
     const ux = Math.cos(f.yaw as number), uz = -Math.sin(f.yaw as number)
     const nx = -uz, nz = ux
@@ -3409,13 +3410,31 @@ function generateGrundrissUmriss(model: CADModel): Projection2D | null {
     const hl = f.lengthM / 2, fb = f.widthM || rahmenB
     const ecken: Array<[number, number]> = [[-hl, 0], [hl, 0], [hl, fb], [-hl, fb]].map(([a, b]) => [f.positionX + ux * a + nx * b, f.positionZ + uz * a + nz * b])
     alle.push(...ecken)
+    feldRechtecke.push({ x0: Math.min(...ecken.map((q) => q[0])), x1: Math.max(...ecken.map((q) => q[0])), z0: Math.min(...ecken.map((q) => q[1])), z1: Math.max(...ecken.map((q) => q[1])) })
     elements.push({ id: `field-${f.id}`, type: 'path', x: 0, y: 0, d: pfad(ecken), fill: 'none', stroke: f.durchgang ? '#ea580c' : '#3b82f6', strokeWidth: 1.5 })
   })
   // Kantenlängen außen am Gerüst
-  umrissKanten(poly).forEach((k) => {
-    const mx = (k.von.x + k.bis.x) / 2 + k.n[0] * 1.7, mz = (k.von.z + k.bis.z) / 2 + k.n[1] * 1.7
+  // Lange Kanten zuerst. Ein Maß steht 1,7 m außerhalb der Kantenmitte; liegt dort ein Gerüstfeld oder schon ein anderer Text
+  // (kurze Vorsprünge, Rücksprünge), wandert es nach außen oder ein Stück an der Kante entlang – nie über Gerüst oder andere Maße.
+  const gesetzteMasse: Array<{ x0: number; x1: number; z0: number; z1: number }> = []
+  const beruehrt = (r: { x0: number; x1: number; z0: number; z1: number }, o: { x0: number; x1: number; z0: number; z1: number }) => r.x0 < o.x1 && r.x1 > o.x0 && r.z0 < o.z1 && r.z1 > o.z0
+  ;[...umrissKanten(poly)].sort((a, b) => b.laengeM - a.laengeM).forEach((k) => {
     const h = building.umrissKantenHoeheM?.[k.index]
-    elements.push({ id: `kantenmass-${k.index}`, type: 'text', x: mx, y: mz, text: `${k.laengeM.toFixed(2).replace('.', ',')} m${h ? ` · H ${h.toFixed(2).replace('.', ',')}` : ''}`, fill: '#b45309' })
+    const text = `${k.laengeM.toFixed(2).replace('.', ',')} m${h ? ` · H ${h.toFixed(2).replace('.', ',')}` : ''}`
+    const halbB = text.length * 0.075 + 0.1, hoehe = 0.5 // Textgröße im Plan in Metern (Schätzung für die Überlappungsprüfung)
+    const mitteX = (k.von.x + k.bis.x) / 2, mitteZ = (k.von.z + k.bis.z) / 2
+    const kandidaten: Array<{ x: number; z: number; kosten: number }> = []
+    for (let a = 0; a < 10; a++) for (const v of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {
+      const ab = 1.7 + a * 0.5
+      kandidaten.push({ x: mitteX + k.n[0] * ab + k.u[0] * v, z: mitteZ + k.n[1] * ab + k.u[1] * v, kosten: a * 0.5 + Math.abs(v) * 0.4 })
+    }
+    kandidaten.sort((p, q) => p.kosten - q.kosten)
+    const frei = kandidaten.find((c) => {
+      const r = { x0: c.x - halbB, x1: c.x + halbB, z0: c.z - hoehe, z1: c.z + 0.1 }
+      return !gesetzteMasse.some((g) => beruehrt(r, g)) && !feldRechtecke.some((g) => beruehrt(r, g))
+    }) ?? kandidaten[0]
+    gesetzteMasse.push({ x0: frei.x - halbB, x1: frei.x + halbB, z0: frei.z - hoehe, z1: frei.z + 0.1 })
+    elements.push({ id: `kantenmass-${k.index}`, type: 'text', x: frei.x, y: frei.z, text, fill: '#b45309' })
   })
   const xs = alle.map((a) => a[0]), zs = alle.map((a) => a[1])
   const margin = 6
