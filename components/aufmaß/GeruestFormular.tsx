@@ -1,8 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import SymbolIcon from '@/components/aufmaß/SymbolIcon';
-import { GERUEST_SYSTEME, CUSTOM_SYSTEM_ID, findeSystem } from '@/lib/calculations/geruest-systeme';
-import { angeboteneKatalogSerien, findeKatalogSerie, katalogSerienHersteller } from '@/lib/data/katalog-serien';
+import { CUSTOM_SYSTEM_ID, findeSystem } from '@/lib/calculations/geruest-systeme';
+import { herstellerGruppen, herstellerSchluesselVonSystem } from '@/lib/calculations/geruest-hersteller';
+import { findeKatalogSerie } from '@/lib/data/katalog-serien';
 import type { Geruesttyp } from '@/lib/geruesttypen';
 
 // Eingabefelder von Schritt 3 (Gerüsttyp, System, Feldlänge, Belag, Optionen, Boden) – gemeinsam für den Assistenten und das Cockpit.
@@ -34,6 +36,11 @@ const bodenTypen = [
   { id: 'kies', name: 'Schotter / Kies' },
 ];
 
+const HERSTELLER_GRUPPEN = herstellerGruppen();
+const chipAktiv = 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c] font-semibold';
+const chipInaktiv = 'bg-white border-black/10 text-[#424245] hover:border-black/20';
+const komma = (n: number) => n.toFixed(2).replace('.', ',');
+
 export default function GeruestFormular({ form, setForm, abschnitte, abschnittTypAendern, geruestTypen }: {
   form: FormS3;
   setForm: (f: FormS3) => void;
@@ -41,6 +48,54 @@ export default function GeruestFormular({ form, setForm, abschnitte, abschnittTy
   abschnittTypAendern: (index: number, typ: string) => void;
   geruestTypen: Geruesttyp[];
 }) {
+  // Hersteller, dessen Systeme gerade offen sind (solange noch kein System gewählt ist)
+  const [herstellerWahl, setHerstellerWahl] = useState('');
+  const aktiverHersteller = herstellerSchluesselVonSystem(form.system) ?? herstellerWahl;
+  const gruppe = HERSTELLER_GRUPPEN.find((g) => g.schluessel === aktiverHersteller) ?? null;
+
+  const herstellerAntippen = (schluessel: string) => {
+    if (aktiverHersteller === schluessel) {
+      // zweiter Tipp: Auswahl aufheben (zurück zu hersteller-neutral)
+      setHerstellerWahl('');
+      setForm({ ...form, system: '', customSystem: '' });
+      return;
+    }
+    setHerstellerWahl(schluessel);
+    // System eines anderen Herstellers bzw. "eigenes System" wird verlassen
+    if (herstellerSchluesselVonSystem(form.system) !== schluessel) setForm({ ...form, system: '', customSystem: '' });
+  };
+  const systemAntippen = (id: string, schluessel: string) => {
+    const s = findeSystem(id) ?? findeKatalogSerie(id);
+    setHerstellerWahl(schluessel);
+    setForm({
+      ...form,
+      system: form.system === id ? '' : id,
+      customSystem: '',
+      // Standard-Feldlänge des Systems vorschlagen
+      feldlange: form.system === id || !s ? form.feldlange : String(s.standardFeldlangeM),
+    });
+  };
+  const eigenesAntippen = () => {
+    setHerstellerWahl('');
+    setForm({ ...form, system: form.system === CUSTOM_SYSTEM_ID ? '' : CUSTOM_SYSTEM_ID });
+  };
+
+  const gewaehltesSystem = findeSystem(form.system);
+  const gewaehlteSerie = findeKatalogSerie(form.system);
+  const systemInfo = gewaehltesSystem
+    ? {
+        titel: `${gewaehltesSystem.hersteller} ${gewaehltesSystem.systemName}`,
+        zeile: `${gewaehltesSystem.bauart === 'modul' ? 'Modulsystem' : 'Rahmensystem'} · Raster ${komma(gewaehltesSystem.rasterHoeheM)} m · Felder ${gewaehltesSystem.feldlangenM.map(komma).join(' / ')} m`,
+        hinweis: gewaehltesSystem.hinweis,
+      }
+    : gewaehlteSerie
+      ? {
+          titel: `${gewaehlteSerie.hersteller} ${gewaehlteSerie.name} (Katalog)`,
+          zeile: `${gewaehlteSerie.bauart === 'modul' ? 'Modulsystem' : 'Rahmensystem'} · Felder ${gewaehlteSerie.feldlangenM.map(komma).join(' / ')} m`,
+          hinweis: gewaehlteSerie.hinweis,
+        }
+      : null;
+
   return (
     <div className="space-y-6">
     <div>
@@ -94,88 +149,68 @@ export default function GeruestFormular({ form, setForm, abschnitte, abschnittTy
 
     <div>
       <label className="block text-sm font-medium mb-1 text-[#424245]">Gerüstsystem / Hersteller (optional)</label>
-      <p className="text-xs text-[#86868b] mb-3">Leer lassen = hersteller-neutral rechnen. Bei Auswahl werden Feldlänge & Bauteil-Bezeichnungen ans System angepasst.</p>
-      <div className="grid grid-cols-1 gap-2">
-        {GERUEST_SYSTEME.map(s => (
+      <p className="text-xs text-[#86868b] mb-3">Leer lassen = hersteller-neutral rechnen. Erst den Hersteller wählen, dann sein System. Feldlänge und Bauteil-Bezeichnungen passen sich dem System an. Nochmal antippen hebt die Auswahl auf.</p>
+      <div className="flex flex-wrap gap-2">
+        {HERSTELLER_GRUPPEN.map((g) => (
           <button
-            key={s.id}
-            onClick={() => setForm({
-              ...form,
-              system: form.system === s.id ? '' : s.id,
-              customSystem: form.system === s.id ? form.customSystem : '',
-              // Standard-Feldlänge des Systems vorschlagen
-              feldlange: form.system === s.id ? form.feldlange : String(s.standardFeldlangeM),
-            })}
-            className={`p-3 rounded-xl border text-left transition flex items-center gap-3 ${
-              form.system === s.id
-                ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]'
-                : 'bg-black/10 border-black/10 text-[#424245] hover:border-black/20'
+            key={g.schluessel}
+            type="button"
+            onClick={() => herstellerAntippen(g.schluessel)}
+            className={`px-3 py-1.5 rounded-lg border text-sm transition ${
+              aktiverHersteller === g.schluessel ? chipAktiv : chipInaktiv
             }`}
           >
-            <SymbolIcon e={s.bauart === 'modul' ? '🧩' : '🖼️'} />
-            <div className="flex-1">
-              <div className="font-semibold text-sm">{s.hersteller} {s.systemName}</div>
-              <div className="text-xs opacity-70">
-                {s.bauart === 'modul' ? 'Modulsystem' : 'Rahmensystem'} · Raster {s.rasterHoeheM.toFixed(2).replace('.', ',')} m · Felder {s.feldlangenM.map(f => f.toFixed(2).replace('.', ',')).join(' / ')} m
-              </div>
-              <div className="text-xs opacity-60">{s.hinweis}</div>
-            </div>
+            {g.name}
           </button>
         ))}
-        <div className="p-3 rounded-xl border border-black/10 bg-black/5 space-y-2">
-          <div className="text-sm font-semibold text-[#1d1d1f]">Weitere Serien aus dem Katalog</div>
-          <p className="text-xs text-[#86868b]">Für Serien ohne fertige Systemdaten: Marke und Serie wählen. Die Feldlängen sind aus den Katalogartikeln abgeleitet (keine Herstellerangabe), Rahmenbreite und Höhenraster sind nicht hinterlegt – bitte beim Hersteller prüfen.</p>
-          {katalogSerienHersteller().map((h) => (
-            <div key={h}>
-              <div className="text-xs font-medium text-[#424245] mb-1">{h}</div>
-              <div className="flex flex-wrap gap-2">
-                {angeboteneKatalogSerien().filter((s) => s.hersteller === h).map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setForm({
-                      ...form,
-                      system: form.system === s.id ? '' : s.id,
-                      customSystem: '',
-                      feldlange: form.system === s.id ? form.feldlange : String(s.standardFeldlangeM),
-                    })}
-                    className={`px-3 py-1.5 rounded-lg border text-xs transition ${
-                      form.system === s.id
-                        ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c] font-semibold'
-                        : 'bg-white border-black/10 text-[#424245] hover:border-black/20'
-                    }`}
-                  >
-                    {s.name} · {s.bauart === 'modul' ? 'Modul' : 'Rahmen'}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
         <button
-          onClick={() => setForm({ ...form, system: form.system === CUSTOM_SYSTEM_ID ? '' : CUSTOM_SYSTEM_ID })}
-          className={`p-3 rounded-xl border text-left transition flex items-center gap-3 ${
-            form.system === CUSTOM_SYSTEM_ID
-              ? 'bg-[#e8590c]/10 border-[#e8590c] text-[#e8590c]'
-              : 'bg-black/10 border-black/10 text-[#424245] hover:border-black/20'
+          type="button"
+          onClick={eigenesAntippen}
+          className={`px-3 py-1.5 rounded-lg border text-sm transition ${
+            form.system === CUSTOM_SYSTEM_ID ? chipAktiv : chipInaktiv
           }`}
         >
-          <SymbolIcon e="✏️" />
-          <div className="flex-1">
-            <div className="font-semibold text-sm">Eigenes System / anderer Hersteller</div>
-            <div className="text-xs opacity-70">Namen frei eintragen – Feldlänge bleibt frei wählbar</div>
-          </div>
+          Eigenes System / anderer Hersteller
         </button>
-        {form.system === CUSTOM_SYSTEM_ID && (
-          <input
-            type="text"
-            value={form.customSystem}
-            onChange={(e) => setForm({ ...form, customSystem: e.target.value })}
-            placeholder="z. B. Altrad, Betco, Gebrauchtes Misch-System …"
-            className="w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f]"
-          />
-        )}
       </div>
+
+      {gruppe && (
+        <div className="mt-3">
+          <div className="text-xs font-medium text-[#424245] mb-1">Systeme von {gruppe.name}</div>
+          <div className="flex flex-wrap gap-2">
+            {gruppe.systeme.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => systemAntippen(s.id, gruppe.schluessel)}
+                className={`px-3 py-1.5 rounded-lg border text-sm transition ${
+                  form.system === s.id ? chipAktiv : chipInaktiv
+                }`}
+              >
+                {s.name} <span className="font-normal opacity-70">· {s.bauart === 'modul' ? 'Modul' : 'Rahmen'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {systemInfo && (
+        <div className="mt-3 p-3 rounded-xl border border-black/10 bg-black/5 text-xs text-[#424245] space-y-0.5">
+          <div className="font-semibold text-sm text-[#1d1d1f]">{systemInfo.titel}</div>
+          <div>{systemInfo.zeile}</div>
+          <div className="opacity-70">{systemInfo.hinweis}</div>
+        </div>
+      )}
+
+      {form.system === CUSTOM_SYSTEM_ID && (
+        <input
+          type="text"
+          value={form.customSystem}
+          onChange={(e) => setForm({ ...form, customSystem: e.target.value })}
+          placeholder="z. B. Altrad, Betco, Gebrauchtes Misch-System …"
+          className="mt-3 w-full bg-black/10 border border-black/10 rounded-xl px-4 py-2 text-[#1d1d1f]"
+        />
+      )}
     </div>
 
     <div>
