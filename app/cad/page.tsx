@@ -2091,11 +2091,26 @@ export default function CADPage() {
             {model && viewMode === '3d' && <button type='button' className={`rounded border px-2 py-1 text-[12px] ${befehlOffen ? 'border-[#e8590c] bg-orange-50' : 'border-black/15 bg-white'}`} onClick={() => setBefehlOffen((v) => { if (!v) setScanFensterOffen(false); return !v })} data-testid='befehl-knopf'>⌨ Befehl</button>}
             {viewMode === '3d' && (
               <span className='inline-flex flex-wrap items-center gap-1'>
-                <label className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer' title='Zeigt das echte Gebäude (GLB mit Texturen, OBJ mit MTL und Bildern, PLY-Punktwolke mit Farben oder Scan-Dateien E57/PTX/LAS/XYZ) statt des einfachen Baukörpers – nur zur Ansicht, Maße und Gerüst bleiben unverändert'>
+                {aussehen ? (
+                  <>
+<label className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer' title='Zeigt das echte Gebäude (GLB mit Texturen, OBJ mit MTL und Bildern, PLY-Punktwolke mit Farben oder Scan-Dateien E57/PTX/LAS/XYZ) statt des einfachen Baukörpers – nur zur Ansicht, Maße und Gerüst bleiben unverändert'>
                   🏛️ {aussehen ? 'Anderes Gebäude laden' : 'Echtes Gebäude laden'}
                   <input type='file' multiple accept='.pdf,.zip,.glb,.ply,.obj,.mtl,.jpg,.jpeg,.png,.webp,.e57,.ptx,.las,.xyz,.pts,.txt,.csv' className='hidden' onChange={(ev) => { const fs = Array.from(ev.target.files ?? []); ev.target.value = ''; if (fs.length) void ladeAussehen(fs) }} />
                 </label>
                 <button type='button' className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245]' title='Mehrere Scans (E57, PTX, LAS) zu einer Punktwolke zusammenführen: Lage bekannt, automatisch oder von Hand über Punktpaare' onClick={() => { setBefehlOffen(false); setScanFensterOffen(true) }}>🧩 Scans zusammenführen</button>
+                  </>
+                ) : (
+                  <details className='relative' data-testid='gebaeude-laden-weitere'>
+                    <summary className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer select-none' title='Echtes Gebäude (3D-Modell, Scan) laden oder mehrere Scans zusammenführen'>🏛️ Echtes Gebäude / Scans</summary>
+                    <span className='inline-flex flex-wrap items-center gap-1 pt-1'>
+<label className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer' title='Zeigt das echte Gebäude (GLB mit Texturen, OBJ mit MTL und Bildern, PLY-Punktwolke mit Farben oder Scan-Dateien E57/PTX/LAS/XYZ) statt des einfachen Baukörpers – nur zur Ansicht, Maße und Gerüst bleiben unverändert'>
+                  🏛️ {aussehen ? 'Anderes Gebäude laden' : 'Echtes Gebäude laden'}
+                  <input type='file' multiple accept='.pdf,.zip,.glb,.ply,.obj,.mtl,.jpg,.jpeg,.png,.webp,.e57,.ptx,.las,.xyz,.pts,.txt,.csv' className='hidden' onChange={(ev) => { const fs = Array.from(ev.target.files ?? []); ev.target.value = ''; if (fs.length) void ladeAussehen(fs) }} />
+                </label>
+                <button type='button' className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245]' title='Mehrere Scans (E57, PTX, LAS) zu einer Punktwolke zusammenführen: Lage bekannt, automatisch oder von Hand über Punktpaare' onClick={() => { setBefehlOffen(false); setScanFensterOffen(true) }}>🧩 Scans zusammenführen</button>
+                    </span>
+                  </details>
+                )}
                 {aussehen && (
                   <>
                     <button type='button' className={`text-xs border rounded-lg px-2 py-1 ${aussehenEin ? 'bg-[#e8590c] text-white' : 'bg-white text-[#424245]'}`} onClick={() => setAussehenEin((a) => !a)}>{aussehenEin ? 'Echt: an' : 'Echt: aus'}</button>

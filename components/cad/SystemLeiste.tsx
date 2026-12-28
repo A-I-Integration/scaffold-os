@@ -44,7 +44,7 @@ export default function SystemLeiste({ systemId, onSystemChange, gewaehlteArtike
         {systeme.map((s) => <option key={s.id} value={s.id}>{s.systemName}</option>)}
       </select>
       <span className={`min-w-0 truncate ${mitKatalog ? 'text-green-700' : 'text-[#86868b]'}`} title={mitKatalog ? 'Hersteller-Katalog verfügbar: Bauteil anklicken → Artikel wählen' : 'Für dieses System ist noch kein Katalog hinterlegt'}>
-        {mitKatalog ? '● Hersteller-Katalog verfügbar: Bauteil anklicken → Artikel wählen' : '○ Für dieses System ist noch kein Katalog hinterlegt'}
+        {mitKatalog ? '● Katalog' : '○ Kein Katalog'}
       </span>
       {gewaehlteArtikel > 0 && <span className='ml-auto shrink-0 whitespace-nowrap text-[#424245]'>{gewaehlteArtikel} Artikel gewählt</span>}
     </div>
