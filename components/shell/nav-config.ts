@@ -1,4 +1,5 @@
 import {
+  Phone,
   LayoutDashboard, Users, Ruler, Sparkles, Box, FileText, Handshake, Euro, Mail, CalendarClock, CalendarDays, CalendarCheck,
   Truck, Timer, Navigation, ClipboardList, ClipboardCheck, Warehouse, TrendingUp, BookOpen, KeyRound, Settings, Database,
   Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2, BookOpenCheck, ListChecks, HardHat,
@@ -51,6 +52,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/anfragen-angebote', label: 'Anfragen & Angebote', icon: FileText, roles: BUERO, stichwoerter: 'anfragen angebote interne anfrage angebot noch nicht beauftragt auftrag erteilt' },
       { href: '/ausschreibungen', label: 'Ausschreibungsmanagement', icon: FileText, roles: ['admin', 'disponent'], stichwoerter: 'ausschreibung vergabe elvis öffentliche ausschreibung formblatt gaeb lv leistungsverzeichnis x83 x84 angebotsfrist submission' },
       { href: '/kunden', label: 'Kunden & Adressen', icon: Users, roles: BUERO },
+      { href: '/telefon', label: 'Telefon', icon: Phone, roles: BUERO, stichwoerter: 'anruf anrufe rückruf telefonassistent anrufer' },
       { href: '/auftragsliste', label: 'Projekte', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge anfragen angebote projekte liste faktura vorhaltung status offen' },
       { href: '/meine-email', label: 'E-Mail', icon: Mail, stichwoerter: 'meine e-mail mail postfach nachrichten' },
     ],
