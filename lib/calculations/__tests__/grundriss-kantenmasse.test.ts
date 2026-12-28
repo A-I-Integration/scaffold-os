@@ -17,7 +17,7 @@ const feldRechtecke = (umriss: { x: number; z: number }[]) => plan(umriss).eleme
   const xs = z.filter((_, i) => i % 2 === 0), ys = z.filter((_, i) => i % 2 === 1)
   return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...ys), z1: Math.max(...ys) }
 })
-const rect = (e: { x: number; y: number; text?: string }) => { const b = (e.text ?? '').length * 0.075 + 0.1; return { x0: e.x - b, x1: e.x + b, z0: e.y - 0.5, z1: e.y + 0.1 } }
+const rect = (e: { x: number; y: number; text?: string }) => { const b = (e.text ?? '').length * 0.18 + 0.15; return { x0: e.x - b, x1: e.x + b, z0: e.y - 0.7, z1: e.y + 0.1 } }
 
 describe('Grundriss: Kantenmaße ohne Überlappung', () => {
   it('Vorsprung: jede Kante hat ein Maß, keine zwei Texte überlappen', () => {
@@ -34,6 +34,19 @@ describe('Grundriss: Kantenmaße ohne Überlappung', () => {
     for (const e of masse(vorsprung)) {
       const a = rect(e as never)
       expect(f.some((g) => a.x0 < g.x1 && a.x1 > g.x0 && a.z0 < g.z1 && a.z1 > g.z0), String(e.text)).toBe(false)
+    }
+  })
+  it('Vorsprung: kein Maß steht im Gebäude', () => {
+    // Umriss im Plan ist zentriert; das Gebäude-Rechteck/Polygon liegt als Element 'building' bzw. Pfad vor – hier über die Kantenlängen-Texte: keine Mitte in der Fläche
+    const p = plan(vorsprung)
+    const geb = p.elements.find((e) => e.id === 'building' || e.id === 'umriss' || e.id.startsWith('gebaeude')) as { d?: string } | undefined
+    expect(geb).toBeTruthy()
+    const z = (geb!.d ?? '').match(/-?\d+(\.\d+)?/g)!.map(Number)
+    const poly = z.filter((_, i) => i % 2 === 0).map((px, i) => ({ x: px, z: z[i * 2 + 1] }))
+    const drin = (px: number, pz: number) => { let d = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a.z > pz) !== (b.z > pz) && px < ((b.x - a.x) * (pz - a.z)) / (b.z - a.z) + a.x) d = !d } return d }
+    for (const e of masse(vorsprung)) {
+      const a = rect(e as never)
+      expect([[e.x, e.y], [a.x0, a.z0], [a.x1, a.z0], [a.x0, a.z1], [a.x1, a.z1]].some(([px, pz]) => drin(px, pz)), String(e.text)).toBe(false)
     }
   })
   it('Rechteck: Maße bleiben 1,7 m außerhalb der Mitte jeder Kante', () => {
