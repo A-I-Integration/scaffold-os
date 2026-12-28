@@ -1,4 +1,5 @@
 'use client'
+import type { ReactNode } from 'react'
 // Reiter über der Arbeitsfläche: 3D Modell und die vorhandenen 2D-Zeichnungen (Grundriss, Ansichten, Schnitt, Details).
 // Keine eigene Zeichenlogik – schaltet nur zwischen 3D und der bestehenden 2D-Ansicht um.
 import { ansichtsHinweis, ansichtsName, type AnsichtsKey } from '@/lib/cad/ausrichtung'
@@ -28,7 +29,7 @@ export function reiterLabel(e: { id: AnsichtsId; label: string }, nordrichtungGr
   return SEITENANSICHTEN.includes(e.id) ? ansichtsName(e.id as AnsichtsKey, nordrichtungGrad) : e.label
 }
 
-export default function AnsichtsReiter({ viewMode, ansicht2d, hatModell, onWaehle, nordrichtungGrad }: { viewMode: '3d' | '2d'; ansicht2d: Ansicht2D; hatModell: boolean; onWaehle: (id: AnsichtsId) => void; nordrichtungGrad?: number | null }) {
+export default function AnsichtsReiter({ viewMode, ansicht2d, hatModell, onWaehle, nordrichtungGrad, rechts }: { rechts?: ReactNode; viewMode: '3d' | '2d'; ansicht2d: Ansicht2D; hatModell: boolean; onWaehle: (id: AnsichtsId) => void; nordrichtungGrad?: number | null }) {
   const aktiv = aktiverReiter(viewMode, ansicht2d)
   return (
     <div role='tablist' aria-label='Ansichten' className='flex shrink-0 gap-1 cad-scroll overflow-x-auto border-b px-3 py-1.5' style={{ borderColor: 'var(--os-linie)', background: 'var(--cad-f1)' }}>
@@ -41,6 +42,7 @@ export default function AnsichtsReiter({ viewMode, ansicht2d, hatModell, onWaehl
             title={SEITENANSICHTEN.includes(e.id) ? ansichtsHinweis(e.id as AnsichtsKey, nordrichtungGrad) : undefined}>{reiterLabel(e, nordrichtungGrad)}</button>
         )
       })}
+      {rechts}
     </div>
   )
 }
