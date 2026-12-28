@@ -11,7 +11,11 @@ describe('Restfeld: Passfeld mit Teilung', () => {
         const d = calculateFieldDivision(l, s)
         for (const f of d.distribution) expect(s.feldlangenM, `${l} m`).toContain(f)
         const summe = d.distribution.reduce((a, b) => a + b, 0)
-        expect(summe, `${l} m`).toBeGreaterThanOrEqual(l - 1e-6)
+        // Entscheidung: Das Gerüst endet nie vor der Wand – Ausnahme: bei großem Überstand ein Feld mit kleiner Restlücke (Konsolen und Rohre)
+        if (d.luecke) {
+          expect(summe + d.luecke.lueckeM, `${l} m`).toBeCloseTo(l, 2)
+          expect(d.luecke.lueckeM, `${l} m`).toBeLessThanOrEqual(0.5 + 1e-6)
+        } else expect(summe, `${l} m`).toBeGreaterThanOrEqual(l - 1e-6)
         expect(summe - l, `${l} m`).toBeLessThan(Math.max(...s.feldlangenM) + 1e-6)
       }
     })
