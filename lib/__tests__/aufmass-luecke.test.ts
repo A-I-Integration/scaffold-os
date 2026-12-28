@@ -32,3 +32,15 @@ describe('Aufmaß: kleine Restlücke statt aufgerundetem Feld (Konsolen und Rohr
     expect(r.warnings.some((w) => w.includes('Lücke an der Ecke'))).toBe(false)
   })
 })
+
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+describe('Alle Feldzahl-Rechnungen im Aufmaß nutzen dieselbe Lückenregel', () => {
+  for (const datei of ['components/aufmaß/DigitalTwin.tsx', 'app/stueckliste/page.tsx']) {
+    it(datei, () => {
+      const q = readFileSync(join(process.cwd(), datei), 'utf8')
+      expect(q).toContain("from '@/lib/calculations/feld-luecke'")
+      expect(q).toContain('lueckeBeiGleichenFeldern(')
+    })
+  }
+})

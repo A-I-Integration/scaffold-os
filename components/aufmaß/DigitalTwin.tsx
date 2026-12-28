@@ -9,6 +9,7 @@ import { useRef, useMemo } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, Grid, Text } from '@react-three/drei';
 import * as THREE from 'three';
+import { lueckeBeiGleichenFeldern } from '@/lib/calculations/feld-luecke';
 
 interface Props {
   lengthM: number;
@@ -169,7 +170,8 @@ function ScaffoldModel({
 
   const frameHeight = 2.0;
   const levels = Math.max(1, Math.ceil(heightM / frameHeight));
-  const fields = Math.max(1, Math.ceil(lengthM / fieldLengthM!));
+  const luecke = lueckeBeiGleichenFeldern(lengthM, fieldLengthM!);
+  const fields = luecke ? luecke.felder : Math.max(1, Math.ceil(lengthM / fieldLengthM!));
   const actualLength = fields * fieldLengthM!;
   const actualHeight = levels * frameHeight;
 
