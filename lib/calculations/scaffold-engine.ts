@@ -7,6 +7,7 @@
 // ============================================================
 
 import { balkonWirkung } from '../balkon';
+import { lueckeBeiGleichenFeldern, LUECKE_KONSOLEN_JE_LAGE, LUECKE_ROHRE_JE_LAGE } from './feld-luecke';
 import {
   ScaffoldBalkon,
   ScaffoldInput,
@@ -172,6 +173,16 @@ const ARTICLE_DB: Record<
     weightKg: 5.5,
     riskLevel: 'low',
     aiRecommendation: 'Grundplatte je Standfuß',
+  },
+  'GR-001': {
+    articleNumber: 'GR-001',
+    name: 'Gerüstrohr (Lückenschluss), Preis und Gewicht eintragen',
+    category: 'Rohre',
+    unit: 'm',
+    unitPrice: 0,
+    weightKg: 0,
+    riskLevel: 'medium',
+    aiRecommendation: 'Schließt die Restlücke an der Ecke zusammen mit Konsolen; Ausführung nach Aufbau- und Verwendungsanleitung prüfen',
   },
   'KO-001': {
     articleNumber: 'KO-001',
@@ -464,6 +475,8 @@ export function calculateScaffoldMaterial(
   const zaehle = (m: Map<string, number>, key: string, menge: number) => m.set(key, (m.get(key) ?? 0) + menge);
   const sectionBreakdown: { bezeichnung: string; areaM2: number; fields: number; levels: number }[] = [];
   let balkonKonsolen = 0;
+  let lueckenKonsolen = 0, lueckenRohrM = 0;
+  const lueckenHinweise: string[] = [];
   const balkonHinweise: string[] = [];
 
   for (const a of abschnitte) {
@@ -477,7 +490,13 @@ export function calculateScaffoldMaterial(
     // durchlaufende brauchen zusätzliche Konsolen (Näherung, siehe lib/balkon.ts).
     const balkone = (a as { balkone?: ScaffoldBalkon[] }).balkone;
     const bw = balkonWirkung(a.lengthM, fl, balkone);
-    const aFields = Math.ceil(bw.laengeGeruestM / fl);
+    const luecke = lueckeBeiGleichenFeldern(bw.laengeGeruestM, fl);
+    const aFields = luecke ? luecke.felder : Math.ceil(bw.laengeGeruestM / fl);
+    if (luecke) {
+      lueckenKonsolen += LUECKE_KONSOLEN_JE_LAGE * aLevels;
+      lueckenRohrM += LUECKE_ROHRE_JE_LAGE * luecke.lueckeM * aLevels;
+      lueckenHinweise.push(`${a.bezeichnung || 'Abschnitt'}: ${aFields} Felder à ${fl.toLocaleString('de-DE')} m, Lücke ${luecke.lueckeM.toLocaleString('de-DE')} m an der Ecke`);
+    }
     const aArea = bw.laengeGeruestM * a.heightM;
     if (bw.konsolenProLage > 0) balkonKonsolen += bw.konsolenProLage * aLevels;
     if (bw.anzahlAusgespart + bw.anzahlDurchlaufend > 0) {
@@ -528,6 +547,10 @@ export function calculateScaffoldMaterial(
   totalFootPlates = istHaengend ? 0 : totalFrames;
   const dachKonsolen = totalConsoles;
   totalConsoles += balkonKonsolen;
+  totalConsoles += lueckenKonsolen;
+  if (lueckenHinweise.length > 0) {
+    warnings.push(`Lücke an der Ecke – ${lueckenHinweise.join('; ')}. Die Lücke wird mit Konsolen und Rohren geschlossen (Annahme: je Lage ${LUECKE_KONSOLEN_JE_LAGE} Konsole und ${LUECKE_ROHRE_JE_LAGE} Rohre in Lückenlänge, ${lueckenKonsolen} Konsole(n), ${Math.round(lueckenRohrM * 100) / 100} m Rohr; Preis und Gewicht des Rohrs bitte eintragen). Ausführung nach Aufbau- und Verwendungsanleitung des Systems prüfen, bei Bedarf Statik.`);
+  }
   if (balkonHinweise.length > 0) {
     warnings.push(`Balkone berücksichtigt – ${balkonHinweise.join('; ')}. Konsolen-Anzahl ist eine Näherung (Annahme: Balkon über die ganze Abschnittshöhe) – bitte mit der Aufbau- und Verwendungsanleitung des Systems prüfen.`);
   }
@@ -617,6 +640,12 @@ export function calculateScaffoldMaterial(
   addItem('FP-001', totalFootPlates);
   if (totalConsoles > 0) addItem('KO-001', totalConsoles);
   addItem('BB-001', totalBoards);
+  if (lueckenRohrM > 0) {
+    // Das Rohr steht nicht in der Preisdatenbank: immer mit der Position aus der Standardliste (Preis 0, wird von Hand eingetragen)
+    const rohr = db['GR-001'] ?? ARTICLE_DB['GR-001'];
+    const menge = Math.round(lueckenRohrM * 100) / 100;
+    materialList.push({ ...rohr, quantity: menge, totalPrice: Math.round(menge * rohr.unitPrice * 100) / 100 });
+  }
   addItem(anchorInfo.article, totalAnchors);
   if (totalLoadPlates > 0) addItem('LV-001', totalLoadPlates);
   addItem('SP-001', totalStairs);

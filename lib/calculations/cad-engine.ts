@@ -5,6 +5,7 @@
 // ============================================================
 
 import { GeruestSystem, findeSystem } from './geruest-systeme'
+import { PASSFELD_UEBERSTAND_MAX_M, LUECKE_MAX_M } from './feld-luecke'
 import { ausgleichTeile, ausgleichAchse, ausgleichHoeheM, type AusgleichTeil } from './abtreppung'
 import { Terrain, type GelaendeProfil } from './gelaende'
 import { MaterialItem } from '@/types/scaffold'
@@ -506,10 +507,6 @@ export interface CADWarning {
   fieldId?: string
   levelId?: string
 }
-
-/** Annahmen (nicht aus einer Herstellerangabe): ab diesem Überstand wird statt zweier Passfelder ein Feld mit Restlücke gewählt; so groß darf die Restlücke höchstens sein */
-export const PASSFELD_UEBERSTAND_MAX_M = 1.0
-export const LUECKE_MAX_M = 0.5
 
 export function calculateFieldDivision(
   buildingLengthM: number,
