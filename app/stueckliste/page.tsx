@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { lueckeBeiGleichenFeldern } from '@/lib/calculations/feld-luecke';
 
 export default function StuecklistePage() {
   const router = useRouter();
@@ -26,7 +27,8 @@ export default function StuecklistePage() {
   const ankerAbstand = parseFloat(data.s4?.ankerAbstand) || 2.5;
   const geschossHoehe = 2.0;
 
-  const felder = Math.max(1, Math.ceil(laenge / feldlange));
+  const luecke = lueckeBeiGleichenFeldern(laenge, feldlange);
+  const felder = luecke ? luecke.felder : Math.max(1, Math.ceil(laenge / feldlange));
   const etagen = Math.max(1, Math.ceil(hoehe / geschossHoehe));
   const flaeche = laenge * hoehe;
 
