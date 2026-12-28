@@ -49,6 +49,8 @@ export const CAD_RULES: CADRule[] = [
     title: 'Lastklasse 4–6 braucht mindestens W09',
     message: 'Nach DIN EN 12811-1 ist ab Lastklasse 4 mindestens die Breitenklasse W09 (Belagbreite ab 0,90 m) erforderlich. Gerüstbreite erhöhen oder Lastklasse klären (Statiker).',
     condition: (p) => {
+      // Nur wenn Lastklasse oder Verwendung bewusst gewählt wurde; sonst gilt der Hinweis NORM-LK-STANDARD
+      if (p.building.lastklasse === undefined && !p.building.verwendung) return false
       const min = mindestBreiteFuerLastklasse(p.building.lastklasse ?? STANDARD_LASTKLASSE)
       return min !== null && wirksameBreite(p) < min - 1e-9
     },
@@ -59,6 +61,18 @@ export const CAD_RULES: CADRule[] = [
       if (!passend) return null
       return { geruestOptionen: { ...(p.building.geruestOptionen ?? {}), breiteM: passend } }
     },
+  },
+  {
+    id: 'NORM-LK-STANDARD',
+    severity: 'warning',
+    title: 'Verwendung noch nicht gewählt',
+    message: 'Ohne gewählte Verwendung rechnet das Programm vorsichtig mit Lastklasse 4; dafür ist mindestens die Breitenklasse W09 (0,90 m) nötig. Verwendung wählen (z. B. Putz-, Maler- oder Fassadenarbeiten = Lastklasse 3) oder ein breiteres Gerüst nehmen.',
+    condition: (p) => {
+      if (p.building.lastklasse !== undefined || p.building.verwendung) return false
+      const min = mindestBreiteFuerLastklasse(STANDARD_LASTKLASSE)
+      return min !== null && wirksameBreite(p) < min - 1e-9
+    },
+    affectedField: 'verwendung',
   },
   {
     id: 'GEO-001',

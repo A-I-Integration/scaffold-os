@@ -36,9 +36,18 @@ describe('Norm: Lastklasse 4–6 braucht mindestens W09 (DIN EN 12811-1)', () =>
     expect(regel(params({ lastklasse: 3 })).triggered).toBe(false)
     expect(regel(params({ lastklasse: 4, geruestOptionen: { breiteM: 1.09 } })).triggered).toBe(false)
   })
-  it('ohne gewählte Lastklasse gilt der Standard (LK 4): schmales Gerüst löst aus, 1,09 m nicht', () => {
-    expect(regel(params({})).triggered).toBe(true)
-    expect(regel(params({ geruestOptionen: { breiteM: 1.09 } })).triggered).toBe(false)
+  it('ohne gewählte Lastklasse und Verwendung: nur Hinweis (Warnung), kein Fehler', () => {
+    expect(regel(params({})).triggered).toBe(false)
+    const h = checkRules(params({})).find((r) => r.rule.id === 'NORM-LK-STANDARD')!
+    expect(h.triggered).toBe(true)
+    expect(h.rule.severity).toBe('warning')
+    expect(checkRules(params({ geruestOptionen: { breiteM: 1.09 } })).find((r) => r.rule.id === 'NORM-LK-STANDARD')!.triggered).toBe(false)
+  })
+  it('mit gewählter Verwendung bleibt es ein Fehler, der Hinweis entfällt', () => {
+    const r = checkRules(params({ verwendung: 'mauerwerk', lastklasse: 4 }))
+    expect(r.find((q) => q.rule.id === 'NORM-LK-BREITE')!.triggered).toBe(true)
+    expect(r.find((q) => q.rule.id === 'NORM-LK-STANDARD')!.triggered).toBe(false)
+    expect(regel(params({ verwendung: 'mauerwerk' })).triggered).toBe(true)
   })
   it('LV warnt bei LK 4 mit schmalem CAD-Gerüst, nicht bei LK 3', () => {
     const model = generateCADModel(gebaeude, 'layher-allround')
