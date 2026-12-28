@@ -564,6 +564,8 @@ export default function CADPage() {
   const [zeichenWerkzeug, setZeichenWerkzeug] = useState<FigurArt | null>(null)
   // Ausgewählter Bauteiltyp für die Klick-Platzierung (null = Modus aus)
   const [placementType, setPlacementType] = useState<string | null>(null)
+  // Länge der Konsole entlang der Wand (m) für das Werkzeug „Konsole“; 0,73 m wie bisher
+  const [konsoleLaengeM, setKonsoleLaengeM] = useState(0.73)
   // Bauteil, das in der Leiste gewählt wurde, solange es noch kein Haus gibt (die Fläche fragt dann die Maße ab)
   const [startBauteil, setStartBauteil] = useState<string | null>(null)
   // Startbild: 'wahl' = KI/Daten hochladen oder Manuell; 'manuell' = Haus-Assistent
@@ -700,6 +702,7 @@ export default function CADPage() {
     let placement: ManualPlacement = {
       id: `manual-${type}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
       ...platzierungAusTreffer(model, type as ManualPlacement['type'], position, side as ManualPlacement['side'], levelIndex),
+      ...(type === 'console' ? { laengeM: konsoleLaengeM } : {}),
     }
     // Einrasten beim Setzen (lib/cad/platzieren.ts); die Treppe rastet über ihre Feldlogik
     if (anschlussEinrasten && modelWithManualRef.current) placement = rastePlatzierung(modelWithManualRef.current, placement)
@@ -708,7 +711,7 @@ export default function CADPage() {
     setSelectedComponent(placement.id)
     // Eine Treppe wird einmal gesetzt: danach ist das Werkzeug aus, damit man sie sofort anklicken und ziehen kann (im Werkzeugmodus ist Ziehen gesperrt)
     if (type === 'stair') setPlacementType(null)
-  }, [sperre, model, anschlussEinrasten, feldKlick, setzeGeruestfeld])
+  }, [sperre, model, anschlussEinrasten, feldKlick, setzeGeruestfeld, konsoleLaengeM])
 
   // Treppe über Auswahl: Seite + Feld wählen, danach um Felder schieben (kein Mausklick im 3D nötig)
   const [treppePanel, setTreppePanel] = useState(false)
@@ -2169,7 +2172,8 @@ export default function CADPage() {
               onFlaecheAbschliessen={() => { messErgebnisAnfuegen('flaeche', messPunkteRef.current); messPunkteLeeren() }}
               onLoeschen={(id) => { if (darfAendern('mess', id, 'std-bemassungen')) setMessErgebnisse((l) => l.filter((x) => x.id !== id)) }} onLeeren={() => { const frei = messErgebnisse.filter((m) => darfAendern('mess', m.id, 'std-bemassungen')); setMessErgebnisse((l) => l.filter((m) => !frei.some((x) => x.id === m.id))) }} />
             {placementType && placementType !== 'geruestfeld' && model && viewMode === '3d' && (
-              <PlatzierKoordinaten name={placementType === 'stair' ? 'Treppe' : 'Bauteil'} einrasten={anschlussEinrasten} onEinrasten={setAnschlussEinrasten}
+              <PlatzierKoordinaten name={placementType === 'stair' ? 'Treppe' : placementType === 'console' ? 'Konsole' : 'Bauteil'} einrasten={anschlussEinrasten} onEinrasten={setAnschlussEinrasten}
+                laenge={placementType === 'console' ? { wertM: konsoleLaengeM, onAendern: setKonsoleLaengeM, vorschlaegeM: model.system?.feldlangenM ?? [] } : undefined}
                 onSetzen={(p) => handlePlacementClick(placementType, p, '', -1)} onZu={() => setPlacementType(null)} />
             )}
             {kontext && modelWithManual && (() => {
