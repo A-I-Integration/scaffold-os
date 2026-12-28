@@ -119,7 +119,8 @@ export function leseHandarbeit(roh: unknown, verworfen: string[]): Handarbeit | 
     if (!id || !PLATZIERUNGS_ARTEN.includes(o.type as string) || px == null || py == null || pz == null || lage == null || !(SEITEN as readonly unknown[]).includes(o.side)) { schlecht++; continue }
     const fieldId = o.fieldId === undefined ? undefined : text(o.fieldId, 160)
     const rot = o.rotationY === undefined ? undefined : zahl(o.rotationY, -100, 100)
-    if (fieldId === null || rot === null) { schlecht++; continue }
+    const konsoleLaenge = o.laengeM === undefined ? undefined : zahl(o.laengeM, 0.1, 10)
+    if (fieldId === null || rot === null || konsoleLaenge === null) { schlecht++; continue }
     let feld: ManualPlacement['feld']
     if (o.type === 'geruestfeld') {
       const f = (o.feld ?? {}) as Record<string, unknown>
@@ -128,7 +129,7 @@ export function leseHandarbeit(roh: unknown, verworfen: string[]): Handarbeit | 
       const konf = Array.isArray(f.konfiguration) ? (f.konfiguration.filter((k) => typeof k === 'string' && /^f_(frame|deck|railing|diagonal|ledger|coupling|foot)$/.test(k)) as NonNullable<ManualPlacement['feld']>['konfiguration']) : undefined
       feld = { feldlaengeM: fl, breiteM: br, lagen: la, geschosshoeheM: gh, aufstandM: au, ...(typeof f.systemId === 'string' ? { systemId: f.systemId.slice(0, 80) } : {}), ...(konf ? { konfiguration: konf } : {}) }
     }
-    platzierungen.push({ id, type: o.type as ManualPlacement['type'], positionX: px, positionY: py, positionZ: pz, side: o.side as ManualPlacement['side'], levelIndex: Math.floor(lage), ...(fieldId ? { fieldId } : {}), ...(typeof o.notes === 'string' ? { notes: o.notes.slice(0, 500) } : {}), ...(rot !== undefined ? { rotationY: rot } : {}), ...(feld ? { feld } : {}) })
+    platzierungen.push({ id, type: o.type as ManualPlacement['type'], positionX: px, positionY: py, positionZ: pz, side: o.side as ManualPlacement['side'], levelIndex: Math.floor(lage), ...(fieldId ? { fieldId } : {}), ...(typeof o.notes === 'string' ? { notes: o.notes.slice(0, 500) } : {}), ...(rot !== undefined ? { rotationY: rot } : {}), ...(konsoleLaenge !== undefined ? { laengeM: konsoleLaenge } : {}), ...(feld ? { feld } : {}) })
   }
   const u = (r.ueberlagerung ?? {}) as Record<string, unknown>
   const aenderungen: BauteilUeberlagerung['aenderungen'] = []

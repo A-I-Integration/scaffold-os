@@ -128,6 +128,17 @@ export function platzierungAusTreffer(
     const lage = model.levels.find((l) => l.index === levelIndex)
     if (lage && lage.heightM > 0) p.positionY = lage.bottomY + lage.heightM / 2
   }
+  // Konsole: Seite und Lage vom nächsten Feld, Drehung parallel zur Fassade (Umriss: Drehung der Kante, Rechteck: die Seite bestimmt sie).
+  // Der Klickpunkt bleibt als Position erhalten.
+  if (type === 'console' && model) {
+    const f = naechstesFeld(model, position, levelIndex, side)
+    if (f) {
+      p.side = f.side
+      p.levelIndex = f.levelIndex
+      if (f.kante !== undefined && model.building) p.rotationY = feldRahmen(f, model.building).yaw
+      else if (f.side === 'left' || f.side === 'right') p.rotationY = Math.PI / 2
+    }
+  }
   return p
 }
 

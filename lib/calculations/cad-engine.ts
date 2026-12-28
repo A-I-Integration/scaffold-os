@@ -3987,6 +3987,8 @@ export interface ManualPlacement {
   // Optional: Drehung um die Hochachse (Bogenmaß), z. B. beim Ersetzen eines
   // Bauteils an einer Seitenfläche. Ohne Angabe: 0 (wie bisher).
   rotationY?: number
+  /** nur type 'console': Länge der Konsole entlang der Wand (m); ohne Angabe 0,73 m wie bisher */
+  laengeM?: number
 }
 
 export function addManualPlacement(
@@ -4174,10 +4176,10 @@ function placementToComponentBase(placement: ManualPlacement, model: CADModel): 
         id: placement.id,
         type: 'console',
         articleNumber: 'KO-001',
-        name: 'Konsole 0,73m (manuell)',
+        name: `Konsole ${(placement.laengeM ?? 0.73).toLocaleString('de-DE', { maximumFractionDigits: 2 })}m (manuell)`,
         position: [positionX, positionY, positionZ],
         rotation: [0, 0, 0],
-        scale: [0.73, 0.04, 0.3],
+        scale: [placement.laengeM ?? 0.73, 0.04, 0.3],
         color: '#f43f5e',
       }
     case 'stair':
