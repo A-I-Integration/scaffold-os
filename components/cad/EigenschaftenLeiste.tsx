@@ -7,7 +7,7 @@ import { useState, type ReactNode } from 'react'
 import { GRUPPEN_SCHLUESSEL, GRUPPEN_TITEL, leseOffeneGruppen, setzeGruppe, type EigenschaftenGruppe } from '@/lib/cad/eigenschaften-gruppen'
 import { imHoehenraster, masseAnzeige, masseZuBoxAchsen, eulerGrad, positionNachVersatz } from '@/lib/cad/bauteil-aenderungen'
 import type { CADModel } from '@/lib/calculations/cad-engine'
-import { waehleFeld, feldSpalteVonBauteil, pruefeSpaltenOperation, type FeldUmfang, type Seite } from '@/lib/cad/bereiche'
+import { waehleFeld, feldSpalteVonBauteil, pruefeSpaltenOperation, schnellAufbau, type BereichsAenderung, type FeldUmfang, type Seite } from '@/lib/cad/bereiche'
 
 const ARTEN: Record<string, string> = {
   frame: 'Rahmen / Riegel', deck: 'Belag', railing: 'Geländer', diagonal: 'Diagonale', footplate: 'Fußplatte', coupling: 'Kupplung',
@@ -17,11 +17,13 @@ const ARTEN: Record<string, string> = {
 const SEITEN: Record<string, string> = { front: 'Vorderseite', back: 'Rückseite', left: 'Links', right: 'Rechts' }
 const m = (v: number) => `${v.toLocaleString('de-DE', { maximumFractionDigits: 2 })} m`
 
-export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugruppe, onMasseDrehung, lagenVersatzM = 0, onLageOp, griffModus, onGriffModus, einrasten, onEinrasten, anschlussEinrasten, onAnschlussEinrasten, veraendert, onLage, onDuplizieren, onZuruecksetzen, model, id, artikelWahl, manuell, onEntfernen, onFeldEntfernen, onFeldLaenge, onFeldAnhaengen, onFeldTeilen, onFeldZusammen, onPositionAendern, platzierungPosition, onZu }: {
+export default function EigenschaftenLeiste({ zustand, onAufstocken, baugruppeAnzahl, onBaugruppe, onMasseDrehung, lagenVersatzM = 0, onLageOp, griffModus, onGriffModus, einrasten, onEinrasten, anschlussEinrasten, onAnschlussEinrasten, veraendert, onLage, onDuplizieren, onZuruecksetzen, model, id, artikelWahl, manuell, onEntfernen, onFeldEntfernen, onFeldLaenge, onFeldAnhaengen, onFeldTeilen, onFeldZusammen, onPositionAendern, platzierungPosition, onZu }: {
   /** Sperren / Ausblenden / Isolieren dieses Bauteils (Zustand liegt neben dem Modell) */
   zustand?: { gesperrt: boolean; isoliert: boolean; onSperren: (an: boolean) => void; onAusblenden: () => void; onIsolieren: () => void; onIsolierungAufheben: () => void }
   /** Feld in zwei Felder teilen / mit dem Nachbarfeld zusammenführen (Längen aus dem Herstellerkatalog) */
   onFeldTeilen?: (seite: Seite, spalte: number, laengenM: [number, number]) => void
+  /** eine Lage auf das Feld setzen (Schnellleiste) */
+  onAufstocken?: (a: Extract<BereichsAenderung, { art: 'aufstocken' }>) => void
   onFeldZusammen?: (seite: Seite, spalte: number, laengeM: number) => void
   /** ganze Lage: verschieben (dyM), kopieren (dyM = Versatz der Kopie) – für die Seite des Feldes oder alle Seiten */
   /** bisheriger Versatz der Lage durch manuelles Verschieben (gleich dem des gewählten Bauteils) */
@@ -51,6 +53,7 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
   const lage = c.levelId ? model.levels.find((l) => l.id === c.levelId) : feld ? model.levels.find((l) => l.index === feld.levelIndex && l.fields.some((f) => f.id === feld.id)) : undefined
   const spalteInfo = onFeldLaenge || onFeldAnhaengen || onFeldTeilen || onFeldZusammen ? feldSpalteVonBauteil(model, id) : null
   const laengen = model.system?.feldlangenM ?? []
+  const schnell = feld && (onAufstocken || onFeldEntfernen) ? schnellAufbau(model, id) : null
   const zeilen: [string, string][] = [
     ['Art', ARTEN[c.type] ?? c.type],
     ['Bezeichnung', c.name],
@@ -75,6 +78,28 @@ export default function EigenschaftenLeiste({ zustand, baugruppeAnzahl, onBaugru
           </div>
         ))}
       </dl>
+      {schnell && (
+        <div className='w-full space-y-1' role='group' aria-label='Feld schnell auf- und abbauen' data-testid='feld-schnell'>
+          <div className='text-[11px] uppercase tracking-wider' style={{ color: 'var(--os-text-leise)' }}>Feld schnell ändern</div>
+          <div className='grid grid-cols-2 gap-1'>
+            {onAufstocken && (
+              <button type='button' disabled={!schnell.aufstocken || zustand?.gesperrt} title={schnell.aufGrund ?? 'Eine Lage auf dieses Feld setzen'} onClick={() => schnell.aufstocken && onAufstocken(schnell.aufstocken)}
+                className='rounded border px-2 py-1.5 text-[12.5px] hover:bg-gray-50 disabled:opacity-40' style={{ borderColor: 'var(--os-linie)' }}>▲ Lage drauf</button>
+            )}
+            {onFeldEntfernen && (
+              <button type='button' disabled={!schnell.oberste || zustand?.gesperrt} title={schnell.oberste ? `Lage ${schnell.oberste.lageNr} dieses Feldes entfernen (${schnell.oberste.flaecheM2.toLocaleString('de-DE')} m²)` : 'Nichts mehr abzubauen'}
+                onClick={() => schnell.oberste && onFeldEntfernen(schnell.oberste.bauteilIds)}
+                className='rounded border px-2 py-1.5 text-[12.5px] hover:bg-red-50 disabled:opacity-40' style={{ borderColor: '#e7b4b0', color: '#b42318' }}>▼ Oberste Lage weg</button>
+            )}
+            {onFeldAnhaengen && spalteInfo && (
+              <>
+                <button type='button' disabled={zustand?.gesperrt} title='Ein gleich langes Feld links anhängen' onClick={() => onFeldAnhaengen(spalteInfo.seite, spalteInfo.links, spalteInfo.laengeM)} className='rounded border px-2 py-1.5 text-[12.5px] hover:bg-gray-50 disabled:opacity-40' style={{ borderColor: 'var(--os-linie)' }}>◀ Feld links</button>
+                <button type='button' disabled={zustand?.gesperrt} title='Ein gleich langes Feld rechts anhängen' onClick={() => onFeldAnhaengen(spalteInfo.seite, spalteInfo.rechts, spalteInfo.laengeM)} className='rounded border px-2 py-1.5 text-[12.5px] hover:bg-gray-50 disabled:opacity-40' style={{ borderColor: 'var(--os-linie)' }}>Feld rechts ▶</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
       {zustand && (
         <div className='w-full space-y-1.5' role='group' aria-label='Sperren, Ausblenden, Isolieren' data-testid='bauteil-zustand-aktionen'>
           <div className='grid grid-cols-3 gap-1'>

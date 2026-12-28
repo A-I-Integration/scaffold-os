@@ -509,3 +509,64 @@ export function waehleFeld(model: CADModel, bauteilId: string, umfang: FeldUmfan
     flaecheM2: r2(felder.reduce((s, f) => s + f.lengthM * hoehe(f), 0)),
   }
 }
+
+// ── Schnelländerung am angeklickten Feld: eine Lage drauf / oberste Lage weg ─────────────────────────
+
+/** Spalte (dasselbe Feld in allen Lagen) des angeklickten Bauteils samt Ausdehnung entlang der Seite (Abstand vom Seitenanfang). */
+function spalteDesBauteils(model: CADModel, bauteilId: string): { feld: ScaffoldField; felder: ScaffoldField[]; vonM: number; bisM: number } | null {
+  const c = model.components3D.find((x) => x.id === bauteilId)
+  const feld = c?.fieldId ? model.fields.find((f) => f.id === c.fieldId) : undefined
+  if (!feld) return null
+  const felder = model.fields.filter((f) => f.side === feld.side && f.kante === feld.kante && Math.abs(entlang(f, model) - entlang(feld, model)) < 0.02)
+  if (feld.kante !== undefined) {
+    const sp = kantenSpalten(model, feld.kante)?.spalten.get(spaltenKey(feld))
+    return sp ? { feld, felder, vonM: sp.x0, bisM: sp.x0 + sp.laenge } : null
+  }
+  const mass = seitenMasse(model, feld.side)
+  if (!mass) return null
+  const vonM = entlang(feld, model) - feld.lengthM / 2 - mass.start
+  return { feld, felder, vonM, bisM: vonM + feld.lengthM }
+}
+
+export interface SchnellAufbau {
+  /** Änderung „eine Lage auf dieses Feld“; null, wenn sie nicht möglich ist (Grund in `aufGrund`) */
+  aufstocken: Extract<BereichsAenderung, { art: 'aufstocken' }> | null
+  aufGrund?: string
+  /** oberste noch vorhandene Lage dieses Feldes; null, wenn nichts mehr abzubauen ist */
+  oberste: (FeldWahl & { lageNr: number; anzahlLagen: number }) | null
+}
+
+/**
+ * Was ein Klick „Lage drauf“ bzw. „Oberste Lage weg“ am Feld des angeklickten Bauteils bewirkt.
+ * `model` ist das Modell mit allen Handänderungen (entfernte Bauteile fehlen): „oberste Lage“ ist die höchste Lage, die noch Bauteile hat.
+ */
+export function schnellAufbau(model: CADModel, bauteilId: string): SchnellAufbau | null {
+  const sp = spalteDesBauteils(model, bauteilId)
+  if (!sp) return null
+  const mitBauteilen = new Set(model.components3D.filter((c) => !!c.fieldId).map((c) => c.fieldId as string))
+  const sichtbar = sp.felder.filter((f) => mitBauteilen.has(f.id))
+  const hoechste = Math.max(...sp.felder.map((f) => f.levelIndex))
+  const obenSichtbar = sichtbar.length > 0 ? Math.max(...sichtbar.map((f) => f.levelIndex)) : null
+  const hoehe = (f: ScaffoldField) => lageDerSeite(model, f.side, f.levelIndex)?.heightM ?? model.levels.find((l) => l.index === f.levelIndex)?.heightM ?? 0
+  let oberste: SchnellAufbau['oberste'] = null
+  if (obenSichtbar !== null) {
+    const felder = sp.felder.filter((f) => f.levelIndex === obenSichtbar)
+    const ids = new Set(felder.map((f) => f.id))
+    oberste = {
+      feldIds: felder.map((f) => f.id),
+      bauteilIds: model.components3D.filter((x) => !!x.fieldId && ids.has(x.fieldId)).map((x) => x.id),
+      anzahlFelder: felder.length,
+      flaecheM2: r2(felder.reduce((s, f) => s + f.lengthM * hoehe(f), 0)),
+      lageNr: obenSichtbar + 1,
+      anzahlLagen: new Set(sichtbar.map((f) => f.levelIndex)).size,
+    }
+  }
+  const verdeckt = obenSichtbar !== null && obenSichtbar < hoechste
+  return {
+    aufstocken: verdeckt ? null : {
+      art: 'aufstocken', seite: sp.feld.side, ...(sp.feld.kante !== undefined ? { kante: sp.feld.kante } : {}), vonM: r2(sp.vonM), bisM: r2(sp.bisM), lagen: 1,
+    },
+    ...(verdeckt ? { aufGrund: 'Die oberste Lage dieses Feldes wurde entfernt. Zum Wiederaufbauen „Rückgängig“ nutzen.' } : {}),
+    oberste,
+  }
+}
