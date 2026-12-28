@@ -507,13 +507,17 @@ export interface CADWarning {
   levelId?: string
 }
 
+/** Annahmen (nicht aus einer Herstellerangabe): ab diesem Überstand wird statt zweier Passfelder ein Feld mit Restlücke gewählt; so groß darf die Restlücke höchstens sein */
+export const PASSFELD_UEBERSTAND_MAX_M = 1.0
+export const LUECKE_MAX_M = 0.5
+
 export function calculateFieldDivision(
   buildingLengthM: number,
   system: GeruestSystem,
   preferredFieldLength?: number,
   /** true: Die Wand stößt an ein Nachbargerüst – das Passfeld-Paar darf nicht überstehen (Summe = Sollmaß), sonst bleibt das Restfeld ein kürzeres Endfeld */
   exakt = false
-): { fields: number; fieldLengthM: number; remainderM: number; distribution: number[]; /** Passfeld-Paar am Ende (nur Katalogmaße), wenn die Wand nicht auf Standardfelder aufgeht */ passfeld?: { laengenM: [number, number]; sollM: number; ueberstandM: number } } {
+): { fields: number; fieldLengthM: number; remainderM: number; distribution: number[]; /** Passfeld-Paar am Ende (nur Katalogmaße), wenn die Wand nicht auf Standardfelder aufgeht */ passfeld?: { laengenM: [number, number]; sollM: number; ueberstandM: number }; /** Ein Feld statt Passfeld-Paar: Die Restlücke bis zur Ecke wird mit Konsolen und Rohren geschlossen */ luecke?: { feldM: number; sollM: number; lueckeM: number } } {
   const available = system.feldlangenM
   const target = preferredFieldLength || system.standardFeldlangeM
   const bestLength = available.reduce((best, curr) => {
@@ -534,6 +538,7 @@ export function calculateFieldDivision(
   // verteilt, die nur Katalogmaße haben. Von den Paaren, die mindestens das Restmaß der letzten zwei Felder decken (das Gerüst
   // endet nie vor der Wand), gilt das mit dem kleinsten Überstand; bei Gleichstand das mit den größeren Einzelfeldern.
   let passfeld: { laengenM: [number, number]; sollM: number; ueberstandM: number } | undefined
+  let luecke: { feldM: number; sollM: number; lueckeM: number } | undefined
   if (remainder > 0.1 && fields > 1) {
     const soll = parseFloat((2 * bestLength - remainder).toFixed(2))
     let best: [number, number] | null = null
@@ -549,12 +554,21 @@ export function calculateFieldDivision(
       distribution[fields - 2] = best[0]
       distribution[fields - 1] = best[1]
       passfeld = { laengenM: [best[0], best[1]], sollM: soll, ueberstandM: parseFloat((best[0] + best[1] - soll).toFixed(2)) }
+      // Großer Überstand: Lieber ein Feld mit kleiner Restlücke, die mit Konsolen und Rohren geschlossen wird (Annahme: Überstand > 1,0 m, Lücke höchstens 0,5 m)
+      if (!exakt && passfeld.ueberstandM > PASSFELD_UEBERSTAND_MAX_M) {
+        const ein = available.filter((a) => soll - a > 0.005 && soll - a <= LUECKE_MAX_M + 1e-9).sort((a, b) => b - a)[0]
+        if (ein !== undefined) {
+          distribution.splice(fields - 2, 2, ein)
+          luecke = { feldM: ein, sollM: soll, lueckeM: parseFloat((soll - ein).toFixed(2)) }
+          passfeld = undefined
+        }
+      }
     } else if (exakt) {
       // Kein exaktes Katalogpaar: Das Endfeld wird auf das Restmaß gekürzt, damit es nicht in das Nachbargerüst ragt
       distribution[fields - 1] = parseFloat((bestLength - remainder).toFixed(2))
     }
   }
-  return { fields, fieldLengthM: bestLength, remainderM: remainder, distribution, ...(passfeld ? { passfeld } : {}) }
+  return { fields: distribution.length, fieldLengthM: bestLength, remainderM: remainder, distribution, ...(passfeld ? { passfeld } : {}), ...(luecke ? { luecke } : {}) }
 }
 
 /** Der oberste Belag liegt höchstens so weit ÜBER der Rinne (Traufe) bzw. der Dachkante, in m (Vorgabe: Oberkante Belag = Traufe + 1,00 m; alle Beläge waagerecht). */
@@ -1699,6 +1713,10 @@ export function generateCADModel(
       const text = `Passfeld: Wand ${laengeM.toFixed(2).replace('.', ',')} m geht nicht auf Standardfelder auf – die letzten zwei Felder sind ${d.passfeld.laengenM.map((l) => l.toFixed(2).replace('.', ',')).join(' m und ')} m (Katalogmaße), das Gerüst steht ${d.passfeld.ueberstandM.toFixed(2).replace('.', ',')} m über. Bitte prüfen.`
       if (!passfeldHinweise.has(text)) { passfeldHinweise.add(text); warnings.push({ type: 'info', code: 'PASSFELD', message: text }) }
     }
+    if (d.luecke) {
+      const text = `Lücke an der Ecke: Wand ${laengeM.toFixed(2).replace('.', ',')} m – das letzte Feld ist ${d.luecke.feldM.toFixed(2).replace('.', ',')} m lang, es bleiben ${d.luecke.lueckeM.toFixed(2).replace('.', ',')} m bis zur Ecke. Diese Lücke mit Konsolen und Rohren schließen (Annahme, nicht in der Stückliste); Ausführung nach Aufbau- und Verwendungsanleitung des Systems prüfen, bei Bedarf Statik.`
+      if (!passfeldHinweise.has(text)) { passfeldHinweise.add(text); warnings.push({ type: 'warning', code: 'PASSFELD_LUECKE', message: text }) }
+    }
     return d
   }
 
@@ -1709,7 +1727,7 @@ export function generateCADModel(
       if (opt?.wandabstandSeiteM && Object.values(opt.wandabstandSeiteM).some((v) => v !== undefined)) warnings.push({ type: 'warning', code: 'WANDABSTAND_SEITE_UMRISS', message: 'Der Wandabstand je Seite gilt nur bei Rechteck und abgestuftem Gebäude. Im Umriss-Modus gilt der eine Wandabstand für alle Kanten.' })
       const umrissModell = generiereUmrissModell(building, system, scaffoldWidthM, distanceToBuildingM, warnings, teile)
       // Passfeld-Hinweise entstehen erst beim Teilen der Kanten, also nach dem Kopieren der Warnungen
-      for (const w of warnings) if (w.code === 'PASSFELD' && !umrissModell.warnings.includes(w)) umrissModell.warnings.push(w)
+      for (const w of warnings) if ((w.code === 'PASSFELD' || w.code === 'PASSFELD_LUECKE') && !umrissModell.warnings.includes(w)) umrissModell.warnings.push(w)
       return umrissModell
     }
     fehler.forEach((m) => warnings.push({ type: 'error', code: 'UMRISS_UNGUELTIG', message: `Umriss ungültig: ${m} Es wird ersatzweise das Rechteck verwendet.` }))
