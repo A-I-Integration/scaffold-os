@@ -2068,7 +2068,18 @@ export default function CADPage() {
             onAlleEin={handleShowAllLayers} onAlleAus={handleHideAllLayers} visibleTypes={visibleTypes} onToggleType={toggleType}
           />
           {/* Ansichts-Reiter direkt unter dem Band: gleiche Stelle in 2D und 3D */}
-          <AnsichtsReiter nordrichtungGrad={building.nordrichtungGrad} viewMode={viewMode} ansicht2d={ansicht2d} hatModell={!!modelWithManual} onWaehle={(id) => { if (id === '3d') setViewMode('3d'); else { setAnsicht2d(id); setViewMode('2d') } }} />
+          <AnsichtsReiter rechts={viewMode === '3d' && !aussehen ? (
+<details className='ml-auto shrink-0' data-testid='gebaeude-laden-weitere'>
+                    <summary className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer select-none' title='Echtes Gebäude (3D-Modell, Scan) laden oder mehrere Scans zusammenführen'>🏛️ Echtes Gebäude / Scans</summary>
+                    <span className='flex flex-wrap items-center gap-1 pt-1'>
+<label className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer' title='Zeigt das echte Gebäude (GLB mit Texturen, OBJ mit MTL und Bildern, PLY-Punktwolke mit Farben oder Scan-Dateien E57/PTX/LAS/XYZ) statt des einfachen Baukörpers – nur zur Ansicht, Maße und Gerüst bleiben unverändert'>
+                  🏛️ {aussehen ? 'Anderes Gebäude laden' : 'Echtes Gebäude laden'}
+                  <input type='file' multiple accept='.pdf,.zip,.glb,.ply,.obj,.mtl,.jpg,.jpeg,.png,.webp,.e57,.ptx,.las,.xyz,.pts,.txt,.csv' className='hidden' onChange={(ev) => { const fs = Array.from(ev.target.files ?? []); ev.target.value = ''; if (fs.length) void ladeAussehen(fs) }} />
+                </label>
+                <button type='button' className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245]' title='Mehrere Scans (E57, PTX, LAS) zu einer Punktwolke zusammenführen: Lage bekannt, automatisch oder von Hand über Punktpaare' onClick={() => { setBefehlOffen(false); setScanFensterOffen(true) }}>🧩 Scans zusammenführen</button>
+                    </span>
+                  </details>
+) : null} nordrichtungGrad={building.nordrichtungGrad} viewMode={viewMode} ansicht2d={ansicht2d} hatModell={!!modelWithManual} onWaehle={(id) => { if (id === '3d') setViewMode('3d'); else { setAnsicht2d(id); setViewMode('2d') } }} />
           {building.umriss && building.umriss.length >= 3 && (huelleBestaetigt ? (
             <div className='flex items-center gap-3 border-b border-black/10 bg-white px-4 py-1.5 text-xs'>
               <span className='text-green-700'>✓ Hülle bestätigt</span>
@@ -2087,30 +2098,19 @@ export default function CADPage() {
               onLeer={() => setGeruestWahl('leer')}
             />
           )}
-          <div className='flex flex-wrap gap-2 items-center justify-between px-4 py-1 bg-white/50 border-b border-black/5'>
+          <div className={`flex flex-wrap gap-2 items-center justify-between px-4 py-1 bg-white/50 border-b border-black/5 ${viewMode === '3d' && (model || aussehen || aussehenHinweis) ? '' : 'hidden'}`}>
             {model && viewMode === '3d' && <button type='button' className={`rounded border px-2 py-1 text-[12px] ${befehlOffen ? 'border-[#e8590c] bg-orange-50' : 'border-black/15 bg-white'}`} onClick={() => setBefehlOffen((v) => { if (!v) setScanFensterOffen(false); return !v })} data-testid='befehl-knopf'>⌨ Befehl</button>}
             {viewMode === '3d' && (
               <span className='inline-flex flex-wrap items-center gap-1'>
-                {aussehen ? (
-                  <>
+                {aussehen && (
+<>
 <label className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer' title='Zeigt das echte Gebäude (GLB mit Texturen, OBJ mit MTL und Bildern, PLY-Punktwolke mit Farben oder Scan-Dateien E57/PTX/LAS/XYZ) statt des einfachen Baukörpers – nur zur Ansicht, Maße und Gerüst bleiben unverändert'>
                   🏛️ {aussehen ? 'Anderes Gebäude laden' : 'Echtes Gebäude laden'}
                   <input type='file' multiple accept='.pdf,.zip,.glb,.ply,.obj,.mtl,.jpg,.jpeg,.png,.webp,.e57,.ptx,.las,.xyz,.pts,.txt,.csv' className='hidden' onChange={(ev) => { const fs = Array.from(ev.target.files ?? []); ev.target.value = ''; if (fs.length) void ladeAussehen(fs) }} />
                 </label>
                 <button type='button' className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245]' title='Mehrere Scans (E57, PTX, LAS) zu einer Punktwolke zusammenführen: Lage bekannt, automatisch oder von Hand über Punktpaare' onClick={() => { setBefehlOffen(false); setScanFensterOffen(true) }}>🧩 Scans zusammenführen</button>
                   </>
-                ) : (
-                  <details className='relative' data-testid='gebaeude-laden-weitere'>
-                    <summary className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer select-none' title='Echtes Gebäude (3D-Modell, Scan) laden oder mehrere Scans zusammenführen'>🏛️ Echtes Gebäude / Scans</summary>
-                    <span className='inline-flex flex-wrap items-center gap-1 pt-1'>
-<label className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245] cursor-pointer' title='Zeigt das echte Gebäude (GLB mit Texturen, OBJ mit MTL und Bildern, PLY-Punktwolke mit Farben oder Scan-Dateien E57/PTX/LAS/XYZ) statt des einfachen Baukörpers – nur zur Ansicht, Maße und Gerüst bleiben unverändert'>
-                  🏛️ {aussehen ? 'Anderes Gebäude laden' : 'Echtes Gebäude laden'}
-                  <input type='file' multiple accept='.pdf,.zip,.glb,.ply,.obj,.mtl,.jpg,.jpeg,.png,.webp,.e57,.ptx,.las,.xyz,.pts,.txt,.csv' className='hidden' onChange={(ev) => { const fs = Array.from(ev.target.files ?? []); ev.target.value = ''; if (fs.length) void ladeAussehen(fs) }} />
-                </label>
-                <button type='button' className='text-xs border rounded-lg px-2 py-1 bg-white text-[#424245]' title='Mehrere Scans (E57, PTX, LAS) zu einer Punktwolke zusammenführen: Lage bekannt, automatisch oder von Hand über Punktpaare' onClick={() => { setBefehlOffen(false); setScanFensterOffen(true) }}>🧩 Scans zusammenführen</button>
-                    </span>
-                  </details>
-                )}
+)}
                 {aussehen && (
                   <>
                     <button type='button' className={`text-xs border rounded-lg px-2 py-1 ${aussehenEin ? 'bg-[#e8590c] text-white' : 'bg-white text-[#424245]'}`} onClick={() => setAussehenEin((a) => !a)}>{aussehenEin ? 'Echt: an' : 'Echt: aus'}</button>
@@ -2318,7 +2318,7 @@ export default function CADPage() {
               </div>
             )}
           </div>
-          <div className='shrink-0 px-4 py-2 bg-white/50 border-t border-black/5 flex gap-2 overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap'>
+          <div data-testid='bauteil-chips' className={`shrink-0 px-4 py-2 bg-white/50 border-t border-black/5 flex gap-2 overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap ${model ? '' : 'hidden'}`}>
             {Object.entries(visibleTypes).map(([type, visible]) => (
               <button key={type} onClick={() => toggleType(type)} disabled={!model} title={!model ? 'Erst Gerüst berechnen' : undefined} className={`px-2 py-1 text-[10px] font-medium rounded-full border transition-colors ${visible ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-gray-50 border-gray-200 text-gray-400 line-through'} ${!model ? 'opacity-40 cursor-not-allowed' : ''}`}>
                 {farbModus === 'bauteil' && viewMode === '3d' && <span aria-hidden className='inline-block w-2 h-2 rounded-full mr-1 align-middle' style={{ background: BAUTEIL_FARBEN[type] ?? '#888888' }} />}
