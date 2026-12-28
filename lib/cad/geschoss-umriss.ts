@@ -7,6 +7,8 @@
 //
 // Rechnerisch über ein Raster aus allen Eckkoordinaten (Koordinatenkompression) – exakt für rechtwinklige Grundrisse.
 // Schräge Kanten werden NICHT vereinigt (dann kommt ein Fehlertext zurück, der Umriss muss von Hand gewählt werden).
+// Pläne sind selten auf den Zentimeter rechtwinklig (aus Zeichenlinien gelesene Wände weichen um einige Zentimeter ab):
+// Koordinaten, die höchstens FANG_M auseinanderliegen, werden vorher auf einen gemeinsamen Wert gefangen (massgeblich: das zuerst genannte Geschoss).
 // ============================================================
 
 import type { UmrissPunkt } from '@/lib/calculations/cad-umriss'
@@ -41,10 +43,53 @@ function punktInVieleck(x: number, z: number, p: UmrissPunkt[]): boolean {
   return innen
 }
 
+/** Größter Abstand (m), bis zu dem zwei Koordinaten als dieselbe Linie gelten. Echte Versätze im Plan sind größer (Wanddicke ab ~15 cm). */
+export const FANG_M = 0.12
+
+/**
+ * Fängt Koordinaten je Achse zu Gruppen von höchstens `tolM` Spannweite zusammen. Der Wert gilt, den das zuerst genannte Geschoss hat
+ * (Aufrufer nennen das unterste zuerst); sonst der erste Wert der Gruppe. Liefert die größte Verschiebung.
+ */
+export function fangeKoordinaten(geschosse: GeschossUmriss[], tolM = FANG_M): { geschosse: GeschossUmriss[]; maxVerschiebungM: number } {
+  const karte = (achse: 'x' | 'z'): Map<number, number> => {
+    const eintraege: { v: number; g: number }[] = []
+    geschosse.forEach((s, g) => s.umriss.forEach((q) => eintraege.push({ v: q[achse], g })))
+    const werte = [...new Set(eintraege.map((e) => e.v))].sort((a, b) => a - b)
+    const m = new Map<number, number>()
+    let start = 0
+    for (let i = 1; i <= werte.length; i++) {
+      if (i < werte.length && werte[i] - werte[start] <= tolM + 1e-9) continue
+      const gruppe = werte.slice(start, i)
+      const g0 = Math.min(...eintraege.filter((e) => gruppe.includes(e.v)).map((e) => e.g))
+      const massgeblich = eintraege.find((e) => e.g === g0 && gruppe.includes(e.v))!.v
+      for (const v of gruppe) m.set(v, massgeblich)
+      start = i
+    }
+    return m
+  }
+  const mx = karte('x'), mz = karte('z')
+  let maxV = 0
+  const neu = geschosse.map((s) => ({
+    ...s,
+    umriss: s.umriss.map((q) => {
+      const x = mx.get(q.x) ?? q.x, z = mz.get(q.z) ?? q.z
+      maxV = Math.max(maxV, Math.abs(x - q.x), Math.abs(z - q.z))
+      return { x, z }
+    }),
+  }))
+  return { geschosse: neu, maxVerschiebungM: r2(maxV) }
+}
+
+/** Gleicher Umriss (gleiche Eckenzahl, jede Ecke höchstens `tolM` vom Gegenstück)? Dient dazu, einen von Hand geänderten Umriss nicht zu überschreiben. */
+export function gleicheUmrisse(a: UmrissPunkt[], b: UmrissPunkt[], tolM = 0.15): boolean {
+  return a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) <= tolM && Math.abs(p.z - b[i].z) <= tolM)
+}
+
 export function vereinigeGeschosse(geschosse: GeschossUmriss[]): GeschossVereinigung {
   const g = geschosse.filter((s) => s.umriss.length >= 3 && s.obenM > 0)
   if (g.length === 0) return { ok: false, fehler: 'Kein Geschoss mit Umriss und Oberkante über ±0,00 vorhanden.' }
-  const rund = g.map((s) => ({ ...s, umriss: s.umriss.map((q) => ({ x: r2(q.x), z: r2(q.z) })) }))
+  const gerundet = g.map((s) => ({ ...s, umriss: s.umriss.map((q) => ({ x: r2(q.x), z: r2(q.z) })) }))
+  const { geschosse: rund, maxVerschiebungM } = fangeKoordinaten(gerundet)
   const schraeg = rund.find((s) => !rechtwinklig(s.umriss))
   if (schraeg) return { ok: false, fehler: `Der Grundriss „${schraeg.name}“ hat schräge Kanten – die Vereinigung gelingt nur für rechtwinklige Grundrisse. Bitte den Umriss von Hand wählen.` }
 
@@ -105,6 +150,7 @@ export function vereinigeGeschosse(geschosse: GeschossUmriss[]): GeschossVereini
   const flaeche = (ring: Rand[]) => ring.reduce((t, k) => t + (k.a.x * k.b.z - k.b.x * k.a.z), 0) / 2
   ringe.sort((a, b) => Math.abs(flaeche(b)) - Math.abs(flaeche(a)))
   const hinweise: string[] = []
+  if (maxVerschiebungM > 0.005) hinweise.push(`Die Plan-Linien wichen bis ${String(Math.round(maxVerschiebungM * 100)).replace('.', ',')} cm voneinander ab und wurden auf gemeinsame Linien gelegt.`)
   if (ringe.length > 1) hinweise.push(`Die Geschosse ergeben ${ringe.length} getrennte Konturen (z. B. Innenhof oder getrennte Baukörper) – nur die größte Außenkontur wird übernommen.`)
   const ring = ringe[0]
 
