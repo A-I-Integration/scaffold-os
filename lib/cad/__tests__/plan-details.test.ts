@@ -99,9 +99,11 @@ describe('Detailzeichnungen', () => {
   })
 
   it('Anker: Höhe, Länge und Anzahl aus dem Modell; ohne Anker ein klarer Hinweis', () => {
+    // Ein Feld mitten an der Wand (Standard-Wandabstand 0,30 m); das erste Feld kann an einer Ecke über die Wand hinausragen
+    const mitte = m.fields.find((f) => wandabstandDesFeldes(m, f) === 0.3) ?? m.fields[0]
     const mitAnker: CADModel = { ...m, anchors: [
-      { id: 'a1', positionX: m.fields[0].positionX, positionY: 4.92, positionZ: m.fields[0].positionZ, side: 'front', type: 'standard', laengeM: 0.4 },
-      { id: 'a2', positionX: m.fields[0].positionX, positionY: 2.92, positionZ: m.fields[0].positionZ, side: 'front', type: 'standard', laengeM: 0.4 },
+      { id: 'a1', positionX: mitte.positionX, positionY: 4.92, positionZ: mitte.positionZ, side: 'front', type: 'standard', laengeM: 0.4 },
+      { id: 'a2', positionX: mitte.positionX, positionY: 2.92, positionZ: mitte.positionZ, side: 'front', type: 'standard', laengeM: 0.4 },
     ] }
     const p = generateDetailAnker(mitAnker)
     svg(p, '/tmp/detail-anker.svg')

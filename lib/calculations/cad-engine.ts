@@ -2852,7 +2852,10 @@ function generiereUmrissModell(
     const lageFelder: ScaffoldField[] = []
     aktive.forEach((s) => {
       const div = divs.get(s.k.index)!
-      let cum = 0
+      // Passen die Systemfelder nicht genau (kürzeste Feldlänge > Kante), steht die Reihe über. Der Überstand gehört zur freien Seite
+      // (Außenecke), nie in eine Innenecke: dort würde das Feld in die Nachbarreihe oder ins Gebäude ragen.
+      const ueberstand = div.distribution.reduce((a, b) => a + b, 0) - s.laenge
+      let cum = ueberstand > 0.01 && !ecken[s.k.index].konvex && ecken[(s.k.index - 1 + n) % n].konvex ? -ueberstand : 0
       if ((kHoehe || pultNeu) && ld.index >= kanteLagen(s.k.index)) return
       div.distribution.forEach((fl, fi) => {
         const t = cum + fl / 2
