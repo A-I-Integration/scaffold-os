@@ -81,8 +81,8 @@ export default function StartFilm() {
       <section className="sf-sec" aria-labelledby="sf-h0" ref={(el) => { abschnitt.current[0] = el }}>
         <div className="sf-copy">
         <p className="sf-eyebrow">Software für Gerüstbau-Betriebe</p>
-        <h1 id="sf-h0">Die Gerüstbau-Software <span className="sf-gray">vom Aufmaß bis zur Rechnung.</span></h1>
-        <p className="sf-lead sf-lead-strong">Vom Kundenanruf bis zur Rechnung. Ein System.</p>
+        <h1 id="sf-h0">Die erste Software, die sich <span className="sf-accent">deinem Betrieb</span> anpasst.</h1>
+        <p className="sf-lead sf-lead-strong">Nicht du passt dich an die Software an – wir bauen sie so, wie du arbeitest. Vom Kundenanruf bis zur Rechnung.</p>
         <p className="sf-lead">SCAFFOLD OS ersetzt Zettel, Excel und Telefonkette. Ein System für alles: <strong>KI-Aufmaß &amp; CAD-Planung</strong>, Angebot in Minuten, Touren mit GPS, Zeiterfassung und <strong>GoBD-Rechnung</strong>. Alles läuft im Browser – auf Handy, Tablet und PC.</p>
         <div className="sf-cta-row">
           <Link className="sf-btn" href={TERMIN}>Demo anfordern <ArrowRight className="sf-arrow" aria-hidden="true" /></Link>
@@ -164,6 +164,7 @@ export default function StartFilm() {
           'Rechnungen nach GoBD-Grundsätzen (lückenlose Nummern, Storno statt Löschen) mit Mahnwesen – Buchungsstapel und Lohndaten für den Steuerberater',
           'Eigene Datenbank pro Betrieb, EU-Hosting in Frankfurt, Datenschutz nach DSGVO',
         ]} />
+        <p className="sf-promise">Wir bauen die Software genau so, wie es zu dir und deinem Betrieb passt: so, wie ihr arbeitet, so, dass ihr damit klarkommt, und mit dem Nutzen, den ihr wirklich braucht.</p>
         <div className="sf-cta-row"><Link className="sf-btn" href={TERMIN}>Demo anfordern <ArrowRight className="sf-arrow" aria-hidden="true" /></Link></div>
       </div>
       </section>
