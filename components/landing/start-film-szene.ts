@@ -10,12 +10,13 @@
 // Gezeichnet wird nur, solange mindestens ein Abschnitt im Bild ist.
 // ============================================================
 import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 export interface Szene { dispose: () => void; resize: () => void }
 /** Die eine Bühne: das Zeichenfeld (steht beim Scrollen fest im Bild), sein Behälter (für die Maßketten), der Behälter aller Textabschnitte und die Abschnitte selbst */
-export interface Buehne { canvas: HTMLCanvasElement; behaelter: HTMLElement; wurzel: HTMLElement; abschnitte: HTMLElement[] }
+export interface Buehne { canvas: HTMLCanvasElement; behaelter: HTMLElement; wurzel: HTMLElement; abschnitte: HTMLElement[]; hero?: boolean }
 
 const W = 14.2, D = 8, HE = 7.2, HR = 2.6, OFF = 0.9, LEV = 4, LH = 2
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x))
@@ -351,6 +352,29 @@ export function starteSzene(buehne: Buehne, reduce: boolean, kopfHoehe: () => nu
   worker.add(torso, legs, head, helm); worker.position.set(10.4, 0, 6.4); worker.scale.setScalar(0); worker.traverse((o) => { o.castShadow = true }); scene.add(worker)
 
   // ---------- Steuerung ----------
+  // Hero-Modus: feste Ansicht oben auf der Seite, mit der Maus (oder dem Finger) drehbar. Kein Zoom und kein Scroll-Fang, die Seite scrollt normal.
+  const hero = !!buehne.hero
+  let geruestFertig = false
+  let controls: OrbitControls | null = null
+  if (hero) {
+    controls = new OrbitControls(camera, buehne.canvas)
+    controls.target.set(0, 4.2, 0)
+    controls.enablePan = false; controls.enableZoom = false
+    controls.enableDamping = true; controls.dampingFactor = 0.08; controls.rotateSpeed = 0.7
+    controls.minPolarAngle = 0.55; controls.maxPolarAngle = 1.48
+    controls.autoRotate = !reduce; controls.autoRotateSpeed = 0.7
+    buehne.canvas.style.touchAction = 'pan-y'; buehne.canvas.style.cursor = 'grab'
+    camera.position.set(22, 10, 26)
+    const dreht = !reduce
+    buehne.canvas.addEventListener('pointerenter', () => { if (controls) controls.autoRotate = false })
+    buehne.canvas.addEventListener('pointerleave', () => { if (controls) controls.autoRotate = dreht })
+  }
+  const heroAbstand = (w: number, h: number) => {
+    if (!controls) return
+    const asp = w / h, soll = 36 * (asp < 0.8 ? 1.5 : asp < 1.3 ? 1.25 : 1)
+    v3.copy(camera.position).sub(controls.target)
+    if (Math.abs(v3.length() - soll) > 0.01) { v3.setLength(soll); camera.position.copy(controls.target).add(v3) }
+  }
   const clampT = (x: number) => clamp(x, 0, 0.99999)
   const camP = new THREE.Vector3(), camT = new THREE.Vector3(), v3 = new THREE.Vector3(), back = new THREE.Vector3()
   const placeCamera = (ci: number, t: number) => {
@@ -388,13 +412,13 @@ export function starteSzene(buehne: Buehne, reduce: boolean, kopfHoehe: () => nu
     // Das Motiv wechselt die Seite wie der Text: Kapitel 0 links, 1 rechts, … (sanft, ohne Sprung). Auf dem Handy rutscht es nach oben, der Text steht unten.
     const schmal = w < 900
     const seite = -Math.cos(Math.PI * (g - 0.5))
-    camera.setViewOffset(w, h, schmal ? 0 : -seite * w * 0.2, schmal ? h * 0.2 : 0, w, h)
+    if (hero) camera.setViewOffset(w, h, 0, 0, w, h); else camera.setViewOffset(w, h, schmal ? 0 : -seite * w * 0.2, schmal ? h * 0.2 : 0, w, h)
     // Sonne und Schattenfeld folgen dem Ort der Szene (Lager liegt weit rechts)
     const sx = 56 * (smooth((g - 4.1) / 0.3) - smooth((g - 5.0) / 0.5))
     sun.position.set(30 + sx, 40, 20); sun.target.position.set(sx, 0, 0); sun.target.updateMatrixWorld()
 
     // Kamera
-    if (ci === 0) {
+    if (hero) { controls!.update(); heroAbstand(w, h) } else if (ci === 0) {
       const ang = lerp(0.62, 2.5, smooth(t)); const r = 31
       camera.position.set(Math.sin(ang) * r, lerp(10, 12, t), Math.cos(ang) * r); camera.lookAt(0, 4, 0)
       if (t > 0.85) { const kk = smooth((t - 0.85) / 0.15); const a0 = camera.position.clone(); camera.position.lerpVectors(a0, new THREE.Vector3(WP[1].p[0], WP[1].p[1], WP[1].p[2]), kk); camera.lookAt(0, 4.2, 0) }
@@ -409,12 +433,12 @@ export function starteSzene(buehne: Buehne, reduce: boolean, kopfHoehe: () => nu
       }
       if (ci === 6) { const a2 = t * 1.2; camera.position.set(lerp(camera.position.x, Math.sin(a2 + 0.8) * 44, 0.5), camera.position.y, lerp(camera.position.z, Math.cos(a2 + 0.8) * 44, 0.5)); camera.lookAt(0, 3.5, 0) }
     }
-    if (camera.aspect < 0.8) { camera.getWorldDirection(back); camera.position.addScaledVector(back, -14) } // Hochformat: Kamera zurück
+    if (hero) { /* Abstand regelt heroAbstand */ } else if (camera.aspect < 0.8) { camera.getWorldDirection(back); camera.position.addScaledVector(back, -14) } // Hochformat: Kamera zurück
     else if (camera.aspect < 1.3) { camera.getWorldDirection(back); camera.position.addScaledVector(back, -8) }
     else { const lw = smooth((g - 4) / 0.35) * (1 - smooth((g - 5) / 0.5)); camera.getWorldDirection(back); camera.position.addScaledVector(back, -8 - 8 * lw) } // breit: etwas zurück, im Lager weiter
 
     // Lager nur zeigen, wo es gebraucht wird
-    lager.visible = g > 3.8 && g < 5.9
+    lager.visible = hero ? false : g > 3.8 && g < 5.9
 
     // Scan und Gebäude
     const scanY = ci === 0 ? clamp(t / 0.8, 0, 1) * (HE + HR + 0.2) : 99
@@ -433,7 +457,7 @@ export function starteSzene(buehne: Buehne, reduce: boolean, kopfHoehe: () => nu
     const zeigeGeruest = ci >= 2
     Object.values(pools).forEach((p) => { p.visible = zeigeGeruest })
     if (ci === 2) updateGeruest(1, true)
-    else if (ci === 3) updateGeruest(clamp(t * 1.15, 0, 1), false)
+    else if (ci === 3) { if (!hero || !geruestFertig) { updateGeruest(hero ? 1 : clamp(t * 1.15, 0, 1), false); geruestFertig = true } }
     else if (ci > 3) updateGeruest(1, false)
 
     // Lager und Mitarbeiter
@@ -470,6 +494,7 @@ export function starteSzene(buehne: Buehne, reduce: boolean, kopfHoehe: () => nu
   const frame = () => {
     if (weg || !läuft) return
     raf = requestAnimationFrame(frame)
+    if (hero) { zeichne(3.5); return }
     const g = fortschritt()
     const gr = buehne.canvas.clientWidth + 'x' + buehne.canvas.clientHeight + '@' + (window.devicePixelRatio || 1)
     if (Math.abs(g - zuletzt) < 0.0003 && gr === groesse) return
@@ -484,6 +509,7 @@ export function starteSzene(buehne: Buehne, reduce: boolean, kopfHoehe: () => nu
   io.observe(buehne.wurzel)
 
   const dispose = () => {
+    controls?.dispose()
     weg = true; läuft = false; cancelAnimationFrame(raf); io.disconnect()
     scene.traverse((o) => {
       const m = o as THREE.Mesh
