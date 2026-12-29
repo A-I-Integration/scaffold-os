@@ -96,7 +96,7 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
     }
     setEingabe(neu); setVorschlag(markiert); if (gesetzt) setGeaendert(true)
     const quelle = stundensatz && stundenProQm ? 'Stundensatz und Montagestunden aus deinen Firmeneinstellungen' : 'Standardwerte der Kalkulation (65 €/h, 2,0 h/m²), weil in den Firmeneinstellungen nichts hinterlegt ist'
-    const teile = [`${gesetzt} Vorschlag${gesetzt === 1 ? '' : 'e'} eingesetzt (${quelle}).`]
+    const teile = [`${gesetzt} ${gesetzt === 1 ? 'Vorschlag' : 'Vorschläge'} eingesetzt (${quelle}).`]
     if (belegt) teile.push(`${belegt} Position${belegt === 1 ? '' : 'en'} hatten schon einen Preis und blieben unverändert.`)
     if (ohneSatz) teile.push(`Für ${ohneSatz} Vorhaltungs-Position${ohneSatz === 1 ? '' : 'en'} fehlt der Vorhaltesatz: bitte oben eintragen.`)
     setVorschlagText(teile.join(' '))
