@@ -3344,13 +3344,8 @@ export function checkCollisions(model: CADModel): CADWarning[] {
       warnings.push({ type: 'warning', code: 'SCAFFOLD_TOO_DEEP', message: 'Gerüsttiefe überschreitet Gebäudebreite.' })
     }
   }
-  if (model.fieldCount > 0 && model.building.lengthM > 0) {
-    const actualLength = model.fields.filter((f) => f.levelIndex === 0).reduce((sum, f) => sum + f.lengthM, 0)
-    const diff = Math.abs(actualLength - model.building.lengthM)
-    if (diff > (model.fields[0]?.lengthM || 0)) {
-      warnings.push({ type: 'warning', code: 'FIELD_MISMATCH', message: 'Feldaufteilung weicht von Gebäudelänge ab.' })
-    }
-  }
+  // Die frühere Prüfung „Feldaufteilung weicht von Gebäudelänge ab“ verglich die Länge EINES Mustertfeldes (model.fields hat je Seite nur eines)
+  // mit der Gebäudelänge und schlug deshalb fast immer an. Echte Abweichungen meldet die Feldteilung selbst genau (PASSFELD, PASSFELD_LUECKE).
   return warnings
 }
 
