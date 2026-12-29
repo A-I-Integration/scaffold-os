@@ -13,6 +13,11 @@ describe('dokumentArt', () => {
     expect(dokumentArt({ file_type: 'image/jpeg', metadata: { kind: 'drohne' } })).toBeNull()
     expect(dokumentArt({ file_type: 'image/jpeg', metadata: null })).toBeNull()
   })
+  it('der PDF-Vermessungsbericht der Drohne ist ein Dokument, Drohnenbilder bleiben ausgeschlossen', () => {
+    expect(dokumentArt({ file_type: 'application/pdf', metadata: { kind: 'drohne', bericht: true } })).toBe('dokument')
+    expect(dokumentArt({ file_type: 'image/jpeg', metadata: { kind: 'drohne' } })).toBeNull()
+    expect(dokumentArt({ file_type: 'image/jpeg', metadata: { kind: 'drohne', bericht: true } })).toBeNull()
+  })
   it('Nicht-Bild ohne Art gilt als sonstiges Dokument', () => {
     expect(dokumentArt({ file_type: 'application/pdf', metadata: null })).toBe('sonstiges')
   })
