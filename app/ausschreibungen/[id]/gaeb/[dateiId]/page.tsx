@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { speicherKnopf } from '@/lib/speicher-knopf'
 import { dekodiereGaeb, kodiereGaeb, lesePreis, leseLv, preisText, rechneSummen, runde2, schreibeX84, x84Name, type Lv } from '@/lib/gaeb-angebot'
 import { DATEI_STATUS_LABEL, type DateiStatus } from '@/lib/ausschreibung'
-import { erkenneStandgeruestTeilleistung, lvVorschlag } from '@/lib/lv-vorschlag'
+import { erkenneStandgeruestTeilleistung, lvVorschlagMitGedaechtnis, type Preisgedaechtnis } from '@/lib/lv-vorschlag'
 
 // ============================================================
 // SCAFFOLD OS – Ausschreibung, Paket 3: Leistungsverzeichnis (GAEB X83) kalkulieren und als Angebotsdatei (X84) zurückgeben
@@ -81,22 +81,31 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
     if (!lv) return
     setVorschlagText('')
     let stundensatz: number | null = null, stundenProQm: number | null = null
+    let gedaechtnis: Preisgedaechtnis = {}, gedaechtnisFehlt = false
     try {
       const j = await fetch('/api/company', { cache: 'no-store' }).then((r) => r.json())
       if (j?.success && j.company) { stundensatz = Number(j.company.calc_hourly_rate) || null; stundenProQm = Number(j.company.calc_hours_per_sqm) || null }
     } catch { /* ohne Einstellungen gelten die Standardwerte der Kalkulation */ }
+    try {
+      const g = await fetch('/api/lv-preise', { cache: 'no-store' }).then((r) => r.json())
+      if (g?.success) { gedaechtnis = g.preise ?? {}; gedaechtnisFehlt = !!g.tabelleFehlt }
+    } catch { /* ohne gemerkte Preise bleibt nur die Berechnung */ }
     const satz = lesePreis(vorhaltesatz)
     const neu = { ...eingabe }, markiert = { ...vorschlag }
-    let gesetzt = 0, belegt = 0, ohneSatz = 0
+    let gesetzt = 0, belegt = 0, ohneSatz = 0, ausGedaechtnis = 0
     for (const p of lv.positionen) {
-      const v = lvVorschlag(p.kurztext, p.einheit, { stundensatz, stundenProQm, vorhaltesatzProQmWoche: satz })
+      const v = lvVorschlagMitGedaechtnis(p.kurztext, p.einheit, { stundensatz, stundenProQm, vorhaltesatzProQmWoche: satz }, gedaechtnis)
       if (!v) { if (erkenneStandgeruestTeilleistung(p.kurztext, p.einheit) === 'vorhaltung') ohneSatz++; continue }
       if ((eingabe[p.index] ?? '').trim() !== '') { belegt++; continue }
-      neu[p.index] = preisText(v.preis); markiert[p.index] = v.hinweis; gesetzt++
+      neu[p.index] = preisText(v.preis); markiert[p.index] = v.hinweis; gesetzt++; if (v.art === 'gemerkt') ausGedaechtnis++
     }
     setEingabe(neu); setVorschlag(markiert); if (gesetzt) setGeaendert(true)
     const quelle = stundensatz && stundenProQm ? 'Stundensatz und Montagestunden aus deinen Firmeneinstellungen' : 'Standardwerte der Kalkulation (65 €/h, 2,0 h/m²), weil in den Firmeneinstellungen nichts hinterlegt ist'
-    const teile = [`${gesetzt} ${gesetzt === 1 ? 'Vorschlag' : 'Vorschläge'} eingesetzt (${quelle}).`]
+    const berechnet = gesetzt - ausGedaechtnis
+    const teile = [`${gesetzt} ${gesetzt === 1 ? 'Vorschlag' : 'Vorschläge'} eingesetzt.`]
+    if (ausGedaechtnis) teile.push(`${ausGedaechtnis} davon aus deinen gemerkten Preisen.`)
+    if (berechnet) teile.push(`${berechnet} berechnet (${quelle}).`)
+    if (gedaechtnisFehlt) teile.push('Das Preisgedächtnis ist noch nicht eingerichtet (SQL phase-240-lv-preisgedaechtnis.sql ausführen).')
     if (belegt) teile.push(`${belegt} Position${belegt === 1 ? '' : 'en'} hatten schon einen Preis und blieben unverändert.`)
     if (ohneSatz) teile.push(`Für ${ohneSatz} Vorhaltungs-Position${ohneSatz === 1 ? '' : 'en'} fehlt der Vorhaltesatz: bitte oben eintragen.`)
     setVorschlagText(teile.join(' '))
@@ -113,7 +122,16 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || 'Speichern fehlgeschlagen (SQL phase-173 ausgeführt?).')
       setDatei({ ...datei, status: j.datei.status, werte: j.datei.werte }); setGeaendert(false); setGespeichert(true)
-      setMeldung({ ok: true, text: status === 'fertig' ? 'Gespeichert und als fertig markiert.' : 'Gespeichert.' })
+      let gemerktText = ''
+      if (status === 'fertig' && lv) {
+        // Ein als fertig markiertes Verzeichnis gilt als bestätigt: die Preise werden für das nächste Verzeichnis gemerkt.
+        try {
+          const positionen = lv.positionen.filter((p) => (preise[p.index] ?? 0) > 0).map((p) => ({ kurztext: p.kurztext, einheit: p.einheit, preis: preise[p.index] }))
+          const rj = await fetch('/api/lv-preise', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ positionen }) }).then((x) => x.json())
+          gemerktText = rj?.success ? ` ${rj.gemerkt} Preise für das nächste Verzeichnis gemerkt.` : ` Die Preise konnten nicht gemerkt werden: ${rj?.error || 'unbekannter Fehler'}`
+        } catch { gemerktText = ' Die Preise konnten nicht gemerkt werden.' }
+      }
+      setMeldung({ ok: true, text: (status === 'fertig' ? 'Gespeichert und als fertig markiert.' : 'Gespeichert.') + gemerktText })
       return true
     } catch (e) { setMeldung({ ok: false, text: (e as Error).message }); return false } finally { setArbeit('') }
   }
@@ -158,9 +176,9 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
         <div className="flex flex-wrap items-end gap-3">
           <label className="block"><span className="block font-medium">Vorhaltesatz Standgerüst, € je m² und Woche</span>
             <input inputMode="decimal" className="mt-0.5 w-28 rounded border border-slate-300 bg-white px-2 py-1 text-right text-sm" value={vorhaltesatz} onChange={(e) => { setVorhaltesatz(e.target.value); try { window.localStorage.setItem('lv-vorhaltesatz', e.target.value) } catch { /* nicht merken */ } }} aria-label="Vorhaltesatz Standgerüst" data-testid="gaeb-vorhaltesatz" /></label>
-          <button type="button" onClick={() => void setzeVorschlaege()} className="rounded-md border border-amber-400 bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-100" data-testid="gaeb-vorschlaege">Vorschläge für Standgerüst einsetzen</button>
+          <button type="button" onClick={() => void setzeVorschlaege()} className="rounded-md border border-amber-400 bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-100" data-testid="gaeb-vorschlaege">Vorschläge einsetzen</button>
         </div>
-        <p className="mt-1.5 text-slate-600">Gilt für Aufbau, Abbau und Gebrauchsüberlassung des Standgerüsts. Es werden nur leere Preisfelder gefüllt; Vorschläge sind gelb markiert und jederzeit änderbar.</p>
+        <p className="mt-1.5 text-slate-600">Vorschläge: gemerkte Preise aus früheren Angeboten, sonst Berechnung für Aufbau, Abbau und Gebrauchsüberlassung des Standgerüsts (dafür der Vorhaltesatz). Es werden nur leere Preisfelder gefüllt; Vorschläge sind gelb markiert und jederzeit änderbar. Wer das Verzeichnis als fertig markiert, dessen Preise merkt sich die App für das nächste.</p>
         {vorschlagText && <p className="mt-1 font-medium text-amber-900" data-testid="gaeb-vorschlag-text">{vorschlagText}</p>}
       </div>
 
