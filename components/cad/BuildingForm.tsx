@@ -270,7 +270,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
         try {
           const texte = await q.texte(1, 0)
           const volltext = texte.map((t) => t.s).join(' ')
-          if (istDrohnenbericht(volltext) || istDrohnenberichtTitel(q.titel ?? '')) { setAnalyseHinweis(berichtHinweis(leseBerichtKopf(volltext))); return }
+          if (istDrohnenbericht(volltext) || istDrohnenberichtTitel(q.titel ?? '')) { setLetzterPlan(file); setAnalyseHinweis(berichtHinweis(leseBerichtKopf(volltext))); return }
         } finally { q.freigeben() }
       } catch { /* kein Bericht oder nicht lesbar: bisheriger Weg */ }
     }
