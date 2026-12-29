@@ -24,7 +24,10 @@ export interface VorschlagGrundlagen {
   vorhaltesatzProQmWoche?: number | null
 }
 
-export interface LvVorschlag { preis: number; art: TeilleistungsArt; hinweis: string }
+export interface LvVorschlag { preis: number; art: TeilleistungsArt | 'gemerkt'; hinweis: string }
+
+/** Gemerkte Preise aus früheren, als fertig markierten Leistungsverzeichnissen: Schlüssel → Preis und Datum (ISO) */
+export type Preisgedaechtnis = Record<string, { preis: number; aktualisiert?: string | null }>
 
 export const STANDARD_STUNDENSATZ = 65
 export const STANDARD_STUNDEN_PRO_QM = 2.0
@@ -65,4 +68,32 @@ export function lvVorschlag(kurztext: string, einheit: string, g: VorschlagGrund
   const preis = rund2(kosten / MARGE_DIVISOR)
   const name = art === 'aufbau' ? 'Aufbau' : 'Abbau'
   return { preis, art, hinweis: `${name}: ${de(std)} h/m² × ${de(satz)} €/h, davon die Hälfte, Kosten geteilt durch 0,75 (25 % Marge)` }
+}
+
+const falte = (t: string) => t.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+
+/**
+ * Schlüssel einer Position für das Preisgedächtnis: Einheit und Kurztext, vereinheitlicht (Groß-/Kleinschreibung, Umlaute, Satzzeichen, Leerzeichen).
+ * Zahlen bleiben im Schlüssel: „Treppenturm 3,5 m“ und „Treppenturm 7,0 m“ sind verschiedene Positionen und bekommen nie denselben Preis.
+ * Es gibt bewusst keine unscharfe Zuordnung: nur derselbe Wortlaut trifft.
+ */
+export function lvSchluessel(kurztext: string, einheit: string): string {
+  const e = falte(String(einheit || '')).replace(/\s/g, '').replace(/²/g, '2')
+  const t = falte(String(kurztext || '')).replace(/([0-9])[,.]([0-9])/g, '$1#$2').replace(/[^a-z0-9#\s]/g, ' ').replace(/#/g, ',').replace(/\s+/g, ' ').trim()
+  return `${e}|${t}`.slice(0, 300)
+}
+
+const datumDe = (iso?: string | null) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d.getTime()) ? d.toLocaleDateString('de-DE') : null }
+
+/**
+ * Vorschlag für eine Position: zuerst der gemerkte Preis aus einem früheren, fertig kalkulierten Verzeichnis (dein eigener Preis),
+ * sonst die Berechnung für das Standgerüst. Sonst null.
+ */
+export function lvVorschlagMitGedaechtnis(kurztext: string, einheit: string, g: VorschlagGrundlagen, gedaechtnis: Preisgedaechtnis = {}): LvVorschlag | null {
+  const treffer = gedaechtnis[lvSchluessel(kurztext, einheit)]
+  if (treffer && Number.isFinite(treffer.preis) && treffer.preis > 0) {
+    const datum = datumDe(treffer.aktualisiert)
+    return { preis: rund2(treffer.preis), art: 'gemerkt', hinweis: datum ? `Dein Preis aus einem früheren Angebot (Stand ${datum})` : 'Dein Preis aus einem früheren Angebot' }
+  }
+  return lvVorschlag(kurztext, einheit, g)
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { erkenneStandgeruestTeilleistung, lvVorschlag, STANDARD_STUNDENSATZ, STANDARD_STUNDEN_PRO_QM } from '../lv-vorschlag'
+import { erkenneStandgeruestTeilleistung, lvSchluessel, lvVorschlag, lvVorschlagMitGedaechtnis, STANDARD_STUNDENSATZ, STANDARD_STUNDEN_PRO_QM } from '../lv-vorschlag'
 
 describe('Teilleistungen des Standgerüsts erkennen', () => {
   it('erkennt Aufbau, Vorhaltung und Abbau', () => {
@@ -36,5 +36,41 @@ describe('Preisvorschlag je Teilleistung', () => {
   })
   it('liefert für fremde Positionen nichts', () => {
     expect(lvVorschlag('Baustelle einrichten', 'St', g)).toBeNull()
+  })
+})
+
+describe('Preisgedächtnis: Schlüssel', () => {
+  it('vereinheitlicht Schreibweise, Satzzeichen und Einheit', () => {
+    expect(lvSchluessel('Aufbau - Schutzfolie unter Gerüststandflächen', 'm²')).toBe(lvSchluessel('  aufbau  schutzfolie UNTER Gerüststandflächen ', 'm2'))
+    expect(lvSchluessel('Gebrauchsüberlassung - Standgerüst', 'm²Wo')).toBe(lvSchluessel('Gebrauchsueberlassung Standgeruest', 'm2 Wo'))
+  })
+  it('hält Maße auseinander und unterscheidet die Einheit', () => {
+    expect(lvSchluessel('Treppenturm 3,5 m', 'St')).not.toBe(lvSchluessel('Treppenturm 7,0 m', 'St'))
+    expect(lvSchluessel('Treppenturm 3,5 m', 'St')).toBe(lvSchluessel('Treppenturm 3,5 m', 'St'))
+    expect(lvSchluessel('Gebrauchsüberlassung - Seitenschutz', 'mWo')).not.toBe(lvSchluessel('Gebrauchsüberlassung - Seitenschutz', 'm'))
+  })
+})
+
+describe('Preisgedächtnis: Vorschlag', () => {
+  const g = { stundensatz: 60, stundenProQm: 0.2 }
+  const merk = { [lvSchluessel('Aufbauen Seitenschutz Gerüstlage', 'm')]: { preis: 3.2, aktualisiert: '2026-12-29T10:00:00Z' } }
+  it('liefert den gemerkten Preis für dieselbe Position', () => {
+    const v = lvVorschlagMitGedaechtnis('Aufbauen Seitenschutz Gerüstlage', 'm', g, merk)
+    expect(v?.preis).toBe(3.2)
+    expect(v?.art).toBe('gemerkt')
+    expect(v?.hinweis).toMatch(/früher/)
+  })
+  it('gemerkter Preis schlägt die Berechnung, auch ohne Vorhaltesatz', () => {
+    const m = { [lvSchluessel('Gebrauchsüberlassung - Standgerüst', 'm²Wo')]: { preis: 0.41 } }
+    expect(lvVorschlagMitGedaechtnis('Gebrauchsüberlassung - Standgerüst', 'm²Wo', g, m)?.preis).toBe(0.41)
+    expect(lvVorschlagMitGedaechtnis('Abbau - Standgerüst', 'm²', g, m)?.art).toBe('abbau')
+  })
+  it('ohne Treffer und ohne Regel: kein Vorschlag', () => {
+    expect(lvVorschlagMitGedaechtnis('Aufbauen Dachfanggerüst Netz', 'm', g, merk)).toBeNull()
+    expect(lvVorschlagMitGedaechtnis('Aufbauen Seitenschutz Gerüstlage', 'm', g, {})).toBeNull()
+  })
+  it('ignoriert unbrauchbare gemerkte Preise', () => {
+    const m = { [lvSchluessel('Aufbauen Seitenschutz Gerüstlage', 'm')]: { preis: 0 } }
+    expect(lvVorschlagMitGedaechtnis('Aufbauen Seitenschutz Gerüstlage', 'm', g, m)).toBeNull()
   })
 })
