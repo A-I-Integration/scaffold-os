@@ -32,8 +32,9 @@ function Liste({ punkte }: { punkte: string[] }) {
 export default function StartFilm() {
   const wurzel = useRef<HTMLDivElement>(null)
   const behaelter = useRef<HTMLDivElement>(null)
-  const heroRef = useRef<HTMLElement>(null)
+  const abschnitte = useRef<HTMLDivElement>(null)
   const feld = useRef<HTMLCanvasElement>(null)
+  const abschnitt = useRef<(HTMLElement | null)[]>([])
 
   useEffect(() => {
     const root = wurzel.current
@@ -56,25 +57,29 @@ export default function StartFilm() {
     const laden = () => {
       import('./start-film-szene').then(({ starteSzene }) => {
         if (beendet) return
-        const stage = behaelter.current, kopf = heroRef.current, cv = feld.current
-        if (!stage || !kopf || !cv) return
-        szene = starteSzene({ canvas: cv, behaelter: stage, wurzel: kopf, abschnitte: [], hero: true }, reduce, kopfHoehe)
+        const stage = behaelter.current, sek = abschnitte.current, cv = feld.current
+        const liste = abschnitt.current.filter((x): x is HTMLElement => !!x)
+        if (!stage || !sek || !cv || liste.length !== 7) return
+        szene = starteSzene({ canvas: cv, behaelter: stage, wurzel: sek, abschnitte: liste }, reduce, kopfHoehe)
         if (!szene) root.classList.add('sf-nogl')
       }).catch(() => root.classList.add('sf-nogl'))
     }
     io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io?.disconnect(); laden() } }, { rootMargin: '600px 0px' })
-    io.observe(heroRef.current ?? root)
+    io.observe(root)
 
     return () => { beendet = true; window.removeEventListener('resize', misse); io?.disconnect(); szene?.dispose() }
   }, [])
 
   return (
     <div className="sf-root" ref={wurzel} aria-label="SCAFFOLD OS im Überblick: vom Drohnenscan bis zur Rechnung">
-      <section className="sf-hero" ref={heroRef} aria-labelledby="sf-h0">
-        <div className="sf-stage" ref={behaelter}>
-          <canvas className="sf-gl" ref={feld} aria-label="3D-Modell eines Hauses mit Gerüst, mit der Maus drehbar" role="img" />
-        </div>
-        <div className="sf-copy sf-hero-copy">
+      <div className="sf-stage" ref={behaelter}>
+        <canvas className="sf-gl" ref={feld} aria-hidden="true" />
+        <div className="sf-dim" id="sf-dimL">Länge 14,20 m</div>
+        <div className="sf-dim" id="sf-dimH">Traufhöhe 7,20 m</div>
+      </div>
+      <div className="sf-sections" ref={abschnitte}>
+      <section className="sf-sec" aria-labelledby="sf-h0" ref={(el) => { abschnitt.current[0] = el }}>
+        <div className="sf-copy">
         <p className="sf-eyebrow">Software für Gerüstbau-Betriebe</p>
         <h1 id="sf-h0">Die erste Software, die sich <span className="sf-accent">deinem Betrieb</span> anpasst.</h1>
         <p className="sf-lead sf-lead-strong">Keine Software von der Stange für jeden – sondern eine, die zu dir passt. Nicht du passt dich an, wir bauen sie so, wie du arbeitest.</p>
@@ -84,13 +89,12 @@ export default function StartFilm() {
           <Link className="sf-btn sf-ghost" href="/login">Zum Login</Link>
         </div>
         <p className="sf-small">Keine Installation · Läuft auf Handy, Tablet &amp; PC · Daten in Frankfurt am Main</p>
-        </div>
+      </div>
       </section>
-      <div className="sf-flow">
-      <section className="sf-sec sf-flip" aria-labelledby="sf-h1">
+      <section className="sf-sec sf-flip" aria-labelledby="sf-h1" ref={(el) => { abschnitt.current[1] = el }}>
         <div className="sf-copy">
         <p className="sf-eyebrow">Aufmaß</p>
-        <h2 id="sf-h1">Vom Foto zum fertigen Angebot <span className="sf-gray">– in Minuten statt Stunden.</span></h2>
+        <h2 id="sf-h1">Raus zum Aufmaß – und danach nicht noch einmal ins Büro. <span className="sf-gray">Am Handy erfasst, im Angebot fertig.</span></h2>
         <Liste punkte={[
           'Baustelle in 6 geführten Schritten erfassen – am Handy, direkt vor Ort',
           'Fotos, Drohnen-Upload und GPS-Position automatisch verknüpft',
@@ -99,11 +103,11 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec" aria-labelledby="sf-h2">
+      <section className="sf-sec" aria-labelledby="sf-h2" ref={(el) => { abschnitt.current[2] = el }}>
         <div className="sf-copy">
         <p className="sf-eyebrow">CAD und Angebot</p>
-        <h2 id="sf-h2">Aus den Maßen wird ein Gerüstmodell <span className="sf-gray">und ein Angebot.</span></h2>
-        <p className="sf-lead">Das CAD plant das Gerüst in 3D und rechnet die Stückliste. Daraus entsteht das Angebot mit Kosten, Marge und Verkaufspreis.</p>
+        <h2 id="sf-h2">Das Angebot, das du sonst abends schreibst, steht in Minuten. <span className="sf-gray">Aus den Maßen wird Modell und Preis.</span></h2>
+        <p className="sf-lead">Das CAD plant das Gerüst in 3D und rechnet die Stückliste. Daraus entsteht das Angebot mit Kosten, Marge und Verkaufspreis. Du siehst, was es dich kostet und was du verlangen musst.</p>
         <Liste punkte={[
           'KI rechnet Materialliste und Kalkulation, DIN-EN-12811-Hinweis-Check (KI-gestützt, ersetzt keine Statik)',
           'Angebots-PDF mit QR-Code und Unterschrift – direkt per Mail an den Kunden',
@@ -111,10 +115,10 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec sf-flip" aria-labelledby="sf-h3">
+      <section className="sf-sec sf-flip" aria-labelledby="sf-h3" ref={(el) => { abschnitt.current[3] = el }}>
         <div className="sf-copy">
         <p className="sf-eyebrow">Aufbau und Touren</p>
-        <h2 id="sf-h3">Das Gerüst wächst Lage für Lage. <span className="sf-gray">Und das Team ist rechtzeitig da.</span></h2>
+        <h2 id="sf-h3">Umbau angesagt? Das Team weiß es sofort. <span className="sf-gray">Und ist rechtzeitig da.</span></h2>
         <Liste punkte={[
           'Digitaler Zwilling: Jede Baustelle als digitales Modell – Änderungen am Gerüst bleiben dokumentiert',
           'Routen-KI plant den Tag, GPS zeigt die Fahrzeuge, Umdisposition bei Krankheit oder Wetter',
@@ -122,10 +126,10 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec" aria-labelledby="sf-h4">
+      <section className="sf-sec" aria-labelledby="sf-h4" ref={(el) => { abschnitt.current[4] = el }}>
         <div className="sf-copy">
         <p className="sf-eyebrow">Lager</p>
-        <h2 id="sf-h4">Du weißt immer, was wo liegt <span className="sf-gray">– bevor Material fehlt.</span></h2>
+        <h2 id="sf-h4">Du weißt, was im Lager liegt, bevor der Lkw losfährt. <span className="sf-gray">Kein Suchen, kein Nachfahren.</span></h2>
         <Liste punkte={[
           'Alle Bestände digital erfasst – vom Rahmen bis zur Klemme',
           'Automatische Stückliste aus jedem Aufmaß: Was muss auf den Lkw?',
@@ -134,10 +138,10 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec sf-flip" aria-labelledby="sf-h5">
+      <section className="sf-sec sf-flip" aria-labelledby="sf-h5" ref={(el) => { abschnitt.current[5] = el }}>
         <div className="sf-copy">
         <p className="sf-eyebrow">Mitarbeiter und Zeiterfassung</p>
-        <h2 id="sf-h5">Jeder Kollege hat seinen Zugang <span className="sf-gray">– und du hast den Überblick.</span></h2>
+        <h2 id="sf-h5">Schluss mit Stundenzetteln und Sonntagsbüro. <span className="sf-gray">Jeder stempelt am Handy, du hast den Überblick.</span></h2>
         <Liste punkte={[
           'Zugänge mit Rollen: Admin, Disponent, Bauleiter, Mitarbeiter, Lager',
           'Zeiterfassung per Handy: stempeln, Pausen laufen automatisch',
@@ -146,11 +150,11 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec" aria-labelledby="sf-h6">
+      <section className="sf-sec" aria-labelledby="sf-h6" ref={(el) => { abschnitt.current[6] = el }}>
         <div className="sf-copy">
         <p className="sf-eyebrow">Alles in einem System</p>
         <h2 id="sf-h6">Du erfasst jede Info nur einmal <span className="sf-gray">– und hast sie überall.</span></h2>
-        <p className="sf-lead"><strong>Gerüstbau</strong> bedeutet Büroarbeit. Aufmaß per Hand, Angebot in Word, Stundenzettel auf Papier. SCAFFOLD OS macht Schluss damit: auf der Baustelle, im Büro, unterwegs.</p>
+        <p className="sf-lead">Du baust Gerüste, damit andere sicher in der Höhe arbeiten. Das Büro sollte dich dabei nicht ausbremsen: Aufmaß, Angebot, Zettel, Rechnung – ein System, auf der Baustelle, im Büro, unterwegs.</p>
         <div className="sf-chips" aria-label="Prozesskette">
           {PROZESS.map((schritt, i) => (
             <span key={schritt} className="sf-chipwrap"><span className="sf-chip">{schritt}</span>{i < PROZESS.length - 1 && <ArrowRight className="sf-chiparrow" aria-hidden="true" />}</span>
