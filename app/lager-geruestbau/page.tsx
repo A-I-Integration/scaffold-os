@@ -87,7 +87,7 @@ const SEITE: FeatureSeiteProps = {
     "label": "Disposition & Touren"
   },
   {
-    "href": "/#pakete",
+    "href": "/pakete",
     "label": "Pakete"
   }
 ],

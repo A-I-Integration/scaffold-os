@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { HardHat } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -35,6 +36,14 @@ function Meldungsleiste() {
   );
 }
 
+const REITER = [
+  { href: '/', text: 'Start' },
+  { href: '/pakete', text: 'Pakete' },
+  { href: '/ausprobieren', text: 'Aufmaß ausprobieren' },
+  { href: '/faq', text: 'FAQ' },
+  { href: '/kontakt', text: 'Kontakt' },
+];
+
 // ============================================================
 // Marketing-Header der Startseite.
 // Eingeloggte Nutzer haben bereits die Sidebar mit Logo –
@@ -42,6 +51,7 @@ function Meldungsleiste() {
 // ============================================================
 export default function LandingHeader() {
   const [eingeloggt, setEingeloggt] = useState<boolean | null>(null);
+  const pfad = usePathname();
 
   useEffect(() => {
     const supabase = createClient();
@@ -74,6 +84,24 @@ export default function LandingHeader() {
           </Link>
         </nav>
       </div>
+      <nav aria-label="Hauptmenü" className="border-t border-black/5">
+        <ul className="max-w-6xl mx-auto px-3 sm:px-6 h-10 flex items-center justify-start sm:justify-center gap-1 sm:gap-2 overflow-x-auto whitespace-nowrap text-sm">
+          {REITER.map((r) => {
+            const aktiv = r.href === '/' ? pfad === '/' : !!pfad?.startsWith(r.href);
+            return (
+              <li key={r.href}>
+                <Link
+                  href={r.href}
+                  aria-current={aktiv ? 'page' : undefined}
+                  className={`block rounded-full px-3 py-1.5 transition-colors ${aktiv ? 'bg-[#e8590c]/10 text-[#e8590c] font-medium' : 'text-[#6e6e73] hover:text-[#1d1d1f]'}`}
+                >
+                  {r.text}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
     </header>
     </div>
   );

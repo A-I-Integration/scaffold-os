@@ -95,7 +95,7 @@ export default function WechselnPage() {
         </p>
         <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link
-            href="/#termin"
+            href="/kontakt"
             className="inline-flex items-center gap-2 rounded-full bg-[#e8590c] hover:bg-[#d14e06] text-white font-semibold px-7 py-3.5 transition shadow-lg shadow-[#e8590c]/25"
           >
             <CalendarCheck className="w-4 h-4" />
@@ -206,7 +206,7 @@ export default function WechselnPage() {
             System übernehmen können.
           </p>
           <Link
-            href="/#termin"
+            href="/kontakt"
             className="mt-7 inline-flex items-center gap-2 rounded-full bg-[#e8590c] hover:bg-[#d14e06] text-white font-semibold px-8 py-3.5 transition shadow-lg shadow-[#e8590c]/25"
           >
             <CalendarCheck className="w-4 h-4" />
