@@ -17,6 +17,7 @@
 // pruefeKnotenIsolation), ohne die bestehende Pipeline anzufassen.
 // ============================================================
 
+import { obbVonBauteil } from '@/lib/cad/kollision'
 import { CADModel, ScaffoldComponent3D } from './cad-engine'
 
 export interface GraphNode {
@@ -84,17 +85,19 @@ export function buildTopologyGraph(model: CADModel): TopologieGraph {
     const halb = laenge / 2
     // Endpunkte grob aus Position + Rotation um die Bauteilmitte herleiten
     const richtungY = Math.cos(c.rotation[2]) // bei Diagonalen (Rotation um Z) grobe Y-Komponente
-    const richtungX = c.scale[0] >= c.scale[1] && c.scale[0] >= c.scale[2] ? 1 : 0 // horizontal entlang X (Querriegel)
     let ende1: [number, number, number], ende2: [number, number, number]
     if (c.type === 'diagonal' || c.type === 'corner_brace') {
       ende1 = [c.position[0], c.position[1] - halb * richtungY, c.position[2]]
       ende2 = [c.position[0], c.position[1] + halb * richtungY, c.position[2]]
-    } else if (richtungX) {
-      ende1 = [c.position[0] - halb, c.position[1], c.position[2]]
-      ende2 = [c.position[0] + halb, c.position[1], c.position[2]]
     } else {
-      ende1 = [c.position[0], c.position[1], c.position[2] - halb]
-      ende2 = [c.position[0], c.position[1], c.position[2] + halb]
+      // Querriegel liegen auf den Seiten links/rechts und an Umriss-Kanten gedreht im Raum: Richtung aus der echten Drehung
+      // (Längsachse = größtes Maß), nicht aus „entlang x oder z“. Sonst werden die Riegelenden an der falschen Stelle gesucht
+      // und alle Knoten dieser Seiten gelten fälschlich als nicht angebunden.
+      const o = obbVonBauteil(c)
+      const k = c.scale[0] >= c.scale[1] && c.scale[0] >= c.scale[2] ? 0 : c.scale[1] >= c.scale[2] ? 1 : 2
+      const d = o.ax[k]
+      ende1 = [c.position[0] - d[0] * halb, c.position[1] - d[1] * halb, c.position[2] - d[2] * halb]
+      ende2 = [c.position[0] + d[0] * halb, c.position[1] + d[1] * halb, c.position[2] + d[2] * halb]
     }
     const node1 = nodes.reduce<GraphNode | null>((best, n) => (distanz(n.position, ende1) < TOLERANZ_M && (!best || distanz(n.position, ende1) < distanz(best.position, ende1)) ? n : best), null)
     const node2 = nodes.reduce<GraphNode | null>((best, n) => (distanz(n.position, ende2) < TOLERANZ_M && (!best || distanz(n.position, ende2) < distanz(best.position, ende2)) ? n : best), null)
