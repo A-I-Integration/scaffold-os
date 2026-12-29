@@ -1155,13 +1155,20 @@ export function generateScaffoldComponents(model: CADModel): ScaffoldComponent3D
       const naechste = (ecke.kante + 1) % (building.umriss?.length || 1)
       const rf = rahmenAnPunkt(ecke.x, ecke.z, ecke.yaw)
       for (const level of levels) {
-        const hatA = fields.some((f) => f.kante === ecke.kante && f.levelIndex === level.index)
-        const hatB = fields.some((f) => f.kante === naechste && f.levelIndex === level.index)
-        if (!hatA || !hatB) continue
+        const feldA = fields.filter((f) => f.kante === ecke.kante && f.levelIndex === level.index).sort((a, b) => b.index - a.index)[0]
+        const feldB = fields.filter((f) => f.kante === naechste && f.levelIndex === level.index).sort((a, b) => a.index - b.index)[0]
+        if (!feldA || !feldB) continue
+        // Ragt das letzte Feld der einen oder das erste Feld der anderen Kante (Passfeld-Überstand) in das Eckquadrat, wird der Eckbelag um diesen Überstand kürzer
+        // (lokal: x entlang Kante A, z nach außen = gegen die Richtung von Kante B).
+        const [lxA] = rf.toLocal(feldA.positionX, feldA.positionZ)
+        const [, lzB] = rf.toLocal(feldB.positionX, feldB.positionZ)
+        const ueberA = Math.min(sw, Math.max(0, lxA + feldA.lengthM / 2))
+        const ueberB = Math.min(sw, Math.max(0, lzB + feldB.lengthM / 2))
         const idBase = `corner-umriss-${ecke.kante}-${level.index}`
         const yTop = level.topY
         const erster = components.length
-        components.push({ id: `${idBase}-deck`, type: 'deck', articleNumber: 'AB-001', name: 'Eckbelag', position: [sw / 2, yTop, sw / 2], rotation: [-Math.PI / 2, 0, 0], scale: [sw - 0.04, sw - 0.04, 0.02], color: colorDeck, levelId: level.id })
+        const eckBreiteX = sw - 0.04 - ueberA, eckBreiteZ = sw - 0.04 - ueberB
+        if (eckBreiteX > 0.05 && eckBreiteZ > 0.05) components.push({ id: `${idBase}-deck`, type: 'deck', articleNumber: 'AB-001', name: 'Eckbelag', position: [(sw + ueberA) / 2, yTop, (sw + ueberB) / 2], rotation: [-Math.PI / 2, 0, 0], scale: [eckBreiteX, eckBreiteZ, 0.02], color: colorDeck, levelId: level.id })
         components.push({ id: `${idBase}-post`, type: 'frame', articleNumber: 'RA-001', name: 'Eckpfosten', position: [sw - 0.04, level.bottomY + level.heightM / 2, sw - 0.04], rotation: [0, 0, 0], scale: [0.073, level.heightM, 0.04], color: colorFrame, levelId: level.id })
         components.push({ id: `${idBase}-rail-x`, type: 'railing', articleNumber: 'GE-001', name: 'Eckgeländer', position: [sw / 2, yTop + 0.5, sw + 0.02], rotation: [0, 0, 0], scale: [sw, 1.0, 0.04], color: colorRailing, levelId: level.id })
         components.push({ id: `${idBase}-rail-z`, type: 'railing', articleNumber: 'GE-001', name: 'Eckgeländer', position: [sw + 0.02, yTop + 0.5, sw / 2], rotation: [0, Math.PI / 2, 0], scale: [sw, 1.0, 0.04], color: colorRailing, levelId: level.id })
