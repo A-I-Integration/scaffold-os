@@ -213,7 +213,7 @@ export async function uploadDrohneClient(
       storage_path: storagePath,
       file_type: istPdf ? 'application/pdf' : file.type,
       uploaded_by: user?.id ?? null,
-      metadata: { size: file.size, bucket: 'project-media', kind: 'drohne', ...(istPdf ? { bericht: true } : {}) },
+      metadata: { size: file.size, bucket: 'project-media', kind: 'drohne', ...(istPdf ? { bericht: true, bezeichnung: 'Drohnen-Vermessungsbericht' } : {}) },
     })
     .select()
     .single();

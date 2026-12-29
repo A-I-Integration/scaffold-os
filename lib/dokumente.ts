@@ -3,7 +3,7 @@
 // Nutzt die bestehende Ablage (Tabelle project_media, Bucket
 // project-media). Keine Schema-Änderung. Arten laut metadata.kind:
 // 'vertrag' | 'dokument' | 'grundriss' gelten als Dokumente; Fotos,
-// Drohnenbilder und Scans nicht.
+// Drohnenbilder und Scans nicht. Ausnahme: der PDF-Vermessungsbericht der Drohne (metadata.bericht) ist ein Dokument.
 // ============================================================
 
 export type DokumentArt = 'vertrag' | 'dokument' | 'grundriss' | 'sonstiges'
@@ -15,7 +15,7 @@ export interface MediaZeile {
   file_type: string | null
   created_at: string | null
   storage_path: string
-  metadata: { kind?: string; bezeichnung?: string } | null
+  metadata: { kind?: string; bezeichnung?: string; bericht?: boolean } | null
 }
 
 const AUSGESCHLOSSEN = new Set(['foto', 'drohne', 'scan'])
@@ -23,6 +23,7 @@ const AUSGESCHLOSSEN = new Set(['foto', 'drohne', 'scan'])
 /** Art eines Eintrags oder null, wenn er kein Dokument ist (Foto, Scan, Drohne, Bild). */
 export function dokumentArt(r: Pick<MediaZeile, 'file_type' | 'metadata'>): DokumentArt | null {
   const kind = r.metadata?.kind
+  if (kind === 'drohne' && r.metadata?.bericht === true && (r.file_type || '') === 'application/pdf') return 'dokument'
   if (kind && AUSGESCHLOSSEN.has(kind)) return null
   if (kind === 'vertrag' || kind === 'dokument' || kind === 'grundriss') return kind
   const t = r.file_type || ''
