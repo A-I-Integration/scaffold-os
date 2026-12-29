@@ -12,6 +12,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const jetzt = new Date();
   return [
     { url: `${BASE}/`, lastModified: jetzt, changeFrequency: 'weekly', priority: 1.0 },
+    { url: `${BASE}/pakete`, lastModified: jetzt, changeFrequency: 'monthly', priority: 0.9 },
+    { url: `${BASE}/kontakt`, lastModified: jetzt, changeFrequency: 'monthly', priority: 0.8 },
+    { url: `${BASE}/faq`, lastModified: jetzt, changeFrequency: 'monthly', priority: 0.8 },
+    { url: `${BASE}/ausprobieren`, lastModified: jetzt, changeFrequency: 'monthly', priority: 0.7 },
     { url: `${BASE}/aufmass-geruestbau`, lastModified: jetzt, changeFrequency: 'monthly', priority: 0.8 },
     { url: `${BASE}/angebot-geruestbau`, lastModified: jetzt, changeFrequency: 'monthly', priority: 0.8 },
     { url: `${BASE}/rechnung-geruestbau`, lastModified: jetzt, changeFrequency: 'monthly', priority: 0.8 },

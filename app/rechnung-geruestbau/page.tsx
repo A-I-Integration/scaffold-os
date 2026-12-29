@@ -92,7 +92,7 @@ const SEITE: FeatureSeiteProps = {
     "label": "Lager"
   },
   {
-    "href": "/#pakete",
+    "href": "/pakete",
     "label": "Pakete"
   }
 ],

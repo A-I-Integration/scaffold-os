@@ -73,7 +73,7 @@ function KaufenForm() {
             Angebot anfragen
           </Link>
           <p className="text-xs text-[#86868b] mt-6">
-            <Link href="/#pakete" className="text-[#e8590c] hover:underline">← Zur Paket-Übersicht</Link>
+            <Link href="/pakete" className="text-[#e8590c] hover:underline">← Zur Paket-Übersicht</Link>
           </p>
         </div>
       </div>
@@ -128,7 +128,7 @@ function KaufenForm() {
             ))}
           </ul>
           <p className="mt-3 text-xs text-[#86868b]">
-            Anderes Paket? <Link href="/#pakete" className="text-[#e8590c] hover:underline">Zur Paket-Übersicht</Link>
+            Anderes Paket? <Link href="/pakete" className="text-[#e8590c] hover:underline">Zur Paket-Übersicht</Link>
           </p>
         </div>
 
