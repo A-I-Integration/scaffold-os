@@ -1134,7 +1134,24 @@ export function generateScaffoldComponents(model: CADModel): ScaffoldComponent3D
   if (model.umrissEcken && model.umrissEcken.length > 0) {
     const sw = fields[0]?.widthM ?? 0.73
     for (const ecke of model.umrissEcken) {
-      if (!ecke.konvex) continue
+      if (!ecke.konvex) {
+        // Rechtwinklige Innenecke: Eckstück im Quadrat zwischen den gekürzten Kantensträngen (lokal: x entlang der Kante, z nach außen; Quadrat bei x −sw…0, z 0…sw)
+        if (Math.abs(ecke.innenwinkelGrad - 270) > 1) continue
+        const nInnen = building.umriss?.length || 1
+        const naechsteInnen = (ecke.kante + 1) % nInnen
+        const rfInnen = rahmenAnPunkt(ecke.x, ecke.z, ecke.yaw)
+        for (const level of levels) {
+          const hatA = fields.some((f) => f.kante === ecke.kante && f.levelIndex === level.index)
+          const hatB = fields.some((f) => f.kante === naechsteInnen && f.levelIndex === level.index)
+          if (!hatA || !hatB) continue
+          const idBase = `corner-innen-${ecke.kante}-${level.index}`
+          const erster = components.length
+          components.push({ id: `${idBase}-deck`, type: 'deck', articleNumber: 'AB-001', name: 'Eckbelag (Innenecke)', position: [-sw / 2, level.topY, sw / 2], rotation: [-Math.PI / 2, 0, 0], scale: [sw - 0.04, sw - 0.04, 0.02], color: colorDeck, levelId: level.id })
+          components.push({ id: `${idBase}-post`, type: 'frame', articleNumber: 'RA-001', name: 'Eckpfosten (Innenecke)', position: [-(sw - 0.04), level.bottomY + level.heightM / 2, sw - 0.04], rotation: [0, 0, 0], scale: [0.073, level.heightM, 0.04], color: colorFrame, levelId: level.id })
+          for (let ci = erster; ci < components.length; ci++) bauteilInWelt(components[ci], rfInnen)
+        }
+        continue
+      }
       const naechste = (ecke.kante + 1) % (building.umriss?.length || 1)
       const rf = rahmenAnPunkt(ecke.x, ecke.z, ecke.yaw)
       for (const level of levels) {
@@ -2840,10 +2857,16 @@ function generiereUmrissModell(
   if (rinneRegelUmriss && system && hoeheBisRinne(building.heightM) < building.heightM - 0.01) warnings.push({ type: 'info', code: 'OBERSTER_BELAG_RINNE', message: `Geneigtes Dach: Das Gerüst endet an der Rinne (Traufe ${building.eavesHeightM.toFixed(2).replace('.', ',')} m), der oberste Belag liegt ${building.roofForm === 'pultdach' ? `mindestens ${BELAG_UNTER_DACHKANTE_PULT_M.toFixed(2).replace('.', ',')} m unter der jeweiligen Dachkante (Traufe bzw. First)` : `höchstens ${BELAG_UEBER_RINNE_M.toFixed(2).replace('.', ',')} m über der Traufe`}.` })
 
   // Feldstränge je Kante (Länge = Abstand der beiden Gerüst-Eckpunkte entlang der Kante)
+  // Rechtwinklige Innenecke: beide Kantenstränge enden um eine Gerüstbreite vor dem Schnittpunkt der Innenlinien, in das freie Quadrat kommt ein Eckstück
+  // (Eckbelag + Eckpfosten, siehe „ECKFELDER IM UMRISS-MODUS“). Sonst würden sich die Felder dort überlappen. Andere Winkel: wie bisher (Hinweis UMRISS_INNENECKE).
+  const innenRecht = (idx: number): boolean => !ecken[idx].konvex && Math.abs(ecken[idx].innenwinkelGrad - 270) <= 1
   const straenge = kanten.map((k, i) => {
-    const start = eckPunkte[(i - 1 + n) % n]
+    const start0 = eckPunkte[(i - 1 + n) % n]
     const ende = eckPunkte[i]
-    const laenge = (ende.x - start.x) * k.u[0] + (ende.z - start.z) * k.u[1]
+    const kurzAnf = innenRecht((i - 1 + n) % n) ? scaffoldWidthM : 0
+    const kurzEnde = innenRecht(i) ? scaffoldWidthM : 0
+    const start = kurzAnf > 0 ? { x: start0.x + k.u[0] * kurzAnf, z: start0.z + k.u[1] * kurzAnf } : start0
+    const laenge = (ende.x - start0.x) * k.u[0] + (ende.z - start0.z) * k.u[1] - kurzAnf - kurzEnde
     return { k, start, laenge }
   })
   const uebersprungen = straenge.filter((s) => s.laenge < 0.5)
@@ -2988,7 +3011,9 @@ function generiereUmrissModell(
     .map((e) => ({ kante: e.index, x: eckPunkte[e.index].x, z: eckPunkte[e.index].z, yaw: kanten[e.index].yaw, konvex: e.konvex, innenwinkelGrad: e.innenwinkelGrad }))
   const schraege = umrissEckenModell.filter((e) => e.konvex && Math.abs(e.innenwinkelGrad - 90) > 1)
   if (schraege.length > 0) warnings.push({ type: 'info', code: 'UMRISS_ECKE_NAEHERUNG', message: `${schraege.length} Außenecke(n) sind nicht 90°: der Eckbelag ist dort nur eine Näherung – Ecken bitte vor Ort/in der Aufbauanleitung prüfen.` })
-  const innen = umrissEckenModell.filter((e) => !e.konvex).length
+  const innenEckstueck = umrissEckenModell.filter((e) => !e.konvex && Math.abs(e.innenwinkelGrad - 270) <= 1).length
+  if (innenEckstueck > 0) warnings.push({ type: 'info', code: 'UMRISS_INNENECKE_ECKSTUECK', message: `${innenEckstueck} rechtwinklige Innenecke(n): Die beiden Endfelder sind dort um eine Gerüstbreite gekürzt, in die Ecke kommt ein Eckstück (Eckbelag und Eckpfosten je Lage). Bitte prüfen, ob die Ausführung zu deinem System passt.` })
+  const innen = umrissEckenModell.filter((e) => !e.konvex && Math.abs(e.innenwinkelGrad - 270) > 1).length
   if (innen > 0) warnings.push({ type: 'info', code: 'UMRISS_INNENECKE', message: `${innen} Innenecke(n): die Felder der beiden Kanten überlappen sich dort leicht (Belag/Geländer). Bitte prüfen, ob dort ein Feld entfallen oder verkürzt werden muss.` })
 
   // Verankerungen: ab 6 m Gebäudehöhe, jedes zweite Feld, jede zweite Lage
