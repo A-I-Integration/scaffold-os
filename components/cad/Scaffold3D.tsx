@@ -2407,17 +2407,19 @@ function CameraController({
     const dist = abstand ?? Math.max(25, target[1] * 1.5)
     let pos: [number, number, number] = [dist, dist * 0.6, mz + dist]
     switch (viewMode) {
+      // Seitenansichten: gleicher Gesamtabstand wie die Iso-Ansicht (Vektorlänge ≈ 1,54 · dist), sonst ist das Haus
+      // angeschnitten und der Geländeblock verdeckt das Gerüst. Mittig auf das Haus (x der Zielmitte), nicht auf x = 0.
       case 'front':
-        pos = [0, target[1] * 0.5, mz + dist]
+        pos = [target[0], target[1] * 0.5, mz + dist * 1.5]
         break
       case 'back':
-        pos = [0, target[1] * 0.5, mz - dist]
+        pos = [target[0], target[1] * 0.5, mz - dist * 1.5]
         break
       case 'left':
-        pos = [-dist, target[1] * 0.5, mz]
+        pos = [target[0] - dist * 1.5, target[1] * 0.5, mz]
         break
       case 'right':
-        pos = [dist, target[1] * 0.5, mz]
+        pos = [target[0] + dist * 1.5, target[1] * 0.5, mz]
         break
       case 'top': {
         // Von oben: die Perspektiv-Kamera steht schräg im Abstand `dist` (Länge des Vektors ≈ 1,54 · dist) – senkrecht
