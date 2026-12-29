@@ -15,13 +15,17 @@
 }
 .sf-root *, .sf-root *::before, .sf-root *::after { box-sizing: border-box; }
 
-/* Eine Bühne: das Zeichenfeld steht beim Scrollen fest (sticky), die Textabschnitte laufen darüber. Kein Rahmen, kein Kasten. */
-.sf-stage { position: sticky; top: var(--sf-top); height: calc(100vh - var(--sf-top)); height: calc(100svh - var(--sf-top)); overflow: hidden; z-index: 0; }
-.sf-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.sf-sections { position: relative; z-index: 1; margin-top: calc(-1 * (100vh - var(--sf-top))); margin-top: calc(-1 * (100svh - var(--sf-top))); }
-.sf-sec { height: 80vh; height: 80svh; display: flex; align-items: center; justify-content: flex-end; padding: 0 max(32px, 6vw); }
-.sf-sec.sf-flip { justify-content: flex-start; }
-.sf-sec .sf-copy { width: min(540px, 42vw); opacity: var(--v, 1); transform: translateY(var(--dy, 0px)); will-change: opacity, transform; }
+/* Kopfbereich: das 3D-Haus steht oben fest und ist mit der Maus (oder dem Finger) drehbar. Es gibt keinen Scroll-Fang: die Seite scrollt normal. */
+.sf-hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; gap: 0; min-height: calc(100vh - var(--sf-top)); min-height: calc(100svh - var(--sf-top)); padding: 0 max(24px, 5vw) 0 0; }
+.sf-stage { position: relative; height: 100%; min-height: 460px; overflow: hidden; z-index: 0; }
+.sf-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+.sf-hero-copy { padding: 40px 0; }
+/* Weitere Abschnitte: normale Seite, kompakte Karten */
+.sf-flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; padding: 56px max(24px, 5vw) 72px; background: #fff; border-top: 1px solid var(--sf-line); }
+.sf-sec { background: var(--sf-bg); border: 1px solid var(--sf-line); border-radius: 20px; padding: 28px 26px; }
+.sf-sec:last-child { grid-column: 1 / -1; }
+.sf-sec .sf-copy { width: 100%; max-width: none; }
+.sf-sec:last-child .sf-copy { max-width: 760px; margin: 0 auto; }
 
 /* Typografie wie auf der übrigen Seite */
 .sf-copy { max-width: 600px; }
@@ -44,9 +48,6 @@
 .sf-chip { background: #fff; border: 1px solid var(--sf-line); border-radius: 999px; padding: 6px 13px; font-size: 13px; font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
 .sf-chiparrow { width: 14px; height: 14px; color: var(--sf-accent); }
 
-/* Maßketten im ersten Bild */
-.sf-dim { position: absolute; z-index: 12; font-size: 12px; font-weight: 600; color: var(--sf-fg); background: rgba(255,255,255,.92); border: 1px solid var(--sf-accent); padding: 4px 9px; border-radius: 6px; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity .4s; white-space: nowrap; }
-
 /* Buttons */
 .sf-cta-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
 .sf-btn { appearance: none; border: 1px solid transparent; cursor: pointer; font-weight: 500; font-size: 16px; line-height: 1; padding: 14px 24px; border-radius: 999px; background: var(--sf-accent); color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; font-family: inherit; box-shadow: 0 8px 22px rgba(232, 89, 12, .22); transition: transform .15s, background .15s; }
@@ -57,16 +58,14 @@
 .sf-arrow { width: 18px; height: 18px; }
 
 .sf-nogl .sf-stage { background: radial-gradient(ellipse at 50% 30%, #ffffff, #e4e8ee 80%); }
+.sf-gl { cursor: grab; } .sf-gl:active { cursor: grabbing; }
 
 @media (max-width: 899px) {
-  /* Handy: Motiv oben, Text unten über dem Bild mit weichem Hintergrund */
-  .sf-sec, .sf-sec.sf-flip { height: calc(100vh - var(--sf-top)); height: calc(100svh - var(--sf-top)); align-items: flex-end; justify-content: stretch; padding: 0 20px 4svh; }
-  .sf-sec .sf-copy { width: 100%; max-width: none; padding: 40px 18px 14px; margin: 0 -18px; border-radius: 22px; background: linear-gradient(to top, rgba(244,245,248,.97) 72%, rgba(244,245,248,0)); }
+  .sf-hero { grid-template-columns: 1fr; padding: 0 20px; min-height: 0; }
+  .sf-stage { height: 44svh; min-height: 300px; margin: 0 -20px; }
+  .sf-hero-copy { padding: 8px 0 32px; }
   .sf-root h1 { font-size: clamp(26px, 7vw, 34px); }
-  .sf-root h2 { font-size: clamp(24px, 6.4vw, 32px); }
-  .sf-root .sf-lead { display: none; }
-  .sf-sec .sf-lead-strong { display: block; }
-  .sf-list li { font-size: 13px; line-height: 1.45; }
-  .sf-list { gap: 6px; }
+  .sf-root h2 { font-size: clamp(22px, 6vw, 30px); }
+  .sf-flow { padding: 32px 20px 48px; gap: 16px; }
+  .sf-sec { padding: 22px 20px; }
 }
-@media (prefers-reduced-motion: reduce) { .sf-dim { transition: none; } }

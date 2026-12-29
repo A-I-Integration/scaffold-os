@@ -32,9 +32,8 @@ function Liste({ punkte }: { punkte: string[] }) {
 export default function StartFilm() {
   const wurzel = useRef<HTMLDivElement>(null)
   const behaelter = useRef<HTMLDivElement>(null)
-  const abschnitte = useRef<HTMLDivElement>(null)
+  const heroRef = useRef<HTMLElement>(null)
   const feld = useRef<HTMLCanvasElement>(null)
-  const abschnitt = useRef<(HTMLElement | null)[]>([])
 
   useEffect(() => {
     const root = wurzel.current
@@ -57,41 +56,38 @@ export default function StartFilm() {
     const laden = () => {
       import('./start-film-szene').then(({ starteSzene }) => {
         if (beendet) return
-        const stage = behaelter.current, sek = abschnitte.current, cv = feld.current
-        const liste = abschnitt.current.filter((x): x is HTMLElement => !!x)
-        if (!stage || !sek || !cv || liste.length !== 7) return
-        szene = starteSzene({ canvas: cv, behaelter: stage, wurzel: sek, abschnitte: liste }, reduce, kopfHoehe)
+        const stage = behaelter.current, kopf = heroRef.current, cv = feld.current
+        if (!stage || !kopf || !cv) return
+        szene = starteSzene({ canvas: cv, behaelter: stage, wurzel: kopf, abschnitte: [], hero: true }, reduce, kopfHoehe)
         if (!szene) root.classList.add('sf-nogl')
       }).catch(() => root.classList.add('sf-nogl'))
     }
     io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io?.disconnect(); laden() } }, { rootMargin: '600px 0px' })
-    io.observe(root)
+    io.observe(heroRef.current ?? root)
 
     return () => { beendet = true; window.removeEventListener('resize', misse); io?.disconnect(); szene?.dispose() }
   }, [])
 
   return (
     <div className="sf-root" ref={wurzel} aria-label="SCAFFOLD OS im Überblick: vom Drohnenscan bis zur Rechnung">
-      <div className="sf-stage" ref={behaelter}>
-        <canvas className="sf-gl" ref={feld} aria-hidden="true" />
-        <div className="sf-dim" id="sf-dimL">Länge 14,20 m</div>
-        <div className="sf-dim" id="sf-dimH">Traufhöhe 7,20 m</div>
-      </div>
-      <div className="sf-sections" ref={abschnitte}>
-      <section className="sf-sec" aria-labelledby="sf-h0" ref={(el) => { abschnitt.current[0] = el }}>
-        <div className="sf-copy">
+      <section className="sf-hero" ref={heroRef} aria-labelledby="sf-h0">
+        <div className="sf-stage" ref={behaelter}>
+          <canvas className="sf-gl" ref={feld} aria-label="3D-Modell eines Hauses mit Gerüst, mit der Maus drehbar" role="img" />
+        </div>
+        <div className="sf-copy sf-hero-copy">
         <p className="sf-eyebrow">Software für Gerüstbau-Betriebe</p>
         <h1 id="sf-h0">Die erste Software, die sich <span className="sf-accent">deinem Betrieb</span> anpasst.</h1>
-        <p className="sf-lead sf-lead-strong">Nicht du passt dich an die Software an – wir bauen sie so, wie du arbeitest. Vom Kundenanruf bis zur Rechnung.</p>
+        <p className="sf-lead sf-lead-strong">Keine Software von der Stange für jeden – sondern eine, die zu dir passt. Nicht du passt dich an, wir bauen sie so, wie du arbeitest.</p>
         <p className="sf-lead">SCAFFOLD OS ersetzt Zettel, Excel und Telefonkette. Ein System für alles: <strong>KI-Aufmaß &amp; CAD-Planung</strong>, Angebot in Minuten, Touren mit GPS, Zeiterfassung und <strong>GoBD-Rechnung</strong>. Alles läuft im Browser – auf Handy, Tablet und PC.</p>
         <div className="sf-cta-row">
           <Link className="sf-btn" href={TERMIN}>Demo anfordern <ArrowRight className="sf-arrow" aria-hidden="true" /></Link>
           <Link className="sf-btn sf-ghost" href="/login">Zum Login</Link>
         </div>
         <p className="sf-small">Keine Installation · Läuft auf Handy, Tablet &amp; PC · Daten in Frankfurt am Main</p>
-      </div>
+        </div>
       </section>
-      <section className="sf-sec sf-flip" aria-labelledby="sf-h1" ref={(el) => { abschnitt.current[1] = el }}>
+      <div className="sf-flow">
+      <section className="sf-sec sf-flip" aria-labelledby="sf-h1">
         <div className="sf-copy">
         <p className="sf-eyebrow">Aufmaß</p>
         <h2 id="sf-h1">Vom Foto zum fertigen Angebot <span className="sf-gray">– in Minuten statt Stunden.</span></h2>
@@ -103,7 +99,7 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec" aria-labelledby="sf-h2" ref={(el) => { abschnitt.current[2] = el }}>
+      <section className="sf-sec" aria-labelledby="sf-h2">
         <div className="sf-copy">
         <p className="sf-eyebrow">CAD und Angebot</p>
         <h2 id="sf-h2">Aus den Maßen wird ein Gerüstmodell <span className="sf-gray">und ein Angebot.</span></h2>
@@ -115,7 +111,7 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec sf-flip" aria-labelledby="sf-h3" ref={(el) => { abschnitt.current[3] = el }}>
+      <section className="sf-sec sf-flip" aria-labelledby="sf-h3">
         <div className="sf-copy">
         <p className="sf-eyebrow">Aufbau und Touren</p>
         <h2 id="sf-h3">Das Gerüst wächst Lage für Lage. <span className="sf-gray">Und das Team ist rechtzeitig da.</span></h2>
@@ -126,7 +122,7 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec" aria-labelledby="sf-h4" ref={(el) => { abschnitt.current[4] = el }}>
+      <section className="sf-sec" aria-labelledby="sf-h4">
         <div className="sf-copy">
         <p className="sf-eyebrow">Lager</p>
         <h2 id="sf-h4">Du weißt immer, was wo liegt <span className="sf-gray">– bevor Material fehlt.</span></h2>
@@ -138,7 +134,7 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec sf-flip" aria-labelledby="sf-h5" ref={(el) => { abschnitt.current[5] = el }}>
+      <section className="sf-sec sf-flip" aria-labelledby="sf-h5">
         <div className="sf-copy">
         <p className="sf-eyebrow">Mitarbeiter und Zeiterfassung</p>
         <h2 id="sf-h5">Jeder Kollege hat seinen Zugang <span className="sf-gray">– und du hast den Überblick.</span></h2>
@@ -150,7 +146,7 @@ export default function StartFilm() {
         ]} />
       </div>
       </section>
-      <section className="sf-sec" aria-labelledby="sf-h6" ref={(el) => { abschnitt.current[6] = el }}>
+      <section className="sf-sec" aria-labelledby="sf-h6">
         <div className="sf-copy">
         <p className="sf-eyebrow">Alles in einem System</p>
         <h2 id="sf-h6">Du erfasst jede Info nur einmal <span className="sf-gray">– und hast sie überall.</span></h2>
@@ -164,7 +160,7 @@ export default function StartFilm() {
           'Rechnungen nach GoBD-Grundsätzen (lückenlose Nummern, Storno statt Löschen) mit Mahnwesen – Buchungsstapel und Lohndaten für den Steuerberater',
           'Eigene Datenbank pro Betrieb, EU-Hosting in Frankfurt, Datenschutz nach DSGVO',
         ]} />
-        <p className="sf-promise">Wir bauen die Software genau so, wie es zu dir und deinem Betrieb passt: so, wie ihr arbeitet, so, dass ihr damit klarkommt, und mit dem Nutzen, den ihr wirklich braucht.</p>
+        <p className="sf-promise">Keine Software für jeden, sondern für dich. Wir bauen sie genau so, wie es zu deinem Betrieb passt: so, wie ihr arbeitet, so, dass ihr damit klarkommt, und mit dem Nutzen, den ihr wirklich braucht.</p>
         <div className="sf-cta-row"><Link className="sf-btn" href={TERMIN}>Demo anfordern <ArrowRight className="sf-arrow" aria-hidden="true" /></Link></div>
       </div>
       </section>
