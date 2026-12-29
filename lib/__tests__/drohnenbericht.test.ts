@@ -23,6 +23,7 @@ describe('Drohnen-Vermessungsbericht', () => {
   })
   it('erkennt den Bericht am Dateititel, wenn die Seite keinen Text hat', () => {
     expect(istDrohnenberichtTitel('2025-10-08 -- Sachverständigen- und Pla...80, 56841 Traben-Trarbach, Deutschland')).toBe(true)
+    expect(istDrohnenberichtTitel('2025-10-08 -- SachverstÃ¤ndigen- und Pla...80, 56841 Traben-Trarbach, Deutschland')).toBe(true) // so liefert pdf.js den Titel
     expect(istDrohnenberichtTitel('Grundriss EG Neubau')).toBe(false)
     expect(istDrohnenberichtTitel('2025-10-08 Grundriss EG')).toBe(false)
   })

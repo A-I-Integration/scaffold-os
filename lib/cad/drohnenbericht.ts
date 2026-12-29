@@ -58,8 +58,9 @@ export function berichtHinweis(k: DrohnenberichtKopf): string {
  * Manche Berichte haben auf der Titelseite keinen lesbaren Text (Schrift als Linien gezeichnet).
  * Dann bleibt der Dateititel aus den PDF-Eigenschaften: Datum am Anfang plus ein Hinweis auf Vermessung/Drohne.
  * Bewusst streng: nur Titel, die mit einem Datum beginnen und ein Vermessungswort enthalten.
+ * pdf.js liefert Umlaute im Titel manchmal als Zeichenfolge aus zwei Zeichen („SachverstÃ¤ndigen“): darum `.{1,3}` statt „ä“.
  */
 export function istDrohnenberichtTitel(titel: string): boolean {
   const t = titel.trim()
-  return /^\d{4}-\d{2}-\d{2}\b/.test(t) && /sachverst[aä]ndigen|vermessung|drohne|dachaufma/i.test(t)
+  return /^\d{4}-\d{2}-\d{2}\b/.test(t) && /sachverst.{1,3}ndigen|vermessung|drohne|dachaufma/i.test(t)
 }
