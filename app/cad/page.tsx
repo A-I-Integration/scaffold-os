@@ -49,6 +49,7 @@ import { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore
 function onlineAbo(cb: () => void) { window.addEventListener('online', cb); window.addEventListener('offline', cb); return () => { window.removeEventListener('online', cb); window.removeEventListener('offline', cb) } }
 import StatikDatenPanel from '@/components/cad/StatikDatenPanel'
 import { huelleAusAnzeigePunkten } from '@/lib/cad/huelle'
+import { kollisionsMeldung } from '@/lib/cad/kollision-meldung'
 import { istScanEndung } from '@/lib/cad/punktwolke-lesen'
 import { passeWandabstandAn, passeWandabstandJeSeiteAn } from '@/lib/cad/fassade-anpassung'
 import { erkenneOeffnungen, oeffnungenAlsTueren, type OeffnungsErgebnis } from '@/lib/cad/oeffnungen'
@@ -106,7 +107,7 @@ import { bereinigeStatikDaten, type StatikDaten } from '@/lib/statik-daten'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import {
-  BuildingParams, CADModel, generateCADModel, generateBillOfMaterials, checkCollisions, detectCollisions, generateStatikExport,
+  BuildingParams, CADModel, generateCADModel, generateBillOfMaterials, checkCollisions, generateStatikExport,
   generateBuildingFeatures, detectFeatureCollisions, calculateLogistics, feldRahmen, type GeruestfeldAngaben,
 } from '@/lib/calculations/cad-engine'
 import { checkRules, groupRulesBySeverity } from '@/lib/calculations/cad-rules'
@@ -1111,12 +1112,12 @@ export default function CADPage() {
     // NEU (Marktvergleich-Lücke 2): echte geometrische Kollisionsprüfung
     // (Bauteil-Bauteil zu nah beieinander, Bauteil versehentlich im
     // Gebäudekörper) – bisher berechnet, aber nirgends angezeigt.
-    const geometrieCheck = detectCollisions(newModel)
-    const geometrieWarnings = geometrieCheck.hasCollision
+    const geometrieCheck = kollisionsMeldung(newModel)
+    const geometrieWarnings = geometrieCheck.text
       ? [{
           type: 'warning' as const,
           code: 'GEOMETRIE_KOLLISION',
-          message: `${geometrieCheck.collisions.length} geometrische Kollision(en) erkannt (Bauteile zu nah beieinander oder im Gebäudekörper) – bitte Planung prüfen.`,
+          message: geometrieCheck.text,
         }]
       : []
     // NEU (Architektur-Dokument Punkt 3): Knoten-Graph aus den Bauteilen
