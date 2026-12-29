@@ -187,6 +187,11 @@ function schaetzePreis(text: string, menge: number, einheit: string, costs?: Cos
   // Der Rechenweg gilt für Auf-/Abbau eines Fassadengerüsts. Netze, Vorhaltung,
   // Gebrauchsüberlassung, Zulagen und Ähnliches bleiben bewusst leer.
   if (/netz|gebrauchsüberlassung|vorhalt|zulage|überbrückung|schutzdach|treppe|belagverbreiterung/i.test(text)) return null;
+  // Die Kalkulations-Engine liefert den Preis für das GESAMTE Gerüst (Aufbau, Standzeit und Abbau zusammen). Ein LV, das Aufbau, Vorhaltung
+  // und Abbau in getrennten Positionen ausschreibt, würde sonst bei jeder Teilposition den vollen Preis vorgeschlagen bekommen (dreifach
+  // gezählt). Reine Teilleistungen (Aufbau, Abbau, Umbau, Montage) und Zubehör bekommen deshalb keinen Vorschlag: der Preis wird von Hand eingetragen.
+  if (/^\s*(auf|ab|um)bau(en)?\b|^\s*(de)?montage\b|^\s*demontieren\b/i.test(text)) return null;
+  if (/folie|bohle|schutzeinrichtung|bautenschutz|konsole|gitterträger|raumgerüst|stunden|statische berechnung/i.test(text)) return null;
 
   const hoeheMatch = text.match(/(?:bis|höhe)[^\d]*(\d+[,.]?\d*)\s*m\b/i);
   const hoehe = hoeheMatch ? parseFloat(hoeheMatch[1].replace(',', '.')) : 8; // Annahme, falls keine Höhe im Text steht

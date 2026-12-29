@@ -23,3 +23,19 @@ describe('Preisvorschlag im GAEB-Import', () => {
     expect(p.map((x) => x.einzelpreis)).toEqual([null, null, null]);
   });
 });
+
+describe('Preisvorschlag bei getrennten Teilpositionen (echtes LV: Aufbau, Vorhaltung und Abbau einzeln)', () => {
+  it('schlägt für reinen Aufbau, Abbau, Umbau und Zubehör nichts vor', () => {
+    const p = parseGaebPositions(xml(
+      item('10', 510, 'm2', 'Aufbauen längenorientiert Standgerüst Arbeitsgerüst W06 Höhe 3,50 m') +
+      item('20', 510, 'm2', 'Abbau von Pos. 2.1.1.40 längenorientiertes Standgerüst') +
+      item('30', 510, 'm2', 'Umbauen Außen-/ Fassadengerüst') +
+      item('40', 65, 'm2', 'Aufbau - Schutzfolie unter Gerüststandflächen') +
+      item('50', 65, 'm2', 'Aufbauen Schutzeinrichtung Dachfläche für Gerüst')));
+    expect(p.map((x) => x.einzelpreis)).toEqual([null, null, null, null, null]);
+  });
+  it('schlägt weiterhin für ein vollständiges Gerüst in einer Position vor', () => {
+    const a = parseGaebPositions(xml(item('10', 100, 'm2', 'Fassadengerüst liefern, aufstellen und abbauen, Höhe 8 m')))[0];
+    expect(a.einzelpreis).not.toBeNull();
+  });
+});
