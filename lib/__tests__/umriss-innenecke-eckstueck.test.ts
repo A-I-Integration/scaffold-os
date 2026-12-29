@@ -12,16 +12,18 @@ const L_FORM = [{ x: 0, z: 0 }, { x: 12, z: 0 }, { x: 12, z: 5 }, { x: 5, z: 5 }
 
 describe('Innenecke im Umriss: Eckstück statt Überlappung', () => {
   for (const [name, umriss, innen] of [['Haus mit Vorsprung', UMRISS, 2], ['L-Form', L_FORM, 1]] as const) {
-    it(`${name}: ${innen} Eckstück(e) je Lage, keine Durchdringung`, () => {
+    it(`${name}: ${innen} Eckstück(e) je Lage, keine Durchdringung (auch nicht an den Außenecken)`, () => {
       const m = generateCADModel(basis({ umriss: [...umriss] }), 'layher-allround')
       const teile = generateScaffoldComponents(m)
       const eck = teile.filter((c) => c.id.startsWith('corner-innen-') && c.id.endsWith('-deck'))
       expect(eck.length).toBe(innen * m.levelCount)
       expect(m.warnings.some((w) => w.code === 'UMRISS_INNENECKE_ECKSTUECK')).toBe(true)
       expect(m.warnings.some((w) => w.code === 'UMRISS_INNENECKE')).toBe(false)
-      // An der Innenecke darf nichts mehr kollidieren (die verbleibenden Treffer sitzen an Außenecken und sind ein eigenes Thema)
+      // An der Innenecke darf nichts kollidieren
       const k = pruefeGeruestUntereinander(m.components3D).kollisionen
       expect(k.filter((x) => x.id.includes('corner-innen') || (x.mitId ?? '').includes('corner-innen')).length).toBe(0)
+      // Auch an den Außenecken kollidiert der Eckbelag nicht mehr mit einem Passfeld-Überstand
+      expect(k.length).toBe(0)
     })
   }
 })
