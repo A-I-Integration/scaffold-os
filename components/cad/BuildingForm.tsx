@@ -261,6 +261,19 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
       try { const fs = await dateienAusZip(file); await handlePlanUpload(fs[0], fs.slice(1)) } catch (err) { setAnalyseHinweis('❌ ' + ((err as Error)?.message || 'ZIP konnte nicht gelesen werden.')) }
       return
     }
+    // Drohnen-Vermessungsbericht (nur Dachaufsicht): nicht wie einen Grundrissplan auswerten, sondern erklären, was fehlt
+    if (/\.pdf$/i.test(file.name)) {
+      try {
+        const { ladePlanQuelle } = await import('@/lib/cad/plan-rendern')
+        const { istDrohnenbericht, istDrohnenberichtTitel, leseBerichtKopf, berichtHinweis } = await import('@/lib/cad/drohnenbericht')
+        const q = await ladePlanQuelle(file)
+        try {
+          const texte = await q.texte(1, 0)
+          const volltext = texte.map((t) => t.s).join(' ')
+          if (istDrohnenbericht(volltext) || istDrohnenberichtTitel(q.titel ?? '')) { setAnalyseHinweis(berichtHinweis(leseBerichtKopf(volltext))); return }
+        } finally { q.freigeben() }
+      } catch { /* kein Bericht oder nicht lesbar: bisheriger Weg */ }
+    }
     setPlanGeschossHoehen(null)
     setTurmVorschlag(null)
     onNeuerUpload?.() // ein neuer Plan ersetzt das angezeigte alte Gebäude (z. B. einen früheren Kirchturm)

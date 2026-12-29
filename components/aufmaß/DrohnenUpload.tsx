@@ -11,6 +11,9 @@ interface Props {
   projectId?: string | null;
 }
 
+const istBericht = (f: { type?: string | null; name?: string; file_name?: string; file_type?: string | null }) =>
+  f.type === 'application/pdf' || f.file_type === 'application/pdf' || /\.pdf$/i.test(f.name ?? f.file_name ?? '');
+
 // Drohnen-Aufnahmen: eigener Bereich für Luftbilder der Baustelle.
 // Läuft getrennt von den Baustellen-Fotos (eigener Storage-Pfad /drohnen/).
 export default function DrohnenUpload({ sessionId, projectId }: Props) {
@@ -33,7 +36,7 @@ export default function DrohnenUpload({ sessionId, projectId }: Props) {
     setUploading(true);
 
     for (const file of Array.from(files)) {
-      if (!file.type.startsWith('image/')) { alert(`${file.name} ist kein Bild.`); continue; }
+      if (!istBericht(file) && !file.type.startsWith('image/')) { alert(`${file.name} ist weder ein Bild noch ein PDF-Bericht.`); continue; }
       if (file.size > 20 * 1024 * 1024) { alert(`${file.name} zu groß (max. 20MB).`); continue; }
 
       try {
@@ -67,7 +70,7 @@ export default function DrohnenUpload({ sessionId, projectId }: Props) {
       <div className="relative">
         <input
           type="file"
-          accept="image/*"
+          accept="image/*,application/pdf,.pdf"
           multiple
           onChange={handleFileSelect}
           disabled={uploading}
@@ -86,9 +89,9 @@ export default function DrohnenUpload({ sessionId, projectId }: Props) {
             <span className="text-[#424245]">
               <span className="text-2xl">🚁</span>
               <br />
-              <span className="text-sm font-medium">Drohnen-Fotos auswählen</span>
+              <span className="text-sm font-medium">Drohnen-Fotos oder PDF-Bericht auswählen</span>
               <br />
-              <span className="text-xs text-[#86868b]">JPG/PNG, max. 20MB pro Bild – direkt vom Tablet/Handy der Drohne</span>
+              <span className="text-xs text-[#86868b]">JPG/PNG oder der PDF-Vermessungsbericht, max. 20MB pro Datei</span>
             </span>
           )}
         </button>
@@ -104,12 +107,26 @@ export default function DrohnenUpload({ sessionId, projectId }: Props) {
         <div className="grid grid-cols-3 gap-2">
           {aufnahmen.map((p) => (
             <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl bg-[#f5f5f7]">
-              <img
-                src={getPublicUrl(p.storage_path)}
-                alt={p.file_name}
-                className="h-full w-full object-cover cursor-pointer"
-                onClick={() => setPreview(getPublicUrl(p.storage_path))}
-              />
+              {istBericht(p) ? (
+                <a
+                  href={getPublicUrl(p.storage_path)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-full w-full flex-col items-center justify-center gap-1 p-2 text-center"
+                  title="PDF-Bericht öffnen"
+                >
+                  <span className="text-3xl">📄</span>
+                  <span className="text-xs font-medium text-[#424245]">PDF-Bericht</span>
+                  <span className="line-clamp-2 break-all text-[10px] text-[#86868b]">{p.file_name}</span>
+                </a>
+              ) : (
+                <img
+                  src={getPublicUrl(p.storage_path)}
+                  alt={p.file_name}
+                  className="h-full w-full object-cover cursor-pointer"
+                  onClick={() => setPreview(getPublicUrl(p.storage_path))}
+                />
+              )}
               <button
                 onClick={(e) => { e.stopPropagation(); handleDelete(p); }}
                 className="absolute right-1 top-1 rounded-full bg-red-500/80 p-1 text-white opacity-0 group-hover:opacity-100"

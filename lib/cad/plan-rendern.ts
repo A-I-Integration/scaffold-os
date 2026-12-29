@@ -16,6 +16,8 @@ import type { PlanText } from './grundriss-finden'
 
 export interface PlanQuelle {
   seiten: number
+  /** Titel aus den PDF-Eigenschaften (leer bei Bildern) */
+  titel?: string
   /** Gefüllte Flächen und Linien einer PDF-Seite in Seiten-Punkten (leer bei Bildern/Scans) */
   vektoren: (nr: number, drehungGrad: number) => Promise<VektorFlaeche[]>
   /** Texte einer PDF-Seite mit Position in Seiten-Punkten (leer bei Bildern/Scans) */
@@ -62,8 +64,11 @@ export async function ladePlanQuelle(datei: File): Promise<PlanQuelle> {
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
   const dok = await pdfjs.getDocument({ data: new Uint8Array(await datei.arrayBuffer()) }).promise
   const O = pdfjs.OPS
+  let titel = ''
+  try { const md = await dok.getMetadata(); const t = (md.info as { Title?: unknown } | undefined)?.Title; titel = typeof t === 'string' ? t : '' } catch { /* ohne Titel */ }
   return {
     seiten: dok.numPages,
+    titel,
     vektoren: async (nr, drehung) => {
       const seite = await dok.getPage(Math.min(Math.max(1, nr), dok.numPages))
       const rot = (((seite.rotate + drehung) % 360) + 360) % 360

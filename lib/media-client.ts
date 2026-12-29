@@ -187,18 +187,20 @@ export async function uploadDrohneClient(
 ): Promise<ProjectMedia> {
   const supabase = createClient();
 
-  if (!file.type.startsWith('image/')) throw new Error('Nur Bilder erlaubt (JPG/PNG)');
+  // Bilder und der PDF-Vermessungsbericht der Drohne (PDF wird nur abgelegt, nicht als Bild gezeigt)
+  const istPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  if (!file.type.startsWith('image/') && !istPdf) throw new Error('Nur Bilder (JPG/PNG) oder der PDF-Bericht erlaubt');
   if (file.size > 20 * 1024 * 1024) throw new Error('Datei zu groß (max. 20MB)');
 
   const { data: { user } } = await supabase.auth.getUser();
 
-  const fileExt = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+  const fileExt = file.name.split('.').pop()?.toLowerCase() || (istPdf ? 'pdf' : 'jpg');
   const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
   const storagePath = speicherPfad('drohnen', fileName, sessionId, projectId);
 
   const { error: uploadError } = await supabase.storage
     .from('project-media')
-    .upload(storagePath, file, { contentType: file.type, upsert: false });
+    .upload(storagePath, file, { contentType: istPdf ? 'application/pdf' : file.type, upsert: false });
 
   if (uploadError) throw new Error(`Storage: ${uploadError.message}`);
 
@@ -209,9 +211,9 @@ export async function uploadDrohneClient(
       session_id: projectId ? null : sessionId,
       file_name: file.name,
       storage_path: storagePath,
-      file_type: file.type,
+      file_type: istPdf ? 'application/pdf' : file.type,
       uploaded_by: user?.id ?? null,
-      metadata: { size: file.size, bucket: 'project-media', kind: 'drohne' },
+      metadata: { size: file.size, bucket: 'project-media', kind: 'drohne', ...(istPdf ? { bericht: true } : {}) },
     })
     .select()
     .single();
