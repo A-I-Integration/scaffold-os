@@ -2419,9 +2419,14 @@ function CameraController({
       case 'right':
         pos = [dist, target[1] * 0.5, mz]
         break
-      case 'top':
-        pos = [0, dist, mz]
+      case 'top': {
+        // Von oben: die Perspektiv-Kamera steht schräg im Abstand `dist` (Länge des Vektors ≈ 1,54 · dist) – senkrecht
+        // darüber muss sie genauso weit weg, sonst schneidet das Bild das Gebäude ab. Ein exakt senkrechter Blick hat
+        // keine definierte „Oben“-Richtung und kippt das Bild: darum minimal nach hinten versetzt (Norden bleibt oben).
+        const hoehe = dist * 1.55
+        pos = [target[0], target[1] + hoehe, mz + hoehe * 0.02]
         break
+      }
       case 'bottom':
         pos = [0, -dist * 0.3, mz]
         break
