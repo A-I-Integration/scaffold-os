@@ -51,7 +51,7 @@ export function berichtHinweis(k: DrohnenberichtKopf): string {
   if (k.steildachM2) teile.push(`Steildach ${k.steildachM2.toLocaleString('de-DE')} m²`)
   if (k.flachdachM2) teile.push(`Flachdach ${k.flachdachM2.toLocaleString('de-DE')} m²`)
   const kopf = teile.length ? ` (${teile.join(', ')})` : ''
-  return `Das ist ein Drohnen-Vermessungsbericht${kopf}. Er zeigt nur das Dach von oben, ohne Wände, Geschosse und Traufhöhen, und ist deshalb kein Grundrissplan. Für das Einrüsten fehlen die Gebäudehöhen: bitte Länge, Breite und Traufhöhe je Gebäudeteil eintragen oder einen Plan mit Ansichten hochladen.`
+  return `Das ist ein Drohnen-Vermessungsbericht${kopf}. Er zeigt nur das Dach von oben, ohne Wände, Geschosse und Traufhöhen, und ist deshalb kein Grundrissplan. Für das Einrüsten fehlen die Gebäudehöhen: bitte Länge, Breite und Traufhöhe je Gebäudeteil eintragen oder einen Plan mit Ansichten hochladen. Zum Nachzeichnen des Dachumrisses: „Umriss per Klick zeichnen“ öffnen, der Bericht liegt dort als Vorlage.`
 }
 
 /**

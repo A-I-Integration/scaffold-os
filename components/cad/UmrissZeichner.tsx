@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fangePunkt, figurenZuDxf, figurPruefen, kantenLaenge, type FangArt, type ZPunkt } from '@/lib/cad/dxf-zeichnen'
+import { istDrohnenberichtTitel } from '@/lib/cad/drohnenbericht'
 import { korrekturFaktor, massstabAusTexten, massstabNenner, meterJePunkt } from '@/lib/cad/plan-vorlage'
 import { grundrisseFinden, type GefundenerGrundriss } from '@/lib/cad/grundriss-finden'
 import { oeffnungenFinden } from '@/lib/cad/oeffnungen-aus-plan'
@@ -89,6 +90,12 @@ export default function UmrissZeichner({ planDatei, onUebernehmen, onGeschosse, 
       quelleRef.current = q
       vektorCache.current.clear(); setWandModus(false); setPlanInfo(null); setGefunden(null)
       setQuelle(q); setSeitenNr(1); setDrehung(0); setKorrektur(1)
+      // Drohnen-Vermessungsbericht: die Dachaufsicht mit den Längenmaßen (Seite 6) als Vorlage. Der Bericht nennt keinen
+      // Maßstab, deshalb ein Startwert; er wird mit „Maß prüfen“ an einer Strecke mit bekannter Länge angeglichen.
+      if (istDrohnenberichtTitel(q.titel ?? '') && q.seiten >= 6) {
+        setSeitenNr(6); setNennerText('250')
+        setPlanInfo('Drohnen-Bericht: Seite 6 (Dachaufsicht mit Längenmaßen) ist eingestellt. Der Bericht hat keinen Maßstab, 1:250 ist nur ein Startwert. Bitte mit „📏 Maß prüfen“ an einer Strecke angleichen, deren Länge in der Zeichnung steht (z. B. eine Traufkante), und dann den Dachumriss nachzeichnen.')
+      }
     } catch (e) {
       setPlanFehler(e instanceof Error ? e.message : 'Der Plan konnte nicht geladen werden.')
       setQuelle(null); setBild(null)
