@@ -81,10 +81,11 @@ describe('Gerüst folgt dem Umriss', () => {
     }
   })
 
-  it('L-Form: alle sechs Kanten bekommen Felder, Warnung zur Innenecke', () => {
+  it('L-Form: alle sechs Kanten bekommen Felder, an der rechtwinkligen Innenecke sitzt ein Eckstück (Hinweis)', () => {
     const m = generateCADModel({ ...basis, umriss: lFormUmriss(12, 9, 5, 4) }, 'layher-allround')
     expect(new Set(m.fields.map((f) => f.kante)).size).toBe(6)
-    expect(m.warnings.some((w) => w.code === 'UMRISS_INNENECKE')).toBe(true)
+    expect(m.warnings.some((w) => w.code === 'UMRISS_INNENECKE_ECKSTUECK')).toBe(true)
+    expect(m.warnings.some((w) => w.code === 'UMRISS_INNENECKE')).toBe(false)
     expect(m.fieldCount).toBeGreaterThan(0)
     // Eckbeläge nur an den fünf Außenecken
     expect(m.umrissEcken!.filter((e) => e.konvex)).toHaveLength(5)
