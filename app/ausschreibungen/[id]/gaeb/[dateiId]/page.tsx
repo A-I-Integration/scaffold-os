@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { speicherKnopf } from '@/lib/speicher-knopf'
 import { dekodiereGaeb, kodiereGaeb, lesePreis, leseLv, preisText, rechneSummen, runde2, schreibeX84, x84Name, type Lv } from '@/lib/gaeb-angebot'
 import { DATEI_STATUS_LABEL, type DateiStatus } from '@/lib/ausschreibung'
+import { erkenneStandgeruestTeilleistung, lvVorschlag } from '@/lib/lv-vorschlag'
 
 // ============================================================
 // SCAFFOLD OS – Ausschreibung, Paket 3: Leistungsverzeichnis (GAEB X83) kalkulieren und als Angebotsdatei (X84) zurückgeben
@@ -30,6 +31,11 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
   const [gespeichert, setGespeichert] = useState(false)
   const [arbeit, setArbeit] = useState('')
   const original = useRef('')
+  // Preisvorschläge für das Standgerüst: welche Felder ein Vorschlag sind (mit Rechenweg), der eingegebene Vorhaltesatz, Rückmeldung
+  const [vorschlag, setVorschlag] = useState<Record<number, string>>({})
+  const [vorhaltesatz, setVorhaltesatz] = useState('')
+  const [vorschlagText, setVorschlagText] = useState('')
+  useEffect(() => { try { const v = window.localStorage.getItem('lv-vorhaltesatz'); if (v) setVorhaltesatz(v) } catch { /* Speicher gesperrt: der Satz wird dann nicht gemerkt */ } }, [])
 
   useEffect(() => {
     let aktuell = true
@@ -69,6 +75,32 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
   const preise = useMemo(() => { const p: Record<number, number | null> = {}; for (const [k, v] of Object.entries(eingabe)) p[Number(k)] = lesePreis(v); return p }, [eingabe])
   const summen = useMemo(() => (lv ? rechneSummen(lv, preise) : null), [lv, preise])
   const ungueltig = useMemo(() => Object.entries(eingabe).filter(([, v]) => v.trim() !== '' && lesePreis(v) === null).map(([k]) => Number(k)), [eingabe])
+
+  /** Setzt für Aufbau, Abbau und (mit eingegebenem Satz) Vorhaltung des Standgerüsts einen Vorschlag – nur in leere Felder. */
+  async function setzeVorschlaege() {
+    if (!lv) return
+    setVorschlagText('')
+    let stundensatz: number | null = null, stundenProQm: number | null = null
+    try {
+      const j = await fetch('/api/company', { cache: 'no-store' }).then((r) => r.json())
+      if (j?.success && j.company) { stundensatz = Number(j.company.calc_hourly_rate) || null; stundenProQm = Number(j.company.calc_hours_per_sqm) || null }
+    } catch { /* ohne Einstellungen gelten die Standardwerte der Kalkulation */ }
+    const satz = lesePreis(vorhaltesatz)
+    const neu = { ...eingabe }, markiert = { ...vorschlag }
+    let gesetzt = 0, belegt = 0, ohneSatz = 0
+    for (const p of lv.positionen) {
+      const v = lvVorschlag(p.kurztext, p.einheit, { stundensatz, stundenProQm, vorhaltesatzProQmWoche: satz })
+      if (!v) { if (erkenneStandgeruestTeilleistung(p.kurztext, p.einheit) === 'vorhaltung') ohneSatz++; continue }
+      if ((eingabe[p.index] ?? '').trim() !== '') { belegt++; continue }
+      neu[p.index] = preisText(v.preis); markiert[p.index] = v.hinweis; gesetzt++
+    }
+    setEingabe(neu); setVorschlag(markiert); if (gesetzt) setGeaendert(true)
+    const quelle = stundensatz && stundenProQm ? 'Stundensatz und Montagestunden aus deinen Firmeneinstellungen' : 'Standardwerte der Kalkulation (65 €/h, 2,0 h/m²), weil in den Firmeneinstellungen nichts hinterlegt ist'
+    const teile = [`${gesetzt} Vorschlag${gesetzt === 1 ? '' : 'e'} eingesetzt (${quelle}).`]
+    if (belegt) teile.push(`${belegt} Position${belegt === 1 ? '' : 'en'} hatten schon einen Preis und blieben unverändert.`)
+    if (ohneSatz) teile.push(`Für ${ohneSatz} Vorhaltungs-Position${ohneSatz === 1 ? '' : 'en'} fehlt der Vorhaltesatz: bitte oben eintragen.`)
+    setVorschlagText(teile.join(' '))
+  }
 
   async function speichere(status?: DateiStatus): Promise<boolean> {
     if (!datei || !summen) return false
@@ -122,6 +154,16 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
         Die Angebotssumme brutto ({UST} % Umsatzsteuer) wird beim Vorbelegen in das Angebotsschreiben übernommen.
       </p>
 
+      <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-slate-700" data-testid="gaeb-vorschlag-leiste">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block"><span className="block font-medium">Vorhaltesatz Standgerüst, € je m² und Woche</span>
+            <input inputMode="decimal" className="mt-0.5 w-28 rounded border border-slate-300 bg-white px-2 py-1 text-right text-sm" value={vorhaltesatz} onChange={(e) => { setVorhaltesatz(e.target.value); try { window.localStorage.setItem('lv-vorhaltesatz', e.target.value) } catch { /* nicht merken */ } }} aria-label="Vorhaltesatz Standgerüst" data-testid="gaeb-vorhaltesatz" /></label>
+          <button type="button" onClick={() => void setzeVorschlaege()} className="rounded-md border border-amber-400 bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-100" data-testid="gaeb-vorschlaege">Vorschläge für Standgerüst einsetzen</button>
+        </div>
+        <p className="mt-1.5 text-slate-600">Gilt für Aufbau, Abbau und Gebrauchsüberlassung des Standgerüsts. Es werden nur leere Preisfelder gefüllt; Vorschläge sind gelb markiert und jederzeit änderbar.</p>
+        {vorschlagText && <p className="mt-1 font-medium text-amber-900" data-testid="gaeb-vorschlag-text">{vorschlagText}</p>}
+      </div>
+
       <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
         <table className="w-full text-sm" data-testid="gaeb-tabelle">
           <thead className="bg-slate-50 text-left text-slate-600"><tr><th className="px-3 py-2 font-medium">OZ</th><th className="px-3 py-2 font-medium">Leistung</th><th className="px-3 py-2 text-right font-medium">Menge</th><th className="px-3 py-2 font-medium">Einheit</th><th className="px-3 py-2 text-right font-medium">Einheitspreis €</th><th className="px-3 py-2 text-right font-medium">Gesamt €</th></tr></thead>
@@ -146,7 +188,7 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
                       </td>
                       <td className="px-3 py-1.5 text-right whitespace-nowrap">{mengeText(p.menge)}</td>
                       <td className="px-3 py-1.5 whitespace-nowrap">{p.einheit}</td>
-                      <td className="px-3 py-1 text-right"><input inputMode="decimal" className={`w-28 rounded border px-2 py-1 text-right text-sm ${falsch ? 'border-red-500 bg-red-50' : eingabe[p.index]?.trim() ? 'border-slate-300 bg-white' : 'border-blue-300 bg-blue-50'}`} value={eingabe[p.index] ?? ''} onChange={(e) => { setEingabe((x) => ({ ...x, [p.index]: e.target.value })); setGeaendert(true) }} onBlur={(e) => { const n = lesePreis(e.target.value); if (n !== null) setEingabe((x) => ({ ...x, [p.index]: preisText(n) })) }} aria-label={`Einheitspreis ${p.oz}`} data-testid="gaeb-ep" /></td>
+                      <td className="px-3 py-1 text-right"><input inputMode="decimal" className={`w-28 rounded border px-2 py-1 text-right text-sm ${falsch ? 'border-red-500 bg-red-50' : vorschlag[p.index] ? 'border-amber-400 bg-amber-50' : eingabe[p.index]?.trim() ? 'border-slate-300 bg-white' : 'border-blue-300 bg-blue-50'}`} value={eingabe[p.index] ?? ''} onChange={(e) => { setEingabe((x) => ({ ...x, [p.index]: e.target.value })); setGeaendert(true); if (vorschlag[p.index]) setVorschlag((x) => { const n = { ...x }; delete n[p.index]; return n }) }} onBlur={(e) => { const n = lesePreis(e.target.value); if (n !== null) setEingabe((x) => ({ ...x, [p.index]: preisText(n) })) }} aria-label={`Einheitspreis ${p.oz}`} data-testid="gaeb-ep" />{vorschlag[p.index] && <div className="mt-0.5 text-right text-[10px] text-amber-800" title={vorschlag[p.index]} data-testid="gaeb-vorschlag-marke">Vorschlag</div>}</td>
                       <td className="px-3 py-1.5 text-right whitespace-nowrap">{g == null ? '—' : preisText(g)}</td>
                     </tr>
                   )
