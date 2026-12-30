@@ -3,6 +3,8 @@
 import SymbolIcon from '@/components/aufmaß/SymbolIcon';
 import WizardKopf from '@/components/aufmaß/WizardKopf';
 import GebaeudeAngabenFormular from '@/components/aufmaß/GebaeudeAngabenFormular';
+import FeldmassErfassung from '@/components/aufmaß/FeldmassErfassung';
+import { leeresFeldmass, normalisiereFeldmass } from '@/lib/feldmass';
 import { Building2, Waypoints } from 'lucide-react';
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -56,6 +58,7 @@ function Schritt2Content() {
 
 function leeresFormS2() {
   return {
+    feldmass: leeresFeldmass(),
     laenge: '',
     hoehe: '',
     breite: '',
@@ -886,6 +889,15 @@ function leeresFormS2() {
               + Weiteren Abschnitt hinzufügen
             </button>
           </div>
+
+          <FeldmassErfassung
+            value={normalisiereFeldmass((form as any).feldmass)}
+            onChange={(f) => setForm((prev: any) => ({ ...prev, feldmass: f }))}
+            onPdf={async () => {
+              const { erzeugeFeldmassPdf } = await import('@/lib/feldmass-pdf');
+              erzeugeFeldmassPdf({ kunde: String(step1Data?.name || ''), adresse: String(step1Data?.adresse || ''), feldmass: normalisiereFeldmass((form as any).feldmass) }).save('Aufmass-Feldmass.pdf');
+            }}
+          />
 
           <GebaeudeAngabenFormular form={form} setForm={setForm} gewerke={gewerkeVonStep1(step1Data)} />
 
