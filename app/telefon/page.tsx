@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import TelefonRegeln from '@/components/TelefonRegeln'
+import TelefonEinstellungen from '@/components/TelefonEinstellungen'
 import { STANDARD_REGELN, type Regeln } from '@/lib/telefon-regeln'
 import { ANLIEGEN, ANLIEGEN_LABEL, DRINGLICHKEIT, type Anliegen } from '@/lib/telefon-anruf'
 
@@ -63,12 +63,14 @@ export default function TelefonSeite() {
   const setze = (k: keyof typeof LEER) => (e: { target: { value: string } }) => setTest((t) => ({ ...t, [k]: e.target.value }))
 
   return (
-    <main className="mx-auto max-w-3xl p-4 space-y-4" data-testid="telefon-seite">
+    <main className={`mx-auto p-4 space-y-4 ${admin ? 'max-w-6xl' : 'max-w-3xl'}`} data-testid="telefon-seite">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Telefon</h1>
         <Link href="/kunden/anruf" className="text-sm font-semibold text-[#e8590c]">Anrufer suchen</Link>
       </div>
       {fehler && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{fehler}</p>}
+      <div className={admin ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)] lg:items-start' : ''}>
+      <div className="space-y-4">
       <div className="flex gap-2">
         {FILTER.map(([wert, label]) => (
           <button key={wert} type="button" aria-pressed={filter === wert} onClick={() => setFilter(wert)} data-testid={`telefon-filter-${wert}`}
@@ -104,17 +106,12 @@ export default function TelefonSeite() {
           ))}
         </ul>
       )}
-      {admin && (
-        <>
-          <section className="rounded-xl border border-black/10 bg-white p-4 space-y-2">
-            <label className="block text-sm font-semibold" htmlFor="rueckruf-an">Rückrufe gehen an</label>
-            <select id="rueckruf-an" className={FELD} value={an} disabled={sendet} onChange={(e) => void sende('POST', { aktion: 'einstellung', rueckruf_an: e.target.value })} data-testid="telefon-rueckruf-an">
-              <option value="">Niemand (Aufgabe ohne Zuständigen)</option>
-              {personen.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </section>
-          {regeln && <TelefonRegeln start={regeln} firma={firma} sendet={sendet} speichern={(r) => sende('POST', { aktion: 'regeln', regeln: r })} />}
-          <details className="rounded-xl border border-black/10 bg-white p-4" data-testid="telefon-test">
+      </div>
+      {admin && regeln && (
+        <TelefonEinstellungen start={regeln} firma={firma} sendet={sendet} speichern={(r) => sende('POST', { aktion: 'regeln', regeln: r })}
+          personen={personen} rueckrufAn={an} setzeRueckrufAn={(id) => void sende('POST', { aktion: 'einstellung', rueckruf_an: id })}
+          probe={(
+          <details className="rounded-xl border border-black/10 p-3" data-testid="telefon-test">
             <summary className="cursor-pointer text-sm font-semibold">Testanruf erfassen</summary>
             <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void sende('POST', { aktion: 'testanruf', ...test }).then((ok) => { if (ok) setTest(LEER) }) }}>
               <p className="text-sm text-amber-900">Legt echte Einträge an (Anfrage, Aufgabe, Kunde) und kann eine Benachrichtigungs-Mail an das Büro auslösen.</p>
@@ -129,8 +126,9 @@ export default function TelefonSeite() {
               <button type="submit" className={KNOPF} disabled={sendet} data-testid="test-senden">{sendet ? 'Wird verarbeitet …' : 'Testanruf verarbeiten'}</button>
             </form>
           </details>
-        </>
+          )} />
       )}
+      </div>
     </main>
   )
 }
