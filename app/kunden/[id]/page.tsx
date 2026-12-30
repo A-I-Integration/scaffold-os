@@ -1305,7 +1305,8 @@ export default function KundenDetailPage() {
         )}
 
         {tabAktiv === 'kunde' && (
-          <div className="bg-white border border-[#b8b8b8] p-3 space-y-3 max-w-xl">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start" data-testid="kunde-spalten">
+          <div className="bg-white border border-[#b8b8b8] p-3 space-y-3 w-full">
             <h3 className="text-sm font-semibold text-[#1d1d1f] flex items-center gap-1.5"><User className="h-4 w-4 text-[#e8590c]" /> Stammdaten</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input value={kundeForm.name || ''} onChange={(e) => setKundeForm({ ...kundeForm, name: e.target.value })} placeholder="Name" className={inputCls} />
@@ -1364,6 +1365,10 @@ export default function KundenDetailPage() {
                   {zahlungsbedingungen.map((b) => <option key={b.id} value={b.id}>{b.name} ({bedingungKurz(b)})</option>)}
                 </select>
               </div>
+            </div>
+            <details className="border border-black/10 bg-[#fafafa] p-3" data-testid="kunde-weitere-angaben" {...((kundeForm.bewertung || kundeForm.kreditlimit != null || kundeForm.vorkasse || kundeForm.ust_id || kundeForm.leitweg_id || kundeForm.bauleister_nachweis_bis) ? { open: true } : {})}>
+              <summary className="text-xs font-semibold text-[#1d1d1f] cursor-pointer">Weitere Angaben (Bewertung, Kreditlimit, Vorkasse, USt-IdNr., Leitweg-ID, § 13b)</summary>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
               <div>
                 <label className="block text-xs text-[#86868b] mb-1">Bewertung (eigene Einstufung)</label>
                 <select value={kundeForm.bewertung || ''} onChange={(e) => setKundeForm({ ...kundeForm, bewertung: e.target.value || null })} className={inputCls} data-testid="kunde-bewertung">
@@ -1392,7 +1397,8 @@ export default function KundenDetailPage() {
                 <label className="block text-xs text-[#86868b] mb-1">Bescheinigung USt 1 TG gültig bis (für § 13b)</label>
                 <input type="date" value={kundeForm.bauleister_nachweis_bis || ''} onChange={(e) => setKundeForm({ ...kundeForm, bauleister_nachweis_bis: e.target.value })} className={inputCls} />
               </div>
-            </div>
+              </div>
+            </details>
             <div className="border border-black/10 bg-[#f5f5f7] p-3 space-y-2" data-testid="preisvereinbarung">
               <h4 className="text-xs font-semibold text-[#1d1d1f]">Preisvereinbarung</h4>
               <p className="text-[11px] text-[#86868b]">Bei diesem Kunden wird der Preis im Angebot automatisch vorbelegt. Im einzelnen Angebot bleibt er änderbar. Die Fahrt wird dennoch nach Kilometern abgerechnet.</p>
@@ -1440,8 +1446,9 @@ export default function KundenDetailPage() {
             <p className="text-[11px] text-[#86868b] pt-2 border-t border-black/5">Kunde seit {fmtTimestamp(kunde.created_at)} · {projects.length} Auftrag/Aufträge · {kundenInvoices.length} Rechnung(en)</p>
 
             {/* Duplikate zusammenführen */}
-            <div className="pt-3 border-t border-black/5">
-              <h4 className="text-xs font-semibold text-[#1d1d1f] mb-1">Duplikat? Mit anderem Kunden zusammenführen</h4>
+            <details className="pt-3 border-t border-black/5" data-testid="kunde-duplikat">
+              <summary className="text-xs font-semibold text-[#1d1d1f] cursor-pointer">Duplikat? Mit anderem Kunden zusammenführen</summary>
+              <div className="mt-2">
               <p className="text-[11px] text-[#86868b] mb-2">Alle Aufträge, Rechnungen, Lieferscheine und Ansprechpartner von „{kunde.name}" wandern zum ausgewählten Kunden, „{kunde.name}" wird danach gelöscht.</p>
               {alleKundenFehler && (
                 <div className="mb-2 flex items-center justify-between gap-2 bg-red-50 border border-red-200 px-2 py-1.5">
@@ -1478,14 +1485,18 @@ export default function KundenDetailPage() {
               >
                 {mergeLaeuft ? 'Wird zusammengeführt…' : `„${kunde.name}" in Zielkunden zusammenführen`}
               </button>
-            </div>
+              </div>
+            </details>
+          </div>
+          <div className="space-y-4 min-w-0">
+            <div><KundenKontakte customerId={kunde.id} /></div>
+            <div><Aenderungsverlauf tabelle="customers" id={kunde.id} titel="Änderungsverlauf Kunde" /></div>
+            <div><KundenNotizen customerId={kunde.id} baustellen={projects.map((p) => ({ id: p.id, name: [p.name || 'Unbenannte Baustelle', p.adresse].filter(Boolean).join(' · ') }))} kontakte={notizKontakte} /></div>
+            <div><KundenUnterlagen customerId={kunde.id} /></div>
+          </div>
           </div>
         )}
 
-        {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenKontakte customerId={kunde.id} /></div>}
-        {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><Aenderungsverlauf tabelle="customers" id={kunde.id} titel="Änderungsverlauf Kunde" /></div>}
-        {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenNotizen customerId={kunde.id} baustellen={projects.map((p) => ({ id: p.id, name: [p.name || 'Unbenannte Baustelle', p.adresse].filter(Boolean).join(' · ') }))} kontakte={notizKontakte} /></div>}
-        {tabAktiv === 'kunde' && <div className="max-w-xl mt-4"><KundenUnterlagen customerId={kunde.id} /></div>}
         {tabAktiv === 'kunde' && <div className="mt-4"><KundenDeckungsbeitragKarte customerId={kunde.id} /></div>}
         {tabAktiv === 'zeitleiste' && (
           <KundenZeitleiste projekte={projects as never[]} rechnungen={kundenInvoices as never[]} mails={alleEmails as never[]} />
