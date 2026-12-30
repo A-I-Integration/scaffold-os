@@ -964,12 +964,14 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                         }}>Gebäudeteile übernehmen</button>
                     </div>
                   )}
-                  {grundriss ? (
+                  {grundriss && hausAusScan ? (
+                    <p data-testid='scan-gesamtflaeche' className='rounded-lg bg-[#f5f5f7] p-2 text-[#6e6e73]'>Gesamte Scan-Fläche (mit Gelände, Bäumen und Nebengebäuden): {grundriss.laengeM} × {grundriss.breiteM} m, ca. {grundriss.flaecheM2} m². Für das Gerüst gilt das erkannte Hauptgebäude (siehe „Gerüst steht um das Hauptgebäude“).</p>
+                  ) : grundriss ? (
                     <p className='rounded-lg bg-[#f0f7ff] p-2'>Grundriss erkannt: <b>{FORM_NAME[grundriss.form]}</b> mit <b>{grundriss.ecken} Ecken</b>{grundriss.innenecken > 0 ? ` (${grundriss.innenecken} Innenecke${grundriss.innenecken > 1 ? 'n' : ''})` : ''}, {grundriss.laengeM} × {grundriss.breiteM} m, ca. {grundriss.flaecheM2} m² (Genauigkeit ca. {Math.round(grundriss.genauigkeitM * 100)} cm). Bitte prüfen.</p>
                   ) : (
                     <p className='text-[#86868b]'>Grundriss konnte aus diesem Modell nicht sicher erkannt werden – Maße bitte selbst eintragen oder den Umriss unten zeichnen.</p>
                   )}
-                  <p>Ergebnis: <b>{m.lengthM} m</b> lang × <b>{m.widthM} m</b> breit × <b>{m.heightM} m</b> hoch (umschließender Quader, inkl. Dach/Zubehör – bitte prüfen).</p>
+                  <p>{hausAusScan ? 'Gesamter Scan' : 'Ergebnis'}: <b>{m.lengthM} m</b> lang × <b>{m.widthM} m</b> breit × <b>{m.heightM} m</b> hoch (umschließender Quader, inkl. Dach/Zubehör – bitte prüfen).</p>
                   <div className='flex gap-2'>
                     {!baukoerper?.mehrteilig && (
                     <button type='button' className='rounded-lg bg-[#0071e3] px-3 py-1 font-semibold text-white'
