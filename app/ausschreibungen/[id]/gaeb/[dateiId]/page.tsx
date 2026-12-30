@@ -178,7 +178,7 @@ export default function GaebSeite({ params }: { params: Promise<{ id: string; da
             <input inputMode="decimal" className="mt-0.5 w-28 rounded border border-slate-300 bg-white px-2 py-1 text-right text-sm" value={vorhaltesatz} onChange={(e) => { setVorhaltesatz(e.target.value); try { window.localStorage.setItem('lv-vorhaltesatz', e.target.value) } catch { /* nicht merken */ } }} aria-label="Vorhaltesatz Standgerüst" data-testid="gaeb-vorhaltesatz" /></label>
           <button type="button" onClick={() => void setzeVorschlaege()} className="rounded-md border border-amber-400 bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-100" data-testid="gaeb-vorschlaege">Vorschläge einsetzen</button>
         </div>
-        <p className="mt-1.5 text-slate-600">Vorschläge: gemerkte Preise aus früheren Angeboten, sonst Berechnung für Aufbau, Abbau und Gebrauchsüberlassung des Standgerüsts (dafür der Vorhaltesatz). Es werden nur leere Preisfelder gefüllt; Vorschläge sind gelb markiert und jederzeit änderbar. Wer das Verzeichnis als fertig markiert, dessen Preise merkt sich die App für das nächste.</p>
+        <p className="mt-1.5 text-slate-600">Vorschläge: gemerkte Preise aus früheren Angeboten, sonst Berechnung für Aufbau, Abbau und Gebrauchsüberlassung des Standgerüsts (dafür der Vorhaltesatz) und für die Monteurstunden. Es werden nur leere Preisfelder gefüllt; Vorschläge sind gelb markiert und jederzeit änderbar. Wer das Verzeichnis als fertig markiert, dessen Preise merkt sich die App für das nächste.</p>
         {vorschlagText && <p className="mt-1 font-medium text-amber-900" data-testid="gaeb-vorschlag-text">{vorschlagText}</p>}
       </div>
 

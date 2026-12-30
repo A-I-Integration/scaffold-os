@@ -5,10 +5,13 @@
 // Hier wird für das Standgerüst (Fassaden-/Arbeitsgerüst) je Teilleistung ein Einheitspreis vorgeschlagen:
 //   Aufbau / Abbau  = Montagestunden je m² × Stundensatz × Lohnanteil der Teilleistung, mit Marge (wie die Kalkulations-Engine: Kosten / 0,75, also 25 % Marge auf den Preis)
 //   Vorhaltung      = Vorhaltesatz €/m² und Woche – NUR wenn der Betrieb ihn eingibt; ohne Satz gibt es keinen Vorschlag
+//   Monteurstunden  = Stundensatz der Firmeneinstellungen mit Marge (Satz / 0,75), je Stunde
 //
 // ANNAHMEN (bewusst sichtbar):
 //   - Die Montagestunden je m² der Firmeneinstellungen gelten für Aufbau UND Abbau zusammen (so rechnet auch die Engine).
 //   - Der Lohn verteilt sich je zur Hälfte auf Aufbau und Abbau (LOHNANTEIL_JE_TEILLEISTUNG).
+//   - Monteurstunden (Vorarbeiter, Facharbeiter, Bauhelfer) bekommen denselben Satz, weil die Einstellungen nur einen Stundensatz kennen.
+//     Fahrerstunden und An-/Abfahrt bekommen keinen Vorschlag (ob das Fahrzeug im Preis steckt, sagt das Verzeichnis nicht).
 //   - Fehlen Stundensatz oder Montagestunden in den Einstellungen, gelten die Standardwerte der Engine (65 €/h, 2,0 h/m²).
 // Der Vorschlag ist immer nur ein Startwert; er wird nie ungefragt über einen vorhandenen Preis geschrieben.
 // ============================================================
@@ -24,7 +27,7 @@ export interface VorschlagGrundlagen {
   vorhaltesatzProQmWoche?: number | null
 }
 
-export interface LvVorschlag { preis: number; art: TeilleistungsArt | 'gemerkt'; hinweis: string }
+export interface LvVorschlag { preis: number; art: TeilleistungsArt | 'stunden' | 'gemerkt'; hinweis: string }
 
 /** Gemerkte Preise aus früheren, als fertig markierten Leistungsverzeichnissen: Schlüssel → Preis und Datum (ISO) */
 export type Preisgedaechtnis = Record<string, { preis: number; aktualisiert?: string | null }>
@@ -53,8 +56,20 @@ export function erkenneStandgeruestTeilleistung(kurztext: string, einheit: strin
   return null
 }
 
-/** Preisvorschlag je Einheit (€/m bzw. €/m² und Woche) oder null, wenn für diese Position keiner berechnet werden kann. */
+/** Monteurstunden (Vorarbeiter, Facharbeiter, Bauhelfer, Gerüstmonteur) in Stunden – Fahrer und alles andere nicht. */
+export function istMonteurstunde(kurztext: string, einheit: string): boolean {
+  if (!/^\s*h\s*$/i.test(einheit || '')) return false
+  const t = kurztext || ''
+  if (/fahrer|lkw|fahrzeug|kran/i.test(t)) return false
+  return /monteur|vorarbeiter|facharbeiter|bauhelfer/i.test(t)
+}
+
+/** Preisvorschlag je Einheit (€/m bzw. €/m² und Woche bzw. €/h) oder null, wenn für diese Position keiner berechnet werden kann. */
 export function lvVorschlag(kurztext: string, einheit: string, g: VorschlagGrundlagen = {}): LvVorschlag | null {
+  if (istMonteurstunde(kurztext, einheit)) {
+    const stundensatz = pos(g.stundensatz) ?? STANDARD_STUNDENSATZ
+    return { preis: rund2(stundensatz / MARGE_DIVISOR), art: 'stunden', hinweis: `Stundensatz ${de(stundensatz)} €/h, geteilt durch 0,75 (25 % Marge), für alle Qualifikationen gleich` }
+  }
   const art = erkenneStandgeruestTeilleistung(kurztext, einheit)
   if (!art) return null
   if (art === 'vorhaltung') {
