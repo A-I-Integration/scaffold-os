@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { berechneFeldmass, STANDARD_SEITEN, type Feldmass, type FeldmassSeite } from '@/lib/feldmass'
+import { fasseBlattZusammen, haengeBlattAn, pruefeFeld, pruefeKonsole, type GelesenesBlatt } from '@/lib/feldmass-lesen'
 
 // Feldmaß erfassen: je Seite jedes Feld einzeln (Feldbreite × Höhe), dazu Konsolen in lfm.
 // Eingeklappt, bis die Person es braucht; die Summe steht schon in der Kopfzeile.
@@ -15,6 +16,33 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
   const ergebnis = useMemo(() => berechneFeldmass(value), [value])
   const [offen, setOffen] = useState(value.seiten.length > 0)
   const wurzel = useRef<HTMLDivElement>(null)
+  const dateiRef = useRef<HTMLInputElement>(null)
+  const [lesen, setLesen] = useState<'aus' | 'laeuft'>('aus')
+  const [lesefehler, setLesefehler] = useState('')
+  const [blatt, setBlatt] = useState<GelesenesBlatt | null>(null)
+
+  // Foto oder PDF → Bild(er) → KI liest nur Zahlen → Vorschau mit Gegenprobe; übernommen wird erst nach Klick
+  const blattEinlesen = async (datei: File) => {
+    setLesen('laeuft'); setLesefehler(''); setBlatt(null)
+    try {
+      const { dateiAlsBilder } = await import('@/lib/feldmass-datei-bild')
+      const { pruefeFeldmassAntwort } = await import('@/lib/feldmass-lesen')
+      const { bilder } = await dateiAlsBilder(datei)
+      const alle: GelesenesBlatt = { seiten: [], hinweise: [] }
+      for (const bild of bilder) {
+        const res = await fetch('/api/ki-feldmass-lesen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bild }) })
+        const j = await res.json().catch(() => ({}))
+        if (!res.ok || !j?.success) throw new Error(j?.error || `Einlesen fehlgeschlagen (${res.status}).`)
+        const b = pruefeFeldmassAntwort({ seiten: j.seiten })
+        alle.seiten.push(...b.seiten)
+        alle.hinweise.push(...(Array.isArray(j.hinweise) ? j.hinweise : []))
+      }
+      if (alle.seiten.length === 0) throw new Error('Auf dem Blatt konnte ich keine Feldzeilen lesen. Bitte ein schärferes, gerades Foto versuchen oder die Felder von Hand eintragen.')
+      setBlatt(alle)
+    } catch (e) {
+      setLesefehler(e instanceof Error ? e.message : 'Einlesen fehlgeschlagen.')
+    } finally { setLesen('aus') }
+  }
 
   const setSeite = (i: number, patch: Partial<FeldmassSeite>) => onChange({ ...value, seiten: value.seiten.map((s, k) => (k === i ? { ...s, ...patch } : s)) })
   const fokus = (s: number, f: number, feld: 'breite' | 'hoehe') => {
@@ -109,10 +137,52 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
               <button key={n} type="button" className="rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-800 hover:bg-slate-50" onClick={() => seiteHinzu(n)}>+ {n}</button>
             ))}
             <button type="button" className="rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-800 hover:bg-slate-50" onClick={() => seiteHinzu('')}>+ Andere Seite</button>
+            <button type="button" disabled={lesen === 'laeuft'} className="rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-800 hover:bg-slate-50 disabled:opacity-50" onClick={() => dateiRef.current?.click()} data-testid="feldmass-einlesen">
+              {lesen === 'laeuft' ? 'Blatt wird gelesen …' : 'Blatt einlesen (Foto/PDF)'}
+            </button>
+            <input ref={dateiRef} type="file" accept="image/*,application/pdf" className="hidden" data-testid="feldmass-datei"
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void blattEinlesen(f) }} />
             {onPdf && ergebnis.felderAnzahl > 0 && (
               <button type="button" className="ml-auto rounded-md bg-[#e8590c] px-3 py-1 text-sm font-semibold text-white hover:bg-[#d9480f]" onClick={onPdf} data-testid="feldmass-pdf">Feldmaß als PDF</button>
             )}
           </div>
+          {lesefehler && <p className="text-xs text-red-700" data-testid="feldmass-lesefehler">{lesefehler}</p>}
+          {blatt && (() => {
+            const z = fasseBlattZusammen(blatt)
+            return (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-2" data-testid="feldmass-vorschau">
+                <p className="text-sm font-semibold text-slate-900">Gelesen: {z.felder} Felder{z.konsolen > 0 ? `, ${z.konsolen} Konsolenzeilen` : ''}</p>
+                <p className="text-xs text-slate-600">Bitte mit dem Blatt vergleichen, die KI kann Handschrift falsch lesen. {z.abweichend > 0 ? `${z.abweichend} Zeile(n) stimmen nicht mit der Fläche auf dem Blatt überein (rot).` : z.ungeprueft < z.felder + z.konsolen ? 'Alle Zeilen mit Fläche auf dem Blatt stimmen.' : ''}{z.ungeprueft > 0 ? ` ${z.ungeprueft} Zeile(n) ohne Fläche auf dem Blatt sind nicht gegengeprüft.` : ''}</p>
+                {blatt.hinweise.map((h, i) => <p key={i} className="text-xs text-amber-800">{h}</p>)}
+                <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+                  {blatt.seiten.map((s, i) => (
+                    <div key={i}>
+                      <p className="text-xs font-semibold text-slate-800">{s.name}</p>
+                      <div className="grid grid-cols-[1fr_1fr_1fr_1fr] gap-x-2 text-xs text-slate-700">
+                        {s.felder.map((f, k) => { const p = pruefeFeld(f); return (
+                          <div key={k} className={'contents ' + (p.abweichung ? 'text-red-700' : '')}>
+                            <span className={p.abweichung ? 'text-red-700' : ''}>{de2(f.breite)} m</span><span className={p.abweichung ? 'text-red-700' : ''}>{de2(f.hoehe)} m</span>
+                            <span className={p.abweichung ? 'font-semibold text-red-700' : ''}>= {de2(p.berechnet)} m²</span>
+                            <span className="text-slate-500">{f.flaecheBlatt !== null ? `Blatt: ${de2(f.flaecheBlatt)}` : 'Blatt: –'}</span>
+                          </div>) })}
+                        {s.konsolen.map((k, j) => { const p = pruefeKonsole(k); return (
+                          <div key={'k' + j} className="contents">
+                            <span>{k.bezeichnung}</span><span>{k.anzahl} × {de2(k.breite)} m</span>
+                            <span className={p.abweichung ? 'font-semibold text-red-700' : ''}>= {de2(p.berechnet)} lfm</span>
+                            <span className="text-slate-500">{k.lfmBlatt !== null ? `Blatt: ${de2(k.lfmBlatt)}` : 'Blatt: –'}</span>
+                          </div>) })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <button type="button" className="rounded-md bg-[#e8590c] px-3 py-1 text-sm font-semibold text-white hover:bg-[#d9480f]" data-testid="feldmass-uebernehmen"
+                    onClick={() => { onChange(haengeBlattAn(value, blatt)); setBlatt(null) }}>Übernehmen (als neue Seiten)</button>
+                  <button type="button" className="rounded-md border border-slate-300 px-3 py-1 text-sm text-slate-800 hover:bg-white" onClick={() => setBlatt(null)}>Verwerfen</button>
+                </div>
+              </div>
+            )
+          })()}
           {ergebnis.unvollstaendig > 0 && <p className="text-xs text-amber-700">{ergebnis.unvollstaendig} Zeile(n) ohne Breite oder Höhe zählen noch nicht.</p>}
         </div>
       )}
