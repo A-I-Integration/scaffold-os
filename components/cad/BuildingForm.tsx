@@ -130,13 +130,15 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
       if (abgebrochen || !m) return
       if (m.stempel !== holeStempel()) { void vergissModell(); return }
       setModellImport((aktuell) => aktuell ?? (m as unknown as NonNullable<typeof aktuell>))
+      // Das beim Hochladen erkannte Hauptgebäude mit zurückholen: sonst baut die Hülle-Erkennung wieder ein Gerüst um das ganze Gelände
+      if (m.haus) setHausAusScan((h) => h ?? m.haus ?? null)
       setAnalyseHinweis((h) => h ?? `Dein zuletzt hochgeladenes 3D-Modell „${m.name}“ wurde wiederhergestellt. Mit „Verwerfen“ entfernst du es.`)
     }).catch(() => undefined)
     return () => { abgebrochen = true }
   }, [])
   useEffect(() => {
-    if (modellImport) void merkeModell({ ...modellImport, stempel: holeStempel() })
-  }, [modellImport])
+    if (modellImport) void merkeModell({ ...modellImport, ...(hausAusScan ? { haus: hausAusScan } : {}), stempel: holeStempel() })
+  }, [modellImport, hausAusScan])
   // DXF-Zeichnung: Gebäudeumriss aus den Linien gelesen (lib/cad/dxf-umriss.ts); Höhen trägt die Person ein
   // Dasselbe Feld trägt auch den IFC-Import (`ifc` gesetzt): gleiche Formerkennung, gleiche Teile, gleicher Prüfschritt
   const [dxfImport, setDxfImport] = useState<{ name: string; inhalt: string; ergebnis: DxfUmrissErgebnis; hoehen: string[]; gezeichnet?: boolean; ifc?: IfcZusatz } | null>(null)
@@ -203,6 +205,8 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   // Läuft erneut, wenn „oben“/Einheit oder die Turm-Auswahl geändert wird.
   useEffect(() => {
     if (!modellImport || !analyse || !baukoerper?.mehrteilig) return
+    // Steht das Gerüst schon um das erkannte Hauptgebäude (Scan), darf die Hülle-Erkennung es nicht mit Anbauten über das ganze Gelände überschreiben
+    if (hausAusScan) return
     const abschnitte = abschnitteAusTeilen(analyse, nurTurm)
     onChange({ ...building, umriss: undefined, sections: abschnitte, lengthM: Math.round(abschnitte.reduce((t, a) => t + a.laengeM, 0) * 100) / 100, widthM: baukoerper.tiefeMaxM, heightM: baukoerper.gesamtHoeheM, sides: ['front', 'back', 'left', 'right'], ...portalTueren() })
     // eslint-disable-next-line react-hooks/exhaustive-deps

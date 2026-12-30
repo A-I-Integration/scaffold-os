@@ -17,6 +17,14 @@ describe('aktuelles Modell', () => {
     await vergissModell(sp)
     expect(await ladeGemerktesModell(sp)).toBeNull()
   })
+  it('merkt das erkannte Hauptgebäude mit (Gerüst bleibt nach dem Wiederöffnen um das Haus)', async () => {
+    const sp = speicherImArbeitsspeicher()
+    const haus = { mitteX: 1, mitteY: 2, achseX: 1, achseY: 0, laengeM: 28.4, breiteM: 14.23, traufeM: 8.65, firstM: 12.5, dachform: 'satteldach' as const, bodenZM: 0.3, hinweise: [] }
+    await merkeModell({ ...modell(), haus }, sp)
+    expect((await ladeGemerktesModell(sp))?.haus).toEqual(haus)
+    await merkeModell(modell(), sp)
+    expect((await ladeGemerktesModell(sp))?.haus).toBeUndefined()
+  })
   it('ohne Speicher oder mit kaputtem Eintrag: kein Fehler', async () => {
     expect(await merkeModell(modell(), null)).toBe(false)
     expect(await ladeGemerktesModell(null)).toBeNull()
