@@ -10,6 +10,8 @@ import { systemAnzeigename } from '@/lib/calculations/geruest-systeme';
 import { zeichneProjektnummer, zeichneKopfName } from '@/lib/invoice-pdf';
 import { zeichneKopf, schliesseDokumentAb, akzent } from '@/lib/dokument-layout-pdf';
 import { fahrtText } from '@/lib/kunden-preis';
+import { berechneFeldmass, normalisiereFeldmass } from '@/lib/feldmass';
+import { zeichneFeldmassTabellen } from '@/lib/feldmass-pdf';
 import { gueltigeZusatzpositionen } from '@/lib/schlussrechnung';
 import { datumDe, gueltigBisAb, haltefristAusFirma, istIsoTag } from '@/lib/angebot-haltefrist';
 import { passeBildEin, type GeladenesBild } from '@/lib/angebot-3d-ansicht';
@@ -189,6 +191,13 @@ const { kiResult, s1, s2, s3, projektnummer, companyProfile, preisModus, anpassu
     }
   }
   if (kiResult.warnings.length > 0 || kiResult.tips.length > 0) { let wy = finalY + 8; doc.setTextColor(...akzent()); doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.text('Hinweise & Risiken', 14, wy); wy += 10; kiResult.warnings.forEach((w) => { doc.setTextColor(180, 83, 9); doc.setFontSize(8); doc.text('! ' + w, 14, wy, { maxWidth: 90 }); wy += 14; }); kiResult.tips.forEach((t) => { doc.setTextColor(3, 105, 161); doc.setFontSize(8); doc.text('> ' + t, 14, wy, { maxWidth: 90 }); wy += 14; }); }
+  // Aufmaß nach Feldmaß (je Seite jedes Feld einzeln), wenn im Aufmaß erfasst: eigene Seite vor der 3D-Ansicht
+  const feldmass = normalisiereFeldmass(s2?.feldmass);
+  const feldmassErgebnis = berechneFeldmass(feldmass);
+  if (feldmassErgebnis.felderAnzahl > 0) {
+    doc.addPage(); doc.setTextColor(...akzent()); doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('Aufmaß nach Feldmaß', 14, 30);
+    zeichneFeldmassTabellen(doc, feldmassErgebnis, 38, feldmass.hoehenZuschlagM);
+  }
   // 3D-Ansicht des Objekts mit Gerüst (aus dem CAD), eigene Seite vor den AGB
   if (cadAnsicht) {
     const f = passeBildEin(cadAnsicht.breite, cadAnsicht.hoehe, pageWidth - 28, 170);

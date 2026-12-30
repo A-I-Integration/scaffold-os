@@ -44,3 +44,22 @@ describe('Angebots-PDF: Darstellung für den Kunden', () => {
     expect(t).not.toContain('nach Fassaden')
   })
 })
+
+describe('Angebots-PDF: Feldmaß', () => {
+  const kiF = { riskLevel: 'green', warnings: [], tips: [], totalAreaM2: 100, suggestedPrice: 1000, totalCost: 800, materialList: [] } as never
+  const pdfText = (s2: object) => {
+    const d = baueDirektAngebot({ daten: {}, ergebnis: kiF, kundenPreis: null, firmaFahrtSatz: null, kmGesamt: '' })
+    const uri = erzeugeAngebotPdf({ kiResult: kiF, s1: { name: 'Muster GmbH', adresse: 'Musterweg 1, 12345 Musterstadt' }, s2, s3: {}, projektnummer: null, companyProfile: null, preisModus: 'ki', anpassungen: d.anpassungen, ang: d.ang, cadAnsicht: null } as never) as string
+    return Buffer.from(uri.split(',')[1], 'base64').toString('latin1')
+  }
+  it('mit erfasstem Feldmaß: eigene Seite mit Fläche je Feld und Summe', () => {
+    const t = pdfText({ feldmass: { hoehenZuschlagM: '2,00', seiten: [{ name: 'Straßenseite', felder: [{ breite: '2,57', hoehe: '8,20' }, { breite: '1,57', hoehe: '6,20' }], konsolen: [] }] } })
+    expect(t).toContain('Feldma')
+    expect(t).toContain('21,07')
+    expect(t).toContain('9,73')
+    expect(t).toContain('30,80')
+  })
+  it('ohne Feldmaß: keine zusätzliche Seite', () => {
+    expect(pdfText({})).not.toContain('Feldma')
+  })
+})
