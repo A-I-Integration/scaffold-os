@@ -24,16 +24,14 @@ export async function POST(req: NextRequest) {
   const kiAus = await kiGuard()
   if (kiAus) return kiAus
 
-  const apiKey = process.env.KI_API_KEY
-  if (!apiKey) return fehler('KI_API_KEY fehlt (Vercel → Environment Variables).')
-  const baseUrl = process.env.KI_BASE_URL || 'https://api.mistral.ai/v1'
-  // Den Schlüssel eines anderen Anbieters nie an Mistral schicken und umgekehrt
-  if (!/^https:\/\/api\.mistral\.ai\//.test(baseUrl)) return fehler('Die Hörprobe braucht Mistral als KI-Anbieter (KI_BASE_URL zeigt woanders hin).')
+  // Eigener Schlüssel nur fürs Telefon. Bewusst ohne Rückfall auf KI_API_KEY: der kann einem anderen Anbieter gehören.
+  const apiKey = process.env.MISTRAL_API_KEY
+  if (!apiKey) return fehler('MISTRAL_API_KEY fehlt (Vercel → Environment Variables, danach neu deployen).')
 
   try {
     const b = (await req.json().catch(() => null)) as { regeln?: unknown } | null
     const r = leseRegeln(b?.regeln)
-    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/audio/speech`, {
+    const res = await fetch('https://api.mistral.ai/v1/audio/speech', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: process.env.KI_TTS_MODEL || 'voxtral-mini-tts-3-0', input: ansageFuer(r, await firmenName()), voice_id: r.stimme, response_format: 'mp3' }),
