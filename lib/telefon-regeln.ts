@@ -16,10 +16,9 @@ export type MenueArt = (typeof MENUE)[number]['art']
 export interface Menuepunkt { ansage: string; fragen: string }
 export interface Nummern { handy: string; handy_anbieter: string; festnetz: string; festnetz_anbieter: string }
 
-// Deutsche Preset-Stimmen aus der Mistral-Doku (Voxtral 3)
+// Deutsche Preset-Stimmen (Voxtral 3). Nur eintragen, was Mistral wirklich annimmt.
 export const STIMMEN = [
   { id: 'voice_481', name: 'Heidi', art: 'weiblich' },
-  { id: 'voice_3158', name: 'Jonas', art: 'männlich' },
 ] as const
 
 export const NOTRUF_ANSAGE = 'Bei Gefahr für Menschen wählen Sie sofort die 112. Für einen Notfall am Gerüst drücken Sie die 0.'
