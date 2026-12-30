@@ -30,6 +30,7 @@ import { holeStempel } from '@/lib/cad/arbeitsstand'
 import { erkenneGrundriss, FORM_NAME } from '@/lib/cad/grundriss-erkennung'
 import { portalAlsTuer } from '@/lib/cad/portal-erkennung'
 import type { AbwicklungErgebnis, AbwicklungSeite as AbwicklungSeiteT } from '@/lib/cad/abwicklung'
+import type { ScanVorsprung } from '@/lib/cad/scan-vorspruenge'
 import { geruestLaengeM, kennzahlenAus, summiereAbwicklung, type Haupthaus } from '@/lib/cad/abwicklung'
 import { analysiereDreiecke, schaetzeEinheit, spannweiten, nullpunktUeberTiefstem, abschnitteAusTeilen, abschnitteAusTeileListe, vorgabeAchseEinheit, type GebaeudeTeil } from '@/lib/cad/modell-analyse'
 import { planLesen } from '@/lib/cad/plan-import'
@@ -118,6 +119,10 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
   const buildingRef = useRef(building)
   buildingRef.current = building
   const [hausAusScan, setHausAusScan] = useState<Haupthaus | null>(null)
+  // Balkone/Vorsprünge, die im Scan erkannt wurden (Vorschlag): je Balkon wählbar übernehmen und Modus festlegen
+  const scanRohRef = useRef<ArrayLike<number> | null>(null)
+  const [vorspruenge, setVorspruenge] = useState<{ v: ScanVorsprung; an: boolean; modus: 'durchlaufend' | 'ausgespart' }[] | null>(null)
+  const [vorsprungMeldung, setVorsprungMeldung] = useState<string | null>(null)
   // Fotogrammetrie-Modelle liefern viele kurze Nebenwände (Gelände, Mauern): eingeklappt, bis die Person sie sehen will
   const [alleWaende, setAlleWaende] = useState(false)
   // Das hochgeladene Modell überlebt Neuladen und Programmwechsel (IndexedDB im Browser). Weg ist es nur nach
@@ -298,6 +303,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
     setAbwicklung(null);
     setAlleWaende(false);
     setHausAusScan(null);
+    setVorspruenge(null); setVorsprungMeldung(null); scanRohRef.current = null;
     scanAnzeigeRef.current = null;
     void vergissModell(); // neuer Upload ersetzt das gemerkte Modell
     const ext = '.' + (file.name.split('.').pop() || '').toLowerCase();
@@ -316,6 +322,7 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
         // Abwicklung nach dem Anzeigen rechnen (dauert einige Sekunden), damit zuerst das Modell erscheint
         setAbwicklung({ status: 'rechnet' })
         const roh = r.rohPunkte
+        scanRohRef.current = roh
         if (r.aussehen.art === 'punkte') scanAnzeigeRef.current = { aussehen: r.aussehen, mitte: r.anzeigeMitte, faktor: 1 }
         setTimeout(() => {
           import('@/lib/cad/abwicklung').then(({ abwicklungAusPunkten, haupthausAus }) => {
@@ -324,7 +331,13 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
             setAbwicklung({ status: 'fertig', ergebnis: a, gewaehlt: a.seiten.filter((s) => s.hauptbau).map((s) => s.nr) })
             if (scanAnzeigeRef.current) scanAnzeigeRef.current.faktor = a.faktor
             const haus = haupthausAus(a)
-            if (haus) void uebernehmeHausAusScan(haus)
+            if (haus) {
+              void uebernehmeHausAusScan(haus)
+              import('@/lib/cad/scan-vorspruenge').then(({ erkenneVorspruenge }) => {
+                const liste = erkenneVorspruenge(roh, a.faktor, a.seiten.filter((x) => x.hauptbau), haus)
+                setVorspruenge(liste.map((v) => ({ v, an: true, modus: 'durchlaufend' as const })))
+              }).catch(() => setVorspruenge(null))
+            }
           }).catch((e) => setAbwicklung({ status: 'fehler', meldung: (e as Error)?.message || 'Fehler' }))
         }, 50)
       } catch (err) {
@@ -1038,6 +1051,36 @@ export default function BuildingForm({ reiterWunsch, building, systemId, onChang
                   {hausAusScan && (
                     <p data-testid='haus-aus-scan'>Gerüst steht um das Hauptgebäude: {hausAusScan.laengeM.toLocaleString('de-DE')} × {hausAusScan.breiteM.toLocaleString('de-DE')} m, Traufe {hausAusScan.traufeM.toLocaleString('de-DE')} m, First {hausAusScan.firstM.toLocaleString('de-DE')} m.{' '}
                       <button type='button' className='underline' onClick={() => { void uebernehmeHausAusScan(hausAusScan) }}>Gerüst neu um das Haus setzen</button></p>
+                  )}
+                  {hausAusScan && vorspruenge && (
+                    <div className='rounded-lg border border-black/10 bg-black/[0.03] p-2 space-y-1.5' data-testid='scan-vorspruenge'>
+                      <p><b>Balkone / Vorsprünge im Scan:</b> {vorspruenge.length === 0 ? 'keine erkannt.' : `${vorspruenge.length} erkannt – Vorschlag, bitte prüfen (Vordächer und Erker können mit dabei sein).`}</p>
+                      {vorspruenge.map((x, i) => (
+                        <div key={i} className='flex flex-wrap items-center gap-2' data-testid='scan-vorsprung'>
+                          <label className='flex items-center gap-1'>
+                            <input type='checkbox' checked={x.an} onChange={(e) => setVorspruenge((l) => l && l.map((y, j) => (j === i ? { ...y, an: e.target.checked } : y)))} />
+                            {({ front: 'Vorne', back: 'Hinten', left: 'Links', right: 'Rechts' } as const)[x.v.side]}: {x.v.widthM.toLocaleString('de-DE')} m breit, {x.v.depthM.toLocaleString('de-DE')} m tief, ab {x.v.untereKanteM.toLocaleString('de-DE')} m Höhe{x.v.ebenen > 1 ? `, ${x.v.ebenen} Ebenen` : ''}
+                          </label>
+                          <select className='px-1.5 py-1 border rounded-lg bg-white' value={x.modus} onChange={(e) => setVorspruenge((l) => l && l.map((y, j) => (j === i ? { ...y, modus: e.target.value as 'durchlaufend' | 'ausgespart' } : y)))}>
+                            <option value='durchlaufend'>Gerüst läuft davor durch (Konsolen)</option>
+                            <option value='ausgespart'>Davor aussparen</option>
+                          </select>
+                        </div>
+                      ))}
+                      {vorspruenge.some((x) => x.an) && (
+                        <button type='button' className='underline' data-testid='scan-vorspruenge-uebernehmen' onClick={async () => {
+                          const { vorsprungAlsCadBalkon } = await import('@/lib/cad/scan-vorspruenge')
+                          const b0 = buildingRef.current
+                          const geschosse = Math.max(1, b0.floors || 1)
+                          const gh = (b0.eavesHeightM || b0.heightM || 0) / geschosse
+                          const neu = vorspruenge.filter((x) => x.an).map((x, i) => vorsprungAlsCadBalkon(x.v, i, geschosse, gh, x.modus))
+                          const behalten = (b0.balconies ?? []).filter((b) => !b.id.startsWith('scan-'))
+                          onChange({ ...b0, balconies: [...behalten, ...neu] })
+                          setVorsprungMeldung(`${neu.length} Balkon(e) ins Gerüst übernommen. Unter „Balkone einzeln planen“ lassen sie sich weiter ändern.`)
+                        }}>Gewählte als Balkone übernehmen</button>
+                      )}
+                      {vorsprungMeldung && <p data-testid='scan-vorspruenge-meldung'>{vorsprungMeldung}</p>}
+                    </div>
                   )}
                   <p><b>Abwicklung der gewählten Wände ({sum.anzahl}):</b> Länge {fmt(sum.laengeM)} m · größte Höhe {fmt(sum.hoeheMaxM)} m · Wandfläche {fmt(sum.flaecheM2, 1)} m²</p>
                   {kz && (
