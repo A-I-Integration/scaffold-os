@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { serverErrorResponse } from '@/lib/auth'
 import { pruefeAnruf } from '@/lib/telefon-anruf'
-import { baueAnweisung, begruessungFuer, leseRegeln } from '@/lib/telefon-regeln'
+import { ansageFuer, baueAnweisung, leseRegeln } from '@/lib/telefon-regeln'
 import { firmenName, ladeRegelZeile, TELEFON_MIGRATION, telefonTabelleFehlt, verarbeiteAnruf } from '@/lib/telefon-server'
 
 // ============================================================
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
   try {
     const regeln = leseRegeln(await ladeRegelZeile())
     const firma = await firmenName()
-    return NextResponse.json({ success: true, begruessung: begruessungFuer(regeln, firma), anweisung: baueAnweisung(regeln, firma, new Date()), notfall_nummer: regeln.notfall_nummer })
+    return NextResponse.json({ success: true, begruessung: ansageFuer(regeln, firma), anweisung: baueAnweisung(regeln, firma, new Date()), notfall_nummer: regeln.notfall_nummer })
   } catch (err) {
     if (telefonTabelleFehlt(String((err as Error)?.message))) return NextResponse.json({ success: false, error: TELEFON_MIGRATION }, { status: 503 })
     return serverErrorResponse(err, 'telefon/eingang')
