@@ -12,6 +12,8 @@ import type { jsPDF } from 'jspdf'
 import { normalisiereStand, type AufmassStand } from './aufmass-kern'
 import { anlageKopf, ergebnisZumStand, standFuerRechnung, type AnlageStand } from './aufmass-anlage'
 import { erzeugeZusammenstellungPdf, type ZusammenstellungKopf } from './aufmass-zusammenstellung-pdf'
+import { normalisiereZwischenaufmasse } from './zwischenaufmass'
+import { erzeugeFeldmassAnlagePdf, feldmassZurRechnung, type FeldmassAnlageDaten } from './feldmass-anlage'
 
 export interface AnlageVerbindung { url: string; headers: Record<string, string> }
 export interface AnlageRechnung { id?: string; invoice_number?: string | null; invoice_date?: string | null; project_id?: string | null; customer_id?: string | null; projektnummer?: string | null }
@@ -84,4 +86,32 @@ export async function anlageAnhaengen(rechnung: Uint8Array, anlage: Uint8Array):
   const seiten = await ziel.copyPages(quelle, quelle.getPageIndices())
   for (const s of seiten) ziel.addPage(s)
   return ziel.save()
+}
+
+/** Daten der Feldmaß-Anlage (Abschlag/Teilabrechnung/Schluss nach Feldern); null, wenn die Rechnung kein Zwischenaufmaß mit Feldmaß hat. */
+export async function feldmassAnlageDaten(v: AnlageVerbindung, inv: AnlageRechnung): Promise<FeldmassAnlageDaten | null> {
+  if (!inv.project_id || !inv.invoice_number) return null
+  const projekt = await lies<{ id: string; name: string | null; adresse: string | null; customer_id: string | null; data: unknown }>(v, `projects?id=eq.${inv.project_id}&select=id,name,adresse,customer_id,data`)
+  if (!projekt) return null
+  const data = (projekt.data && typeof projekt.data === 'object' ? (projekt.data as Record<string, unknown>) : {})
+  const liste = normalisiereZwischenaufmasse(data.zwischenaufmasse)
+  const z = feldmassZurRechnung(liste, inv.invoice_number)
+  if (!z) return null
+  const kundeId = inv.customer_id || projekt.customer_id
+  const [kunde, firma] = await Promise.all([
+    kundeId ? lies<{ name: string; street: string | null; zip: string | null; city: string | null; kundennummer: string | number | null }>(v, `customers?id=eq.${kundeId}&select=name,street,zip,city,kundennummer`) : Promise.resolve(null),
+    lies<{ company_name: string | null; street: string | null; zip: string | null; city: string | null }>(v, 'company_settings?select=company_name,street,zip,city&limit=1'),
+  ])
+  const kopf = anlageKopf({ firma, kunde, projekt, rechnungNr: inv.invoice_number, rechnungsdatum: inv.invoice_date || z.abgerechnetAm || z.stichtag, projektnummer: inv.projektnummer ?? null, lfdNr: z.nr })
+  return { z, liste, kopf }
+}
+
+export interface FeldmassAnlageErgebnis { pdf: Uint8Array; nr: number; stichtag: string; seiten: number }
+
+/** Feldmaß-Anlage zur Rechnung als PDF mit eingebetteter Schrift (für die PDF/A-3-Rechnung); null ohne Feldmaß-Abrechnung. */
+export async function feldmassAnlageFuerRechnung(v: AnlageVerbindung, inv: AnlageRechnung): Promise<FeldmassAnlageErgebnis | null> {
+  const d = await feldmassAnlageDaten(v, inv)
+  if (!d) return null
+  const doc = erzeugeFeldmassAnlagePdf(d, { schrift: SCHRIFT, vorbereiten: await schriftRegistrierer() })
+  return { pdf: new Uint8Array(doc.output('arraybuffer')), nr: d.z.nr, stichtag: d.z.stichtag, seiten: doc.getNumberOfPages() }
 }
