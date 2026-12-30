@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { fmt, NAVY, GRAU_TEXT, DUNKEL, seitenFuss } from './aufmassblatt-pdf'
+import { wertStandAus, type FeldStatus } from './feldmass-stand'
 import { bisherAbgerechnetJePosition, positionsTitel, vereinbarteMenge, zwischenaufmassNr, type Zwischenaufmass } from './zwischenaufmass'
 
 // ============================================================
@@ -106,6 +107,70 @@ export interface ZwischenaufmassPdfInput {
 
 const datumDe = (iso: string) => { const d = new Date(iso + 'T12:00:00'); return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('de-DE') }
 
+const STATUS_TEXT: Record<FeldStatus, string> = { bisher: 'bereits abgerechnet', neu: 'neu', offen: 'noch nicht gestellt' }
+
+/**
+ * Feldmaß zum Stichtag: je Seite jedes Feld mit Breite × Höhe = Fläche und Stand (bereits abgerechnet / neu / noch nicht gestellt).
+ * Einzelaufmaß zeigt nur die neuen Felder, das kumulierte Aufmaß alle. Vorheriger Stand = letztes früher abgerechnetes Zwischenaufmaß mit Feldmaß.
+ */
+function zeichneFeldmassStand(doc: jsPDF, z: Zwischenaufmass, liste: Zwischenaufmass[], ansicht: AufmassAnsicht, startY: number): number {
+  if (!z.feldmass) return startY
+  const w = doc.internal.pageSize.getWidth()
+  const h = doc.internal.pageSize.getHeight()
+  const vorher = vorgaenger(z, liste).filter((x) => x.feldmass).sort((a, b) => a.nr - b.nr).pop()
+  const a = wertStandAus(z.feldmass, vorher?.feldmass)
+  const einzel = ansicht === 'einzel'
+  let y = startY
+  if (y > h - 60) { doc.addPage(); y = 24 }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...DUNKEL)
+  doc.text(einzel ? 'Feldmaß dieser Abrechnung (nur neu gestellte Felder)' : 'Feldmaß zum Stichtag', 14, y)
+  y += 3
+  const namen = [...new Set(a.zeilen.map((r) => r.seite).concat(a.konsolen.map((k) => k.seite)))]
+  for (const name of namen) {
+    const zeilen = a.zeilen.filter((r) => r.seite === name && (!einzel || r.status === 'neu'))
+    const kons = a.konsolen.filter((k) => k.seite === name && (einzel ? k.status === 'neu' : k.status !== 'offen'))
+    if (!zeilen.length && !kons.length) continue
+    if (y > h - 50) { doc.addPage(); y = 24 }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...GRAU_TEXT)
+    doc.text(name, 14, y + 6)
+    const body: string[][] = zeilen.map((r) => [String(r.nr), fmt(r.breite), fmt(r.hoehe), fmt(r.flaecheM2), STATUS_TEXT[r.status]])
+    for (const k of kons) body.push([k.bezeichnung, `${String(k.anzahl).replace('.', ',')} × ${fmt(k.breite)}`, '', `${fmt(k.lfm)} lfm`, STATUS_TEXT[k.status]])
+    autoTable(doc, {
+      startY: y + 8,
+      head: [['Feld', 'Breite (m)', 'Höhe (m)', 'Fläche', 'Stand']],
+      body,
+      theme: 'plain',
+      margin: { left: 14, right: 14, bottom: 20 },
+      styles: { fontSize: 9, cellPadding: 1.8, textColor: DUNKEL },
+      headStyles: { fillColor: NAVY, textColor: 255, fontStyle: 'bold', fontSize: 8.5 },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+      didParseCell: (d) => {
+        if (d.section === 'head' && [1, 2, 3].includes(d.column.index)) d.cell.styles.halign = 'right'
+        if (d.section === 'body' && d.row.raw && (d.row.raw as string[])[4] === STATUS_TEXT.neu) d.cell.styles.fontStyle = 'bold'
+        if (d.section === 'body' && d.row.raw && (d.row.raw as string[])[4] === STATUS_TEXT.offen) d.cell.styles.textColor = GRAU_TEXT
+      },
+    })
+    y = ((doc as any).lastAutoTable?.finalY ?? y) + 3
+  }
+  autoTable(doc, {
+    startY: y + 2,
+    body: [
+      ...(einzel ? [] : [['Gesamt kumuliert', `${fmt(a.kumuliertM2)} m²`], ['davon bereits abgerechnet', `${fmt(a.bisherM2)} m²`]]),
+      ['Neu in dieser Abrechnung', `${fmt(a.neuM2)} m²${a.neuLfm > 0 ? ` + Konsolen ${fmt(a.neuLfm)} lfm` : ''}`],
+    ],
+    theme: 'plain',
+    margin: { left: 14, right: 14, bottom: 20 },
+    styles: { fontSize: 10, cellPadding: 2.4, textColor: DUNKEL, fontStyle: 'bold', fillColor: [219, 234, 254] },
+    columnStyles: { 1: { halign: 'right' } },
+  })
+  y = ((doc as any).lastAutoTable?.finalY ?? y) + 6
+  doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(...GRAU_TEXT)
+  const hinweis = doc.splitTextToSize('Fläche je Feld = Feldbreite × Höhe, auf zwei Nachkommastellen gerundet. Konsolen sind in laufenden Metern ausgewiesen und nicht in der Fläche enthalten.', w - 28) as string[]
+  doc.text(hinweis, 14, y)
+  return y + hinweis.length * 4 + 6
+}
+
 export function zwischenaufmassPdfDateiname(nr: string, ansicht: AufmassAnsicht, stichtag: string): string {
   return `Aufmass-${nr}-${ansicht === 'einzel' ? 'Einzelaufmass' : 'kumuliert'}-${stichtag}.pdf`
 }
@@ -184,6 +249,7 @@ export function erzeugeZwischenaufmassPdf(input: ZwischenaufmassPdfInput): jsPDF
   doc.text(zeilenText, 14, y)
   y += zeilenText.length * 4 + 8
 
+  y = zeichneFeldmassStand(doc, z, liste, ansicht, y)
   const boxH = 34, boxB = (w - 28 - 8) / 2
   if (y + boxH > h - 18) { doc.addPage(); y = 24 }
   const feld = (x: number, titel: string) => {

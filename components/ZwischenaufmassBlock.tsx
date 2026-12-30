@@ -10,6 +10,8 @@ import {
   zwischenaufmassNr, neueMengeM2, aktuellerStandM2, restmengeM2, ueberabgerechnetM2, istRueckgang, bisherAbgerechneteM2,
   nurAbschnitt, abschnittsNamen, abschnittVon, normAbschnitt,
 } from '@/lib/zwischenaufmass';
+import { berechneFeldmass, normalisiereFeldmass } from '@/lib/feldmass';
+import { standAusFeldmass, vorbelegungAusVorherigem, flaecheStand, felderStehen, feldKey } from '@/lib/feldmass-stand';
 import { erzeugeZwischenaufmassPdf, zwischenaufmassPdfDateiname, type AufmassAnsicht } from '@/lib/zwischenaufmass-pdf';
 
 // ============================================================
@@ -38,7 +40,24 @@ export default function ZwischenaufmassBlock({ project }: Props) {
 
   const aufmassZeilen = useMemo(() => berechneAufmass(abschnitteAusSchritt2(project.data?.step2)).zeilen, [project.data]);
   const gesamtAufmass = useMemo(() => berechneAufmass(abschnitteAusSchritt2(project.data?.step2)).gesamtM2, [project.data]);
-  const [modus, setModus] = useState<'flaeche' | 'positionen'>('flaeche');
+  const [modus, setModus] = useState<'flaeche' | 'positionen' | 'felder'>('flaeche');
+  // Feldmaß aus dem Aufmaß (Schritt 2): je Teilabrechnung die Felder abhaken, die bis zum Stichtag stehen
+  const feldmass = useMemo(() => normalisiereFeldmass(project.data?.step2?.feldmass), [project.data]);
+  const feldmassErg = useMemo(() => berechneFeldmass(feldmass), [feldmass]);
+  const [haken, setHaken] = useState<Set<string>>(new Set());
+  const hakenStand = useMemo(() => standAusFeldmass(feldmass, (k) => haken.has(k)), [feldmass, haken]);
+  function aufFelder() {
+    const vorher = [...nurAbschnitt(liste, form.abschnitt)].filter((x) => x.feldmass).sort((a, b) => a.nr - b.nr).pop();
+    setHaken(vorbelegungAusVorherigem(feldmass, vorher?.feldmass));
+    setModus('felder'); setOffen(true);
+  }
+  const schalte = (k: string) => setHaken((h) => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const schalteSeite = (si: number, an: boolean) => setHaken((h) => {
+    const n = new Set(h); const sz = feldmassErg.seiten[si];
+    sz.zeilen.forEach((_, i) => { if (an) n.add(feldKey(si, 'f', i)); else n.delete(feldKey(si, 'f', i)); });
+    sz.konsolen.forEach((_, i) => { if (an) n.add(feldKey(si, 'k', i)); else n.delete(feldKey(si, 'k', i)); });
+    return n;
+  });
   type Zeile = { posNr: string; bezeichnung: string; einheit: string; einzelpreis: string; menge: string; key?: string; vertrag: string; nachtragMenge: string; nachtragId: string };
   const [zeilen, setZeilen] = useState<Zeile[]>([]);
   const leereZeile = (): Zeile => ({ posNr: '', bezeichnung: '', einheit: 'm²', einzelpreis: '', menge: '', vertrag: '', nachtragMenge: '', nachtragId: '' });
@@ -103,6 +122,23 @@ export default function ZwischenaufmassBlock({ project }: Props) {
     }
   }
 
+  async function anlegenAusFeldern() {
+    setLaeuft(true); setMeldung(null);
+    try {
+      let fehler: string | null = null;
+      const stand = standAusFeldmass(feldmass, (k) => haken.has(k));
+      await speichere((aktuell) => {
+        const r = neuesZwischenaufmass(aktuell, { stichtag: form.stichtag, flaecheM2: flaecheStand(stand), notiz: form.notiz, abschnitt: form.abschnitt, feldmass: stand }, crypto.randomUUID());
+        if (!r.ok) { fehler = r.fehler; return aktuell; }
+        return [...aktuell, r.eintrag];
+      });
+      if (fehler) { setMeldung({ ok: false, text: fehler }); return; }
+      setForm((f) => ({ stichtag: heute(), flaeche: '', notiz: '', abschnitt: f.abschnitt })); setOffen(false); setModus('flaeche');
+      setMeldung({ ok: true, text: 'Zwischenaufmaß aus dem Feldmaß gespeichert.' });
+    } catch (e: any) { setMeldung({ ok: false, text: e?.message || 'Fehler beim Speichern' }); }
+    finally { setLaeuft(false); }
+  }
+
   async function anlegenJePosition() {
     setLaeuft(true); setMeldung(null);
     try {
@@ -152,6 +188,11 @@ export default function ZwischenaufmassBlock({ project }: Props) {
           <button onClick={() => { setModus('flaeche'); setOffen((o) => !o) }} className="flex items-center gap-1 text-[11px] text-[#e8590c] font-semibold hover:underline">
             <Plus className="h-3 w-3" /> Gesamtfläche erfassen
           </button>
+          {feldmassErg.felderAnzahl > 0 && (
+            <button onClick={aufFelder} data-testid="za-aus-feldmass" className="flex items-center gap-1 text-[11px] text-[#e8590c] font-semibold hover:underline">
+              <Plus className="h-3 w-3" /> Felder abhaken (Feldmaß)
+            </button>
+          )}
           <button onClick={aufPositionen} data-testid="za-je-position" className="flex items-center gap-1 text-[11px] text-[#e8590c] font-semibold hover:underline">
             <Plus className="h-3 w-3" /> Je Position erfassen
           </button>
@@ -183,6 +224,7 @@ export default function ZwischenaufmassBlock({ project }: Props) {
                     : `Noch nicht abgerechnet · neue Menge ${fmt(Math.max(0, neueMengeM2(z, liste)))} m²`}
                   {z.notiz ? ` · ${z.notiz}` : ''}
                 </p>
+                {z.feldmass && <p className="text-[11px] text-[#86868b]" data-testid="za-feldmass-info">Feldmaß: {felderStehen(z.feldmass)} Felder stehen</p>}
                 {z.positionen && z.positionen.length > 0 && (
                   <table className="mt-1 w-full text-[11px] tabular-nums" data-testid="za-positionen">
                     <thead><tr className="text-left text-[#86868b]"><th className="font-normal">Position</th><th className="font-normal text-right">Vertrag</th><th className="font-normal text-right">kumuliert</th><th className="font-normal text-right">schon abgerechnet</th><th className="font-normal text-right">neu</th></tr></thead>
@@ -211,6 +253,52 @@ export default function ZwischenaufmassBlock({ project }: Props) {
         </ul>
       )}
 
+      {offen && modus === 'felder' && (
+        <div className="rounded-lg bg-white border border-black/10 p-3 space-y-2" data-testid="za-form-felder">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="col-span-2">
+              <label className="block text-[11px] text-[#86868b] mb-1">Bauabschnitt (leer = ganzer Auftrag)</label>
+              <input value={form.abschnitt} onChange={(e) => setForm({ ...form, abschnitt: e.target.value })} list="za-abschnitte" maxLength={40} placeholder="z. B. Dach" className={inputCls} />
+              <datalist id="za-abschnitte">{abschnitte.map((a) => <option key={a} value={a} />)}</datalist>
+            </div>
+            <div><label className="block text-[11px] text-[#86868b] mb-1">Stichtag</label><input type="date" value={form.stichtag} onChange={(e) => setForm({ ...form, stichtag: e.target.value })} className={inputCls} /></div>
+            <div><label className="block text-[11px] text-[#86868b] mb-1">Notiz (optional)</label><input value={form.notiz} onChange={(e) => setForm({ ...form, notiz: e.target.value })} placeholder="z. B. Straßenseite fertig" className={inputCls} /></div>
+          </div>
+          <p className="text-[11px] text-[#86868b]">Hake die Felder ab, die <b>bis zum Stichtag stehen</b>. Schon abgerechnete Felder sind vorbelegt. Abgerechnet wird nur, was neu dazukommt.</p>
+          <div className="max-h-72 space-y-2 overflow-y-auto">
+            {feldmassErg.seiten.map((sz, si) => {
+              const alleAn = sz.zeilen.every((_, i) => haken.has(feldKey(si, 'f', i))) && sz.konsolen.every((_, i) => haken.has(feldKey(si, 'k', i)));
+              return (
+                <div key={si} className="rounded-lg border border-black/10 p-2">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-[#1d1d1f]">
+                    <input type="checkbox" checked={alleAn} onChange={(e) => schalteSeite(si, e.target.checked)} aria-label={`${sz.name} komplett`} />
+                    {sz.name} <span className="font-normal text-[#86868b]">({fmt(sz.summeM2)} m²)</span>
+                  </label>
+                  <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] tabular-nums sm:grid-cols-3">
+                    {sz.zeilen.map((z, i) => (
+                      <label key={i} className="flex items-center gap-1.5">
+                        <input type="checkbox" checked={haken.has(feldKey(si, 'f', i))} onChange={() => schalte(feldKey(si, 'f', i))} data-testid={`za-feld-${si}-${i}`} />
+                        {fmt(z.breiteM)} × {fmt(z.hoeheM)} = {fmt(z.flaecheM2)} m²
+                      </label>
+                    ))}
+                    {sz.konsolen.map((k, i) => (
+                      <label key={'k' + i} className="flex items-center gap-1.5 text-[#86868b]">
+                        <input type="checkbox" checked={haken.has(feldKey(si, 'k', i))} onChange={() => schalte(feldKey(si, 'k', i))} />
+                        {k.bezeichnung}: {String(k.anzahl).replace('.', ',')} × {fmt(k.breiteM)} = {fmt(k.lfm)} lfm
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] font-semibold text-[#1d1d1f]" data-testid="za-felder-summe">
+            Kumuliert: {felderStehen(hakenStand)} Felder · {fmt(flaecheStand(hakenStand))} m²
+            {letzte > 0 ? <span className="font-normal text-[#86868b]"> · letzter Stand {fmt(letzte)} m², neu {fmt(Math.max(0, flaecheStand(hakenStand) - abgerechnet))} m²</span> : null}
+          </p>
+          <button onClick={anlegenAusFeldern} disabled={laeuft || flaecheStand(hakenStand) <= 0} className="rounded-lg bg-[#e8590c] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">{laeuft ? 'Speichert …' : 'Speichern'}</button>
+        </div>
+      )}
       {offen && modus === 'positionen' && (
         <div className="rounded-lg bg-white border border-black/10 p-3 space-y-2" data-testid="za-form-positionen">
           <div className="grid grid-cols-2 gap-2">
