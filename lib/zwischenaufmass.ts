@@ -9,6 +9,8 @@
 // keine Schema-Änderung). Flächen in m², Preise netto.
 // ============================================================
 
+import { normalisiereStand as normalisiereFeldmassStand, type FeldmassStand } from './feldmass-stand';
+
 export interface Zwischenaufmass {
   id: string;
   nr: number;
@@ -30,6 +32,8 @@ export interface Zwischenaufmass {
    * Abschnitt (alle bisherigen Aufträge) und rechnet unverändert wie bisher.
    */
   abschnitt?: string;
+  /** Feldmaß-Stand zum Stichtag (welche Felder stehen), wenn das Zwischenaufmaß aus dem Feldmaß abgehakt wurde. Momentaufnahme, ändert sich nicht mehr. */
+  feldmass?: FeldmassStand;
 }
 
 /** Bauabschnitt bereinigt (Leerzeichen, Länge). Leer = kein Bauabschnitt. */
@@ -134,6 +138,7 @@ export function normalisiereZwischenaufmasse(raw: unknown): Zwischenaufmass[] {
       abgerechnetAm: x.abgerechnetAm ? String(x.abgerechnetAm) : undefined,
       positionen: normalisierePositionen(x.positionen),
       ...(normAbschnitt(x.abschnitt) ? { abschnitt: normAbschnitt(x.abschnitt) } : {}),
+      ...(normalisiereFeldmassStand(x.feldmass) ? { feldmass: normalisiereFeldmassStand(x.feldmass) } : {}),
     }))
     .sort((a, b) => a.nr - b.nr);
 }
@@ -181,7 +186,7 @@ export type ErfassungsErgebnis = { ok: true; eintrag: Zwischenaufmass } | { ok: 
 
 export function neuesZwischenaufmass(
   listeAlle: Zwischenaufmass[],
-  eingabe: { stichtag: string; flaecheM2: number; notiz?: string; abschnitt?: string },
+  eingabe: { stichtag: string; flaecheM2: number; notiz?: string; abschnitt?: string; feldmass?: FeldmassStand },
   id: string,
   jetzt: Date = new Date(),
 ): ErfassungsErgebnis {
@@ -204,6 +209,7 @@ export function neuesZwischenaufmass(
       id, nr: naechsteZwischenaufmassNr(listeAlle), stichtag: eingabe.stichtag, flaecheM2: flaeche,
       notiz: (eingabe.notiz || '').trim(), erstelltAm: jetzt.toISOString(),
       ...(abschnitt ? { abschnitt } : {}),
+      ...(eingabe.feldmass ? { feldmass: eingabe.feldmass } : {}),
     },
   };
 }
