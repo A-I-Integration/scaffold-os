@@ -19,11 +19,11 @@ describe('Hörprobe', () => {
   })
   it('spricht die Ansage mit der gewählten Stimme', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ audio_data: 'QUJD' }), { status: 200 }))
-    const res = await POST(anfrage({ stimme: 'voice_3158' }))
+    const res = await POST(anfrage({ stimme: 'voice_481' }))
     expect(await res.json()).toEqual({ success: true, audio: 'QUJD' })
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.mistral.ai/v1/audio/speech')
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
-    expect(body.voice_id).toBe('voice_3158')
+    expect(body.voice_id).toBe('voice_481')
     expect(body.input).toContain('Muster Gerüstbau')
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer m')
   })

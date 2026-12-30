@@ -41,9 +41,9 @@ describe('Gesprächsregeln', () => {
     expect(r.datenschutz).toBe(STANDARD_REGELN.datenschutz)
     expect(r.nummern).toEqual(STANDARD_REGELN.nummern)
   })
-  it('kennt nur die zwei deutschen Stimmen', () => {
+  it('kennt nur verfügbare Stimmen', () => {
     expect(leseRegeln({}).stimme).toBe('voice_481')
-    expect(leseRegeln({ stimme: 'voice_3158' }).stimme).toBe('voice_3158')
+    expect(leseRegeln({ stimme: 'voice_3158' }).stimme).toBe('voice_481') // früher wählbar, von Mistral abgelehnt
     expect(leseRegeln({ stimme: 'irgendwas' }).stimme).toBe('voice_481')
   })
   it('prüft Rufnummern und verhindert die Schleife über die Notfallnummer', () => {
