@@ -26,15 +26,14 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
     setLesen('laeuft'); setLesefehler(''); setBlatt(null)
     try {
       const { dateiAlsBilder } = await import('@/lib/feldmass-datei-bild')
-      const { pruefeFeldmassAntwort } = await import('@/lib/feldmass-lesen')
       const { bilder } = await dateiAlsBilder(datei)
       const alle: GelesenesBlatt = { seiten: [], hinweise: [] }
       for (const bild of bilder) {
         const res = await fetch('/api/ki-feldmass-lesen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bild }) })
         const j = await res.json().catch(() => ({}))
         if (!res.ok || !j?.success) throw new Error(j?.error || `Einlesen fehlgeschlagen (${res.status}).`)
-        const b = pruefeFeldmassAntwort({ seiten: j.seiten })
-        alle.seiten.push(...b.seiten)
+        // Die Schnittstelle liefert die Antwort schon bereinigt (inkl. flaecheBlatt/lfmBlatt); nicht ein zweites Mal bereinigen
+        alle.seiten.push(...(Array.isArray(j.seiten) ? (j.seiten as GelesenesBlatt['seiten']) : []))
         alle.hinweise.push(...(Array.isArray(j.hinweise) ? j.hinweise : []))
       }
       if (alle.seiten.length === 0) throw new Error('Auf dem Blatt konnte ich keine Feldzeilen lesen. Bitte ein schärferes, gerades Foto versuchen oder die Felder von Hand eintragen.')
