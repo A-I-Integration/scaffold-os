@@ -2,11 +2,12 @@
 // SCAFFOLD OS – Balkone / Vorsprünge aus einem Scan erkennen (reine Logik)
 //
 // Idee: Ein Balkon ist eine waagerechte Platte, die ein Stück vor der Wand steht. Pro Hauptwand werden die Punkte
-// im Streifen vor der Wand (QMIN–QMAX m Abstand) und zwischen „2,4 m über dem Fuß“ und „0,8 m unter der Wandoberkante“
-// betrachtet (so fallen Gelände, Fahrzeuge und das Dach/der Dachüberstand heraus). In jeder 10-cm-Höhenschicht werden
-// Abschnitte entlang der Wand gesucht, in denen viele Punkte liegen; Abschnitte ab 0,8 m Länge, die über mehrere
-// Schichten übereinander passen, sind EIN Balkon. Mehrere Balkone übereinander (gleicher Grundriss, ≥ 1,8 m Abstand)
-// zählen als Stapel („ebenen“).
+// im Streifen vor der Wand (QMIN–QMAX m Abstand) zwischen „2,4 m über dem Fuß“ und „0,8 m unter der Wandoberkante“
+// betrachtet (Gelände, Fahrzeuge, Dach und Dachüberstand fallen so heraus). Je 10-cm-Höhenschicht wird die belegte
+// Grundrissfläche gezählt: Eine Platte füllt EINE Schicht großflächig, Wand, Geländer und Bewuchs verteilen sich über viele.
+// Schichten, die deutlich über ihren Nachbarschichten liegen, sind Plattenebenen; entlang der Wand zusammenhängende Abschnitte
+// ab 0,8 m Länge (Lücken bis 0,8 m werden überbrückt, z. B. Geländer) sind Balkonplatten. Gleicher Grundriss in mehreren
+// Ebenen (≥ 1,8 m Abstand) zählt als Stapel („ebenen“).
 //
 // Ergebnis ist ein VORSCHLAG: Vordächer, Erker, Regenrinnen-Halter oder dichter Bewuchs können mit erkannt werden
 // bzw. dünne Scans können Balkone auslassen – die Person prüft und wählt je Balkon.
@@ -24,10 +25,14 @@ export const VS = {
   QMAX_M: 3.2,
   UEBER_FUSS_M: 2.4,
   UNTER_OBEN_M: 0.8,
-  MIN_PUNKTE: 8,
+  MIN_PUNKTE: 4,
+  /** mindestens so viele belegte 10×10-cm-Zellen in der Schicht (0,5 m²) */
+  MIN_FLAECHE_ZELLEN: 50,
+  /** Plattenschicht: belegte Fläche mindestens so viel mal das Mittel der Nachbarschichten */
+  PLATTE_FAKTOR: 1.5,
   MIN_BREITE_M: 0.8,
   MIN_TIEFE_M: 0.45,
-  LUECKE_M: 0.3,
+  LUECKE_M: 0.8,
   STAPEL_ABSTAND_M: 1.8,
 } as const
 
@@ -51,6 +56,12 @@ const prozentil = (s: number[], q: number) => s.length ? s[Math.min(s.length - 1
 
 interface Lauf { iz: number; b0: number; b1: number; tiefe: number }
 
+/**
+ * Plattenebenen: Pro 10-cm-Höhenschicht wird gezählt, wie viele 10×10-cm-Zellen im Grundriss (Abstand × Position entlang
+ * der Wand) belegt sind. Eine Balkonplatte füllt EINE Schicht großflächig, Wand, Geländer, Bäume und Fassadenteile verteilen
+ * sich über viele Schichten. Eine Schicht gilt als Platte, wenn ihre belegte Fläche deutlich über dem Mittel der Nachbarschichten
+ * (±0,3 bis ±0,6 m) liegt.
+ */
 function erkenneAnWand(punkte: ArrayLike<number>, faktor: number, w: AbwicklungSeite, haus: Pick<Haupthaus, 'mitteX' | 'mitteY'>): Lauf[] {
   const dx = w.bis[0] - w.von[0], dy = w.bis[1] - w.von[1], len = Math.hypot(dx, dy)
   if (!(len > 0)) return []
@@ -60,8 +71,9 @@ function erkenneAnWand(punkte: ArrayLike<number>, faktor: number, w: AbwicklungS
   const aussen = innen > 0 ? -1 : 1
   const zmin = w.fussMinM + VS.UEBER_FUSS_M, zmax = w.obenMittelM - VS.UNTER_OBEN_M
   if (!(zmax > zmin)) return []
-  const nb = Math.ceil(len / VS.BIN_M)
-  const zellen = new Map<number, number[]>() // Schlüssel iz * nb + ib → Abstände q
+  const nb = Math.ceil(len / VS.BIN_M), nq = Math.ceil(VS.QMAX_M / VS.BIN_M)
+  const nz = Math.ceil((zmax - zmin) / VS.BIN_M)
+  const zellen = new Map<number, number>() // ((iz * nb) + ib) * nq + iq → Anzahl Punkte
   const n = Math.floor(punkte.length / 3)
   for (let i = 0; i < n; i++) {
     const z = punkte[i * 3 + 2] * faktor
@@ -71,26 +83,35 @@ function erkenneAnWand(punkte: ArrayLike<number>, faktor: number, w: AbwicklungS
     if (q < VS.QMIN_M || q > VS.QMAX_M) continue
     const t = rx * ex + ry * ey
     if (t < 0 || t >= len) continue
-    const key = Math.floor((z - zmin) / VS.BIN_M) * nb + Math.floor(t / VS.BIN_M)
-    const arr = zellen.get(key)
-    if (arr) arr.push(q); else zellen.set(key, [q])
+    const iz = Math.floor((z - zmin) / VS.BIN_M), ib = Math.floor(t / VS.BIN_M), iq = Math.min(nq - 1, Math.floor((q - VS.QMIN_M) / VS.BIN_M))
+    const key = (iz * nb + ib) * nq + iq
+    zellen.set(key, (zellen.get(key) ?? 0) + 1)
   }
-  const jeSchicht = new Map<number, Map<number, number[]>>()
-  for (const [key, qs] of zellen) {
-    if (qs.length < VS.MIN_PUNKTE) continue
-    const iz = Math.floor(key / nb), ib = key % nb
-    let m = jeSchicht.get(iz); if (!m) { m = new Map(); jeSchicht.set(iz, m) }
-    m.set(ib, qs)
+  // belegte Zellen je Schicht
+  const flaeche = new Float64Array(nz)
+  const belegt: Map<number, number[]>[] = Array.from({ length: nz }, () => new Map())
+  for (const [key, c] of zellen) {
+    if (c < VS.MIN_PUNKTE) continue
+    const iq = key % nq, rest = (key - iq) / nq, ib = rest % nb, iz = (rest - ib) / nb
+    flaeche[iz]++
+    const m = belegt[iz]; const arr = m.get(ib); if (arr) arr.push(iq); else m.set(ib, [iq])
   }
   const luecke = Math.round(VS.LUECKE_M / VS.BIN_M)
   const laeufe: Lauf[] = []
-  for (const [iz, m] of jeSchicht) {
+  for (let iz = 0; iz < nz; iz++) {
+    if (flaeche[iz] < VS.MIN_FLAECHE_ZELLEN) continue
+    let summe = 0, anz = 0
+    for (let k = 3; k <= 6; k++) for (const j of [iz - k, iz + k]) if (j >= 0 && j < nz) { summe += flaeche[j]; anz++ }
+    const umfeld = anz ? summe / anz : 0
+    if (flaeche[iz] < VS.PLATTE_FAKTOR * Math.max(umfeld, 1)) continue
+    const m = belegt[iz]
     const bins = [...m.keys()].sort((a, b) => a - b)
+    if (bins.length === 0) continue
     let start = bins[0], letzte = bins[0]
     const abschluss = (b0: number, b1: number) => {
       if ((b1 - b0 + 1) * VS.BIN_M < VS.MIN_BREITE_M) return
       const alle: number[] = []
-      for (let b = b0; b <= b1; b++) { const qs = m.get(b); if (qs) for (const q of qs) alle.push(q) }
+      for (let b = b0; b <= b1; b++) { const qs = m.get(b); if (qs) for (const iq of qs) alle.push(VS.QMIN_M + (iq + 1) * VS.BIN_M) }
       alle.sort((a, b) => a - b)
       const tiefe = prozentil(alle, 0.9)
       if (tiefe >= VS.MIN_TIEFE_M) laeufe.push({ iz, b0, b1, tiefe })
