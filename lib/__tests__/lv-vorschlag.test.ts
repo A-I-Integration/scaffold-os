@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { erkenneStandgeruestTeilleistung, lvSchluessel, lvVorschlag, lvVorschlagMitGedaechtnis, STANDARD_STUNDENSATZ, STANDARD_STUNDEN_PRO_QM } from '../lv-vorschlag'
+import { erkenneStandgeruestTeilleistung, istMonteurstunde, lvSchluessel, lvVorschlag, lvVorschlagMitGedaechtnis, STANDARD_STUNDENSATZ, STANDARD_STUNDEN_PRO_QM } from '../lv-vorschlag'
 
 describe('Teilleistungen des Standgerüsts erkennen', () => {
   it('erkennt Aufbau, Vorhaltung und Abbau', () => {
@@ -72,5 +72,26 @@ describe('Preisgedächtnis: Vorschlag', () => {
   it('ignoriert unbrauchbare gemerkte Preise', () => {
     const m = { [lvSchluessel('Aufbauen Seitenschutz Gerüstlage', 'm')]: { preis: 0 } }
     expect(lvVorschlagMitGedaechtnis('Aufbauen Seitenschutz Gerüstlage', 'm', g, m)).toBeNull()
+  })
+})
+
+describe('Monteurstunden', () => {
+  it('erkennt die drei Qualifikationen, nicht Fahrer oder Fahrten', () => {
+    expect(istMonteurstunde('Gerüstmonteurstunden "Vorarbeiter"', 'h')).toBe(true)
+    expect(istMonteurstunde('Gerüstmonteurstunden "Facharbeiter"', 'h')).toBe(true)
+    expect(istMonteurstunde('Gerüstmonteurstunden "Bauhelfer"', 'h')).toBe(true)
+    expect(istMonteurstunde('Stunden LKW Fahrer', 'h')).toBe(false)
+    expect(istMonteurstunde('An- und Abfahrt', 'St')).toBe(false)
+    expect(istMonteurstunde('Gerüstmonteurstunden "Facharbeiter"', 'm')).toBe(false)
+  })
+  it('Stundensatz geteilt durch 0,75', () => {
+    // 60 € / 0,75 = 80,00 €
+    const v = lvVorschlag('Gerüstmonteurstunden "Bauhelfer"', 'h', { stundensatz: 60 })
+    expect(v?.preis).toBe(80)
+    expect(v?.art).toBe('stunden')
+    expect(lvVorschlag('Stunden LKW Fahrer', 'h', { stundensatz: 60 })).toBeNull()
+  })
+  it('ohne Einstellung gilt der Engine-Standard', () => {
+    expect(lvVorschlag('Gerüstmonteurstunden "Facharbeiter"', 'h', {})?.preis).toBe(Math.round((STANDARD_STUNDENSATZ / 0.75) * 100) / 100)
   })
 })
