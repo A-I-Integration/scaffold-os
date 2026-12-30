@@ -1,12 +1,12 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import { FESTE_REGELN, MENUE, NOTRUF_ANSAGE, WOCHENTAGE, ansageFuer, baueAnweisung, pruefeRegeln, type MenueArt, type Menuepunkt, type Nummern, type Regeln } from '@/lib/telefon-regeln'
+import { FESTE_REGELN, MENUE, NOTRUF_ANSAGE, STIMMEN, WOCHENTAGE, ansageFuer, baueAnweisung, pruefeRegeln, type MenueArt, type Menuepunkt, type Nummern, type Regeln } from '@/lib/telefon-regeln'
 
 // SCAFFOLD OS – Telefon: Einstellungen in Reitern (nur Admin). Ein gemeinsamer Stand, ein Speichern-Knopf.
 const FELD = 'mt-1 w-full rounded-xl border border-black/15 bg-white px-3 py-2.5 text-sm font-normal'
 const HILFE = 'block text-xs font-normal text-[#86868b]'
-const REITER = [['nummern', 'Nummern'], ['texte', 'Texte'], ['ablauf', 'Ablauf'], ['team', 'Team']] as const
+const REITER = [['nummern', 'Nummern'], ['texte', 'Texte'], ['stimme', 'Stimme'], ['ablauf', 'Ablauf'], ['team', 'Team']] as const
 const ANSCHLUSS = [
   { nr: 'handy', anbieter: 'handy_anbieter', titel: 'Handynummer', beispiel: '0170 …' },
   { nr: 'festnetz', anbieter: 'festnetz_anbieter', titel: 'Festnetznummer', beispiel: '02564 …' },
@@ -22,7 +22,19 @@ export default function TelefonEinstellungen({ start, firma, sendet, speichern, 
   const [r, setR] = useState<Regeln>(start)
   const [reiter, setReiter] = useState<(typeof REITER)[number][0]>('nummern')
   const [meldung, setMeldung] = useState('')
-  const setze = <K extends keyof Regeln>(k: K, v: Regeln[K]) => { setMeldung(''); setR((alt) => ({ ...alt, [k]: v })) }
+  const [ton, setTon] = useState('')
+  const [tonLaedt, setTonLaedt] = useState(false)
+  const [tonFehler, setTonFehler] = useState('')
+  const hoeren = async () => {
+    setTonLaedt(true); setTonFehler(''); setTon('')
+    try {
+      const res = await fetch('/api/telefon/stimme', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ regeln: r }) })
+      const j = await res.json()
+      if (j.success) setTon(`data:audio/mpeg;base64,${j.audio}`)
+      else setTonFehler(j.error || 'Die Hörprobe ist fehlgeschlagen.')
+    } catch { setTonFehler('Keine Verbindung zum Server.') } finally { setTonLaedt(false) }
+  }
+  const setze = <K extends keyof Regeln>(k: K, v: Regeln[K]) => { setTon(''); setTonFehler(''); setMeldung(''); setR((alt) => ({ ...alt, [k]: v })) }
   const nummer = (k: keyof Nummern, v: string) => setze('nummern', { ...r.nummern, [k]: v })
   const punkt = (art: MenueArt, k: keyof Menuepunkt, v: string) => setze('menue', { ...r.menue, [art]: { ...r.menue[art], [k]: v } })
   const ab = async () => {
@@ -83,10 +95,28 @@ export default function TelefonEinstellungen({ start, firma, sendet, speichern, 
         </div>
       )}
 
+      {reiter === 'stimme' && (
+        <div className="space-y-3">
+          <fieldset>
+            <legend className="font-semibold">Stimme der KI</legend>
+            {STIMMEN.map((s) => (
+              <label key={s.id} className="mt-2 flex items-center gap-2 rounded-xl border border-black/10 p-3">
+                <input type="radio" name="telefon-stimme" checked={r.stimme === s.id} onChange={() => setze('stimme', s.id)} data-testid={`telefon-stimme-${s.name}`} />
+                <span className="font-semibold">{s.name}</span><span className="text-[#86868b]">{s.art}</span>
+              </label>
+            ))}
+          </fieldset>
+          <button type="button" disabled={tonLaedt} onClick={() => void hoeren()} className="rounded-xl border border-black/15 bg-white px-4 py-2.5 font-semibold disabled:opacity-50" data-testid="telefon-anhoeren">{tonLaedt ? 'Wird erzeugt …' : 'Ansage anhören'}</button>
+          {ton && <audio controls autoPlay src={ton} className="w-full" data-testid="telefon-ton" />}
+          {tonFehler && <p role="alert" className="text-red-700">{tonFehler}</p>}
+          <p className={HILFE}>Gesprochen wird die Ansage aus dem Reiter „Texte“ und „Ablauf“, auch wenn noch nicht gespeichert ist. Jede Hörprobe kostet etwas auf dem KI-Konto. Die Wahl gilt erst nach „Einstellungen speichern“.</p>
+        </div>
+      )}
+
       {reiter === 'ablauf' && (
         <div className="space-y-2">
           {MENUE.map((p) => (
-            <details key={p.art} className="rounded-xl border border-black/10 p-3" data-testid={`telefon-taste-${p.taste}`}>
+            <details key={p.art} name="telefon-taste" className="rounded-xl border border-black/10 p-3" data-testid={`telefon-taste-${p.taste}`}>
               <summary className="cursor-pointer font-semibold">{p.taste} · {p.titel}</summary>
               <label className="mt-2 block font-semibold">Ansage: „Für … drücken Sie die {p.taste}“
                 <input className={FELD} value={r.menue[p.art].ansage} onChange={(e) => punkt(p.art, 'ansage', e.target.value)} />
@@ -97,7 +127,7 @@ export default function TelefonEinstellungen({ start, firma, sendet, speichern, 
               <p className="mt-2"><span className="font-semibold">Danach passiert:</span> {p.danach}</p>
             </details>
           ))}
-          <details className="rounded-xl border border-red-200 p-3" data-testid="telefon-taste-0">
+          <details name="telefon-taste" className="rounded-xl border border-red-200 p-3" data-testid="telefon-taste-0">
             <summary className="cursor-pointer font-semibold">0 · Notfall</summary>
             <p className="mt-2">„{NOTRUF_ANSAGE}“</p>
             <p className="mt-2"><span className="font-semibold">Danach passiert:</span> Rückrufaufgabe mit NOTFALL. {r.notfall_nummer ? `Die KI soll an ${r.notfall_nummer} weiterleiten (erst mit Telefonanbindung).` : 'Ohne Notfallnummer (Reiter „Team“) wird nicht weitergeleitet.'}</p>

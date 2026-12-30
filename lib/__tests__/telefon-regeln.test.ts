@@ -41,6 +41,11 @@ describe('Gesprächsregeln', () => {
     expect(r.datenschutz).toBe(STANDARD_REGELN.datenschutz)
     expect(r.nummern).toEqual(STANDARD_REGELN.nummern)
   })
+  it('kennt nur die zwei deutschen Stimmen', () => {
+    expect(leseRegeln({}).stimme).toBe('voice_481')
+    expect(leseRegeln({ stimme: 'voice_3158' }).stimme).toBe('voice_3158')
+    expect(leseRegeln({ stimme: 'irgendwas' }).stimme).toBe('voice_481')
+  })
   it('prüft Rufnummern und verhindert die Schleife über die Notfallnummer', () => {
     const mit = (handy: string, notfall = '') => pruefeRegeln({ ...STANDARD_REGELN, notfall_nummer: notfall, nummern: { ...STANDARD_REGELN.nummern, handy } })
     expect(mit('0170 1234567')).toHaveProperty('wert')
