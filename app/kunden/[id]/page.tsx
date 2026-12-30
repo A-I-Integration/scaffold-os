@@ -18,6 +18,8 @@ import { AUFTRAGGEBERARTEN, AUFTRAGGEBERART_LABEL, auftraggeberartAus, kundentyp
 import StammdatenFelder from '@/components/kunden/StammdatenFelder'
 import KundenZeitleiste from '@/components/kunden/KundenZeitleiste'
 import KundenDeckungsbeitragKarte from '@/components/kunden/KundenDeckungsbeitrag'
+import KundenKennzahlenKarte from '@/components/kunden/KundenKennzahlenKarte'
+import { filtereProjekte, verfuegbareJahre, zaehleStand, STAND_GRUPPEN, STAND_GRUPPE_LABEL } from '@/lib/kunden-projektfilter'
 import { KUNDENKATEGORIEN_VORGABE, vorschlagsliste } from '@/lib/kunden-stammdaten'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
 import FremdAngebotBlock from '@/components/FremdAngebotBlock'
@@ -242,6 +244,8 @@ export default function KundenDetailPage() {
   const [verkaeufeGeladen, setVerkaeufeGeladen] = useState(false)
   const [verkaufTick, setVerkaufTick] = useState(0)
   const [artFilter, setArtFilter] = useState<'alle' | 'bau' | 'verkauf'>('alle')
+  const [jahrFilter, setJahrFilter] = useState('alle')
+  const [standFilter, setStandFilter] = useState('alle')
   useEffect(() => {
     if (!id) return
     let aktiv = true
@@ -1172,7 +1176,9 @@ export default function KundenDetailPage() {
         {tabAktiv === 'baustellen' && (() => {
           const zelle = 'px-2 py-1.5 border'
           const zeigeBau = (kunde.kundenart || 'bau') !== 'material' || projects.length > 0
-          const sichtbareProjekte = artFilter === 'verkauf' ? [] : projects
+          const sichtbareProjekte = artFilter === 'verkauf' ? [] : filtereProjekte(projects, jahrFilter, standFilter)
+          const filterJahre = verfuegbareJahre(projects)
+          const standZahlen = zaehleStand(projects)
           const sichtbareVerkaeufe = artFilter === 'bau' ? [] : verkaeufe
           const leer = projects.length === 0 && verkaeufe.length === 0
           return (
@@ -1202,6 +1208,28 @@ export default function KundenDetailPage() {
                   <button key={key} type="button" onClick={() => setArtFilter(key)} aria-pressed={artFilter === key} data-testid={`art-filter-${key}`}
                     className={`px-3 py-1 text-xs border ${artFilter === key ? 'bg-white font-bold' : 'bg-[#e8e8e8]'}`} style={{ borderColor: WIN.rand }}>{label}</button>
                 ))}
+              </div>
+            )}
+            {projects.length > 1 && artFilter !== 'verkauf' && (
+              <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="projekt-filter">
+                <label className="flex items-center gap-1">Jahr
+                  <select value={jahrFilter} onChange={(e) => setJahrFilter(e.target.value)} className="border px-1.5 py-1 bg-white" style={{ borderColor: WIN.rand }} data-testid="projekt-filter-jahr">
+                    <option value="alle">Alle</option>
+                    {filterJahre.map((j) => <option key={j} value={j}>{j}</option>)}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1">Stand
+                  <select value={standFilter} onChange={(e) => setStandFilter(e.target.value)} className="border px-1.5 py-1 bg-white" style={{ borderColor: WIN.rand }} data-testid="projekt-filter-stand">
+                    <option value="alle">Alle</option>
+                    {STAND_GRUPPEN.filter((g) => standZahlen[g] > 0).map((g) => <option key={g} value={g}>{STAND_GRUPPE_LABEL[g]} ({standZahlen[g]})</option>)}
+                  </select>
+                </label>
+                {(jahrFilter !== 'alle' || standFilter !== 'alle') && (
+                  <>
+                    <span className="text-[#86868b]" data-testid="projekt-filter-treffer">{sichtbareProjekte.length} von {projects.length} Baustellen</span>
+                    <button type="button" onClick={() => { setJahrFilter('alle'); setStandFilter('alle') }} className="underline text-[#0066cc]">Zurücksetzen</button>
+                  </>
+                )}
               </div>
             )}
             {loeschMeldung && <p className={`border p-2 text-sm ${loeschMeldung.startsWith('Gelöscht') ? 'border-green-300 bg-green-50 text-green-800' : 'border-red-300 bg-red-50 text-red-800'}`} role="status" data-testid="baustelle-loeschen-meldung">{loeschMeldung}</p>}
@@ -1500,6 +1528,7 @@ export default function KundenDetailPage() {
           </div>
         )}
 
+        {tabAktiv === 'kunde' && <div className="mt-4"><KundenKennzahlenKarte rechnungen={kundenInvoices as never[]} bereit={rechnungsLadung === 'ok'} /></div>}
         {tabAktiv === 'kunde' && <div className="mt-4"><KundenDeckungsbeitragKarte customerId={kunde.id} /></div>}
         {tabAktiv === 'zeitleiste' && (
           <KundenZeitleiste projekte={projects as never[]} rechnungen={kundenInvoices as never[]} mails={alleEmails as never[]} />

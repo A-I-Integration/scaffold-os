@@ -55,6 +55,15 @@ export async function GET(req: NextRequest) {
       if (!rr.ok) throw new Error(await rr.text());
       return NextResponse.json({ success: true, payments: await rr.json() });
     }
+    // Mehrere Rechnungen auf einmal (Kennzahlen beim Kunden): ?invoice_ids=id1,id2,… (höchstens 200, nur gültige UUIDs)
+    const idsRoh = searchParams.get('invoice_ids');
+    if (!invoiceId && idsRoh) {
+      const ids = idsRoh.split(',').map((x) => x.trim()).filter((x) => /^[0-9a-fA-F-]{36}$/.test(x)).slice(0, 200);
+      if (ids.length === 0) return NextResponse.json({ success: true, payments: [] });
+      const rm = await fetch(`${url}/rest/v1/invoice_payments?invoice_id=in.(${ids.map((x) => filterWert(x)).join(',')})&select=invoice_id,amount,payment_date&limit=5000`, { headers });
+      if (!rm.ok) throw new Error(await rm.text());
+      return NextResponse.json({ success: true, payments: await rm.json() });
+    }
     if (!invoiceId) return NextResponse.json({ success: false, error: 'invoice_id erforderlich' }, { status: 400 });
 
     const res = await fetch(`${url}/rest/v1/invoice_payments?invoice_id=eq.${filterWert(invoiceId)}&select=*&order=payment_date.desc`, { headers });
