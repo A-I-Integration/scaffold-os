@@ -32,6 +32,8 @@ export interface GemerktesModell {
   einheitGeschaetzt: boolean
   quelle?: 'nwd' | 'scan'
   obenAusKopf?: boolean
+  /** beim Scan erkanntes Hauptgebäude (Maße, Lage); damit das Gerüst nach dem Wiederöffnen um das Haus bleibt */
+  haus?: import('./abwicklung').Haupthaus
   /** gehört zu diesem CAD-Stand (siehe arbeitsstand.ts); ohne Stempel oder mit anderem wird es nicht geladen */
   stempel?: string
 }
