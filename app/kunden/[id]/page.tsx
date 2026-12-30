@@ -1306,9 +1306,9 @@ export default function KundenDetailPage() {
 
         {tabAktiv === 'kunde' && (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start" data-testid="kunde-spalten">
-          <div className="bg-white border border-[#b8b8b8] p-3 space-y-3 w-full">
+          <div className="bg-white border border-[#b8b8b8] p-3 space-y-2 w-full">
             <h3 className="text-sm font-semibold text-[#1d1d1f] flex items-center gap-1.5"><User className="h-4 w-4 text-[#e8590c]" /> Stammdaten</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
               <input value={kundeForm.name || ''} onChange={(e) => setKundeForm({ ...kundeForm, name: e.target.value })} placeholder="Name" className={inputCls} />
               <input value={kundeForm.anrede || ''} onChange={(e) => setKundeForm({ ...kundeForm, anrede: e.target.value })} placeholder="Anrede (z. B. Herr, Frau, Firma)" className={inputCls} data-testid="kunde-anrede" />
               <input value={(kundeForm as { contact_person?: string | null }).contact_person || ''} onChange={(e) => setKundeForm({ ...kundeForm, contact_person: e.target.value } as Partial<Kunde>)} placeholder="Ansprechpartner" aria-label="Ansprechpartner" className={inputCls} data-testid="kunde-ansprechpartner" />
@@ -1318,6 +1318,7 @@ export default function KundenDetailPage() {
             {/* NEU (Phase 95): optionale DATEV-Einzeldebitoren-Kontonummer –
                 vom Steuerberater vergeben, leer lassen = weiter Sammelkonto
                 im DATEV-Export (siehe /rechnungen, Buchungsstapel-Export). */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
             <div>
               <label className="block text-xs text-[#86868b] mb-1">Kundennummer</label>
               <input
@@ -1333,11 +1334,12 @@ export default function KundenDetailPage() {
               <input
                 value={kundeForm.datev_konto || ''}
                 onChange={(e) => setKundeForm({ ...kundeForm, datev_konto: e.target.value })}
-                placeholder="z. B. 10001 – vom Steuerberater vergeben, sonst Sammelkonto"
+                placeholder="z. B. 10001 (Steuerberater)"
                 className={inputCls}
               />
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
               <div>
                 <label className="block text-xs text-[#86868b] mb-1">Kundenart</label>
                 <select value={kundeForm.kundenart || 'bau'} onChange={(e) => setKundeForm({ ...kundeForm, kundenart: e.target.value as 'bau' | 'material' | 'beides' })} className={inputCls} data-testid="kunde-kundenart">
@@ -1369,7 +1371,7 @@ export default function KundenDetailPage() {
             </div>
             <details className="border border-black/10 bg-[#fafafa] p-3" data-testid="kunde-weitere-angaben" {...((kundeForm.bewertung || kundeForm.kreditlimit != null || kundeForm.vorkasse || kundeForm.ust_id || kundeForm.leitweg_id || kundeForm.bauleister_nachweis_bis) ? { open: true } : {})}>
               <summary className="text-xs font-semibold text-[#1d1d1f] cursor-pointer">Weitere Angaben (Bewertung, Kreditlimit, Vorkasse, USt-IdNr., Leitweg-ID, § 13b)</summary>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 mt-3">
               <div>
                 <label className="block text-xs text-[#86868b] mb-1">Bewertung (eigene Einstufung)</label>
                 <select value={kundeForm.bewertung || ''} onChange={(e) => setKundeForm({ ...kundeForm, bewertung: e.target.value || null })} className={inputCls} data-testid="kunde-bewertung">
