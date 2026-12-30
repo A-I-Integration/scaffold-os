@@ -27,6 +27,15 @@ async function aendere(pfad: string, werte: Record<string, unknown>) {
   if (!r.ok) throw new Error(await r.text())
 }
 
+/** Firmenname für Begrüßung und Anweisung; leer, wenn keiner hinterlegt ist. */
+export async function firmenName(): Promise<string> {
+  try { return (await lies<{ company_name: string | null }>('company_settings?select=company_name&limit=1'))[0]?.company_name?.trim() ?? '' } catch { return '' }
+}
+
+export async function ladeRegelZeile(): Promise<unknown> {
+  return (await lies<{ regeln?: unknown }>('telefon_einstellungen?select=*'))[0]?.regeln
+}
+
 type Zeile = { id: string; name?: string | null; phone?: string | null; mobil?: string | null; customer_id?: string }
 // „mobil“ gibt es erst nach einer späteren Erweiterung: fehlt die Spalte, wird ohne sie gelesen.
 async function mitMobil(tabelle: string, spalten: string): Promise<Zeile[]> {

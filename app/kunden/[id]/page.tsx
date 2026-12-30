@@ -1311,6 +1311,7 @@ export default function KundenDetailPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input value={kundeForm.name || ''} onChange={(e) => setKundeForm({ ...kundeForm, name: e.target.value })} placeholder="Name" className={inputCls} />
               <input value={kundeForm.anrede || ''} onChange={(e) => setKundeForm({ ...kundeForm, anrede: e.target.value })} placeholder="Anrede (z. B. Herr, Frau, Firma)" className={inputCls} data-testid="kunde-anrede" />
+              <input value={(kundeForm as { contact_person?: string | null }).contact_person || ''} onChange={(e) => setKundeForm({ ...kundeForm, contact_person: e.target.value } as Partial<Kunde>)} placeholder="Ansprechpartner" aria-label="Ansprechpartner" className={inputCls} data-testid="kunde-ansprechpartner" />
               <input value={kundeForm.webseite || ''} onChange={(e) => setKundeForm({ ...kundeForm, webseite: e.target.value })} placeholder="Webseite" className={inputCls} data-testid="kunde-webseite" />
               <StammdatenFelder wert={kundeForm} onChange={(patch) => setKundeForm((f) => ({ ...f, ...patch }))} inputCls={inputCls} kategorien={vorschlagsliste(KUNDENKATEGORIEN_VORGABE, [kundeForm.kundenkategorie])} branchen={vorschlagsliste(firmenBranchen, [kundeForm.branche])} beschriftung="label" />
             </div>

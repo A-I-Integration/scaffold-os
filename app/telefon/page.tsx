@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
+import TelefonRegeln from '@/components/TelefonRegeln'
+import { STANDARD_REGELN, type Regeln } from '@/lib/telefon-regeln'
 import { ANLIEGEN, ANLIEGEN_LABEL, DRINGLICHKEIT, type Anliegen } from '@/lib/telefon-anruf'
 
 // ============================================================
@@ -30,6 +32,8 @@ export default function TelefonSeite() {
   const [personen, setPersonen] = useState<{ id: string; name: string }[]>([])
   const [an, setAn] = useState('')
   const [admin, setAdmin] = useState(false)
+  const [regeln, setRegeln] = useState<Regeln | null>(null)
+  const [firma, setFirma] = useState('')
   const [filter, setFilter] = useState<Zeile['status']>('offen')
   const [fehler, setFehler] = useState('')
   const [laedt, setLaedt] = useState(true)
@@ -40,7 +44,7 @@ export default function TelefonSeite() {
     try {
       const j = await (await fetch('/api/telefon', { cache: 'no-store' })).json()
       if (!j.success) { setFehler(j.error || 'Die Anrufe konnten nicht geladen werden.'); return }
-      setAnrufe(j.anrufe); setPersonen(j.personen); setAn(j.rueckruf_an); setAdmin(j.admin); setFehler('')
+      setAnrufe(j.anrufe); setPersonen(j.personen); setAn(j.rueckruf_an); setAdmin(j.admin); setRegeln(j.regeln ?? STANDARD_REGELN); setFirma(j.firma ?? ''); setFehler('')
     } catch { setFehler('Keine Verbindung zum Server.') } finally { setLaedt(false) }
   }, [])
   useEffect(() => { void Promise.resolve().then(laden) }, [laden])
@@ -109,6 +113,7 @@ export default function TelefonSeite() {
               {personen.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </section>
+          {regeln && <TelefonRegeln start={regeln} firma={firma} sendet={sendet} speichern={(r) => sende('POST', { aktion: 'regeln', regeln: r })} />}
           <details className="rounded-xl border border-black/10 bg-white p-4" data-testid="telefon-test">
             <summary className="cursor-pointer text-sm font-semibold">Testanruf erfassen</summary>
             <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void sende('POST', { aktion: 'testanruf', ...test }).then((ok) => { if (ok) setTest(LEER) }) }}>

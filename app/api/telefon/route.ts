@@ -3,19 +3,22 @@ import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
 import { sbHeaders, sbUrl } from '@/lib/anfragen-server'
 import { pruefeAnruf } from '@/lib/telefon-anruf'
-import { TELEFON_MIGRATION, telefonTabelleFehlt, verarbeiteAnruf } from '@/lib/telefon-server'
+import { leseRegeln, pruefeRegeln } from '@/lib/telefon-regeln'
+import { firmenName, TELEFON_MIGRATION, telefonTabelleFehlt, verarbeiteAnruf } from '@/lib/telefon-server'
 
 // ============================================================
 // SCAFFOLD OS – Reiter „Telefon“ (Admin und Disposition)
 // GET                                        → Anrufe, Einstellung, Personenliste
 // POST  { aktion:'testanruf', … }            → Testanruf verarbeiten (nur Admin)
 // POST  { aktion:'einstellung', rueckruf_an } → wer die Rückrufe bekommt (nur Admin)
+// POST  { aktion:'regeln', regeln }          → Gesprächsregeln speichern (nur Admin)
 // PATCH { id, status:'offen'|'erledigt' }    → Anruf und seine Rückrufaufgabe abhaken bzw. öffnen
 // ============================================================
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const rest = (p: string) => `${sbUrl()}/rest/v1/${p}`
 const fehler = (error: string, status = 400) => NextResponse.json({ success: false, error }, { status })
+const REGELN_MIGRATION = 'Die Datenbank-Erweiterung für die Gesprächsregeln fehlt noch (SQL phase-241-telefon-regeln.sql im Supabase SQL-Editor ausführen).'
 const ab = (err: unknown) => (telefonTabelleFehlt(String((err as Error)?.message)) ? fehler(TELEFON_MIGRATION, 503) : serverErrorResponse(err, 'telefon'))
 async function lies(p: string) {
   const r = await fetch(rest(p), { headers: sbHeaders(), cache: 'no-store' })
@@ -28,10 +31,10 @@ export async function GET() {
   if (!rolle.ok) return rolle.response
   try {
     const anrufe = await lies('telefon_anrufe?select=*,customers(name),projects(name,adresse)&order=begonnen_am.desc&limit=300')
-    const einstellung = (await lies('telefon_einstellungen?select=rueckruf_an'))[0]
+    const einstellung = (await lies('telefon_einstellungen?select=*'))[0]
     const personen = (await lies('profiles?role=in.(admin,disponent)&select=id,full_name,email&order=full_name.asc')) as { id: string; full_name: string | null; email: string | null }[]
     return NextResponse.json({
-      success: true, anrufe, rueckruf_an: einstellung?.rueckruf_an ?? '', admin: rolle.role === 'admin',
+      success: true, anrufe, rueckruf_an: einstellung?.rueckruf_an ?? '', admin: rolle.role === 'admin', regeln: leseRegeln(einstellung?.regeln), firma: await firmenName(),
       personen: personen.map((p) => ({ id: p.id, name: p.full_name?.trim() || p.email || 'Ohne Namen' })),
     })
   } catch (err) { return ab(err) }
@@ -48,6 +51,17 @@ export async function POST(req: NextRequest) {
       if (an && !UUID.test(an)) return fehler('Ungültige Person.')
       const r = await fetch(rest('telefon_einstellungen?on_conflict=id'), { method: 'POST', headers: { ...sbHeaders(), Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ id: true, rueckruf_an: an || null, updated_at: new Date().toISOString() }) })
       if (!r.ok) throw new Error(await r.text())
+      return NextResponse.json({ success: true })
+    }
+    if (b?.aktion === 'regeln') {
+      const p = pruefeRegeln(b.regeln)
+      if ('fehler' in p) return fehler(p.fehler)
+      const r = await fetch(rest('telefon_einstellungen?on_conflict=id'), { method: 'POST', headers: { ...sbHeaders(), Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ id: true, regeln: p.wert, updated_at: new Date().toISOString() }) })
+      if (!r.ok) {
+        const t = await r.text()
+        if (/regeln/.test(t) && /(column|schema cache|PGRST204|42703)/i.test(t)) return fehler(REGELN_MIGRATION, 503)
+        throw new Error(t)
+      }
       return NextResponse.json({ success: true })
     }
     if (b?.aktion === 'testanruf') {
