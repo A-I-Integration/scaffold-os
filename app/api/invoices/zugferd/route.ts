@@ -12,7 +12,7 @@ import { baueERechnungEingabe } from '@/lib/rechnung-erechnung';
 import { archiviereXml } from '@/lib/rechnung-archiv';
 import { ergaenzeRechnungskopf } from '@/lib/rechnung-kopf-server';
 import { erwarteteProjektnummer, SperreFehler } from '@/lib/cad/projektnummer-sperre';
-import { zusammenstellungFuerRechnung, anlageAnhaengen } from '@/lib/aufmass-anlage-server';
+import { zusammenstellungFuerRechnung, anlageAnhaengen, feldmassAnlageFuerRechnung } from '@/lib/aufmass-anlage-server';
 
 // ============================================================
 // SCAFFOLD OS – E-Rechnung / ZUGFeRD (Phase 39)
@@ -86,6 +86,9 @@ export async function POST(req: NextRequest) {
     // Rechnung aus der Massenermittlung: die Zusammenstellung zum Aufmaß (Stichtag der Rechnung) wird als Anlage angehängt
     const anlage = await zusammenstellungFuerRechnung({ url, headers }, inv);
     if (anlage) rechnungPdf = await anlageAnhaengen(rechnungPdf, anlage.pdf);
+    // Rechnung aus einem Zwischenaufmaß nach Feldmaß: die Felder dieses Stands als weitere Anlage
+    const feldAnlage = await feldmassAnlageFuerRechnung({ url, headers }, inv);
+    if (feldAnlage) rechnungPdf = await anlageAnhaengen(rechnungPdf, feldAnlage.pdf);
     const pdfBuffer = Buffer.from(rechnungPdf);
 
     const result = await embedFacturX({
@@ -98,6 +101,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true, pdfBase64: Buffer.from(result.pdf).toString('base64'), archiviert, projektnummer: inv.projektnummer ?? null,
       anlage: anlage ? { lfdNr: anlage.lfdNr, stichtag: anlage.stichtag, seiten: anlage.seiten } : null,
+      feldmassAnlage: feldAnlage ? { nr: feldAnlage.nr, stichtag: feldAnlage.stichtag, seiten: feldAnlage.seiten } : null,
       ...(archiviert ? {} : { warnung: 'Die E-Rechnung wurde erstellt, konnte aber nicht archiviert werden (Datenbank-Migration ausgeführt?).' }),
     });
   } catch (err: any) {
