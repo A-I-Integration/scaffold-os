@@ -15,7 +15,7 @@ describe('Hörprobe', () => {
   beforeEach(() => {
     fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock)
     rolle.mockReturnValue({ ok: true, role: 'admin', userId: 'u1' })
-    process.env.KI_API_KEY = 'k'; delete process.env.KI_BASE_URL
+    process.env.MISTRAL_API_KEY = 'm'; process.env.KI_API_KEY = 'anderer'; process.env.KI_BASE_URL = 'https://api.openai.com/v1'
   })
   it('spricht die Ansage mit der gewählten Stimme', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ audio_data: 'QUJD' }), { status: 200 }))
@@ -25,12 +25,13 @@ describe('Hörprobe', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body.voice_id).toBe('voice_3158')
     expect(body.input).toContain('Muster Gerüstbau')
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer m')
   })
-  it('lehnt Nicht-Admins ab und schickt den Schlüssel nicht an andere Anbieter', async () => {
+  it('lehnt Nicht-Admins ab und nimmt ohne Mistral-Schlüssel keinen anderen', async () => {
     rolle.mockReturnValue({ ok: true, role: 'disponent', userId: 'u2' })
     expect((await POST(anfrage({}))).status).toBe(403)
     rolle.mockReturnValue({ ok: true, role: 'admin', userId: 'u1' })
-    process.env.KI_BASE_URL = 'https://api.openai.com/v1'
+    delete process.env.MISTRAL_API_KEY
     expect((await POST(anfrage({}))).status).toBe(400)
     expect(fetchMock).not.toHaveBeenCalled()
   })
