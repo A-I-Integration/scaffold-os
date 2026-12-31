@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react'
 import { starteNeuesAufmass } from '@/lib/aufmass-projekt-session'
+import { SUCH_BEREICHE, SUCH_LABEL, SUCH_MIN_ZEICHEN, bereicheFuerRolle, type SuchTreffer } from '@/lib/globale-suche'
 import { useOhneBuntSymbole } from '../win/useOhneBuntSymbole'
 import {
   NAV_UEBERSICHT, ROLLEN_NAME, erlaubt, findeAktuell, istAktiverPfad, seitenPfad, sichtbareGruppen,
@@ -232,13 +233,14 @@ export default function AppShell({ rolle, name, onLogout, children }: { rolle: R
 
       {suche && (
         <Suche rolle={rolle} freigaben={freigaben} onZu={() => setSuche(false)}
+          onLink={(href) => { setSuche(false); router.push(href) }}
           onWahl={(e) => { setSuche(false); if (e.neuAufmass) starteNeuesAufmass(); if (istReiterDerOffenenSeite(e)) window.location.assign(e.href); else router.push(e.href) }} />
       )}
     </div>
   )
 }
 
-function Suche({ rolle, freigaben, onZu, onWahl }: { rolle: Rolle; freigaben: string[]; onZu: () => void; onWahl: (e: NavEintrag) => void }) {
+function Suche({ rolle, freigaben, onZu, onWahl, onLink }: { rolle: Rolle; freigaben: string[]; onZu: () => void; onWahl: (e: NavEintrag) => void; onLink: (href: string) => void }) {
   const [q, setQ] = useState('')
   const [i, setI] = useState(0)
   const alle = useMemo(() => {
@@ -248,22 +250,26 @@ function Suche({ rolle, freigaben, onZu, onWahl }: { rolle: Rolle; freigaben: st
     return liste
   }, [rolle, freigaben])
   const treffer = alle.filter(({ e, gruppe }) => `${e.label} ${gruppe} ${e.stichwoerter || ''}`.toLowerCase().includes(q.trim().toLowerCase()))
+  // Suche über Kunden, Baustellen, Rechnungen: nur für Rollen, die mindestens einen dieser Bereiche sehen dürfen
+  const daten = useDatenSuche(q, bereicheFuerRolle(rolle).length > 0)
+  const anzahl = treffer.length + daten.length
+  const waehle = (n: number) => { if (n < treffer.length) onWahl(treffer[n].e); else if (daten[n - treffer.length]) onLink(daten[n - treffer.length].href) }
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/40 px-4 pt-[12vh]" onMouseDown={onZu}>
       <div className="w-full max-w-lg overflow-hidden rounded-md bg-white shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 border-b px-3" style={{ borderColor: 'var(--os-linie)' }}>
           <Search className="h-4 w-4 opacity-50" />
-          <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setI(0) }} placeholder="Seite suchen, z. B. Rechnung, Lager, CAD"
+          <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setI(0) }} placeholder={bereicheFuerRolle(rolle).length > 0 ? 'Seite, Kunde, Baustelle oder Rechnung suchen' : 'Seite suchen, z. B. Rechnung, Lager, CAD'}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') { e.preventDefault(); setI((x) => Math.min(x + 1, treffer.length - 1)) }
+              if (e.key === 'ArrowDown') { e.preventDefault(); setI((x) => Math.min(x + 1, anzahl - 1)) }
               if (e.key === 'ArrowUp') { e.preventDefault(); setI((x) => Math.max(x - 1, 0)) }
-              if (e.key === 'Enter' && treffer[i]) onWahl(treffer[i].e)
+              if (e.key === 'Enter' && i < anzahl) waehle(i)
             }}
             className="h-12 flex-1 bg-transparent text-[15px] outline-none" />
           <button type="button" onClick={onZu} aria-label="Schließen" className="rounded p-1 hover:bg-black/5"><X className="h-4 w-4" /></button>
         </div>
         <ul className="max-h-[50vh] overflow-y-auto py-1">
-          {treffer.length === 0 && <li className="px-4 py-3 text-[14px]" style={{ color: 'var(--os-text-leise)' }}>Keine Seite gefunden.</li>}
+          {anzahl === 0 && <li className="px-4 py-3 text-[14px]" style={{ color: 'var(--os-text-leise)' }}>Nichts gefunden.</li>}
           {treffer.map(({ e, gruppe }, n) => (
             <li key={e.href}>
               <button type="button" onClick={() => onWahl(e)} onMouseEnter={() => setI(n)}
@@ -273,8 +279,50 @@ function Suche({ rolle, freigaben, onZu, onWahl }: { rolle: Rolle; freigaben: st
               </button>
             </li>
           ))}
+          {SUCH_BEREICHE.map((b) => {
+            const gruppe = daten.filter((d) => d.bereich === b)
+            if (gruppe.length === 0) return null
+            return (
+              <li key={b} data-testid={`suche-gruppe-${b}`}>
+                <div className="px-4 pb-1 pt-2 text-[11px] uppercase tracking-wider" style={{ color: 'var(--os-text-leise)' }}>{SUCH_LABEL[b]}</div>
+                <ul>
+                  {gruppe.map((d) => {
+                    const n = treffer.length + daten.indexOf(d)
+                    return (
+                      <li key={d.id}>
+                        <button type="button" onClick={() => onLink(d.href)} onMouseEnter={() => setI(n)} data-testid="suche-treffer"
+                          className="flex w-full items-center gap-3 px-4 py-2 text-left text-[14px]" style={{ background: n === i ? '#eef0f3' : undefined }}>
+                          <span className="flex-1 truncate">{d.titel}</span>
+                          {d.zusatz && <span className="max-w-[45%] truncate text-[12px]" style={{ color: 'var(--os-text-leise)' }}>{d.zusatz}</span>}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </li>
+            )
+          })}
         </ul>
       </div>
     </div>
   )
+}
+
+/** Holt Treffer aus Kunden, Baustellen und Rechnungen (kurz verzögert, veraltete Antworten werden verworfen). */
+function useDatenSuche(q: string, aktiv: boolean): SuchTreffer[] {
+  const [liste, setListe] = useState<SuchTreffer[]>([])
+  useEffect(() => {
+    const begriff = q.trim()
+    if (!aktiv || begriff.length < SUCH_MIN_ZEICHEN) { setListe([]); return }
+    const abbruch = new AbortController()
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/suche?q=${encodeURIComponent(begriff)}`, { cache: 'no-store', signal: abbruch.signal })
+        const j = await r.json()
+        setListe(j?.success && Array.isArray(j.treffer) ? j.treffer : [])
+      } catch { if (!abbruch.signal.aborted) setListe([]) }
+    }, 250)
+    return () => { clearTimeout(t); abbruch.abort() }
+  }, [q, aktiv])
+  return liste
 }
