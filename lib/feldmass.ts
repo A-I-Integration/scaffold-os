@@ -12,7 +12,8 @@
 import { zahlAusEingabe } from '@/lib/zahl-eingabe'
 
 /** `lagen` (optional): Anzahl Gerüstlagen. Ist keine Höhe eingetragen, gilt Höhe = Lagen × Lagenhöhe; eine eingetragene Höhe geht vor. */
-export interface FeldmassFeld { breite: string; hoehe: string; lagen?: string }
+/** `anzahl` (optional): gleiche Felder in einer Zeile („5 × 2,57 m“); leer = 1. Die Berechnung zählt sie als einzelne Felder. */
+export interface FeldmassFeld { breite: string; hoehe: string; lagen?: string; anzahl?: string }
 export interface FeldmassKonsole { bezeichnung: string; anzahl: string; breite: string }
 export interface FeldmassSeite { name: string; felder: FeldmassFeld[]; konsolen: FeldmassKonsole[] }
 export interface Feldmass {
@@ -51,6 +52,12 @@ export interface FeldmassErgebnis {
   unvollstaendig: number
 }
 
+/** Wie oft die Zeile gilt: ganze Zahl ab 1, leer oder ungültig = 1, höchstens 99. */
+export function feldWiederholung(f: Pick<FeldmassFeld, 'anzahl'>): number {
+  const n = Math.floor(zahl(f.anzahl))
+  return n >= 1 ? Math.min(n, 99) : 1
+}
+
 /** Fläche eines Feldes, auf 2 Nachkommastellen gerundet. */
 export function feldFlaeche(breiteM: number, hoeheM: number): number {
   return runde2(breiteM * hoeheM)
@@ -77,7 +84,7 @@ export function berechneFeldmass(fm: Feldmass | null | undefined): FeldmassErgeb
     const zeilen: FeldmassZeile[] = []
     for (const f of s.felder ?? []) {
       const b = zahl(f.breite), h = feldHoeheM(f, fm?.lagenhoeheM)
-      if (b > 0 && h > 0) zeilen.push({ nr: zeilen.length + 1, breiteM: b, hoeheM: h, flaecheM2: feldFlaeche(b, h) })
+      if (b > 0 && h > 0) { for (let w = feldWiederholung(f); w > 0; w--) zeilen.push({ nr: zeilen.length + 1, breiteM: b, hoeheM: h, flaecheM2: feldFlaeche(b, h) }) }
       else if (String(f.breite ?? '').trim() || String(f.hoehe ?? '').trim() || String(f.lagen ?? '').trim()) unvollstaendig += 1
     }
     const konsolen: FeldmassKonsolenZeile[] = []
@@ -121,8 +128,8 @@ export function normalisiereFeldmass(roh: unknown): Feldmass {
       name: typeof o.name === 'string' ? o.name : '',
       felder: (Array.isArray(o.felder) ? o.felder : []).map((f) => {
         const p = (f && typeof f === 'object' ? f : {}) as Record<string, unknown>
-        const lagen = text(p.lagen)
-        return lagen ? { breite: text(p.breite), hoehe: text(p.hoehe), lagen } : { breite: text(p.breite), hoehe: text(p.hoehe) }
+        const lagen = text(p.lagen), anzahl = text(p.anzahl)
+        return { breite: text(p.breite), hoehe: text(p.hoehe), ...(lagen ? { lagen } : {}), ...(anzahl ? { anzahl } : {}) }
       }),
       konsolen: (Array.isArray(o.konsolen) ? o.konsolen : []).map((k) => {
         const p = (k && typeof k === 'object' ? k : {}) as Record<string, unknown>
