@@ -3,8 +3,8 @@
 //
 // • Bewertung: feste Stufen AAA bis C, von Hand gesetzt. Es gibt keine automatische Berechnung;
 //   die Stufe ist eine Einschätzung des Betriebs und wird nur angezeigt.
-// • Kreditlimit: Betrag in Euro. Übersteigen die offenen Forderungen das Limit, zeigt die
-//   Kundenakte einen Hinweis. Es wird nichts gesperrt – Angebote und Aufträge laufen wie bisher.
+// • Kreditlimit: Betrag in Euro. Übersteigen die offenen Forderungen plus die beauftragten, noch nicht
+//   abgerechneten Leistungen das Limit, zeigt die Kundenakte einen Hinweis. Es wird nichts gesperrt – Angebote und Aufträge laufen wie bisher.
 // • Vorkasse: Kennzeichen. Die Kundenakte weist darauf hin; mehr nicht.
 // Offene Forderung kommt ausschließlich aus lib/forderung.ts (keine eigene Formel hier).
 // ============================================================
@@ -76,13 +76,18 @@ export interface BonitaetHinweis {
 /**
  * Hinweise für die Kundenakte. Reihenfolge: Limit überschritten zuerst, dann Vorkasse.
  * `offen` ist die offene Forderung des Kunden (brutto, aus lib/forderung.ts). Ohne geladene Forderung (null) kein Limit-Hinweis.
+ * `beauftragtOffenNetto` (optional): beauftragte, noch nicht abgerechnete Leistungen (netto, lib/kreditlimit-risiko.ts).
+ * Sie zählen zum Risiko dazu; die beiden Beträge stehen im Text getrennt, weil brutto und netto nicht vermischt werden.
  */
-export function bonitaetHinweise(k: BonitaetWerte, offen: number | null): BonitaetHinweis[] {
+export function bonitaetHinweise(k: BonitaetWerte, offen: number | null, beauftragtOffenNetto: number | null = null): BonitaetHinweis[] {
   const aus: BonitaetHinweis[] = []
   const limit = liesBetrag(k.kreditlimit)
   if (limit !== null && !Number.isNaN(limit) && offen !== null) {
-    if (offen > limit) aus.push({ art: 'limit', text: `Kreditlimit ${eur(limit)} überschritten: ${eur(offen)} offen (${eur(offen - limit)} darüber).` })
-    else aus.push({ art: 'ok', text: `Kreditlimit ${eur(limit)} · ${eur(offen)} offen.` })
+    const auftraege = beauftragtOffenNetto !== null && beauftragtOffenNetto > 0 ? beauftragtOffenNetto : 0
+    const risiko = offen + auftraege
+    const teile = auftraege > 0 ? `${eur(offen)} offen + ${eur(auftraege)} beauftragt, noch nicht abgerechnet (netto) = ${eur(risiko)}` : `${eur(offen)} offen`
+    if (risiko > limit) aus.push({ art: 'limit', text: `Kreditlimit ${eur(limit)} überschritten: ${teile} (${eur(risiko - limit)} darüber).` })
+    else aus.push({ art: 'ok', text: `Kreditlimit ${eur(limit)} · ${teile}.` })
   }
   if (k.vorkasse) aus.push({ art: 'vorkasse', text: 'Nur gegen Vorkasse.' })
   return aus
