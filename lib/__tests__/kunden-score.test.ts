@@ -16,7 +16,7 @@ describe('Zahlungs-Score', () => {
     expect(r.ampel).toBe('orange')
   })
   it('überfällig und Mahnungen ziehen ab, Mahnungen sind gedeckelt', () => {
-    const r = berechneScore({ ...basis, ueberfaellig: 500, mahnungen: 5 })
+    const r = berechneScore({ ...basis, ueberfaellig: 500, offen: 5000, mahnungen: 5 })
     expect(r.posten.map((p) => p.schluessel)).toEqual(['ueberfaellig', 'mahnungen'])
     expect(r.score).toBe(100 - 20 - 30)
     expect(r.ampel).toBe('orange')
@@ -45,5 +45,20 @@ describe('Zahlungs-Score', () => {
     expect(berechneScore({ ...basis, ueberfaellig: 1, mahnungen: 3 }).score).toBe(50)
     expect(berechneScore({ ...basis, ueberfaellig: 1, mahnungen: 3 }).ampel).toBe('orange')
     expect(berechneScore({ ...basis, ueberfaellig: 1, mahnungen: 3, zahlungsdauerTage: 30 }).ampel).toBe('rot')
+  })
+  it('alles überfällig und hoher Betrag (Fall Kunde mit 187.346,99 € überfällig) ist rot', () => {
+    const r = berechneScore({ ...basis, ueberfaellig: 187346.99, offen: 187346.99 })
+    expect(r.posten.map((p) => p.schluessel)).toEqual(['ueberfaellig', 'ueberfaellig-anteil', 'ueberfaellig-betrag'])
+    expect(r.score).toBe(45)
+    expect(r.ampel).toBe('rot')
+  })
+  it('kleiner überfälliger Betrag bei großer offener Forderung bleibt nur beim Grundabzug', () => {
+    const r = berechneScore({ ...basis, ueberfaellig: 500, offen: 50000 })
+    expect(r.posten.map((p) => p.schluessel)).toEqual(['ueberfaellig'])
+    expect(r.score).toBe(80)
+  })
+  it('Betragsstufen 10.000 und 50.000', () => {
+    expect(berechneScore({ ...basis, ueberfaellig: 10000, offen: 100000 }).score).toBe(70)
+    expect(berechneScore({ ...basis, ueberfaellig: 50000, offen: 500000 }).score).toBe(60)
   })
 })

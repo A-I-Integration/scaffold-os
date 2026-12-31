@@ -4,7 +4,7 @@
 // Der Score ist ein VORSCHLAG aus den Daten, die die App selbst hat. Er ersetzt keine Auskunft (Creditreform o. ä.).
 // Start 100 Punkte, Abzüge nach den Regeln in SCORE_REGELN (Schwellen sind Annahmen und stehen hier an einer Stelle,
 // damit sie später einstellbar gemacht werden können):
-// • Überfällige Forderung vorhanden · Mahnungen · Ø Zahlungsdauer (absolute Tage, ohne Zahlungsziel verglichen)
+// • Überfällige Forderung vorhanden (zusätzlich nach Anteil an der offenen Forderung und nach Höhe) · Mahnungen · Ø Zahlungsdauer (absolute Tage, ohne Zahlungsziel verglichen)
 // • Auslastung des Kreditlimits (offen brutto + beauftragt, noch nicht abgerechnet netto) · Vorkasse gesetzt · eigene Bewertung
 // Ampel: grün ab 75, orange ab 50, sonst rot. Gibt es weder Rechnungen noch Bewertung noch Limit: Ampel „grau“ (zu wenig Daten).
 // ============================================================
@@ -12,6 +12,9 @@ import type { Bewertung } from './kunden-bonitaet'
 
 export const SCORE_REGELN = {
   ueberfaellig: 20,
+  // zusätzlich: Anteil des Überfälligen an der offenen Forderung und Höhe des überfälligen Betrags (Schwellen sind Annahmen)
+  ueberfaelligAnteil: { ab: 0.5, abzug: 15 },
+  ueberfaelligBetrag: [{ ab: 50000, abzug: 20 }, { ab: 10000, abzug: 10 }],
   mahnungProStueck: 10,
   mahnungenMax: 30,
   zahlungsdauer: [{ ab: 90, abzug: 25 }, { ab: 60, abzug: 15 }, { ab: 30, abzug: 5 }],
@@ -44,6 +47,9 @@ export function berechneScore(e: ScoreEingabe): ScoreErgebnis {
   const R = SCORE_REGELN
   const posten: ScorePosten[] = []
   if (e.ueberfaellig > 0) posten.push({ schluessel: 'ueberfaellig', text: `Überfällig: ${eur(e.ueberfaellig)}`, abzug: R.ueberfaellig })
+  if (e.ueberfaellig > 0 && e.offen > 0 && e.ueberfaellig / e.offen >= R.ueberfaelligAnteil.ab) posten.push({ schluessel: 'ueberfaellig-anteil', text: `${Math.round((e.ueberfaellig / e.offen) * 100)} % der offenen Forderung überfällig`, abzug: R.ueberfaelligAnteil.abzug })
+  const betragsStufe = R.ueberfaelligBetrag.find((x) => e.ueberfaellig >= x.ab)
+  if (betragsStufe) posten.push({ schluessel: 'ueberfaellig-betrag', text: `Überfälliger Betrag ab ${eur(betragsStufe.ab)}`, abzug: betragsStufe.abzug })
   if (e.mahnungen > 0) posten.push({ schluessel: 'mahnungen', text: `${e.mahnungen} Rechnung${e.mahnungen === 1 ? '' : 'en'} gemahnt`, abzug: Math.min(R.mahnungenMax, e.mahnungen * R.mahnungProStueck) })
   if (e.zahlungsdauerTage !== null) {
     const s = R.zahlungsdauer.find((x) => e.zahlungsdauerTage! >= x.ab)
