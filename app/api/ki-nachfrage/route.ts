@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     const kiRes = await kiFetchMitRetry(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: [{ role: 'user', content: nachfragePrompt(eingabe) }], temperature: 0.4, max_tokens: 500, response_format: { type: 'json_object' } }),
+      body: JSON.stringify({ model, messages: [{ role: 'user', content: nachfragePrompt(eingabe) }], temperature: 0.4, max_tokens: 1000, response_format: { type: 'json_object' } }),
     })
     if (!kiRes.ok) {
       // Grund des Anbieters kurz mitgeben (nur Admin/Disposition erreichen diese Route), damit eine falsche KI-Einstellung erkennbar ist
@@ -43,10 +43,11 @@ export async function POST(req: NextRequest) {
     }
     let roh: unknown
     let inhalt = ''
-    try { inhalt = String((await kiRes.json()).choices?.[0]?.message?.content ?? ''); roh = JSON.parse(inhalt) } catch { roh = null }
+    let rohAntwort = ''
+    try { const j = await kiRes.json(); rohAntwort = JSON.stringify(j); inhalt = String(j?.choices?.[0]?.message?.content ?? ''); roh = JSON.parse(inhalt) } catch { roh = null }
     const geprueft = pruefeNachfrageAntwortMitGrund(roh, eingabe)
     if (!geprueft.ok) {
-      const probe = inhalt.replace(/\s+/g, ' ').trim().slice(0, 140)
+      const probe = (inhalt || rohAntwort).replace(/\s+/g, ' ').trim().slice(0, 200)
       return antwort(vorlage, false, `Die KI-Antwort war nicht brauchbar (${geprueft.grund}${probe ? '; Anfang: ' + probe : ''}) – feste Vorlage.`)
     }
     return antwort(geprueft.entwurf, true)
