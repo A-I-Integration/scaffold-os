@@ -8,6 +8,7 @@ import { ZUSATZ_FELDER, zusatzSpalteFehlt, ohneZusatz } from '@/lib/firma-zusatz
 import { pruefeHaltefristEingabe } from '@/lib/angebot-haltefrist';
 import { normalisiereEigeneGruende } from '@/lib/nicht-beauftragt';
 import { normalisiereBranchen } from '@/lib/kunden-zustaendigkeit';
+import { normalisiereBonitaetEinstellungen, pruefeBonitaetEinstellungen } from '@/lib/bonitaet-einstellungen';
 import { kiCacheLeeren, kiSpalteFehlt } from '@/lib/ki-schalter';
 
 // ============================================================
@@ -118,6 +119,8 @@ export async function POST(req: NextRequest) {
       'branchen',
       // KI-Schalter des Betriebs (phase-228)
       'ki_aktiv',
+      // einstellbare Bewertungsstufen und Score-Schwellen (phase-242)
+      'bonitaet_einstellungen',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {
@@ -127,6 +130,11 @@ export async function POST(req: NextRequest) {
     if ('angebot_erinnerung_tage' in patch) { const e = pruefeHaltefristEingabe(patch.angebot_erinnerung_tage, 'erinnerung'); if (!e.ok) return NextResponse.json({ success: false, error: e.fehler }, { status: 400 }); patch.angebot_erinnerung_tage = e.wert; }
     if ('absagegruende' in patch) patch.absagegruende = patch.absagegruende === null ? null : normalisiereEigeneGruende(patch.absagegruende);
     if ('ki_aktiv' in patch && patch.ki_aktiv !== null && typeof patch.ki_aktiv !== 'boolean') return NextResponse.json({ success: false, error: 'KI-Schalter: erlaubt sind an oder aus.' }, { status: 400 });
+    if ('bonitaet_einstellungen' in patch && patch.bonitaet_einstellungen !== null) {
+      const fehler = pruefeBonitaetEinstellungen(patch.bonitaet_einstellungen);
+      if (fehler) return NextResponse.json({ success: false, error: fehler }, { status: 400 });
+      patch.bonitaet_einstellungen = normalisiereBonitaetEinstellungen(patch.bonitaet_einstellungen);
+    }
     if ('branchen' in patch) patch.branchen = patch.branchen === null ? null : normalisiereBranchen(patch.branchen);
     if ('belegvorlagen' in patch && patch.belegvorlagen !== null) patch.belegvorlagen = normalisiereSatz(patch.belegvorlagen);
     if ('bieterprofil' in patch && patch.bieterprofil !== null) patch.bieterprofil = normalisiereBieterprofil(patch.bieterprofil);
@@ -157,6 +165,9 @@ export async function POST(req: NextRequest) {
     }
     if (!erg.ok && kiSpalteFehlt(erg.text)) {
       return NextResponse.json({ success: false, error: 'Der KI-Schalter konnte nicht gespeichert werden: bitte phase-228-ki-schalter.sql in Supabase ausführen.' }, { status: 409 });
+    }
+    if (!erg.ok && /\bbonitaet_einstellungen\b/.test(erg.text) && /(column|schema cache|PGRST204|42703)/i.test(erg.text)) {
+      return NextResponse.json({ success: false, error: 'Die Bewertungseinstellungen konnten nicht gespeichert werden: bitte phase-242-bonitaet-einstellungen.sql in Supabase ausführen.' }, { status: 409 });
     }
     if (!erg.ok && /\bbranchen\b/.test(erg.text) && /(column|schema cache|PGRST204|42703)/i.test(erg.text)) {
       return NextResponse.json({ success: false, error: 'Die Branchenliste konnte nicht gespeichert werden: bitte phase-227-branchen-zustaendigkeit.sql in Supabase ausführen.' }, { status: 409 });

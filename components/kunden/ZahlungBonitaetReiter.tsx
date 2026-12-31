@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react'
 import KundenKennzahlenKarte from './KundenKennzahlenKarte'
 import KundenDeckungsbeitragKarte from './KundenDeckungsbeitrag'
 import type { Kennzahlen, KennzahlRechnung } from '@/lib/kunden-kennzahlen'
-import { BEWERTUNGEN, BEWERTUNG_LABEL, liesBetrag, type Bewertung } from '@/lib/kunden-bonitaet'
+import { BEWERTUNGEN, liesBetrag, type Bewertung } from '@/lib/kunden-bonitaet'
+import { useBonitaetEinstellungen } from '@/lib/use-bonitaet-einstellungen'
 import { berechneScore, type Ampel } from '@/lib/kunden-score'
 
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
@@ -30,12 +31,13 @@ export default function ZahlungBonitaetReiter({ customerId, rechnungen, bereit, 
   inputCls: string
 }) {
   const [kz, setKz] = useState<Kennzahlen | null>(null)
+  const einst = useBonitaetEinstellungen()
   const limit = liesBetrag(werte.kreditlimit)
   const bewertung = (BEWERTUNGEN as readonly string[]).includes(String(werte.bewertung)) ? (werte.bewertung as Bewertung) : null
   const erg = useMemo(() => berechneScore({
     rechnungen: kz?.rechnungen ?? 0, ueberfaellig: kz?.ueberfaellig ?? 0, mahnungen: kz?.mahnungen ?? 0, zahlungsdauerTage: kz?.zahlungsdauerTage ?? null,
     offen: kz?.offen ?? 0, beauftragtNetto, kreditlimit: limit !== null && !Number.isNaN(limit) ? limit : null, vorkasse: !!werte.vorkasse, bewertung,
-  }), [kz, beauftragtNetto, limit, werte.vorkasse, bewertung])
+  }, einst), [kz, beauftragtNetto, limit, werte.vorkasse, bewertung, einst])
   const f = FARBE[erg.ampel]
   const R = 54, U = 2 * Math.PI * R
   const anteil = erg.score === null ? 0 : erg.score / 100
@@ -60,7 +62,7 @@ export default function ZahlungBonitaetReiter({ customerId, rechnungen, bereit, 
               {erg.posten.map((p) => <li key={p.schluessel} className="flex justify-between gap-3 max-w-sm"><span>{p.text}</span><span className="tabular-nums text-[#b42318]">−{p.abzug}</span></li>)}
             </ul>
           )}
-          <p className="text-[10px] text-[#86868b]">Vorschlag aus den eigenen Daten der App (Start 100 Punkte, Abzüge nach festen Regeln; grün ab 75, orange ab 50). Eine externe Auskunft (z. B. Creditreform) ist noch nicht angebunden.</p>
+          <p className="text-[10px] text-[#86868b]">Vorschlag aus den eigenen Daten der App (Start 100 Punkte, Abzüge nach festen Regeln; grün ab {einst.gruenAb}, orange ab {einst.orangeAb}; einstellbar unter Einstellungen). Eine externe Auskunft (z. B. Creditreform) ist noch nicht angebunden.</p>
         </div>
       </div>
 
@@ -71,7 +73,7 @@ export default function ZahlungBonitaetReiter({ customerId, rechnungen, bereit, 
             <label className="block text-xs text-[#86868b] mb-1">Bewertung (eigene Einstufung)</label>
             <select value={werte.bewertung || ''} onChange={(e) => onWerte({ bewertung: e.target.value || null })} className={inputCls} data-testid="kunde-bewertung">
               <option value="">nicht bewertet</option>
-              {BEWERTUNGEN.map((b) => <option key={b} value={b}>{BEWERTUNG_LABEL[b]}</option>)}
+              {BEWERTUNGEN.map((b) => <option key={b} value={b}>{einst.bezeichnungen[b]}</option>)}
             </select>
           </div>
           <div>

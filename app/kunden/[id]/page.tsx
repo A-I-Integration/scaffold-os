@@ -89,7 +89,8 @@ import BaustellenBelege from '@/components/baustelle/BaustellenBelege'
 import NochAbzurechnen from '@/components/baustelle/NochAbzurechnen'
 import KiAngebotFenster from '@/components/KiAngebotFenster'
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung'
-import { BEWERTUNGEN, BEWERTUNG_LABEL, bonitaetHinweise, liesBetrag } from '@/lib/kunden-bonitaet'
+import { BEWERTUNGEN, bonitaetHinweise, liesBetrag } from '@/lib/kunden-bonitaet'
+import { useBonitaetEinstellungen } from '@/lib/use-bonitaet-einstellungen'
 import { beauftragtNichtAbgerechnet } from '@/lib/kreditlimit-risiko'
 import { angebotStandAusProjekt } from '@/lib/angebot-aus-projekt'
 import { branchenAusFirma } from '@/lib/kunden-zustaendigkeit'
@@ -227,6 +228,7 @@ const TAB_LABEL: Record<Tab, string> = {
 const nameMatch = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 export default function KundenDetailPage() {
+  const bonitaetEinst = useBonitaetEinstellungen()
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
 
@@ -1152,7 +1154,7 @@ export default function KundenDetailPage() {
             </span>
           )}
           {istAdmin && kunde.bewertung && (
-            <span className="text-xs px-2 py-0.5 rounded font-semibold" style={{ background: '#eeeeee', color: '#1d1d1f' }} title={BEWERTUNG_LABEL[kunde.bewertung as keyof typeof BEWERTUNG_LABEL] ?? kunde.bewertung} data-testid="kunde-bewertung-pille">
+            <span className="text-xs px-2 py-0.5 rounded font-semibold" style={{ background: '#eeeeee', color: '#1d1d1f' }} title={bonitaetEinst.bezeichnungen[kunde.bewertung as keyof typeof bonitaetEinst.bezeichnungen] ?? kunde.bewertung} data-testid="kunde-bewertung-pille">
               Bewertung {kunde.bewertung}
             </span>
           )}
