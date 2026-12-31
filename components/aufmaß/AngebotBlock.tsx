@@ -16,6 +16,8 @@ import { lokalesDatumIso } from '@/lib/datum'
 import { datumDe, erinnerungAusFirma, fristStand, fristZaehlt, gueltigBisAb, haltefristAusFirma, istIsoTag, leseAngebotGueltigBis } from '@/lib/angebot-haltefrist'
 import { sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client'
 import { ansprechpartnerFuer, empfaengerFuer, type KontaktKurz } from '@/lib/kunden-zustaendigkeit'
+import { aktuellerStand, leseFassungen, mitNeuerFassung, type AngebotFassung } from '@/lib/angebot-fassungen'
+import AngebotFassungenListe from '@/components/aufmaß/AngebotFassungenListe'
 
 // Angebot im Projekt: Wert, Stand, Vorschau, PDF und Versand direkt im Cockpit, ohne Wechsel auf die Seite „Schritt 6“.
 // Das PDF entsteht aus dem gespeicherten Stand mit denselben Bausteinen wie in Schritt 6 (lib/angebot-pdf, lib/dokument-layout-pdf).
@@ -44,6 +46,15 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     return () => { aktiv = false }
   }, [])
   const stand = useMemo(() => angebotStandAusProjekt(projekt.data, Number(firma?.calc_crane_day) || 850), [projekt.data, firma])
+  // Fassungen: mit jedem Versand wird festgehalten, was der Kunde bekommen hat (nur bei geänderten Beträgen eine neue Nummer)
+  const [fassungenLokal, setFassungenLokal] = useState<AngebotFassung[] | null>(null)
+  const fassungen = fassungenLokal ?? leseFassungen(projekt.data)
+  const aktuelleFassung = useMemo(() => aktuellerStand({ betraege: stand.pdf.ang, netto: stand.netto, flaecheM2: stand.flaecheM2, preisbasis: stand.preisModus }), [stand])
+  const fassungsDaten = (am: string, weg: string): { angebotFassungen?: AngebotFassung[] } => {
+    if (!stand.berechnet) return {}
+    const neu = mitNeuerFassung(fassungen, aktuelleFassung, am, weg)
+    return neu ? { angebotFassungen: neu } : {}
+  }
 
   const [vorschau, setVorschau] = useState<string | null>(null)
   const [mailOffen, setMailOffen] = useState(false)
@@ -136,14 +147,16 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     if (!r.ok || !j.success) throw new Error(j.error || 'Der Versand ist fehlgeschlagen.')
     // Stand im Projekt festhalten, wie Schritt 6 es tut
     const am = lokalesDatumIso()
+    const fz = fassungsDaten(am, 'E-Mail')
     let fristText = ''
     if (gueltigBisGespeichert) {
-      await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: { am, weg: 'E-Mail' } } }) }).catch(() => undefined)
+      await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: { am, weg: 'E-Mail' }, ...fz } }) }).catch(() => undefined)
     } else {
       // erstes Versanddatum legt „Gültig bis“ fest (Versand + Haltefrist) und die Erinnerung an
-      fristText = await sichereFrist(gueltigBisAb(am, haltefristAusFirma(firma)), { angebotsStatus: 'versendet', angebotVersand: { am, weg: 'E-Mail' } }).catch((e: unknown) => ` Hinweis: ${e instanceof Error ? e.message : 'Haltefrist nicht gespeichert.'}`)
+      fristText = await sichereFrist(gueltigBisAb(am, haltefristAusFirma(firma)), { angebotsStatus: 'versendet', angebotVersand: { am, weg: 'E-Mail' }, ...fz }).catch((e: unknown) => ` Hinweis: ${e instanceof Error ? e.message : 'Haltefrist nicht gespeichert.'}`)
     }
     setVersandLokal({ am, weg: 'E-Mail' })
+    if (fz.angebotFassungen) setFassungenLokal(fz.angebotFassungen)
     onStatus?.('versendet')
     setMailOffen(false)
     setMeldung({ art: 'ok', text: `Angebot an ${to} versendet.${fristText}` })
@@ -166,15 +179,17 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
   const versandEintragen = () => lauf('versand', async () => {
     const p = pruefeVersand(versandAm, versandWeg, lokalesDatumIso())
     if ('fehler' in p) throw new Error(p.fehler)
+    const fz = fassungsDaten(p.wert.am, p.wert.weg)
     let fristText = ''
     if (gueltigBisGespeichert) {
-      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: p.wert } }) })
+      const r = await fetch('/api/projects', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: projektId, data: { angebotsStatus: 'versendet', angebotVersand: p.wert, ...fz } }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.success) throw new Error(j.error || 'Der Versand konnte nicht gespeichert werden.')
     } else {
-      fristText = await sichereFrist(gueltigBisAb(p.wert.am, haltefristAusFirma(firma)), { angebotsStatus: 'versendet', angebotVersand: p.wert })
+      fristText = await sichereFrist(gueltigBisAb(p.wert.am, haltefristAusFirma(firma)), { angebotsStatus: 'versendet', angebotVersand: p.wert, ...fz })
     }
     setVersandLokal(p.wert)
+    if (fz.angebotFassungen) setFassungenLokal(fz.angebotFassungen)
     setVersandOffen(false)
     onStatus?.('versendet')
     setMeldung({ art: 'ok', text: `Als ${versandText(p.wert)} eingetragen.${fristText}` })
@@ -225,6 +240,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
         <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[12px] font-medium ${statusFarbe}`} data-testid='angebot-status'>{ANGEBOT_STATUS_TEXT[status]}</span>
       </div>
 
+      {stand.berechnet && <AngebotFassungenListe fassungen={fassungen} aktuell={aktuelleFassung} />}
       {status === 'versendet' && versand && <p className='mt-2 text-[12.5px] text-slate-700' data-testid='angebot-versand-stand'>Angebot {versandText(versand)}</p>}
       {stand.berechnet && fristZaehlt(status) && (() => { const fs = fristStand(gueltigBis, lokalesDatumIso(), erinnerungAusFirma(firma)); return (
         <p className='mt-1 flex flex-wrap items-center gap-2 text-[12.5px]' data-testid='angebot-frist'>
