@@ -36,7 +36,11 @@ export async function POST(req: NextRequest) {
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, messages: [{ role: 'user', content: nachfragePrompt(eingabe) }], temperature: 0.4, max_tokens: 500, response_format: { type: 'json_object' } }),
     })
-    if (!kiRes.ok) return antwort(vorlage, false, 'KI nicht erreichbar – feste Vorlage.')
+    if (!kiRes.ok) {
+      // Grund des Anbieters kurz mitgeben (nur Admin/Disposition erreichen diese Route), damit eine falsche KI-Einstellung erkennbar ist
+      const grund = (await kiRes.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 220)
+      return antwort(vorlage, false, `KI nicht erreichbar (Fehler ${kiRes.status}${grund ? ': ' + grund : ''}) – feste Vorlage.`)
+    }
     let roh: unknown
     try { roh = JSON.parse((await kiRes.json()).choices?.[0]?.message?.content ?? '') } catch { roh = null }
     const geprueft = pruefeNachfrageAntwort(roh, eingabe)
