@@ -13,7 +13,8 @@ import { filtereAutosaveData } from '@/lib/aufmass-autosave-regeln'
 /** Rollen ohne Preissicht. */
 export const ROLLEN_OHNE_PREISE: readonly string[] = ['mitarbeiter', 'lager']
 
-export function siehtPreise(rolle: string | null | undefined): boolean {
+export function siehtPreise(rolle: string | null | undefined, preiseAusgeblendet = false): boolean {
+  if (preiseAusgeblendet) return false // Einstellung des Betriebs (Sichtbarkeit → Preise und Margen)
   return !ROLLEN_OHNE_PREISE.includes(rolle || 'mitarbeiter')
 }
 
@@ -46,13 +47,16 @@ export function datenOhnePreise(data: unknown): Record<string, unknown> {
 }
 
 /** Projektzeile für die Rolle aufbereiten (Admin, Disposition, Bauleiter: unverändert). */
-export function projektFuerRolle<T extends { data?: unknown }>(projekt: T, rolle: string | null | undefined): T {
-  if (siehtPreise(rolle)) return projekt
-  return { ...projekt, data: datenOhnePreise(projekt.data) }
+export function projektFuerRolle<T extends { data?: unknown }>(projekt: T, rolle: string | null | undefined, preiseAusgeblendet = false): T {
+  if (siehtPreise(rolle, preiseAusgeblendet)) return projekt
+  // Auch die Soll-Ist-Vorkalkulation (Stunden, Spesen, Fremdleistung, Geräte) liegt in einer eigenen Spalte und gehört zur Preissicht
+  const { vorkalkulation: _vorkalkulation, ...rest } = projekt as T & { vorkalkulation?: unknown }
+  void _vorkalkulation
+  return { ...rest, data: datenOhnePreise(projekt.data) } as unknown as T
 }
 
 /** Schreibzugriff: Rollen ohne Preissicht dürfen nur die Aufmaß-Schritte 1–5 speichern (nie Angebot/Preise). */
-export function schreibdatenFuerRolle(data: unknown, rolle: string | null | undefined): unknown {
-  if (siehtPreise(rolle)) return data
+export function schreibdatenFuerRolle(data: unknown, rolle: string | null | undefined, preiseAusgeblendet = false): unknown {
+  if (siehtPreise(rolle, preiseAusgeblendet)) return data
   return filtereAutosaveData(data)
 }
