@@ -3,6 +3,8 @@ import { pruefeKundenPreis } from '@/lib/kunden-preis';
 import { NextRequest, NextResponse } from 'next/server';
 import { aehnlicheKunden, istAuftraggeberart, kundentypFuer, type KundeKurz } from '@/lib/kunden-dubletten';
 import { BUNDESLAENDER } from '@/lib/kunden-stammdaten';
+import { KONTAKT_FELDER, ohneKontaktfelder } from '@/lib/sichtbarkeit';
+import { bereichAusgeblendet } from '@/lib/sichtbarkeit-server';
 import { BONITAET_FELDER, ohneBonitaetFuerNichtAdmin, pruefeBonitaet } from '@/lib/kunden-bonitaet';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
@@ -201,7 +203,8 @@ export async function GET(req: NextRequest) {
       throw new Error(t);
     }
     // Bewertung, Kreditlimit und Vorkasse nur für Admin (Disposition sieht die Kunden ohne diese Felder)
-    const rows = (await res.json()).map((k: any) => ohneBonitaetFuerNichtAdmin({ ...k, kundenart: k.kundenart || 'bau' }, role));
+    const kontaktAus = await bereichAusgeblendet('kundendaten', role); // Einstellung des Betriebs: Telefon, Mobil, E-Mail für diese Rolle ausgeblendet
+    const rows = (await res.json()).map((k: any) => { const z = ohneBonitaetFuerNichtAdmin({ ...k, kundenart: k.kundenart || 'bau' }, role); return kontaktAus ? ohneKontaktfelder(z) : z; });
     return NextResponse.json({ success: true, kunden: rows });
   } catch (err: any) {
     return serverErrorResponse(err);
@@ -221,6 +224,8 @@ export async function POST(req: NextRequest) {
       if (body[f] !== undefined && f !== 'is_active') clean[f] = body[f];
     }
     if (role !== 'admin') for (const f of BONITAET_FELDER) delete clean[f]; // Bewertung/Limit/Vorkasse setzt nur der Admin
+    const kontaktAus = await bereichAusgeblendet('kundendaten', role);
+    if (kontaktAus) for (const f of KONTAKT_FELDER) delete clean[f]; // ausgeblendete Felder weder lesen noch überschreiben
     if (!clean.name || !String(clean.name).trim()) {
       return NextResponse.json({ success: false, error: 'Name ist Pflicht.' }, { status: 400 });
     }
@@ -249,7 +254,7 @@ export async function POST(req: NextRequest) {
     // Nur wenn das Formular sie anfordert, damit automatische Anlagen (CAD, Aufmaß) wie bisher laufen.
     // Rückgabe 409 mit Liste; das Formular kann mit trotzdem=true dennoch anlegen.
     if (body.dublettenPruefung === true && body.trotzdem !== true) {
-      const dubletten = aehnlicheKunden(clean, await kundenKurz());
+      const dubletten = aehnlicheKunden(clean, await kundenKurz()).map((d) => (kontaktAus ? ohneKontaktfelder(d as unknown as Record<string, unknown>) : d));
       if (dubletten.length) {
         return NextResponse.json({ success: false, error: 'Ein ähnlicher Kunde ist schon vorhanden.', dubletten }, { status: 409 });
       }
@@ -269,7 +274,7 @@ export async function POST(req: NextRequest) {
     if (dupCheck.ok) {
       const dupRows = await dupCheck.json();
       if (dupRows?.[0]) {
-        return NextResponse.json({ success: true, kunde: dupRows[0], bereitsVorhanden: true });
+        return NextResponse.json({ success: true, kunde: kontaktAus ? ohneKontaktfelder(dupRows[0]) : dupRows[0], bereitsVorhanden: true });
       }
     }
 
@@ -343,7 +348,7 @@ export async function POST(req: NextRequest) {
     }
     if (!res.ok) throw new Error(await res.text());
     const rows = await res.json();
-    return NextResponse.json({ success: true, kunde: rows[0], ...(landWarnung ? { warnung: landWarnung } : {}) });
+    return NextResponse.json({ success: true, kunde: kontaktAus ? ohneKontaktfelder(rows[0]) : rows[0], ...(landWarnung ? { warnung: landWarnung } : {}) });
   } catch (err: any) {
     return serverErrorResponse(err);
   }
@@ -365,6 +370,8 @@ export async function PATCH(req: NextRequest) {
       if (updates && updates[f] !== undefined) clean[f] = updates[f];
     }
     if (role !== 'admin') for (const f of BONITAET_FELDER) delete clean[f]; // Bewertung/Limit/Vorkasse ändert nur der Admin
+    const kontaktAus = await bereichAusgeblendet('kundendaten', role);
+    if (kontaktAus) for (const f of KONTAKT_FELDER) delete clean[f]; // ausgeblendete Felder weder lesen noch überschreiben
     if (clean.name !== undefined && !String(clean.name).trim()) {
       return NextResponse.json({ success: false, error: 'Name darf nicht leer sein.' }, { status: 400 });
     }
@@ -482,7 +489,7 @@ export async function PATCH(req: NextRequest) {
     // Neue Anschrift in die offenen Material-Angebote übernehmen (nie in Rechnungen); Fehler dabei brechen das Speichern nicht ab
     let fortschreibung: { angebote: number; fehler: string[] } | undefined;
     if (altAnschrift && anschriftGeaendert(altAnschrift, rows[0])) fortschreibung = await schreibeAdresseFort({ url, headers }, rows[0], altAnschrift).catch(() => undefined);
-    return NextResponse.json({ success: true, kunde: rows[0], ...(landWarnung ? { warnung: landWarnung } : {}), ...(fortschreibung && fortschreibung.angebote > 0 ? { adresse_fortgeschrieben: fortschreibung.angebote } : {}) });
+    return NextResponse.json({ success: true, kunde: kontaktAus ? ohneKontaktfelder(rows[0]) : rows[0], ...(landWarnung ? { warnung: landWarnung } : {}), ...(fortschreibung && fortschreibung.angebote > 0 ? { adresse_fortgeschrieben: fortschreibung.angebote } : {}) });
   } catch (err: any) {
     return serverErrorResponse(err);
   }

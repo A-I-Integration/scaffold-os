@@ -25,9 +25,9 @@ export const SICHTBARKEIT_BEREICHE = [
   {
     id: 'kundendaten',
     label: 'Kundendaten',
-    beschreibung: 'Kundenstamm, Ansprechpartner, Telefon, E-Mail und Adressen.',
+    beschreibung: 'Telefon, Mobil und E-Mail der Kunden und ihrer Ansprechpartner. Name, Adresse und Rechnungsdaten bleiben sichtbar, die Felder erscheinen leer und bleiben beim Speichern unverändert. Folge: Mail-Vorschläge mit Kundenadressen sind für diese Rolle leer.',
     rollen: ['disponent'],
-    umgesetzt: false,
+    umgesetzt: true,
   },
 ] as const
 
@@ -84,6 +84,16 @@ export function normalisiereSichtbarkeit(wert: unknown): Record<SichtbarkeitBere
 /** Alle für diese Rolle ausgeblendeten Bereiche. */
 export function ausgeblendeteBereiche(wert: unknown, rolle: string | null | undefined): SichtbarkeitBereich[] {
   return SICHTBARKEIT_BEREICHE.map((b) => b.id).filter((id) => istAusgeblendet(wert, id, rolle))
+}
+
+/** Kontaktfelder der Kunden und Ansprechpartner, die der Bereich "Kundendaten" ausblendet. */
+export const KONTAKT_FELDER = ['email', 'phone', 'mobil'] as const
+
+/** Kopie ohne die Kontaktfelder (für Antworten an Rollen mit ausgeblendeten Kundendaten). */
+export function ohneKontaktfelder<T extends Record<string, unknown>>(zeile: T): T {
+  const kopie: Record<string, unknown> = { ...zeile }
+  for (const f of KONTAKT_FELDER) delete kopie[f]
+  return kopie as T
 }
 
 /** Meldung, wenn ein ausgeblendeter Bereich gebraucht würde. */
