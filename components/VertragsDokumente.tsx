@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { FileArchive, Upload, Download } from 'lucide-react';
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client';
 import { loescheDatei } from '@/lib/datei-loeschen-client';
+import { gruppiereFassungen, fassungText } from '@/lib/dokument-fassungen';
 
 // ============================================================
 // SCAFFOLD OS – Vertragsdokument-Ablage (Phase 28)
@@ -20,6 +21,7 @@ export default function VertragsDokumente({ projectId }: { projectId: string }) 
   const [dokumente, setDokumente] = useState<Dokument[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [offenId, setOffenId] = useState<string | null>(null);
 
   const lade = useCallback(async () => {
     setLoading(true);
@@ -71,13 +73,29 @@ export default function VertragsDokumente({ projectId }: { projectId: string }) 
         <p className="text-xs text-[#86868b] mb-2">Noch keine Vertragsdokumente abgelegt (z.B. unterschriebenes Angebot, AGB).</p>
       ) : (
         <ul className="space-y-1.5 mb-2">
-          {dokumente.map(d => (
-            <li key={d.id} className="flex items-center justify-between text-xs bg-[#f5f5f7] rounded-lg px-3 py-2">
-              <span>{d.metadata?.bezeichnung || d.file_name} <span className="text-[#86868b]">· {new Date(d.created_at).toLocaleDateString('de-DE')}</span></span>
-              <a href={d.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[#e8590c] hover:underline"><Download className="h-3 w-3" /> Öffnen</a>
-              <button type="button" onClick={() => void loeschen(d)} className="ml-3 text-red-700 hover:underline" data-testid="datei-loeschen">Löschen</button>
-            </li>
-          ))}
+          {gruppiereFassungen(dokumente, (d) => ({ projektId: projectId, name: d.metadata?.bezeichnung || d.file_name, datum: d.created_at, art: 'vertrag' })).map(g => {
+            const d = g.aktuell;
+            return (
+              <li key={d.id} className="text-xs bg-[#f5f5f7] rounded-lg px-3 py-2">
+                <div className="flex items-center justify-between">
+                  <span>{d.metadata?.bezeichnung || d.file_name}{g.fassung > 1 && <span className="ml-2 px-1.5 py-0.5 rounded bg-white text-[#424245] font-semibold" data-testid="fassung-nr">{fassungText(g.fassung)}</span>} <span className="text-[#86868b]">· {new Date(d.created_at).toLocaleDateString('de-DE')}</span></span>
+                  {g.frueher.length > 0 && <button type="button" onClick={() => setOffenId(offenId === d.id ? null : d.id)} className="ml-3 text-[#424245] hover:underline" data-testid="fassungen-umschalten">Frühere Fassungen ({g.frueher.length})</button>}
+                  <a href={d.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[#e8590c] hover:underline"><Download className="h-3 w-3" /> Öffnen</a>
+                  <button type="button" onClick={() => void loeschen(d)} className="ml-3 text-red-700 hover:underline" data-testid="datei-loeschen">Löschen</button>
+                </div>
+                {offenId === d.id && (
+                  <ul className="mt-2 pt-2 border-t border-black/10 space-y-1" data-testid="fassungen-liste">
+                    {g.frueher.map(({ eintrag, fassung }) => (
+                      <li key={eintrag.id} className="flex items-center justify-between">
+                        <span><span className="font-semibold">{fassungText(fassung)}</span> · {eintrag.metadata?.bezeichnung || eintrag.file_name} <span className="text-[#86868b]">· {new Date(eintrag.created_at).toLocaleDateString('de-DE')}</span></span>
+                        <span className="flex items-center gap-3"><a href={eintrag.url} target="_blank" rel="noreferrer" className="text-[#e8590c] hover:underline">Öffnen</a><button type="button" onClick={() => void loeschen(eintrag)} className="text-red-700 hover:underline">Löschen</button></span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <label className="inline-flex items-center gap-1.5 text-xs text-[#e8590c] font-semibold hover:underline cursor-pointer">

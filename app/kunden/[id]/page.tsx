@@ -91,6 +91,7 @@ import KiAngebotFenster from '@/components/KiAngebotFenster'
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung'
 import { BEWERTUNGEN, bonitaetHinweise, liesBetrag } from '@/lib/kunden-bonitaet'
 import { useBonitaetEinstellungen } from '@/lib/use-bonitaet-einstellungen'
+import { gruppiereFassungen, fassungText } from '@/lib/dokument-fassungen'
 import { beauftragtNichtAbgerechnet } from '@/lib/kreditlimit-risiko'
 import { angebotStandAusProjekt } from '@/lib/angebot-aus-projekt'
 import { branchenAusFirma } from '@/lib/kunden-zustaendigkeit'
@@ -171,7 +172,7 @@ interface EmailLog {
   attachment_name?: string | null
 }
 
-interface Media { id: string; file_name: string; url: string; created_at: string; file_type?: string; metadata?: { kind?: string } }
+interface Media { id: string; file_name: string; url: string; created_at: string; file_type?: string; metadata?: { kind?: string; bezeichnung?: string } }
 interface DokEvent { id: string; type: string; text_note: string | null; photos: { url: string; file_name: string }[]; status: string; created_at: string; pruefung_details?: { freigegeben?: boolean } | null }
 
 const EMAIL_TYPE_LABEL: Record<string, string> = {
@@ -273,6 +274,7 @@ export default function KundenDetailPage() {
   const [fotos, setFotos] = useState<Record<string, Media[]>>({})
   // NEU: Upload für Bilder/Dokumente direkt in Kunden-Detail
   const [statikAnzahl, setStatikAnzahl] = useState<Record<string, number>>({})
+  const [fassungenOffenId, setFassungenOffenId] = useState<string | null>(null) // Datei-ID, deren frühere Fassungen aufgeklappt sind
   const [uploadLaeuft, setUploadLaeuft] = useState<string | null>(null) // "<projectId>-bilder" oder "<projectId>-dokumente"
   const [dokEintraege, setDokEintraege] = useState<Record<string, DokEvent[]>>({})
   const [loading, setLoading] = useState(true)
@@ -1671,12 +1673,31 @@ export default function KundenDetailPage() {
 
                   {projDateien.length > 0 && (
                     <ul className="space-y-1.5">
-                      {projDateien.map((f) => (
-                        <li key={f.id} className="flex items-center justify-between text-xs bg-[#f5f5f7] px-3 py-2">
-                          <span>{f.file_name} <span className="text-[#86868b]">· {fmtTimestamp(f.created_at)}</span></span>
-                          <span className="flex items-center gap-3"><a href={f.url} target="_blank" rel="noreferrer" className="text-[#e8590c] hover:underline">Öffnen</a><button type="button" onClick={() => void dateiLoeschen(f)} className="text-red-700 hover:underline" data-testid="datei-loeschen">Löschen</button></span>
-                        </li>
-                      ))}
+                      {gruppiereFassungen(projDateien, (f) => ({ projektId: project.id, name: f.metadata?.bezeichnung || f.file_name, datum: f.created_at, art: f.metadata?.kind ?? '' })).map((g) => {
+                        const f = g.aktuell
+                        const offen = fassungenOffenId === f.id
+                        return (
+                          <li key={f.id} className="text-xs bg-[#f5f5f7] px-3 py-2">
+                            <div className="flex items-center justify-between">
+                              <span>{f.file_name}{g.fassung > 1 && <span className="ml-2 px-1.5 py-0.5 rounded bg-white text-[#424245] font-semibold" data-testid="fassung-nr">{fassungText(g.fassung)}</span>} <span className="text-[#86868b]">· {fmtTimestamp(f.created_at)}</span></span>
+                              <span className="flex items-center gap-3">
+                                {g.frueher.length > 0 && <button type="button" onClick={() => setFassungenOffenId(offen ? null : f.id)} className="text-[#424245] hover:underline" data-testid="fassungen-umschalten">Frühere Fassungen ({g.frueher.length})</button>}
+                                <a href={f.url} target="_blank" rel="noreferrer" className="text-[#e8590c] hover:underline">Öffnen</a><button type="button" onClick={() => void dateiLoeschen(f)} className="text-red-700 hover:underline" data-testid="datei-loeschen">Löschen</button>
+                              </span>
+                            </div>
+                            {offen && (
+                              <ul className="mt-2 pt-2 border-t border-black/10 space-y-1" data-testid="fassungen-liste">
+                                {g.frueher.map(({ eintrag, fassung }) => (
+                                  <li key={eintrag.id} className="flex items-center justify-between">
+                                    <span><span className="font-semibold">{fassungText(fassung)}</span> · {eintrag.file_name} <span className="text-[#86868b]">· {fmtTimestamp(eintrag.created_at)}</span></span>
+                                    <span className="flex items-center gap-3"><a href={eintrag.url} target="_blank" rel="noreferrer" className="text-[#e8590c] hover:underline">Öffnen</a><button type="button" onClick={() => void dateiLoeschen(eintrag)} className="text-red-700 hover:underline">Löschen</button></span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </li>
+                        )
+                      })}
                     </ul>
                   )}
 
