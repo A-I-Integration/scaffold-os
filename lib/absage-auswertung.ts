@@ -10,6 +10,8 @@ import { objektartText } from '@/lib/objektart'
 
 export interface AbsageZeile {
   kunde: string
+  /** Ansprechpartner beim Kunden (Aufmaß Schritt 1), falls eingetragen */
+  ansprechpartner?: string
   angebotNetto: number
   /** Schlüssel aus lib/objektart.ts; leer/fehlend = nicht angegeben */
   objektart?: string
@@ -23,6 +25,7 @@ export interface AbsageAuswertung {
   summeNetto: number
   nachGrund: AbsageGruppe[]
   nachKunde: AbsageGruppe[]
+  nachAnsprechpartner: AbsageGruppe[]
   nachVolumen: AbsageGruppe[]
   nachObjektart: AbsageGruppe[]
   /** Mittlerer Preisabstand in Prozent, nur über Absagen mit eingetragenem Abstand; null = keine Angabe vorhanden */
@@ -73,6 +76,7 @@ export function wertAbsagenAus(zeilen: AbsageZeile[], jahr: string | null = null
     summeNetto: Math.round(relevant.reduce((s, z) => s + netto(z), 0) * 100) / 100,
     nachGrund: gruppiere(relevant.map((z) => ({ schluessel: z.nichtBeauftragt!.text || 'ohne Angabe', netto: netto(z) }))),
     nachKunde: gruppiere(relevant.map((z) => ({ schluessel: (z.kunde || '').trim() || 'ohne Kunde', netto: netto(z) }))),
+    nachAnsprechpartner: gruppiere(relevant.map((z) => ({ schluessel: (z.ansprechpartner || '').trim() || 'nicht angegeben', netto: netto(z) }))),
     nachObjektart: gruppiere(relevant.map((z) => ({ schluessel: objektartText(z.objektart) || 'nicht angegeben', netto: netto(z) }))),
     nachVolumen: gruppiere(relevant.map((z) => ({ schluessel: volumenKlasse(z.angebotNetto), netto: netto(z) })), VOLUMEN_KLASSEN.map((k) => k.name)),
     preisabstandMittel: abst.length ? Math.round((abst.reduce((s, p) => s + p, 0) / abst.length) * 10) / 10 : null,

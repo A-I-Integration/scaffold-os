@@ -38,6 +38,7 @@ export default function AbsageAuswertungPanel({ zeilen, onSchliessen }: { zeilen
             <Tabelle titel="Objektart" gruppen={a.nachObjektart} testId="absage-objektart" />
             <Tabelle titel="Volumen" gruppen={a.nachVolumen} testId="absage-volumen" />
             <Tabelle titel="Kunde" gruppen={a.nachKunde} testId="absage-kunde" />
+            <Tabelle titel="Ansprechpartner" gruppen={a.nachAnsprechpartner} testId="absage-ansprechpartner" />
           </div>
         </>
       )}
