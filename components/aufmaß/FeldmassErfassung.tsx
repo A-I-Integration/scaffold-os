@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { berechneFeldmass, STANDARD_SEITEN, type Feldmass, type FeldmassSeite } from '@/lib/feldmass'
+import { berechneFeldmass, feldHoeheM, STANDARD_SEITEN, type Feldmass, type FeldmassSeite } from '@/lib/feldmass'
 import { fasseBlattZusammen, haengeBlattAn, pruefeFeld, pruefeKonsole, type GelesenesBlatt } from '@/lib/feldmass-lesen'
 
 // Feldmaß erfassen: je Seite jedes Feld einzeln (Feldbreite × Höhe), dazu Konsolen in lfm.
@@ -44,12 +44,12 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
   }
 
   const setSeite = (i: number, patch: Partial<FeldmassSeite>) => onChange({ ...value, seiten: value.seiten.map((s, k) => (k === i ? { ...s, ...patch } : s)) })
-  const fokus = (s: number, f: number, feld: 'breite' | 'hoehe') => {
+  const fokus = (s: number, f: number, feld: 'breite' | 'hoehe' | 'lagen') => {
     requestAnimationFrame(() => (wurzel.current?.querySelector(`[data-fm="${s}-${f}-${feld}"]`) as HTMLInputElement | null)?.focus())
   }
-  const neuesFeld = (si: number, hoehe: string) => {
+  const neuesFeld = (si: number, hoehe: string, lagen = '') => {
     const s = value.seiten[si]
-    setSeite(si, { felder: [...s.felder, { breite: '', hoehe }] })
+    setSeite(si, { felder: [...s.felder, lagen ? { breite: '', hoehe, lagen } : { breite: '', hoehe }] })
     fokus(si, s.felder.length, 'breite')
   }
   const seiteHinzu = (name: string) => {
@@ -70,12 +70,17 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
       {offen && (
         <div className="mt-3 space-y-4">
           <p className="text-xs text-slate-500">
-            Für Betriebe, die nach Feldmaß abrechnen: je Seite Feldbreite und Höhe eintragen (Höhe = oberster Belag + Zuschlag).
+            Für Betriebe, die nach Feldmaß abrechnen: je Seite Feldbreite und Höhe eintragen (Höhe = oberster Belag + Zuschlag) – oder statt der Höhe die Anzahl der Gerüstlagen (Höhe = Lagen × Lagenhöhe; eine eingetragene Höhe geht vor).
             Das Feldmaß erscheint als eigenes Blatt; die Fläche oben bleibt davon unberührt.
           </p>
           <label className="flex items-center gap-2 text-xs text-slate-600">
             Zuschlag auf den obersten Belag
             <input className="w-16 rounded-md border border-slate-300 px-2 py-1 text-right text-sm" value={value.hoehenZuschlagM} onChange={(e) => onChange({ ...value, hoehenZuschlagM: e.target.value })} data-testid="feldmass-zuschlag" />
+            m
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            Höhe einer Gerüstlage
+            <input className="w-16 rounded-md border border-slate-300 px-2 py-1 text-right text-sm" value={value.lagenhoeheM ?? '2,00'} onChange={(e) => onChange({ ...value, lagenhoeheM: e.target.value })} data-testid="feldmass-lagenhoehe" />
             m
           </label>
 
@@ -88,10 +93,10 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
                   <span className="whitespace-nowrap text-xs text-slate-500">{erg ? `${de2(erg.summeM2)} m²` : ''}</span>
                   <button type="button" className="text-xs text-red-600 hover:underline" onClick={() => onChange({ ...value, seiten: value.seiten.filter((_, k) => k !== si) })}>Seite entfernen</button>
                 </div>
-                <div className="grid grid-cols-[2rem_1fr_1fr_5rem_1.5rem] items-center gap-1 text-xs text-slate-500">
-                  <span>Feld</span><span className="text-right">Breite (m)</span><span className="text-right">Höhe (m)</span><span className="text-right">m²</span><span />
+                <div className="grid grid-cols-[2rem_1fr_1fr_4rem_5rem_1.5rem] items-center gap-1 text-xs text-slate-500">
+                  <span>Feld</span><span className="text-right">Breite (m)</span><span className="text-right">Höhe (m)</span><span className="text-right" title="Statt der Höhe: Anzahl Gerüstlagen">Lagen</span><span className="text-right">m²</span><span />
                   {s.felder.map((f, fi) => {
-                    const z = erg?.zeilen.find((_, k) => k === s.felder.slice(0, fi + 1).filter((x) => x.breite.trim() && x.hoehe.trim()).length - 1 && f.breite.trim() && f.hoehe.trim())
+                    const z = erg?.zeilen.find((_, k) => k === s.felder.slice(0, fi + 1).filter((x) => x.breite.trim() && feldHoeheM(x, value.lagenhoeheM) > 0).length - 1 && f.breite.trim() && feldHoeheM(f, value.lagenhoeheM) > 0)
                     return (
                       <div key={fi} className="contents">
                         <span className="text-center">{fi + 1}</span>
@@ -100,14 +105,17 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
                           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); fokus(si, fi, 'hoehe') } }} />
                         <input data-fm={`${si}-${fi}-hoehe`} className={EIN} inputMode="decimal" value={f.hoehe} placeholder="8,20"
                           onChange={(e) => setSeite(si, { felder: s.felder.map((x, k) => (k === fi ? { ...x, hoehe: e.target.value } : x)) })}
-                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (fi === s.felder.length - 1) neuesFeld(si, f.hoehe); else fokus(si, fi + 1, 'breite') } }} />
+                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); fokus(si, fi, 'lagen') } }} />
+                        <input data-fm={`${si}-${fi}-lagen`} className={EIN} inputMode="numeric" value={f.lagen ?? ''} placeholder="5"
+                          onChange={(e) => setSeite(si, { felder: s.felder.map((x, k) => (k === fi ? { ...x, lagen: e.target.value } : x)) })}
+                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (fi === s.felder.length - 1) neuesFeld(si, f.hoehe, f.lagen ?? ''); else fokus(si, fi + 1, 'breite') } }} />
                         <span className="text-right text-sm text-slate-900">{z ? de2(z.flaecheM2) : ''}</span>
                         <button type="button" aria-label={`Feld ${fi + 1} entfernen`} className="text-slate-400 hover:text-red-600" onClick={() => setSeite(si, { felder: s.felder.filter((_, k) => k !== fi) })}>✕</button>
                       </div>
                     )
                   })}
                 </div>
-                <button type="button" className="mt-2 text-sm font-semibold text-[#e8590c] hover:underline" onClick={() => neuesFeld(si, s.felder[s.felder.length - 1]?.hoehe ?? '')}>+ Feld</button>
+                <button type="button" className="mt-2 text-sm font-semibold text-[#e8590c] hover:underline" onClick={() => neuesFeld(si, s.felder[s.felder.length - 1]?.hoehe ?? '', s.felder[s.felder.length - 1]?.lagen ?? '')}>+ Feld</button>
 
                 {s.konsolen.length > 0 && (
                   <div className="mt-3 grid grid-cols-[1fr_4rem_5rem_5rem_1.5rem] items-center gap-1 text-xs text-slate-500">

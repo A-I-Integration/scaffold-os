@@ -11,20 +11,24 @@
 // ============================================================
 import { zahlAusEingabe } from '@/lib/zahl-eingabe'
 
-export interface FeldmassFeld { breite: string; hoehe: string }
+/** `lagen` (optional): Anzahl Gerüstlagen. Ist keine Höhe eingetragen, gilt Höhe = Lagen × Lagenhöhe; eine eingetragene Höhe geht vor. */
+export interface FeldmassFeld { breite: string; hoehe: string; lagen?: string }
 export interface FeldmassKonsole { bezeichnung: string; anzahl: string; breite: string }
 export interface FeldmassSeite { name: string; felder: FeldmassFeld[]; konsolen: FeldmassKonsole[] }
 export interface Feldmass {
   seiten: FeldmassSeite[]
   /** Zuschlag auf die Höhe des obersten Belags, in Metern (Eingabetext, z. B. „2,00“) */
   hoehenZuschlagM: string
+  /** Höhe einer Gerüstlage in Metern (Eingabetext, Vorgabe „2,00“); gilt nur für Felder mit Lagen statt Höhe */
+  lagenhoeheM?: string
 }
 
 export const STANDARD_HOEHENZUSCHLAG_M = 2
+export const STANDARD_LAGENHOEHE_M = 2
 /** Übliche Seitennamen als Vorschlag zum Anlegen; jeder Name ist frei änderbar. */
 export const STANDARD_SEITEN = ['Straßenseite', 'Rechte Seite', 'Linke Seite', 'Rückseite'] as const
 
-export const leeresFeldmass = (): Feldmass => ({ seiten: [], hoehenZuschlagM: '2,00' })
+export const leeresFeldmass = (): Feldmass => ({ seiten: [], hoehenZuschlagM: '2,00', lagenhoeheM: '2,00' })
 
 const runde2 = (n: number) => Math.round(n * 100 + 1e-7) / 100
 const zahl = (v: unknown) => { const n = zahlAusEingabe(v); return n > 0 ? n : 0 }
@@ -52,6 +56,14 @@ export function feldFlaeche(breiteM: number, hoeheM: number): number {
   return runde2(breiteM * hoeheM)
 }
 
+/** Wirksame Höhe eines Feldes in Metern: eingetragene Höhe, sonst Lagen × Lagenhöhe, sonst 0 (= unvollständig). */
+export function feldHoeheM(f: Pick<FeldmassFeld, 'hoehe' | 'lagen'>, lagenhoeheM?: string): number {
+  const h = zahl(f.hoehe)
+  if (h > 0) return h
+  const l = zahl(f.lagen), lh = zahlAusEingabe(lagenhoeheM) > 0 ? zahlAusEingabe(lagenhoeheM) : STANDARD_LAGENHOEHE_M
+  return l > 0 ? runde2(l * lh) : 0
+}
+
 /** Höhe eines Feldes aus dem obersten Belag (Meter) plus Zuschlag. */
 export function feldHoehe(obersterBelagM: number, zuschlagM: number = STANDARD_HOEHENZUSCHLAG_M): number {
   return runde2(obersterBelagM + zuschlagM)
@@ -64,9 +76,9 @@ export function berechneFeldmass(fm: Feldmass | null | undefined): FeldmassErgeb
   for (const s of fm?.seiten ?? []) {
     const zeilen: FeldmassZeile[] = []
     for (const f of s.felder ?? []) {
-      const b = zahl(f.breite), h = zahl(f.hoehe)
+      const b = zahl(f.breite), h = feldHoeheM(f, fm?.lagenhoeheM)
       if (b > 0 && h > 0) zeilen.push({ nr: zeilen.length + 1, breiteM: b, hoeheM: h, flaecheM2: feldFlaeche(b, h) })
-      else if (String(f.breite ?? '').trim() || String(f.hoehe ?? '').trim()) unvollstaendig += 1
+      else if (String(f.breite ?? '').trim() || String(f.hoehe ?? '').trim() || String(f.lagen ?? '').trim()) unvollstaendig += 1
     }
     const konsolen: FeldmassKonsolenZeile[] = []
     for (const k of s.konsolen ?? []) {
@@ -109,7 +121,8 @@ export function normalisiereFeldmass(roh: unknown): Feldmass {
       name: typeof o.name === 'string' ? o.name : '',
       felder: (Array.isArray(o.felder) ? o.felder : []).map((f) => {
         const p = (f && typeof f === 'object' ? f : {}) as Record<string, unknown>
-        return { breite: text(p.breite), hoehe: text(p.hoehe) }
+        const lagen = text(p.lagen)
+        return lagen ? { breite: text(p.breite), hoehe: text(p.hoehe), lagen } : { breite: text(p.breite), hoehe: text(p.hoehe) }
       }),
       konsolen: (Array.isArray(o.konsolen) ? o.konsolen : []).map((k) => {
         const p = (k && typeof k === 'object' ? k : {}) as Record<string, unknown>
@@ -117,5 +130,5 @@ export function normalisiereFeldmass(roh: unknown): Feldmass {
       }),
     }
   })
-  return { seiten, hoehenZuschlagM: text(r.hoehenZuschlagM) || '2,00' }
+  return { seiten, hoehenZuschlagM: text(r.hoehenZuschlagM) || '2,00', lagenhoeheM: text(r.lagenhoeheM) || '2,00' }
 }
