@@ -454,7 +454,7 @@ export default function KundenDetailPage() {
       const json = await res.json()
       if (!json.success) throw new Error(json.error)
       setKunde({ ...kunde, ...kundeForm } as Kunde)
-      alert(json.warnung ? `Gespeichert. ${json.warnung}` : 'Gespeichert.')
+      alert(`Gespeichert.${json.adresse_fortgeschrieben ? ` Die neue Anschrift wurde in ${json.adresse_fortgeschrieben} offene(s) Material-Angebot übernommen.` : ''}${json.warnung ? ` ${json.warnung}` : ''}`)
     } catch (err: any) { alert('Fehler: ' + err.message) }
     setSpeichern(false)
   }
