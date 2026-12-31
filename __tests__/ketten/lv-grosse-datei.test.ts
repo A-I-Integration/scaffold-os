@@ -8,6 +8,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: eingeloggt ? { id: 'u1' } : null } }) } }),
 }))
 vi.mock('@/lib/rate-limit', () => ({ kiRateLimitPruefen: async () => ({ ok: true }) }))
+vi.mock('@/lib/ki-schalter', () => ({ kiGuard: async () => null, kiIstAktiv: async () => true, KI_AUS_MELDUNG: 'aus' }))
 const geloescht: string[] = []
 let speicher: Record<string, Buffer> = {}
 vi.mock('@/lib/anhang-storage', () => ({
