@@ -39,8 +39,8 @@ async function mitLinks(zeilen: Zeile[]) {
 }
 
 export async function GET(req: NextRequest) {
-  const kundeId = req.nextUrl.searchParams.get('customer_id')
-  const projektId = req.nextUrl.searchParams.get('project_id')
+  const kundeId = new URL(req.url).searchParams.get('customer_id')
+  const projektId = new URL(req.url).searchParams.get('project_id')
   try {
     if (kundeId) {
       const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO)
@@ -119,7 +119,7 @@ export async function DELETE(req: NextRequest) {
   const rolle = await pruefeRolle(ROLLEN.ADMIN_DISPO)
   if (!rolle.ok) return rolle.response
   try {
-    const id = req.nextUrl.searchParams.get('id') ?? ''
+    const id = new URL(req.url).searchParams.get('id') ?? ''
     if (!UUID.test(id)) return fehler('Ungültige ID.')
     const r = await fetch(`${url}/rest/v1/kunden_unterlagen?id=eq.${id}&select=storage_path`, { headers })
     if (!r.ok) throw new Error(await r.text())
