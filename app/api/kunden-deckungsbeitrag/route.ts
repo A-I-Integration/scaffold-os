@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
+import { sperreFuerBereich } from '@/lib/sichtbarkeit-server'
 import { UUID_MUSTER } from '@/lib/baustellenmappe'
 import { berechneAuftragsstand, type StandRechnung } from '@/lib/auftragsstand'
 import { ladePersonalJeBaustelle } from '@/lib/baustellen-personal-server'
@@ -26,6 +27,8 @@ async function holeJson<T>(pfad: string): Promise<T> {
 export async function GET(req: NextRequest) {
   const r = await pruefeRolle(ROLLEN.ADMIN_DISPO)
   if (!r.ok) return r.response
+  const sperre = await sperreFuerBereich('loehne_kosten', r.role)
+  if (sperre) return sperre
   try {
     const kundeId = req.nextUrl.searchParams.get('customer_id') || ''
     if (!UUID_MUSTER.test(kundeId)) return NextResponse.json({ success: false, error: 'customer_id fehlt oder ist ungültig.' }, { status: 400 })

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
+import { sperreFuerBereich } from '@/lib/sichtbarkeit-server'
 import { KEINE_KOSTENSAETZE, normalisiereKostensaetze, pruefeKostensaetze } from '@/lib/kostensaetze'
 
 // Kostensätze für den Deckungsbeitrag (Firmeneinstellung):
@@ -16,6 +17,8 @@ const spalteFehlt = (t: string) => /kostensaetze/.test(t) && /(does not exist|sc
 export async function GET() {
   const r = await pruefeRolle(ROLLEN.ADMIN_DISPO)
   if (!r.ok) return r.response
+  const sperre = await sperreFuerBereich('loehne_kosten', r.role)
+  if (sperre) return sperre
   try {
     const res = await fetch(`${url}/rest/v1/company_settings?id=eq.${SINGLETON_ID}&select=kostensaetze`, { headers, cache: 'no-store' })
     if (!res.ok) {

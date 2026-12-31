@@ -13,7 +13,7 @@ import { kiCacheLeeren, kiSpalteFehlt } from '@/lib/ki-schalter';
 import { externeDiensteSpalteFehlt, normalisiereExterneDienste, pruefeExterneDienste } from '@/lib/externe-dienste';
 import { externeDiensteCacheLeeren } from '@/lib/externe-dienste-server';
 import { normalisiereSichtbarkeit, pruefeSichtbarkeit, sichtbarkeitSpalteFehlt } from '@/lib/sichtbarkeit';
-import { sichtbarkeitCacheLeeren } from '@/lib/sichtbarkeit-server';
+import { bereichAusgeblendet, sichtbarkeitCacheLeeren } from '@/lib/sichtbarkeit-server';
 
 // ============================================================
 // SCAFFOLD OS – Firmenprofil API (Phase 14)
@@ -65,7 +65,10 @@ export async function GET() {
     );
     if (!res.ok) throw new Error(await res.text());
     const rows = await res.json();
-    return NextResponse.json({ success: true, company: rows?.[0] || null });
+    const firma = rows?.[0] || null;
+    // Kostensätze (Fahrzeug je Stunde, Gemeinkosten) sehen nur Admin und Disposition, und nur wenn "Löhne und Kosten" für die Rolle nicht ausgeblendet ist
+    if (firma && role !== 'admin' && (role !== 'disponent' || (await bereichAusgeblendet('loehne_kosten', role)))) delete firma.kostensaetze;
+    return NextResponse.json({ success: true, company: firma });
   } catch (err: any) {
     return serverErrorResponse(err);
   }
