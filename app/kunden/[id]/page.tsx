@@ -18,6 +18,7 @@ import { AUFTRAGGEBERARTEN, AUFTRAGGEBERART_LABEL, auftraggeberartAus, kundentyp
 import StammdatenFelder from '@/components/kunden/StammdatenFelder'
 import KundenZeitleiste from '@/components/kunden/KundenZeitleiste'
 import ZahlungBonitaetReiter from '@/components/kunden/ZahlungBonitaetReiter'
+import { absageKennzahlen } from '@/lib/absage-kunde'
 import { filtereProjekte, verfuegbareJahre, zaehleStand, STAND_GRUPPEN, STAND_GRUPPE_LABEL } from '@/lib/kunden-projektfilter'
 import { KUNDENKATEGORIEN_VORGABE, vorschlagsliste } from '@/lib/kunden-stammdaten'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
@@ -1530,7 +1531,7 @@ export default function KundenDetailPage() {
             werte={{ bewertung: kundeForm.bewertung, kreditlimit: kundeForm.kreditlimit, vorkasse: kundeForm.vorkasse }}
             onWerte={(patch) => setKundeForm((f) => ({ ...f, ...patch } as Partial<Kunde>))}
             onSpeichern={() => { void saveKunde() }} speichert={speichern}
-            beauftragtNetto={beauftragtOffen ? beauftragtOffen.summeNetto : 0} inputCls={inputCls} />
+            beauftragtNetto={beauftragtOffen ? beauftragtOffen.summeNetto : 0} absagen={absageKennzahlen(projects)} inputCls={inputCls} />
         )}
         {tabAktiv === 'zeitleiste' && (
           <KundenZeitleiste projekte={projects as never[]} rechnungen={kundenInvoices as never[]} mails={alleEmails as never[]} />

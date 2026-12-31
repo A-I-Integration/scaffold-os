@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from 'react'
 import KundenKennzahlenKarte from './KundenKennzahlenKarte'
+import KundenAbsagenKarte from './KundenAbsagenKarte'
+import { absageScoreAbzug, type AbsageKennzahlen } from '@/lib/absage-kunde'
 import KundenDeckungsbeitragKarte from './KundenDeckungsbeitrag'
 import type { Kennzahlen, KennzahlRechnung } from '@/lib/kunden-kennzahlen'
 import { BEWERTUNGEN, liesBetrag, type Bewertung } from '@/lib/kunden-bonitaet'
@@ -19,7 +21,7 @@ const FARBE: Record<Ampel, { ring: string; text: string; label: string }> = {
 export interface BonitaetWerte { bewertung?: string | null; kreditlimit?: number | string | null; vorkasse?: boolean | null }
 
 /** Reiter „Zahlung & Bonität“ (nur Admin): Ampelkreis mit Score, Posten, Bewertung/Limit/Vorkasse, Kennzahlen, Deckungsbeitrag. */
-export default function ZahlungBonitaetReiter({ customerId, rechnungen, bereit, werte, onWerte, onSpeichern, speichert, beauftragtNetto, inputCls }: {
+export default function ZahlungBonitaetReiter({ customerId, rechnungen, bereit, werte, onWerte, onSpeichern, speichert, beauftragtNetto, absagen, inputCls }: {
   customerId: string
   rechnungen: KennzahlRechnung[]
   bereit: boolean
@@ -28,6 +30,7 @@ export default function ZahlungBonitaetReiter({ customerId, rechnungen, bereit, 
   onSpeichern: () => void
   speichert: boolean
   beauftragtNetto: number
+  absagen: AbsageKennzahlen
   inputCls: string
 }) {
   const [kz, setKz] = useState<Kennzahlen | null>(null)
@@ -37,7 +40,8 @@ export default function ZahlungBonitaetReiter({ customerId, rechnungen, bereit, 
   const erg = useMemo(() => berechneScore({
     rechnungen: kz?.rechnungen ?? 0, ueberfaellig: kz?.ueberfaellig ?? 0, mahnungen: kz?.mahnungen ?? 0, zahlungsdauerTage: kz?.zahlungsdauerTage ?? null,
     offen: kz?.offen ?? 0, beauftragtNetto, kreditlimit: limit !== null && !Number.isNaN(limit) ? limit : null, vorkasse: !!werte.vorkasse, bewertung,
-  }, einst), [kz, beauftragtNetto, limit, werte.vorkasse, bewertung, einst])
+    absageAbzug: absageScoreAbzug(absagen), absageText: absagen.quote === null ? undefined : `Absagequote ${Math.round(absagen.quote * 100)} % (${absagen.absagen} von ${absagen.entschieden} Angeboten)`,
+  }, einst), [kz, beauftragtNetto, limit, werte.vorkasse, bewertung, einst, absagen])
   const f = FARBE[erg.ampel]
   const R = 54, U = 2 * Math.PI * R
   const anteil = erg.score === null ? 0 : erg.score / 100
@@ -91,6 +95,7 @@ export default function ZahlungBonitaetReiter({ customerId, rechnungen, bereit, 
       </div>
 
       <KundenKennzahlenKarte rechnungen={rechnungen} bereit={bereit} onKennzahlen={setKz} />
+      <KundenAbsagenKarte k={absagen} />
       <KundenDeckungsbeitragKarte customerId={customerId} />
     </div>
   )

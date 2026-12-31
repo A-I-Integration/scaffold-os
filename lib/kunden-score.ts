@@ -37,6 +37,9 @@ export interface ScoreEingabe {
   kreditlimit: number | null
   vorkasse: boolean
   bewertung: Bewertung | null
+  /** Abzug wegen hoher Absagequote (lib/absage-kunde: absageScoreAbzug) und sein Text; ohne Angabe kein Abzug */
+  absageAbzug?: number
+  absageText?: string
 }
 export interface ScorePosten { schluessel: string; text: string; abzug: number }
 export interface ScoreErgebnis { score: number | null; ampel: Ampel; posten: ScorePosten[] }
@@ -63,6 +66,7 @@ export function berechneScore(e: ScoreEingabe, einst: BonitaetEinstellungen = ST
   }
   if (e.vorkasse) posten.push({ schluessel: 'vorkasse', text: 'Nur gegen Vorkasse', abzug: R.vorkasse })
   if (e.bewertung && einst.abzuege[e.bewertung] > 0) posten.push({ schluessel: 'bewertung', text: `Eigene Bewertung ${e.bewertung}`, abzug: einst.abzuege[e.bewertung] })
+  if (e.absageAbzug && e.absageAbzug > 0) posten.push({ schluessel: 'absagen', text: e.absageText || 'Hohe Absagequote bei Angeboten', abzug: e.absageAbzug })
   const score = Math.max(0, 100 - posten.reduce((s, p) => s + p.abzug, 0))
   return { score, ampel: score >= einst.gruenAb ? 'gruen' : score >= einst.orangeAb ? 'orange' : 'rot', posten }
 }
