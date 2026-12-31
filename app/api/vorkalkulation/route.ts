@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
+import { sperreFuerBereich } from '@/lib/sichtbarkeit-server'
 import { UUID_MUSTER } from '@/lib/baustellenmappe'
 import { LEERE_VORKALKULATION, normalisiereVorkalkulation, pruefeVorkalkulation } from '@/lib/vorkalkulation'
 
@@ -17,6 +18,8 @@ const fehler = (m: string, status = 400) => NextResponse.json({ success: false, 
 export async function GET(req: NextRequest) {
   const r = await pruefeRolle(ROLLEN.ADMIN_DISPO)
   if (!r.ok) return r.response
+  const sperre = await sperreFuerBereich('loehne_kosten', r.role)
+  if (sperre) return sperre
   try {
     const id = req.nextUrl.searchParams.get('project_id') || ''
     if (!UUID_MUSTER.test(id)) return fehler('project_id fehlt oder ist ungültig.')
@@ -35,6 +38,8 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const r = await pruefeRolle(ROLLEN.ADMIN_DISPO)
   if (!r.ok) return r.response
+  const sperre = await sperreFuerBereich('loehne_kosten', r.role)
+  if (sperre) return sperre
   try {
     const body = await req.json().catch(() => ({}))
     const id = String(body?.project_id || '')

@@ -18,9 +18,9 @@ export const SICHTBARKEIT_BEREICHE = [
   {
     id: 'loehne_kosten',
     label: 'Löhne und Kosten',
-    beschreibung: 'Kostensätze, Deckungsbeitrag und Baustellen-Ergebnis. Löhne sieht ohnehin nur der Administrator.',
+    beschreibung: 'Kostensätze, Kunden-Deckungsbeitrag, Baustellen-Ergebnis und Soll-Ist-Vorkalkulation. Löhne sieht ohnehin nur der Administrator.',
     rollen: ['disponent'],
-    umgesetzt: false,
+    umgesetzt: true,
   },
   {
     id: 'kundendaten',

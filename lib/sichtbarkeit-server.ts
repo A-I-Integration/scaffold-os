@@ -1,7 +1,8 @@
 // Server: Lese-Schalter für die Sichtbarkeit je Betrieb (company_settings.sichtbarkeit), 15 Sekunden Zwischenspeicher je Server-Instanz.
 // Spalte fehlt oder ohne Datenbankzugang (Tests): nichts zusätzlich ausgeblendet. Lesefehler: zuletzt bekannter Wert, ohne einen solchen
 // ist für alle einstellbaren Rollen alles ausgeblendet (Datenschutz vor Verfügbarkeit).
-import { istAusgeblendet, ausgeblendeteBereiche, sichtbarkeitSpalteFehlt, SICHTBARKEIT_BEREICHE, type SichtbarkeitBereich } from '@/lib/sichtbarkeit'
+import { NextResponse } from 'next/server'
+import { istAusgeblendet, ausgeblendeteBereiche, sichtbarkeitMeldung, sichtbarkeitSpalteFehlt, SICHTBARKEIT_BEREICHE, type SichtbarkeitBereich } from '@/lib/sichtbarkeit'
 
 const SINGLETON_ID = '00000000-0000-0000-0000-000000000001'
 const TTL_MS = 15_000
@@ -45,4 +46,10 @@ export async function bereichAusgeblendet(bereich: SichtbarkeitBereich, rolle: s
 export async function ausgeblendeteBereicheFuer(rolle: string | null | undefined): Promise<SichtbarkeitBereich[]> {
   if (!rolle || rolle === 'admin') return []
   return ausgeblendeteBereiche(await ladeWert(), rolle)
+}
+
+/** 403-Antwort, wenn der Bereich für die Rolle ausgeblendet ist, sonst null. Wird in den API-Routen direkt nach der Rollenprüfung aufgerufen. */
+export async function sperreFuerBereich(bereich: SichtbarkeitBereich, rolle: string | null | undefined): Promise<NextResponse | null> {
+  if (!(await bereichAusgeblendet(bereich, rolle))) return null
+  return NextResponse.json({ success: false, ausgeblendet: true, error: sichtbarkeitMeldung(bereich) }, { status: 403 })
 }

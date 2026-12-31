@@ -85,12 +85,14 @@ export default function Auftragsstand({ project, invoices, onRechnungStellen, on
   // Ergebnis der Baustelle: Erlös minus Personalkosten (nur in der internen Ansicht)
   const [personal, setPersonal] = useState<{ zeilen: PersonalZeile[]; ohneStunden: number } | null>(null)
   const [ergebnisFehler, setErgebnisFehler] = useState('')
+  const [kostenAusgeblendet, setKostenAusgeblendet] = useState(false) // Einstellung des Betriebs: "Löhne und Kosten" ist für diese Rolle ausgeblendet
   const [zuschlag, setZuschlag] = useState('0')
   useEffect(() => {
     if (!baustelleAnsicht) return
     let aktiv = true
     fetch(`/api/baustellen-ergebnis?project_id=${project.id}`, { cache: 'no-store' }).then(r => r.json()).then(j => {
       if (!aktiv) return
+      if (j.ausgeblendet) { setKostenAusgeblendet(true); return }
       if (!j.success) { setErgebnisFehler(j.error || 'Nicht verfügbar'); return }
       setPersonal({ zeilen: j.zeilen, ohneStunden: j.eintraegeOhneStunden || 0 }); setErgebnisFehler('')
     }).catch(() => { if (aktiv) setErgebnisFehler('Laden fehlgeschlagen') })
@@ -137,7 +139,7 @@ export default function Auftragsstand({ project, invoices, onRechnungStellen, on
       {rechnungenBereit && stand.ueberfaellig > 0 && <p className="text-sm text-red-700">Davon überfällig: {eur(stand.ueberfaellig)}</p>}
       </>}
 
-      {baustelleAnsicht && (
+      {baustelleAnsicht && !kostenAusgeblendet && (
         <div className="rounded border border-black/30 bg-white p-3 space-y-2">
           <h4 className="font-semibold text-sm">Ergebnis der Baustelle (Erlös minus Personal- und Fremdkosten)</h4>
           {ergebnisFehler && <p className="text-sm text-black/70">{ergebnisFehler}</p>}
