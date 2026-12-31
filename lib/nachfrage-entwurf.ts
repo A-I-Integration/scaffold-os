@@ -61,14 +61,24 @@ export function nachfragePrompt(e: NachfrageEingabe): string {
   ].join('\n')
 }
 
-/** Prüft die Antwort der KI; unbrauchbar → null (dann gilt die Vorlage). */
-export function pruefeNachfrageAntwort(roh: unknown, e: NachfrageEingabe): NachfrageEntwurf | null {
-  if (!roh || typeof roh !== 'object') return null
+export type NachfragePruefung = { ok: true; entwurf: NachfrageEntwurf } | { ok: false; grund: string }
+
+/** Prüft die Antwort der KI und nennt bei Ablehnung den Grund (für den Hinweis an Admin/Disposition). */
+export function pruefeNachfrageAntwortMitGrund(roh: unknown, e: NachfrageEingabe): NachfragePruefung {
+  if (!roh || typeof roh !== 'object') return { ok: false, grund: 'keine lesbare JSON-Antwort' }
   const o = roh as Record<string, unknown>
   const text = typeof o.text === 'string' ? o.text.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim() : ''
-  if (text.length < NACHFRAGE_TEXT_MIN || text.length > NACHFRAGE_TEXT_MAX) return null
-  if (/\[[^\]\n]{1,40}\]/.test(text) || /\{\{|\}\}/.test(text)) return null
-  if (/https?:\/\/|www\./i.test(text)) return null
+  if (!text) return { ok: false, grund: 'Feld "text" fehlt' }
+  if (text.length < NACHFRAGE_TEXT_MIN) return { ok: false, grund: `Text zu kurz (${text.length} Zeichen)` }
+  if (text.length > NACHFRAGE_TEXT_MAX) return { ok: false, grund: `Text zu lang (${text.length} Zeichen)` }
+  if (/\[[^\]\n]{1,40}\]/.test(text) || /\{\{|\}\}/.test(text)) return { ok: false, grund: 'Platzhalter im Text' }
+  if (/https?:\/\/|www\./i.test(text)) return { ok: false, grund: 'Link im Text' }
   const betreff = bereinige(o.betreff, NACHFRAGE_BETREFF_MAX) || nachfrageBetreff(e.projektName)
-  return { betreff, text }
+  return { ok: true, entwurf: { betreff, text } }
+}
+
+/** Prüft die Antwort der KI; unbrauchbar → null (dann gilt die Vorlage). */
+export function pruefeNachfrageAntwort(roh: unknown, e: NachfrageEingabe): NachfrageEntwurf | null {
+  const r = pruefeNachfrageAntwortMitGrund(roh, e)
+  return r.ok ? r.entwurf : null
 }

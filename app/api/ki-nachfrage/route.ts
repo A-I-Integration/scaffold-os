@@ -5,7 +5,7 @@ import { kiRateLimitPruefen } from '@/lib/rate-limit'
 import { kiFetchMitRetry } from '@/lib/ki-fetch'
 import { kiApiKey, kiModell } from '@/lib/ki-claude'
 import { kiIstAktiv } from '@/lib/ki-schalter'
-import { nachfrageName, nachfragePrompt, nachfrageVorlage, pruefeNachfrageAntwort } from '@/lib/nachfrage-entwurf'
+import { nachfrageName, nachfragePrompt, nachfrageVorlage, pruefeNachfrageAntwortMitGrund } from '@/lib/nachfrage-entwurf'
 
 // ============================================================
 // SCAFFOLD OS – Nachfrage-Entwurf zu einem Angebot: POST { name, gueltigBis? } → { betreff, text, ki, hinweis? }
@@ -42,9 +42,13 @@ export async function POST(req: NextRequest) {
       return antwort(vorlage, false, `KI nicht erreichbar (Fehler ${kiRes.status}${grund ? ': ' + grund : ''}) – feste Vorlage.`)
     }
     let roh: unknown
-    try { roh = JSON.parse((await kiRes.json()).choices?.[0]?.message?.content ?? '') } catch { roh = null }
-    const geprueft = pruefeNachfrageAntwort(roh, eingabe)
-    if (!geprueft) return antwort(vorlage, false, 'Die KI-Antwort war nicht brauchbar – feste Vorlage.')
-    return antwort(geprueft, true)
+    let inhalt = ''
+    try { inhalt = String((await kiRes.json()).choices?.[0]?.message?.content ?? ''); roh = JSON.parse(inhalt) } catch { roh = null }
+    const geprueft = pruefeNachfrageAntwortMitGrund(roh, eingabe)
+    if (!geprueft.ok) {
+      const probe = inhalt.replace(/\s+/g, ' ').trim().slice(0, 140)
+      return antwort(vorlage, false, `Die KI-Antwort war nicht brauchbar (${geprueft.grund}${probe ? '; Anfang: ' + probe : ''}) – feste Vorlage.`)
+    }
+    return antwort(geprueft.entwurf, true)
   } catch (err) { return serverErrorResponse(err, 'ki-nachfrage POST') }
 }
