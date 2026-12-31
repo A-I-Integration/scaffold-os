@@ -119,7 +119,30 @@ const FIELDS: { key: keyof Company; label: string; hint?: string; span?: boolean
   { key: 'depot_address', label: 'Lager / Depot (Startpunkt der Touren)', hint: 'Wird in der Routenoptimierung als Startadresse voreingestellt', span: true },
 ];
 
+
+const EINSTELLUNGS_REITER = [
+  { id: 'firma', label: 'Firmenprofil', hinweis: 'Firmendaten, Anschrift, Steuer und Bank – stehen auf Rechnungen und Angeboten.' },
+  { id: 'zahlungen', label: 'Zahlungen & Mahnwesen', hinweis: 'Zahlungsbedingungen, Verzugszinsen, Mahnpauschale, Zahlungserinnerung und Kundenbewertung.' },
+  { id: 'kalkulation', label: 'Kalkulation & Preise', hinweis: 'Alle Werte, aus denen Angebote berechnet werden: Lohn, Transport, Kran, Genehmigung, Preisliste je Gerüst-Typ.' },
+  { id: 'angebote', label: 'Angebote & Nummern', hinweis: 'Angebotstexte, Haltefrist und Nummernkreise für Belege.' },
+  { id: 'leistungen', label: 'Leistungen & Branche', hinweis: 'Welche Gerüsttypen der Betrieb anbietet und in welcher Branche er arbeitet.' },
+  { id: 'planung', label: 'Planung & Betrieb', hinweis: 'Betriebsferien, Tourenplanung und Standort bei Touren.' },
+  { id: 'ki', label: 'KI', hinweis: 'KI-Funktionen ein- oder ausschalten und einstellen.' },
+  { id: 'sicherheit', label: 'Sicherheit & Daten', hinweis: 'Zwei-Faktor-Anmeldung, Änderungsprotokoll und Datenexport.' },
+] as const;
+type EinstellungsReiter = (typeof EINSTELLUNGS_REITER)[number]['id'];
+
 export default function EinstellungenPage() {
+  // Reiter: Sprung per Adresse (z. B. /einstellungen#kalkulation) wird unterstützt
+  const [tab, setTab] = useState<EinstellungsReiter>('firma');
+  useEffect(() => {
+    const h = window.location.hash.replace('#', '');
+    if (EINSTELLUNGS_REITER.some((r) => r.id === h)) setTab(h as EinstellungsReiter);
+  }, []);
+  function waehleReiter(id: EinstellungsReiter) {
+    setTab(id);
+    try { window.history.replaceState(null, '', `#${id}`); } catch { /* Adresse bleibt */ }
+  }
   const [company, setCompany] = useState<Company>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -249,302 +272,363 @@ export default function EinstellungenPage() {
           </div>
         </div>
 
-        <a href="/konto-sicherheit" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition">
-          <p className="text-sm font-medium text-[#1d1d1f]">Zwei-Faktor-Anmeldung</p>
-          <p className="text-xs text-[#86868b]">Konto zusätzlich mit einer Authenticator-App schützen</p>
-        </a>
+        <nav className="flex flex-wrap gap-1.5 border-b border-black/10 pb-3" role="tablist" aria-label="Einstellungen" data-testid="einstellungen-reiter">
+          {EINSTELLUNGS_REITER.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === r.id}
+              onClick={() => waehleReiter(r.id)}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${tab === r.id ? 'bg-[#e8590c] text-white' : 'bg-[#f5f5f7] text-[#1d1d1f] hover:bg-black/10'}`}
+              data-testid={`einstellungen-reiter-${r.id}`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </nav>
+        <p className="text-sm text-[#86868b]" data-testid="einstellungen-reiter-hinweis">{EINSTELLUNGS_REITER.find((r) => r.id === tab)?.hinweis}</p>
 
-        <div className="bg-[#f5f5f7] rounded-xl p-6 border border-blue-500/20 space-y-4">
-          {loading ? (
-            <p className="text-[#86868b]">Lade Firmenprofil…</p>
-          ) : error ? (
-            <p className="text-red-600">Fehler: {error}</p>
-          ) : (
-            <>
+        <div className={tab === 'sicherheit' ? '' : 'hidden'} data-testid="einstellungen-bereich-sicherheit">
+          <a href="/konto-sicherheit" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition">
+            <p className="text-sm font-medium text-[#1d1d1f]">Zwei-Faktor-Anmeldung</p>
+            <p className="text-xs text-[#86868b]">Konto zusätzlich mit einer Authenticator-App schützen</p>
+          </a>
+        </div>
+
+        <div className={tab === 'firma' ? '' : 'hidden'} data-testid="einstellungen-bereich-firma">
+          <div className="bg-[#f5f5f7] rounded-xl p-6 border border-blue-500/20 space-y-4">
+            {loading ? (
+              <p className="text-[#86868b]">Lade Firmenprofil…</p>
+            ) : error ? (
+              <p className="text-red-600">Fehler: {error}</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {FIELDS.map((f) => (
+                    <div key={f.key} className={f.span ? 'md:col-span-2' : ''}>
+                      <label className="block text-xs text-[#86868b] mb-1">{f.label}</label>
+                      <input
+                        value={company[f.key]}
+                        onChange={(e) => setCompany({ ...company, [f.key]: e.target.value })}
+                        className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
+                      />
+                      {f.hint && <p className="text-[11px] text-[#86868b] mt-1">{f.hint}</p>}
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="w-full rounded-xl bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2"
+                >
+                  <Save className="h-4 w-4" />
+                  {saving ? 'Speichert…' : 'Firmenprofil speichern'}
+                </button>
+
+                <p className="text-xs text-[#86868b]">
+                  Nur Admin kann diese Daten ändern. Bereits erstellte Rechnungen behalten ihre damaligen
+                  Firmendaten (gesetzlich vorgeschrieben, GoBD) – neue Rechnungen nutzen automatisch die
+                  aktuellen Daten.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* ─── Nummernkreise ─── */}
+        <div className={tab === 'zahlungen' ? '' : 'hidden'} data-testid="einstellungen-bereich-zahlungen">
+          {!loading && !error && <ZahlungsbedingungenEinstellungen />}
+        </div>
+        <div className={tab === 'angebote' ? '' : 'hidden'} data-testid="einstellungen-bereich-angebote">
+          {!loading && !error && <NummernkreiseEinstellungen />}
+        </div>
+        <div className={tab === 'planung' ? '' : 'hidden'} data-testid="einstellungen-bereich-planung">
+          {!loading && !error && <BetriebsferienEinstellungen />}
+        </div>
+
+        {/* ─── Kalkulations-Grundlagen (Angebots-Kalkulation) ─── */}
+        <div className={tab === 'kalkulation' ? '' : 'hidden'} data-testid="einstellungen-bereich-kalkulation">
+          {!loading && !error && (
+            <div id="kalkulation" className="scroll-mt-4 bg-[#f5f5f7] rounded-xl p-6 border border-[#e8590c]/30 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-[#1d1d1f]">Kalkulations-Grundlagen</h2>
+                <p className="text-sm text-[#86868b]">
+                  Diese Werte nutzt die Kalkulation im Aufmaß für Lohn, Transport, Fahrtkosten,
+                  Genehmigung und Kran. Leere Felder = Standardwert. Materialpreise kommen aus
+                  dem Lager (Stückpreis und Gewicht pro Artikel).
+                </p>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {FIELDS.map((f) => (
-                  <div key={f.key} className={f.span ? 'md:col-span-2' : ''}>
+                {KALK_FIELDS.map((f) => (
+                  <div key={f.key}>
                     <label className="block text-xs text-[#86868b] mb-1">{f.label}</label>
                     <input
+                      type="number"
+                      step="0.01"
+                      min="0"
                       value={company[f.key]}
                       onChange={(e) => setCompany({ ...company, [f.key]: e.target.value })}
                       className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
                     />
-                    {f.hint && <p className="text-[11px] text-[#86868b] mt-1">{f.hint}</p>}
+                    <p className="text-[11px] text-[#86868b] mt-1">{f.hint}</p>
                   </div>
                 ))}
               </div>
-
               <button
                 onClick={handleSave}
                 disabled={saving}
                 className="w-full rounded-xl bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2"
               >
                 <Save className="h-4 w-4" />
-                {saving ? 'Speichert…' : 'Firmenprofil speichern'}
+                {saving ? 'Speichert…' : 'Alles speichern'}
               </button>
-
-              <p className="text-xs text-[#86868b]">
-                Nur Admin kann diese Daten ändern. Bereits erstellte Rechnungen behalten ihre damaligen
-                Firmendaten (gesetzlich vorgeschrieben, GoBD) – neue Rechnungen nutzen automatisch die
-                aktuellen Daten.
-              </p>
-            </>
+            </div>
           )}
         </div>
 
-        {/* ─── Nummernkreise ─── */}
-        {!loading && !error && <ZahlungsbedingungenEinstellungen />}
-        {!loading && !error && <NummernkreiseEinstellungen />}
-        {!loading && !error && <BetriebsferienEinstellungen />}
-
-        {/* ─── Kalkulations-Grundlagen (Angebots-Kalkulation) ─── */}
-        {!loading && !error && (
-          <div id="kalkulation" className="scroll-mt-4 bg-[#f5f5f7] rounded-xl p-6 border border-[#e8590c]/30 space-y-4">
-            <div>
-              <h2 className="text-lg font-bold text-[#1d1d1f]">Kalkulations-Grundlagen</h2>
-              <p className="text-sm text-[#86868b]">
-                Diese Werte nutzt die Kalkulation im Aufmaß für Lohn, Transport, Fahrtkosten,
-                Genehmigung und Kran. Leere Felder = Standardwert. Materialpreise kommen aus
-                dem Lager (Stückpreis und Gewicht pro Artikel).
-              </p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {KALK_FIELDS.map((f) => (
-                <div key={f.key}>
-                  <label className="block text-xs text-[#86868b] mb-1">{f.label}</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={company[f.key]}
-                    onChange={(e) => setCompany({ ...company, [f.key]: e.target.value })}
-                    className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
-                  />
-                  <p className="text-[11px] text-[#86868b] mt-1">{f.hint}</p>
-                </div>
-              ))}
-            </div>
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="w-full rounded-xl bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2"
-            >
-              <Save className="h-4 w-4" />
-              {saving ? 'Speichert…' : 'Alles speichern'}
-            </button>
-          </div>
-        )}
-
         {/* ─── Leistungen: welche Gerüsttypen bietet der Betrieb an? ─── */}
-        {!loading && !error && (
-          <div className="bg-[#f5f5f7] rounded-xl p-6 border border-black/10 space-y-4">
-            <div>
-              <h2 className="text-lg font-bold text-[#1d1d1f]">Was bieten wir an?</h2>
-              <p className="text-sm text-[#86868b]">
-                Nur die angehakten Gerüsttypen stehen im Aufmaß (Schritt 3) zur Auswahl.
-                Ist nichts angehakt, werden alle angezeigt. Danach unten „Alles speichern“.
-              </p>
+        <div className={tab === 'leistungen' ? '' : 'hidden'} data-testid="einstellungen-bereich-leistungen">
+          {!loading && !error && (
+            <div className="bg-[#f5f5f7] rounded-xl p-6 border border-black/10 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-[#1d1d1f]">Was bieten wir an?</h2>
+                <p className="text-sm text-[#86868b]">
+                  Nur die angehakten Gerüsttypen stehen im Aufmaß (Schritt 3) zur Auswahl.
+                  Ist nichts angehakt, werden alle angezeigt. Danach unten „Änderungen speichern“.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {ALLE_GERUESTTYPEN.map((t) => {
+                  const an = angeboten.length === 0 || angeboten.includes(t.id);
+                  return (
+                    <label key={t.id} className="flex items-center gap-2 rounded-lg border border-black/10 bg-white px-3 py-2 text-sm cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={an}
+                        onChange={() => {
+                          setAngebotenGeaendert(true);
+                          setAngeboten((prev) => {
+                            const basis = prev.length === 0 ? ALLE_GERUESTTYPEN.map((x) => x.id) : prev;
+                            return basis.includes(t.id) ? basis.filter((x) => x !== t.id) : [...basis, t.id];
+                          });
+                        }}
+                      />
+                      <span>{t.icon} {t.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {ALLE_GERUESTTYPEN.map((t) => {
-                const an = angeboten.length === 0 || angeboten.includes(t.id);
-                return (
-                  <label key={t.id} className="flex items-center gap-2 rounded-lg border border-black/10 bg-white px-3 py-2 text-sm cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={an}
-                      onChange={() => {
-                        setAngebotenGeaendert(true);
-                        setAngeboten((prev) => {
-                          const basis = prev.length === 0 ? ALLE_GERUESTTYPEN.map((x) => x.id) : prev;
-                          return basis.includes(t.id) ? basis.filter((x) => x !== t.id) : [...basis, t.id];
-                        });
-                      }}
-                    />
-                    <span>{t.icon} {t.name}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-        )}
+          )}
+
+          <button onClick={handleSave} disabled={saving} className="w-full rounded-xl bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2" data-testid="einstellungen-speichern">
+            <Save className="h-4 w-4" />
+            {saving ? 'Speichert…' : 'Änderungen speichern'}
+          </button>
+        </div>
 
         {/* ─── Tourenplanung: Fahrtdauer und späteste Abfahrt ─── */}
-        {!loading && !error && (
-          <div className="bg-[#f5f5f7] rounded-xl p-6 border border-black/10 space-y-3">
-            <div>
-              <h2 className="text-lg font-bold text-[#1d1d1f]">Tourenplanung</h2>
-              <p className="text-sm text-[#86868b]">
-                Damit plant die Software mehrere Fahrten pro Tag nacheinander. Schätzt eine normale Fahrt
-                (Beladen, Fahren, Abladen, Rückfahrt) und legt fest, bis wann eine Fahrt spätestens losfahren darf,
-                damit alle pünktlich wieder auf dem Hof sind. Danach unten „Alles speichern“.
-              </p>
+        <div className={tab === 'planung' ? '' : 'hidden'} data-testid="einstellungen-bereich-planung">
+          {!loading && !error && (
+            <div className="bg-[#f5f5f7] rounded-xl p-6 border border-black/10 space-y-3">
+              <div>
+                <h2 className="text-lg font-bold text-[#1d1d1f]">Tourenplanung</h2>
+                <p className="text-sm text-[#86868b]">
+                  Damit plant die Software mehrere Fahrten pro Tag nacheinander. Schätzt eine normale Fahrt
+                  (Beladen, Fahren, Abladen, Rückfahrt) und legt fest, bis wann eine Fahrt spätestens losfahren darf,
+                  damit alle pünktlich wieder auf dem Hof sind. Danach unten „Änderungen speichern“.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="text-sm">
+                  <span className="block text-[#1d1d1f] mb-1">Dauer einer Fahrt (Stunden)</span>
+                  <input
+                    type="text" inputMode="decimal" value={fahrtDauerStd}
+                    onChange={(e) => { setFahrtDauerStd(e.target.value); setPlanungGeaendert(true); }}
+                    className="w-full rounded-lg border border-black/10 bg-white px-3 py-2"
+                  />
+                  <span className="block text-xs text-[#86868b] mt-1">Standard: 3 – z. B. 2, 3,5 oder 4</span>
+                </label>
+                <label className="text-sm">
+                  <span className="block text-[#1d1d1f] mb-1">Späteste Abfahrt vom Hof</span>
+                  <input
+                    type="time" value={letzterStart}
+                    onChange={(e) => { setLetzterStart(e.target.value); setPlanungGeaendert(true); }}
+                    className="w-full rounded-lg border border-black/10 bg-white px-3 py-2"
+                  />
+                  <span className="block text-xs text-[#86868b] mt-1">Standard: 15:00</span>
+                </label>
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="text-sm">
-                <span className="block text-[#1d1d1f] mb-1">Dauer einer Fahrt (Stunden)</span>
-                <input
-                  type="text" inputMode="decimal" value={fahrtDauerStd}
-                  onChange={(e) => { setFahrtDauerStd(e.target.value); setPlanungGeaendert(true); }}
-                  className="w-full rounded-lg border border-black/10 bg-white px-3 py-2"
-                />
-                <span className="block text-xs text-[#86868b] mt-1">Standard: 3 – z. B. 2, 3,5 oder 4</span>
-              </label>
-              <label className="text-sm">
-                <span className="block text-[#1d1d1f] mb-1">Späteste Abfahrt vom Hof</span>
-                <input
-                  type="time" value={letzterStart}
-                  onChange={(e) => { setLetzterStart(e.target.value); setPlanungGeaendert(true); }}
-                  className="w-full rounded-lg border border-black/10 bg-white px-3 py-2"
-                />
-                <span className="block text-xs text-[#86868b] mt-1">Standard: 15:00</span>
-              </label>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* ─── Datenschutz: Standort bei Touren ─── */}
-        {!loading && !error && (
-          <div className="bg-[#f5f5f7] rounded-xl p-6 border border-black/10 space-y-3">
-            <div>
-              <h2 className="text-lg font-bold text-[#1d1d1f]">Standort bei Touren</h2>
-              <p className="text-sm text-[#86868b]">
-                Mitarbeiter drücken in „Meine Touren“ beim Losfahren „Vom Hof gefahren“ und bei der Rückkehr „Zurück auf dem Hof“.
-                Ist der Standort an, wird dabei die Handy-Position gespeichert und unterwegs alle 30 Sekunden übertragen (nur solange die Seite offen ist).
-                Sehen können das nur Admin und Disposition. Positionen und Koordinaten werden nach 90 Tagen automatisch gelöscht.
-                Ist der Standort aus, werden nur die Uhrzeiten gespeichert. Danach unten „Alles speichern“.
+        <div className={tab === 'planung' ? '' : 'hidden'} data-testid="einstellungen-bereich-planung">
+          {!loading && !error && (
+            <div className="bg-[#f5f5f7] rounded-xl p-6 border border-black/10 space-y-3">
+              <div>
+                <h2 className="text-lg font-bold text-[#1d1d1f]">Standort bei Touren</h2>
+                <p className="text-sm text-[#86868b]">
+                  Mitarbeiter drücken in „Meine Touren“ beim Losfahren „Vom Hof gefahren“ und bei der Rückkehr „Zurück auf dem Hof“.
+                  Ist der Standort an, wird dabei die Handy-Position gespeichert und unterwegs alle 30 Sekunden übertragen (nur solange die Seite offen ist).
+                  Sehen können das nur Admin und Disposition. Positionen und Koordinaten werden nach 90 Tagen automatisch gelöscht.
+                  Ist der Standort aus, werden nur die Uhrzeiten gespeichert. Danach unten „Änderungen speichern“.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 rounded-lg border border-black/10 bg-white px-3 py-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={standortAn}
+                  onChange={() => { setStandortGeaendert(true); setStandortAn((v) => !v); }}
+                />
+                <span>📍 Standort bei Touren erfassen</span>
+              </label>
+              <p className="text-xs text-[#86868b]">
+                Hinweis: Ob und wie ihr Standortdaten von Beschäftigten erfassen dürft (Information der Mitarbeiter, ggf. Betriebsrat), klärt ihr bitte in eurem Betrieb, z. B. mit eurem Datenschutzbeauftragten.
               </p>
             </div>
-            <label className="flex items-center gap-2 rounded-lg border border-black/10 bg-white px-3 py-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={standortAn}
-                onChange={() => { setStandortGeaendert(true); setStandortAn((v) => !v); }}
-              />
-              <span>📍 Standort bei Touren erfassen</span>
-            </label>
-            <p className="text-xs text-[#86868b]">
-              Hinweis: Ob und wie ihr Standortdaten von Beschäftigten erfassen dürft (Information der Mitarbeiter, ggf. Betriebsrat), klärt ihr bitte in eurem Betrieb, z. B. mit eurem Datenschutzbeauftragten.
-            </p>
-          </div>
-        )}
+          )}
+
+          <button onClick={handleSave} disabled={saving} className="w-full rounded-xl bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2" data-testid="einstellungen-speichern">
+            <Save className="h-4 w-4" />
+            {saving ? 'Speichert…' : 'Änderungen speichern'}
+          </button>
+        </div>
 
         {/* ─── NEU (Phase 46): Preisliste je Gerüst-Typ – schneller Festpreis-Modus im Aufmaß ─── */}
-        {!loading && !error && (
-          <div className="bg-[#f5f5f7] rounded-xl p-6 border border-black/10 space-y-4">
-            <div>
-              <h2 className="text-lg font-bold text-[#1d1d1f]">Preisliste je Gerüst-Typ</h2>
-              <p className="text-sm text-[#86868b]">
-                Feste €/m²-Preise für eure Standard-Gerüsttypen (z. B. Arbeits-/Schutzgerüst,
-                Hängegerüst, Fahrgerüst, Traggerüst) – im Aufmaß Schritt 6 im Festpreis-Modus per
-                Klick wählbar, statt jedes Mal neu einzutippen. Namen frei wählbar.
-              </p>
-            </div>
-            <div className="space-y-2">
-              {preisliste.map((p, i) => (
-                <div key={i} className="flex gap-2 items-center">
-                  <input
-                    value={p.name}
-                    onChange={(e) => setPreisliste((prev) => prev.map((x, j) => j === i ? { ...x, name: e.target.value } : x))}
-                    placeholder="z.B. Arbeits-/Schutzgerüst"
-                    className="flex-1 px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
-                  />
-                  <input
-                    type="number" step="0.01" min="0"
-                    value={p.preis_pro_m2}
-                    onChange={(e) => setPreisliste((prev) => prev.map((x, j) => j === i ? { ...x, preis_pro_m2: e.target.value } : x))}
-                    placeholder="€/m²"
-                    className="w-28 px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
-                  />
-                  <button onClick={() => setPreisliste((prev) => prev.filter((_, j) => j !== i))} className="px-2 py-2 text-red-600 hover:bg-red-50 rounded-lg text-sm">✕</button>
-                </div>
-              ))}
+        <div className={tab === 'kalkulation' ? '' : 'hidden'} data-testid="einstellungen-bereich-kalkulation">
+          {!loading && !error && (
+            <div className="bg-[#f5f5f7] rounded-xl p-6 border border-black/10 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-[#1d1d1f]">Preisliste je Gerüst-Typ</h2>
+                <p className="text-sm text-[#86868b]">
+                  Feste €/m²-Preise für eure Standard-Gerüsttypen (z. B. Arbeits-/Schutzgerüst,
+                  Hängegerüst, Fahrgerüst, Traggerüst) – im Aufmaß Schritt 6 im Festpreis-Modus per
+                  Klick wählbar, statt jedes Mal neu einzutippen. Namen frei wählbar.
+                </p>
+              </div>
+              <div className="space-y-2">
+                {preisliste.map((p, i) => (
+                  <div key={i} className="flex gap-2 items-center">
+                    <input
+                      value={p.name}
+                      onChange={(e) => setPreisliste((prev) => prev.map((x, j) => j === i ? { ...x, name: e.target.value } : x))}
+                      placeholder="z.B. Arbeits-/Schutzgerüst"
+                      className="flex-1 px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
+                    />
+                    <input
+                      type="number" step="0.01" min="0"
+                      value={p.preis_pro_m2}
+                      onChange={(e) => setPreisliste((prev) => prev.map((x, j) => j === i ? { ...x, preis_pro_m2: e.target.value } : x))}
+                      placeholder="€/m²"
+                      className="w-28 px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
+                    />
+                    <button onClick={() => setPreisliste((prev) => prev.filter((_, j) => j !== i))} className="px-2 py-2 text-red-600 hover:bg-red-50 rounded-lg text-sm">✕</button>
+                  </div>
+                ))}
+                <button
+                  onClick={() => setPreisliste((prev) => [...prev, { name: '', preis_pro_m2: '' }])}
+                  className="text-sm text-[#e8590c] font-medium hover:underline"
+                >
+                  + Gerüst-Typ hinzufügen
+                </button>
+              </div>
               <button
-                onClick={() => setPreisliste((prev) => [...prev, { name: '', preis_pro_m2: '' }])}
-                className="text-sm text-[#e8590c] font-medium hover:underline"
+                onClick={handleSave}
+                disabled={saving}
+                className="w-full rounded-xl bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2"
               >
-                + Gerüst-Typ hinzufügen
+                <Save className="h-4 w-4" />
+                {saving ? 'Speichert…' : 'Alles speichern'}
               </button>
             </div>
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="w-full rounded-xl bg-[#e8590c] hover:bg-[#d9480f] disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2"
-            >
-              <Save className="h-4 w-4" />
-              {saving ? 'Speichert…' : 'Alles speichern'}
-            </button>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* ─── NEU (Phase 36): Mahnwesen – Verzugszinsen + Mahnpauschale ─── */}
-        {!loading && !error && (
-          <div className="bg-[#f5f5f7] rounded-xl p-6 border border-amber-500/30 space-y-4">
-            <div>
-              <h2 className="text-lg font-bold text-[#1d1d1f]">Mahnwesen: Verzugszinsen & Pauschale</h2>
-              <p className="text-sm text-[#86868b]">
-                Wird automatisch auf jede 1./2. Mahnung gerechnet und dort ausgewiesen. Der
-                Zinssatz basiert auf dem gesetzlichen Basiszinssatz (§ 247 BGB) + 9 Prozentpunkte
-                für Geschäftskunden (B2B, § 288 Abs. 2 BGB) – ändert sich zum 1. Januar und
-                1. Juli. Bitte dann kurz hier nachtragen.
-              </p>
+        <div className={tab === 'zahlungen' ? '' : 'hidden'} data-testid="einstellungen-bereich-zahlungen">
+          {!loading && !error && (
+            <div className="bg-[#f5f5f7] rounded-xl p-6 border border-amber-500/30 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-[#1d1d1f]">Mahnwesen: Verzugszinsen & Pauschale</h2>
+                <p className="text-sm text-[#86868b]">
+                  Wird automatisch auf jede 1./2. Mahnung gerechnet und dort ausgewiesen. Der
+                  Zinssatz basiert auf dem gesetzlichen Basiszinssatz (§ 247 BGB) + 9 Prozentpunkte
+                  für Geschäftskunden (B2B, § 288 Abs. 2 BGB) – ändert sich zum 1. Januar und
+                  1. Juli. Bitte dann kurz hier nachtragen.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {MAHNUNG_FIELDS.map((f) => (
+                  <div key={f.key}>
+                    <label className="block text-xs text-[#86868b] mb-1">{f.label}</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={company[f.key]}
+                      onChange={(e) => setCompany({ ...company, [f.key]: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-amber-500"
+                    />
+                    <p className="text-[11px] text-[#86868b] mt-1">{f.hint}</p>
+                  </div>
+                ))}
+              </div>
+              <div>
+                <label className="block text-xs text-[#86868b] mb-1">Freundliche Zahlungserinnerung nach (Tagen nach Fälligkeit)</label>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="13"
+                  value={erinnerungTage}
+                  onChange={(e) => { setErinnerungTage(e.target.value); setErinnerungGeaendert(true) }}
+                  placeholder="leer = aus"
+                  className="w-full md:w-1/2 px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-amber-500"
+                />
+                <p className="text-[11px] text-[#86868b] mt-1">Ist hier eine Zahl eingetragen, bekommt der Kunde automatisch einmal eine Zahlungserinnerung ohne Gebühren, bevor nach 14 Tagen die 1. Mahnung folgt. Leer lassen schaltet sie aus. Setzt voraus, dass die SQL „phase-mahnung-steuerung" ausgeführt wurde.</p>
+              </div>
+              <button
+                onClick={handleSave}
+                disabled={saving}
+                className="w-full rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2"
+              >
+                <Save className="h-4 w-4" />
+                {saving ? 'Speichert…' : 'Alles speichern'}
+              </button>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {MAHNUNG_FIELDS.map((f) => (
-                <div key={f.key}>
-                  <label className="block text-xs text-[#86868b] mb-1">{f.label}</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={company[f.key]}
-                    onChange={(e) => setCompany({ ...company, [f.key]: e.target.value })}
-                    className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-amber-500"
-                  />
-                  <p className="text-[11px] text-[#86868b] mt-1">{f.hint}</p>
-                </div>
-              ))}
-            </div>
-            <div>
-              <label className="block text-xs text-[#86868b] mb-1">Freundliche Zahlungserinnerung nach (Tagen nach Fälligkeit)</label>
-              <input
-                type="number"
-                step="1"
-                min="1"
-                max="13"
-                value={erinnerungTage}
-                onChange={(e) => { setErinnerungTage(e.target.value); setErinnerungGeaendert(true) }}
-                placeholder="leer = aus"
-                className="w-full md:w-1/2 px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-amber-500"
-              />
-              <p className="text-[11px] text-[#86868b] mt-1">Ist hier eine Zahl eingetragen, bekommt der Kunde automatisch einmal eine Zahlungserinnerung ohne Gebühren, bevor nach 14 Tagen die 1. Mahnung folgt. Leer lassen schaltet sie aus. Setzt voraus, dass die SQL „phase-mahnung-steuerung" ausgeführt wurde.</p>
-            </div>
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="w-full rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2"
-            >
-              <Save className="h-4 w-4" />
-              {saving ? 'Speichert…' : 'Alles speichern'}
-            </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        {!loading && !error && <AngebotEinstellungen />}
-        {!loading && !error && <BranchenEinstellungen />}
-        {!loading && !error && <BonitaetEinstellungenForm />}
-        {!loading && !error && <KiEinstellungen />}
+        <div className={tab === 'angebote' ? '' : 'hidden'} data-testid="einstellungen-bereich-angebote">
+          {!loading && !error && <AngebotEinstellungen />}
+        </div>
+        <div className={tab === 'leistungen' ? '' : 'hidden'} data-testid="einstellungen-bereich-leistungen">
+          {!loading && !error && <BranchenEinstellungen />}
+        </div>
+        <div className={tab === 'zahlungen' ? '' : 'hidden'} data-testid="einstellungen-bereich-zahlungen">
+          {!loading && !error && <BonitaetEinstellungenForm />}
+        </div>
+        <div className={tab === 'ki' ? '' : 'hidden'} data-testid="einstellungen-bereich-ki">
+          {!loading && !error && <KiEinstellungen />}
+        </div>
 
-        <a href="/einstellungen/aenderungsprotokoll" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition" data-testid="link-aenderungsprotokoll">
-          <p className="text-sm font-medium text-[#1d1d1f]">Änderungsprotokoll</p>
-          <p className="text-xs text-[#86868b]">Wer hat wann was geändert: Kunden, Baustellen, Angebote, Rechnungen (nur Admin)</p>
-        </a>
+        <div className={tab === 'sicherheit' ? '' : 'hidden'} data-testid="einstellungen-bereich-sicherheit">
+          <a href="/einstellungen/aenderungsprotokoll" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition" data-testid="link-aenderungsprotokoll">
+            <p className="text-sm font-medium text-[#1d1d1f]">Änderungsprotokoll</p>
+            <p className="text-xs text-[#86868b]">Wer hat wann was geändert: Kunden, Baustellen, Angebote, Rechnungen (nur Admin)</p>
+          </a>
+        </div>
 
-        <a href="/datenexport" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition">
-          <p className="text-sm font-medium text-[#1d1d1f]">Datenexport</p>
-          <p className="text-xs text-[#86868b]">Alle Daten je Bereich oder komplett als ZIP herunterladen</p>
-        </a>
+        <div className={tab === 'sicherheit' ? '' : 'hidden'} data-testid="einstellungen-bereich-sicherheit">
+          <a href="/datenexport" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition">
+            <p className="text-sm font-medium text-[#1d1d1f]">Datenexport</p>
+            <p className="text-xs text-[#86868b]">Alle Daten je Bereich oder komplett als ZIP herunterladen</p>
+          </a>
+        </div>
       </div>
     </div>
   );
