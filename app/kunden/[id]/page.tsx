@@ -91,6 +91,8 @@ import NochAbzurechnen from '@/components/baustelle/NochAbzurechnen'
 import KiAngebotFenster from '@/components/KiAngebotFenster'
 import { berechneForderung, mitBezugsGutschriften } from '@/lib/forderung'
 import { BEWERTUNGEN, BEWERTUNG_LABEL, bonitaetHinweise, liesBetrag } from '@/lib/kunden-bonitaet'
+import { beauftragtNichtAbgerechnet } from '@/lib/kreditlimit-risiko'
+import { angebotStandAusProjekt } from '@/lib/angebot-aus-projekt'
 import { branchenAusFirma } from '@/lib/kunden-zustaendigkeit'
 import AnhangDialog from '@/components/rechnung/AnhangDialog'
 import { ladeXrechnung } from '@/lib/xrechnung-download'
@@ -1092,7 +1094,12 @@ export default function KundenDetailPage() {
   }
   const forderungBereit = rechnungsLadung === 'ok'
   // Kreditlimit/Vorkasse: Hinweise auf Kundenebene (offene Forderung des ganzen Kunden, nicht nur der Baustelle); nichts wird gesperrt
-  const bonitaet = useMemo(() => (kunde ? bonitaetHinweise(kunde, forderungBereit ? forderungKunde.offen : null) : []), [kunde, forderungBereit, forderungKunde])
+  // Beauftragte, noch nicht abgerechnete Leistungen zählen mit (netto); nur mit Limit und geladenen Rechnungen nötig
+  const beauftragtOffen = useMemo(() => {
+    if (!kunde || !forderungBereit || liesBetrag(kunde.kreditlimit) === null) return null
+    return beauftragtNichtAbgerechnet(projects, kundenInvoices as never[], (d) => { try { return angebotStandAusProjekt(d).netto } catch { return 0 } })
+  }, [kunde, forderungBereit, projects, kundenInvoices])
+  const bonitaet = useMemo(() => (kunde ? bonitaetHinweise(kunde, forderungBereit ? forderungKunde.offen : null, beauftragtOffen ? beauftragtOffen.summeNetto : null) : []), [kunde, forderungBereit, forderungKunde, beauftragtOffen])
   const sichtOffeneSumme = forderungBereit ? forderungSicht.offen : 0
   const sichtUeberfaelligSumme = forderungBereit ? forderungSicht.ueberfaellig : 0
 
