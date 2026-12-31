@@ -56,3 +56,20 @@ describe('Kundenbewertung, Kreditlimit, Vorkasse', () => {
     expect(bonitaetHinweise({ kreditlimit: 100, vorkasse: true }, null).map((x) => x.art)).toEqual(['vorkasse'])
   })
 })
+
+import { ohneBonitaetFuerNichtAdmin } from '../kunden-bonitaet'
+describe('Bonität nur für Admin sichtbar', () => {
+  const kunde = { id: 'k1', name: 'X', bewertung: 'C', kreditlimit: 5000, vorkasse: true }
+  it('Admin bekommt alles unverändert', () => {
+    expect(ohneBonitaetFuerNichtAdmin(kunde, 'admin')).toEqual(kunde)
+  })
+  it('andere Rollen bekommen die drei Felder nicht, der Rest bleibt', () => {
+    for (const rolle of ['disponent', 'disposition', 'mitarbeiter', null, undefined]) {
+      expect(ohneBonitaetFuerNichtAdmin(kunde, rolle)).toEqual({ id: 'k1', name: 'X' })
+    }
+  })
+  it('verändert das Original nicht', () => {
+    ohneBonitaetFuerNichtAdmin(kunde, 'disponent')
+    expect(kunde.bewertung).toBe('C')
+  })
+})
