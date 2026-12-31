@@ -8,6 +8,7 @@ import {
   DokumentArt, DokumentZeile, KundeOption, ProjektOption,
 } from '@/lib/dokumente';
 import { uploadVertragsdokument } from '@/lib/vertrag-upload-client';
+import { gruppiereFassungen, fassungText } from '@/lib/dokument-fassungen';
 
 // ============================================================
 // SCAFFOLD OS – Dokumente (zentrale Übersicht)
@@ -73,7 +74,11 @@ export default function DokumentePage() {
 
   useEffect(() => { lade(); }, []);
 
-  const sichtbar = useMemo(() => filtereDokumente(liste, suche, art, nurOffen), [liste, suche, art, nurOffen]);
+  // Fassungen: gleiche Datei im selben Projekt noch einmal hochgeladen = neue Fassung; die früheren bleiben abrufbar
+  const gruppen = useMemo(() => gruppiereFassungen(liste, (d) => ({ projektId: d.projektId, name: d.bezeichnung || d.name, datum: d.datum, art: d.art })), [liste]);
+  const gruppeVon = useMemo(() => new Map(gruppen.map((g) => [g.aktuell.id, g])), [gruppen]);
+  const sichtbar = useMemo(() => filtereDokumente(gruppen.map((g) => g.aktuell), suche, art, nurOffen), [gruppen, suche, art, nurOffen]);
+  const [fassungenOffen, setFassungenOffen] = useState<string | null>(null);
   const anzahlOffen = useMemo(() => liste.filter((d) => !d.projektId).length, [liste]);
 
   const kundenGefiltert = useMemo(() => {
@@ -216,7 +221,7 @@ export default function DokumentePage() {
             <div key={d.id} className="p-3 rounded-2xl border border-[#e5e5ea] bg-white">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-medium text-[#1d1d1f] truncate">{d.bezeichnung || d.name}</p>
+                  <p className="font-medium text-[#1d1d1f] truncate">{d.bezeichnung || d.name}{(gruppeVon.get(d.id)?.fassung ?? 1) > 1 && <span className="ml-2 align-middle text-[11px] px-1.5 py-0.5 rounded bg-[#f5f5f7] text-[#424245] font-semibold" data-testid="fassung-nr">{fassungText(gruppeVon.get(d.id)!.fassung)}</span>}</p>
                   <p className="text-xs text-[#86868b] truncate">
                     {d.projektId
                       ? <>{d.kunde}{d.projekt !== d.kunde ? ` · ${d.projekt}` : ''}</>
@@ -229,12 +234,31 @@ export default function DokumentePage() {
                   <button onClick={() => panelOeffnen(d)} className="flex items-center gap-1 text-sm text-[#E8590C]">
                     <Link2 className="w-3.5 h-3.5" /> {d.projektId ? 'Ändern' : 'Zuordnen'}
                   </button>
+                  {(gruppeVon.get(d.id)?.frueher.length ?? 0) > 0 && (
+                    <button type="button" onClick={() => setFassungenOffen(fassungenOffen === d.id ? null : d.id)} className="text-sm text-[#424245] hover:underline" data-testid="fassungen-umschalten">
+                      Frühere Fassungen ({gruppeVon.get(d.id)!.frueher.length})
+                    </button>
+                  )}
                   <a href={d.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-sm text-[#E8590C]">
                     Öffnen <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                   <button type="button" onClick={() => void dokumentLoeschen(d)} className="text-sm text-red-700 hover:underline" data-testid="datei-loeschen">Löschen</button>
                 </div>
               </div>
+
+              {fassungenOffen === d.id && (
+                <ul className="mt-3 pt-3 border-t border-[#e5e5ea] space-y-1.5" data-testid="fassungen-liste">
+                  {gruppeVon.get(d.id)!.frueher.map(({ eintrag, fassung }) => (
+                    <li key={eintrag.id} className="flex items-center justify-between gap-3 text-xs bg-[#f5f5f7] px-3 py-2 rounded-xl">
+                      <span className="min-w-0 truncate"><span className="font-semibold">{fassungText(fassung)}</span> · {eintrag.name} · {datumDe(eintrag.datum)}</span>
+                      <span className="shrink-0 flex items-center gap-3">
+                        <a href={eintrag.url} target="_blank" rel="noopener noreferrer" className="text-[#E8590C] hover:underline">Öffnen</a>
+                        <button type="button" onClick={() => void dokumentLoeschen(eintrag)} className="text-red-700 hover:underline">Löschen</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
 
               {offenId === d.id && (
                 <div className="mt-3 pt-3 border-t border-[#e5e5ea] space-y-2">
