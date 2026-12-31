@@ -25,6 +25,9 @@ const headers = {
 const ZUST_FEHLT = 'Die Zuständigkeit konnte nicht gespeichert werden: bitte phase-227-branchen-zustaendigkeit.sql in Supabase ausführen.';
 const ROLES = ['admin', 'disponent'];
 
+import { ohneKontaktfelder } from '@/lib/sichtbarkeit';
+import { bereichAusgeblendet } from '@/lib/sichtbarkeit-server';
+
 async function callerRole(): Promise<string | null> {
   try {
     const supabase = await createClient();
@@ -51,7 +54,9 @@ export async function GET(req: NextRequest) {
       { headers }
     );
     if (!res.ok) throw new Error(await res.text());
-    return NextResponse.json({ success: true, contacts: await res.json() });
+    const kontaktAus = await bereichAusgeblendet('kundendaten', role);
+    const kontakte = (await res.json()) as Record<string, unknown>[];
+    return NextResponse.json({ success: true, contacts: kontaktAus ? kontakte.map(ohneKontaktfelder) : kontakte });
   } catch (err: any) {
     return serverErrorResponse(err);
   }
@@ -62,7 +67,10 @@ export async function POST(req: NextRequest) {
   if (!role || !ROLES.includes(role)) return NextResponse.json({ success: false, error: 'Nur Admin und Disposition.' }, { status: 403 });
 
   try {
-    const { customer_id, name, bezeichnung, email, phone, mobil, anrede, notiz, is_primary, zustaendig_fuer } = await req.json();
+    const eingabe = await req.json();
+    const kontaktAus = await bereichAusgeblendet('kundendaten', role);
+    if (kontaktAus) { delete eingabe.email; delete eingabe.phone; delete eingabe.mobil; } // ausgeblendete Felder nicht schreiben
+    const { customer_id, name, bezeichnung, email, phone, mobil, anrede, notiz, is_primary, zustaendig_fuer } = eingabe;
     const zust = zustaendig_fuer === undefined ? null : normalisiereZustaendigkeit(zustaendig_fuer);
     if (!customer_id || !name?.trim()) {
       return NextResponse.json({ success: false, error: 'customer_id und name erforderlich' }, { status: 400 });
@@ -92,7 +100,7 @@ export async function POST(req: NextRequest) {
     }
     if (!res.ok) throw new Error(await res.text());
     const rows = await res.json();
-    return NextResponse.json({ success: true, contact: rows[0], ...(warnung ? { warnung } : {}) });
+    return NextResponse.json({ success: true, contact: kontaktAus && rows[0] ? ohneKontaktfelder(rows[0]) : rows[0], ...(warnung ? { warnung } : {}) });
   } catch (err: any) {
     return serverErrorResponse(err);
   }
@@ -107,7 +115,9 @@ export async function PATCH(req: NextRequest) {
     const id = String(b?.id ?? '');
     if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ success: false, error: 'Ungültige ID.' }, { status: 400 });
     const patch: Record<string, unknown> = {};
+    const kontaktAus = await bereichAusgeblendet('kundendaten', role);
     for (const f of ['bezeichnung', 'email', 'phone', 'mobil', 'anrede', 'notiz'] as const) {
+      if (kontaktAus && (f === 'email' || f === 'phone' || f === 'mobil')) continue; // ausgeblendete Felder nicht ändern
       if (b[f] !== undefined) { const t = String(b[f] ?? '').trim().slice(0, 200); if (/[<>]/.test(t)) return NextResponse.json({ success: false, error: 'Keine spitzen Klammern.' }, { status: 400 }); patch[f] = t || null; }
     }
     if (b.name !== undefined) { const t = String(b.name ?? '').trim().slice(0, 200); if (!t) return NextResponse.json({ success: false, error: 'Name darf nicht leer sein.' }, { status: 400 }); patch.name = t; }
@@ -121,7 +131,7 @@ export async function PATCH(req: NextRequest) {
     }
     const rows = await res.json();
     if (!rows?.length) return NextResponse.json({ success: false, error: 'Ansprechpartner nicht gefunden.' }, { status: 404 });
-    return NextResponse.json({ success: true, contact: rows[0] });
+    return NextResponse.json({ success: true, contact: kontaktAus ? ohneKontaktfelder(rows[0]) : rows[0] });
   } catch (err) {
     return serverErrorResponse(err);
   }

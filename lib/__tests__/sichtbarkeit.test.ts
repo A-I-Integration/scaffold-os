@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { istAusgeblendet, pruefeSichtbarkeit, normalisiereSichtbarkeit, ausgeblendeteBereiche, einstellbareRollen, sichtbarkeitSpalteFehlt } from '../sichtbarkeit'
+import { istAusgeblendet, KONTAKT_FELDER, ohneKontaktfelder, pruefeSichtbarkeit, normalisiereSichtbarkeit, ausgeblendeteBereiche, einstellbareRollen, sichtbarkeitSpalteFehlt } from '../sichtbarkeit'
 import { projektFuerRolle, schreibdatenFuerRolle, siehtPreise } from '../projekt-sicht'
 
 describe('Sichtbarkeit je Betrieb', () => {
@@ -63,5 +63,19 @@ describe('Projekt-Sicht mit Betriebs-Einstellung', () => {
   })
   it('Admin ist von der Einstellung nie betroffen', () => {
     expect(projektFuerRolle(projekt, 'admin')).toBe(projekt)
+  })
+})
+
+describe('Kontaktfelder', () => {
+  it('entfernt Telefon, Mobil und E-Mail und lässt den Rest unverändert', () => {
+    const z = { id: 'k1', name: 'Muster GmbH', contact_person: 'Frau X', email: 'a@b.de', phone: '1', mobil: '2', street: 'Weg 1' }
+    expect(ohneKontaktfelder(z)).toEqual({ id: 'k1', name: 'Muster GmbH', contact_person: 'Frau X', street: 'Weg 1' })
+    expect(z.email).toBe('a@b.de') // Original bleibt unverändert
+    expect([...KONTAKT_FELDER]).toEqual(['email', 'phone', 'mobil'])
+  })
+  it('Kundendaten sind nur für die Disposition einstellbar', () => {
+    expect(einstellbareRollen('kundendaten')).toEqual(['disponent'])
+    expect(istAusgeblendet({ kundendaten: ['disponent'] }, 'kundendaten', 'disponent')).toBe(true)
+    expect(istAusgeblendet({ kundendaten: ['bauleiter'] }, 'kundendaten', 'bauleiter')).toBe(false)
   })
 })
