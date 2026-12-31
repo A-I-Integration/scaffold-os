@@ -92,3 +92,11 @@ export function bonitaetHinweise(k: BonitaetWerte, offen: number | null, beauftr
   if (k.vorkasse) aus.push({ art: 'vorkasse', text: 'Nur gegen Vorkasse.' })
   return aus
 }
+
+/** Bewertung, Kreditlimit und Vorkasse sehen und ändern nur Admins. Für alle anderen Rollen werden die Felder entfernt (Antwort und Eingabe). */
+export function ohneBonitaetFuerNichtAdmin<T extends Record<string, unknown>>(daten: T, rolle: string | null | undefined): T {
+  if (rolle === 'admin') return daten
+  const kopie: Record<string, unknown> = { ...daten }
+  for (const f of BONITAET_FELDER) delete kopie[f]
+  return kopie as T
+}

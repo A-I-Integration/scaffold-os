@@ -3,7 +3,7 @@ import { pruefeKundenPreis } from '@/lib/kunden-preis';
 import { NextRequest, NextResponse } from 'next/server';
 import { aehnlicheKunden, istAuftraggeberart, kundentypFuer, type KundeKurz } from '@/lib/kunden-dubletten';
 import { BUNDESLAENDER } from '@/lib/kunden-stammdaten';
-import { BONITAET_FELDER, pruefeBonitaet } from '@/lib/kunden-bonitaet';
+import { BONITAET_FELDER, ohneBonitaetFuerNichtAdmin, pruefeBonitaet } from '@/lib/kunden-bonitaet';
 import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { naechsteNummer } from '@/lib/kundennummer';
@@ -199,7 +199,8 @@ export async function GET(req: NextRequest) {
       }
       throw new Error(t);
     }
-    const rows = (await res.json()).map((k: any) => ({ ...k, kundenart: k.kundenart || 'bau' }));
+    // Bewertung, Kreditlimit und Vorkasse nur für Admin (Disposition sieht die Kunden ohne diese Felder)
+    const rows = (await res.json()).map((k: any) => ohneBonitaetFuerNichtAdmin({ ...k, kundenart: k.kundenart || 'bau' }, role));
     return NextResponse.json({ success: true, kunden: rows });
   } catch (err: any) {
     return serverErrorResponse(err);
@@ -218,6 +219,7 @@ export async function POST(req: NextRequest) {
     for (const f of FELDER) {
       if (body[f] !== undefined && f !== 'is_active') clean[f] = body[f];
     }
+    if (role !== 'admin') for (const f of BONITAET_FELDER) delete clean[f]; // Bewertung/Limit/Vorkasse setzt nur der Admin
     if (!clean.name || !String(clean.name).trim()) {
       return NextResponse.json({ success: false, error: 'Name ist Pflicht.' }, { status: 400 });
     }
@@ -361,6 +363,7 @@ export async function PATCH(req: NextRequest) {
     for (const f of FELDER) {
       if (updates && updates[f] !== undefined) clean[f] = updates[f];
     }
+    if (role !== 'admin') for (const f of BONITAET_FELDER) delete clean[f]; // Bewertung/Limit/Vorkasse ändert nur der Admin
     if (clean.name !== undefined && !String(clean.name).trim()) {
       return NextResponse.json({ success: false, error: 'Name darf nicht leer sein.' }, { status: 400 });
     }
