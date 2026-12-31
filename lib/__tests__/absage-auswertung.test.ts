@@ -21,6 +21,18 @@ describe('Absagen auswerten', () => {
     expect(a.nachKunde.some((g) => g.schluessel === 'ohne Kunde')).toBe(true)
     expect(a.nachVolumen.map((g) => g.schluessel)).toEqual(['ohne Angebotssumme', 'bis 10.000 €', '10.000 bis 50.000 €', '50.000 bis 100.000 €'])
   })
+  it('wertet nach Ansprechpartner aus; ohne Eintrag „nicht angegeben“', () => {
+    const z: AbsageZeile[] = [
+      { kunde: 'A', ansprechpartner: 'Herr Bauer', angebotNetto: 1000, nichtBeauftragt: nb('Zu teuer', '2026-01-01') },
+      { kunde: 'A', ansprechpartner: ' Herr Bauer ', angebotNetto: 2000, nichtBeauftragt: nb('Zu teuer', '2026-02-01') },
+      { kunde: 'B', angebotNetto: 500, nichtBeauftragt: nb('Zu teuer', '2026-03-01') },
+      { kunde: 'C', ansprechpartner: 'Frau Klein', angebotNetto: 9000 },
+    ]
+    const g = wertAbsagenAus(z).nachAnsprechpartner
+    expect(g.find((x) => x.schluessel === 'Herr Bauer')).toMatchObject({ anzahl: 2, summeNetto: 3000 })
+    expect(g.find((x) => x.schluessel === 'nicht angegeben')?.anzahl).toBe(1)
+    expect(g.some((x) => x.schluessel === 'Frau Klein')).toBe(false)
+  })
   it('filtert nach Jahr der Ablage und nennt die Jahre', () => {
     expect(absageJahre(Z)).toEqual(['2026', '2025'])
     expect(wertAbsagenAus(Z, '2025').anzahl).toBe(1)

@@ -85,6 +85,8 @@ export interface AuftragsZeile {
   id: string
   name: string
   kunde: string
+  /** Ansprechpartner aus Aufmaß Schritt 1 (leer = nicht eingetragen) */
+  ansprechpartner: string
   einsatzort: string
   status: 'entwurf' | 'active' | 'completed'
   archiviert: boolean
@@ -173,6 +175,7 @@ export function baueAuftragsZeilen(projekte: ListenProjekt[], rechnungen: Listen
       id: p.id,
       name: text(p.name) || 'Unbenannt',
       kunde: text(s1.name),
+      ansprechpartner: text(s1.ansprechpartnerName),
       einsatzort: text(s1.adresse) || text(p.adresse),
       status: st,
       archiviert: !!p.archiviert_am,
