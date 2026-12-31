@@ -18,6 +18,7 @@ import { sichereAngebotErinnerung } from '@/lib/angebot-erinnerung-client'
 import { ansprechpartnerFuer, empfaengerFuer, type KontaktKurz } from '@/lib/kunden-zustaendigkeit'
 import { aktuellerStand, leseFassungen, mitNeuerFassung, type AngebotFassung } from '@/lib/angebot-fassungen'
 import AngebotFassungenListe from '@/components/aufmaß/AngebotFassungenListe'
+import { useKundenAbsagen } from '@/lib/use-kunden-absagen'
 
 // Angebot im Projekt: Wert, Stand, Vorschau, PDF und Versand direkt im Cockpit, ohne Wechsel auf die Seite „Schritt 6“.
 // Das PDF entsteht aus dem gespeicherten Stand mit denselben Bausteinen wie in Schritt 6 (lib/angebot-pdf, lib/dokument-layout-pdf).
@@ -46,6 +47,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
     return () => { aktiv = false }
   }, [])
   const stand = useMemo(() => angebotStandAusProjekt(projekt.data, Number(firma?.calc_crane_day) || 850), [projekt.data, firma])
+  const { hinweis: absageHinweisText } = useKundenAbsagen(projekt.customer_id, darfBuero)
   // Fassungen: mit jedem Versand wird festgehalten, was der Kunde bekommen hat (nur bei geänderten Beträgen eine neue Nummer)
   const [fassungenLokal, setFassungenLokal] = useState<AngebotFassung[] | null>(null)
   const fassungen = fassungenLokal ?? leseFassungen(projekt.data)
@@ -240,6 +242,7 @@ export default function AngebotBlock({ projektId, projekt, darfBuero, kundeEmail
         <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[12px] font-medium ${statusFarbe}`} data-testid='angebot-status'>{ANGEBOT_STATUS_TEXT[status]}</span>
       </div>
 
+      {darfBuero && absageHinweisText && <p className='mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900' data-testid='angebot-absage-hinweis'>{absageHinweisText}</p>}
       {stand.berechnet && <AngebotFassungenListe fassungen={fassungen} aktuell={aktuelleFassung} />}
       {status === 'versendet' && versand && <p className='mt-2 text-[12.5px] text-slate-700' data-testid='angebot-versand-stand'>Angebot {versandText(versand)}</p>}
       {stand.berechnet && fristZaehlt(status) && (() => { const fs = fristStand(gueltigBis, lokalesDatumIso(), erinnerungAusFirma(firma)); return (
