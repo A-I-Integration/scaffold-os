@@ -1,13 +1,13 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { berechneKundenKennzahlen, type KennzahlRechnung, type Zahlung } from '@/lib/kunden-kennzahlen'
+import { berechneKundenKennzahlen, type Kennzahlen, type KennzahlRechnung, type Zahlung } from '@/lib/kunden-kennzahlen'
 
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
 const MAX_IDS = 200
 
 /** Kennzahlen eines Kunden aus seinen Rechnungen: Umsatz, offene und überfällige Forderungen, Mahnungen, Ø Zahlungsdauer. */
-export default function KundenKennzahlenKarte({ rechnungen, bereit }: { rechnungen: KennzahlRechnung[]; bereit: boolean }) {
+export default function KundenKennzahlenKarte({ rechnungen, bereit, onKennzahlen }: { rechnungen: KennzahlRechnung[]; bereit: boolean; onKennzahlen?: (k: Kennzahlen) => void }) {
   const [zahlungen, setZahlungen] = useState<Zahlung[] | null>(null)
   const bezahlteIds = useMemo(() => rechnungen.filter((r) => r.status === 'bezahlt' && r.invoice_type !== 'gutschrift' && r.id).map((r) => String(r.id)).slice(0, MAX_IDS), [rechnungen])
   const idKey = bezahlteIds.join(',')
@@ -23,6 +23,7 @@ export default function KundenKennzahlenKarte({ rechnungen, bereit }: { rechnung
   }, [bereit, idKey, bezahlteIds.length])
 
   const k = useMemo(() => berechneKundenKennzahlen(rechnungen, zahlungen), [rechnungen, zahlungen])
+  useEffect(() => { if (bereit && onKennzahlen) onKennzahlen(k) }, [bereit, k, onKennzahlen])
   if (!bereit) return null
   const kachel = (titel: string, wert: string, testid: string, rot = false, unter?: string) => (
     <div className="border border-black/10 bg-white px-3 py-2" data-testid={testid}>

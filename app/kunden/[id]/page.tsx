@@ -17,8 +17,7 @@ import { rechnungsEmail } from '@/lib/kunden-stammdaten'
 import { AUFTRAGGEBERARTEN, AUFTRAGGEBERART_LABEL, auftraggeberartAus, kundentypFuer } from '@/lib/kunden-dubletten'
 import StammdatenFelder from '@/components/kunden/StammdatenFelder'
 import KundenZeitleiste from '@/components/kunden/KundenZeitleiste'
-import KundenDeckungsbeitragKarte from '@/components/kunden/KundenDeckungsbeitrag'
-import KundenKennzahlenKarte from '@/components/kunden/KundenKennzahlenKarte'
+import ZahlungBonitaetReiter from '@/components/kunden/ZahlungBonitaetReiter'
 import { filtereProjekte, verfuegbareJahre, zaehleStand, STAND_GRUPPEN, STAND_GRUPPE_LABEL } from '@/lib/kunden-projektfilter'
 import { KUNDENKATEGORIEN_VORGABE, vorschlagsliste } from '@/lib/kunden-stammdaten'
 import RegieberichtBlock from '@/components/RegieberichtBlock'
@@ -208,18 +207,18 @@ const fmtTimestamp = (d: string | null) => (d ? new Date(d).toLocaleDateString('
 
 const LEER_POSITION = { bezeichnung: '', menge: '1', einheit: 'Stk.', einzelpreis: '' }
 // Der Reiter heißt jetzt „Faktura“ (Schlüssel bleibt 'rechnungen', damit alte Links ?tab=rechnungen weiter funktionieren).
-const TABS = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'mverkauf', 'mvermietung', 'zeitleiste'] as const
+const TABS = ['baustellen', 'kunde', 'zahlung', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails', 'mverkauf', 'mvermietung', 'zeitleiste'] as const
 type Tab = typeof TABS[number]
 // Zwei Ebenen: Kunde (Übersicht aller Baustellen, Stammdaten, alle Rechnungen/Mails) und Baustelle (alles zu genau diesem Projekt)
 // Alle Reiter gibt es auch auf Kundenebene: Reiter, die zu genau einer Baustelle gehören (Leistungsverzeichnis, Mappe, Zeiten), fragen dort die Baustelle ab.
-const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'mvermietung', 'emails', 'zeitleiste']
+const KUNDEN_TABS: Tab[] = ['baustellen', 'kunde', 'zahlung', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'mvermietung', 'emails', 'zeitleiste']
 // Materialkunden haben keine Projekte: statt Baustellen gibt es Materialverkäufe, Rechnungen (mit Zahlungen), Materialvermietung und E-Mails.
-const MATERIAL_TABS: Tab[] = ['baustellen', 'kunde', 'rechnungen', 'mvermietung', 'emails', 'zeitleiste']
+const MATERIAL_TABS: Tab[] = ['baustellen', 'kunde', 'zahlung', 'rechnungen', 'mvermietung', 'emails', 'zeitleiste']
 // Ebene eines einzelnen Materialverkaufs (wie die Baustelle): Verkauf bearbeiten, Angebot, Rechnung samt Abwicklung.
 const VERKAUF_TABS: Tab[] = ['mverkauf', 'angebote', 'rechnungen']
 const BAUSTELLEN_TABS: Tab[] = ['kunde', 'aufmass', 'bilder', 'dokumente', 'mappe', 'angebote', 'subangebote', 'lv', 'regie', 'genehmigungen', 'zeiten', 'bauphasen', 'nachtraege', 'ausfuehrung', 'rechnungen', 'belege', 'abzurechnen', 'emails']
 const TAB_LABEL: Record<Tab, string> = {
-  mverkauf: 'Materialverkauf', mvermietung: 'Materialvermietung', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', subangebote: 'Sub-Angebote', lv: 'Leistungsverzeichnis', regie: 'Regieberichte', genehmigungen: 'Genehmigungen', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails', zeitleiste: 'Zeitleiste',
+  mverkauf: 'Materialverkauf', mvermietung: 'Materialvermietung', baustellen: 'Baustellen', ausfuehrung: 'Ausführung', kunde: 'Kunde', zahlung: 'Zahlung & Bonität', aufmass: 'Aufmaß', bilder: 'Bilder', dokumente: 'Dokumente', mappe: 'Baustellenmappe (QR)', angebote: 'Angebote', subangebote: 'Sub-Angebote', lv: 'Leistungsverzeichnis', regie: 'Regieberichte', genehmigungen: 'Genehmigungen', zeiten: 'Zeiten', bauphasen: 'Bauphasen', nachtraege: 'Nachträge / Schluss', rechnungen: 'Faktura', belege: 'Belege', abzurechnen: 'Noch abzurechnen', emails: 'E-Mails', zeitleiste: 'Zeitleiste',
 }
 
 // Gleicher Namensabgleich wie auf der Kunden-Übersicht (app/kunden/page.tsx):
@@ -240,6 +239,9 @@ export default function KundenDetailPage() {
     return t && TABS.includes(t) ? t : baustelleParam ? 'aufmass' : 'baustellen'
   })
   const [kunde, setKunde] = useState<Kunde | null>(null)
+  // Reiter „Zahlung & Bonität“, Score, Bewertung und Kreditlimit sieht nur der Admin (Rolle aus /api/me; solange sie lädt: nicht sichtbar)
+  const [istAdmin, setIstAdmin] = useState(false)
+  useEffect(() => { let aktiv = true; fetch('/api/me', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (aktiv) setIstAdmin(j?.success && j.role === 'admin') }).catch(() => {}); return () => { aktiv = false } }, [])
   // Materialverkäufe dieses Kunden (erscheinen in der Liste neben den Baustellen); ?verkauf=ID öffnet einen davon, ?verkauf=neu legt einen an
   const verkaufParam = searchParams.get('verkauf')
   const [verkaeufe, setVerkaeufe] = useState<KundenVerkauf[]>([])
@@ -1006,7 +1008,7 @@ export default function KundenDetailPage() {
   const kundenTabs: Tab[] = kundenart === 'material' ? MATERIAL_TABS : KUNDEN_TABS
   const verkauf = verkaufParam && verkaufParam !== 'neu' ? verkaeufe.find((v) => v.id === verkaufParam) : undefined
   const imVerkauf = !baustelle && !!verkaufParam
-  const aktiveTabs = baustelle ? BAUSTELLEN_TABS : imVerkauf ? VERKAUF_TABS : kundenTabs
+  const aktiveTabs = (baustelle ? BAUSTELLEN_TABS : imVerkauf ? VERKAUF_TABS : kundenTabs).filter((t) => t !== 'zahlung' || istAdmin)
   const tabAktiv: Tab = aktiveTabs.includes(tab) ? tab : (baustelle ? 'aufmass' : imVerkauf ? 'mverkauf' : aktiveTabs[0])
   const waehleVerkauf = (vid: string | null, ziel?: Tab) => {
     setTab(vid ? (ziel ?? 'mverkauf') : 'baustellen')
@@ -1096,10 +1098,10 @@ export default function KundenDetailPage() {
   // Kreditlimit/Vorkasse: Hinweise auf Kundenebene (offene Forderung des ganzen Kunden, nicht nur der Baustelle); nichts wird gesperrt
   // Beauftragte, noch nicht abgerechnete Leistungen zählen mit (netto); nur mit Limit und geladenen Rechnungen nötig
   const beauftragtOffen = useMemo(() => {
-    if (!kunde || !forderungBereit || liesBetrag(kunde.kreditlimit) === null) return null
+    if (!kunde || !istAdmin || !forderungBereit) return null
     return beauftragtNichtAbgerechnet(projects, kundenInvoices as never[], (d) => { try { return angebotStandAusProjekt(d).netto } catch { return 0 } })
-  }, [kunde, forderungBereit, projects, kundenInvoices])
-  const bonitaet = useMemo(() => (kunde ? bonitaetHinweise(kunde, forderungBereit ? forderungKunde.offen : null, beauftragtOffen ? beauftragtOffen.summeNetto : null) : []), [kunde, forderungBereit, forderungKunde, beauftragtOffen])
+  }, [kunde, istAdmin, forderungBereit, projects, kundenInvoices])
+  const bonitaet = useMemo(() => (kunde && istAdmin ? bonitaetHinweise(kunde, forderungBereit ? forderungKunde.offen : null, beauftragtOffen ? beauftragtOffen.summeNetto : null) : []), [kunde, istAdmin, forderungBereit, forderungKunde, beauftragtOffen])
   const sichtOffeneSumme = forderungBereit ? forderungSicht.offen : 0
   const sichtUeberfaelligSumme = forderungBereit ? forderungSicht.ueberfaellig : 0
 
@@ -1149,7 +1151,7 @@ export default function KundenDetailPage() {
               {forderungSicht.guthaben > 0 ? `Guthaben ${fmtEur(forderungSicht.guthaben)} €` : ''}{forderungSicht.guthaben > 0 && forderungSicht.ungeklaert > 0 ? ' · ' : ''}{forderungSicht.ungeklaert > 0 ? `ungeklärte Gutschrift ${fmtEur(forderungSicht.ungeklaert)} €` : ''}
             </span>
           )}
-          {kunde.bewertung && (
+          {istAdmin && kunde.bewertung && (
             <span className="text-xs px-2 py-0.5 rounded font-semibold" style={{ background: '#eeeeee', color: '#1d1d1f' }} title={BEWERTUNG_LABEL[kunde.bewertung as keyof typeof BEWERTUNG_LABEL] ?? kunde.bewertung} data-testid="kunde-bewertung-pille">
               Bewertung {kunde.bewertung}
             </span>
@@ -1404,25 +1406,9 @@ export default function KundenDetailPage() {
                 </select>
               </div>
             </div>
-            <details className="border border-black/10 bg-[#fafafa] p-3" data-testid="kunde-weitere-angaben" {...((kundeForm.bewertung || kundeForm.kreditlimit != null || kundeForm.vorkasse || kundeForm.ust_id || kundeForm.leitweg_id || kundeForm.bauleister_nachweis_bis) ? { open: true } : {})}>
-              <summary className="text-xs font-semibold text-[#1d1d1f] cursor-pointer">Weitere Angaben (Bewertung, Kreditlimit, Vorkasse, USt-IdNr., Leitweg-ID, § 13b)</summary>
+            <details className="border border-black/10 bg-[#fafafa] p-3" data-testid="kunde-weitere-angaben" {...((kundeForm.ust_id || kundeForm.leitweg_id || kundeForm.bauleister_nachweis_bis) ? { open: true } : {})}>
+              <summary className="text-xs font-semibold text-[#1d1d1f] cursor-pointer">Weitere Angaben (USt-IdNr., Leitweg-ID, § 13b)</summary>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 mt-3">
-              <div>
-                <label className="block text-xs text-[#86868b] mb-1">Bewertung (eigene Einstufung)</label>
-                <select value={kundeForm.bewertung || ''} onChange={(e) => setKundeForm({ ...kundeForm, bewertung: e.target.value || null })} className={inputCls} data-testid="kunde-bewertung">
-                  <option value="">nicht bewertet</option>
-                  {BEWERTUNGEN.map((b) => <option key={b} value={b}>{BEWERTUNG_LABEL[b]}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-[#86868b] mb-1">Kreditlimit in € (leer = kein Limit)</label>
-                <input inputMode="decimal" value={kundeForm.kreditlimit == null ? '' : String(kundeForm.kreditlimit).replace('.', ',')} onChange={(e) => { const n = liesBetrag(e.target.value); setKundeForm({ ...kundeForm, kreditlimit: e.target.value.trim() === '' ? null : Number.isNaN(n) ? e.target.value : n }) }} placeholder="z. B. 25000" className={inputCls} data-testid="kunde-kreditlimit" />
-                <p className="text-[11px] text-[#86868b] mt-1">Übersteigen die offenen Forderungen das Limit, zeigt die Kundenakte einen Hinweis. Gesperrt wird nichts.</p>
-              </div>
-              <div className="flex items-center gap-2 pt-5">
-                <input id="kunde-vorkasse" type="checkbox" checked={!!kundeForm.vorkasse} onChange={(e) => setKundeForm({ ...kundeForm, vorkasse: e.target.checked })} data-testid="kunde-vorkasse" />
-                <label htmlFor="kunde-vorkasse" className="text-sm text-[#1d1d1f]">Nur gegen Vorkasse</label>
-              </div>
               <div>
                 <label className="block text-xs text-[#86868b] mb-1">USt-IdNr. (optional)</label>
                 <input value={kundeForm.ust_id || ''} onChange={(e) => setKundeForm({ ...kundeForm, ust_id: e.target.value })} placeholder="DE123456789" className={inputCls} />
@@ -1535,8 +1521,13 @@ export default function KundenDetailPage() {
           </div>
         )}
 
-        {tabAktiv === 'kunde' && <div className="mt-4"><KundenKennzahlenKarte rechnungen={kundenInvoices as never[]} bereit={rechnungsLadung === 'ok'} /></div>}
-        {tabAktiv === 'kunde' && <div className="mt-4"><KundenDeckungsbeitragKarte customerId={kunde.id} /></div>}
+        {tabAktiv === 'zahlung' && istAdmin && (
+          <ZahlungBonitaetReiter customerId={kunde.id} rechnungen={kundenInvoices as never[]} bereit={rechnungsLadung === 'ok'}
+            werte={{ bewertung: kundeForm.bewertung, kreditlimit: kundeForm.kreditlimit, vorkasse: kundeForm.vorkasse }}
+            onWerte={(patch) => setKundeForm((f) => ({ ...f, ...patch } as Partial<Kunde>))}
+            onSpeichern={() => { void saveKunde() }} speichert={speichern}
+            beauftragtNetto={beauftragtOffen ? beauftragtOffen.summeNetto : 0} inputCls={inputCls} />
+        )}
         {tabAktiv === 'zeitleiste' && (
           <KundenZeitleiste projekte={projects as never[]} rechnungen={kundenInvoices as never[]} mails={alleEmails as never[]} />
         )}
