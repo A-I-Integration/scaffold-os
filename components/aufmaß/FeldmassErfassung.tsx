@@ -1,7 +1,8 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { berechneFeldmass, feldHoeheM, STANDARD_SEITEN, type Feldmass, type FeldmassSeite } from '@/lib/feldmass'
+import { berechneFeldmass, feldFlaeche, feldHoeheM, feldWiederholung, STANDARD_SEITEN, type Feldmass, type FeldmassSeite } from '@/lib/feldmass'
+import { zahlAusEingabe } from '@/lib/zahl-eingabe'
 import { fasseBlattZusammen, haengeBlattAn, pruefeFeld, pruefeKonsole, type GelesenesBlatt } from '@/lib/feldmass-lesen'
 
 // Feldmaß erfassen: je Seite jedes Feld einzeln (Feldbreite × Höhe), dazu Konsolen in lfm.
@@ -44,7 +45,7 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
   }
 
   const setSeite = (i: number, patch: Partial<FeldmassSeite>) => onChange({ ...value, seiten: value.seiten.map((s, k) => (k === i ? { ...s, ...patch } : s)) })
-  const fokus = (s: number, f: number, feld: 'breite' | 'hoehe' | 'lagen') => {
+  const fokus = (s: number, f: number, feld: 'anzahl' | 'breite' | 'hoehe' | 'lagen') => {
     requestAnimationFrame(() => (wurzel.current?.querySelector(`[data-fm="${s}-${f}-${feld}"]`) as HTMLInputElement | null)?.focus())
   }
   const neuesFeld = (si: number, hoehe: string, lagen = '') => {
@@ -70,7 +71,7 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
       {offen && (
         <div className="mt-3 space-y-4">
           <p className="text-xs text-slate-500">
-            Für Betriebe, die nach Feldmaß abrechnen: je Seite Feldbreite und Höhe eintragen (Höhe = oberster Belag + Zuschlag) – oder statt der Höhe die Anzahl der Gerüstlagen (Höhe = Lagen × Lagenhöhe; eine eingetragene Höhe geht vor).
+            Für Betriebe, die nach Feldmaß abrechnen: je Seite Feldbreite und Höhe eintragen (Höhe = oberster Belag + Zuschlag) – oder statt der Höhe die Anzahl der Gerüstlagen (Höhe = Lagen × Lagenhöhe; eine eingetragene Höhe geht vor). Gleiche Felder lassen sich in einer Zeile mit „Anzahl“ erfassen (z. B. 5 × 2,57 m).
             Das Feldmaß erscheint als eigenes Blatt; die Fläche oben bleibt davon unberührt.
           </p>
           <label className="flex items-center gap-2 text-xs text-slate-600">
@@ -93,13 +94,18 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
                   <span className="whitespace-nowrap text-xs text-slate-500">{erg ? `${de2(erg.summeM2)} m²` : ''}</span>
                   <button type="button" className="text-xs text-red-600 hover:underline" onClick={() => onChange({ ...value, seiten: value.seiten.filter((_, k) => k !== si) })}>Seite entfernen</button>
                 </div>
-                <div className="grid grid-cols-[2rem_1fr_1fr_4rem_5rem_1.5rem] items-center gap-1 text-xs text-slate-500">
-                  <span>Feld</span><span className="text-right">Breite (m)</span><span className="text-right">Höhe (m)</span><span className="text-right" title="Statt der Höhe: Anzahl Gerüstlagen">Lagen</span><span className="text-right">m²</span><span />
+                <div className="grid grid-cols-[2rem_3.5rem_1fr_1fr_4rem_5rem_1.5rem] items-center gap-1 text-xs text-slate-500">
+                  <span>Feld</span><span className="text-right" title="Gleiche Felder in einer Zeile, z. B. 5 × 2,57 m">Anzahl</span><span className="text-right">Breite (m)</span><span className="text-right">Höhe (m)</span><span className="text-right" title="Statt der Höhe: Anzahl Gerüstlagen">Lagen</span><span className="text-right">m²</span><span />
                   {s.felder.map((f, fi) => {
-                    const z = erg?.zeilen.find((_, k) => k === s.felder.slice(0, fi + 1).filter((x) => x.breite.trim() && feldHoeheM(x, value.lagenhoeheM) > 0).length - 1 && f.breite.trim() && feldHoeheM(f, value.lagenhoeheM) > 0)
+                    const b = zahlAusEingabe(f.breite)
+                    const h = feldHoeheM(f, value.lagenhoeheM)
+                    const zeileM2 = b > 0 && h > 0 ? Math.round(feldFlaeche(b, h) * feldWiederholung(f) * 100) / 100 : null
                     return (
                       <div key={fi} className="contents">
                         <span className="text-center">{fi + 1}</span>
+                        <input data-fm={`${si}-${fi}-anzahl`} className={EIN} inputMode="numeric" value={f.anzahl ?? ''} placeholder="1" aria-label={`Anzahl Felder in Zeile ${fi + 1}`}
+                          onChange={(e) => setSeite(si, { felder: s.felder.map((x, k) => (k === fi ? { ...x, anzahl: e.target.value } : x)) })}
+                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); fokus(si, fi, 'breite') } }} />
                         <input data-fm={`${si}-${fi}-breite`} className={EIN} inputMode="decimal" value={f.breite} placeholder="2,57"
                           onChange={(e) => setSeite(si, { felder: s.felder.map((x, k) => (k === fi ? { ...x, breite: e.target.value } : x)) })}
                           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); fokus(si, fi, 'hoehe') } }} />
@@ -109,7 +115,7 @@ export default function FeldmassErfassung({ value, onChange, onPdf }: { value: F
                         <input data-fm={`${si}-${fi}-lagen`} className={EIN} inputMode="numeric" value={f.lagen ?? ''} placeholder="5"
                           onChange={(e) => setSeite(si, { felder: s.felder.map((x, k) => (k === fi ? { ...x, lagen: e.target.value } : x)) })}
                           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (fi === s.felder.length - 1) neuesFeld(si, f.hoehe, f.lagen ?? ''); else fokus(si, fi + 1, 'breite') } }} />
-                        <span className="text-right text-sm text-slate-900">{z ? de2(z.flaecheM2) : ''}</span>
+                        <span className="text-right text-sm text-slate-900">{zeileM2 !== null ? de2(zeileM2) : ''}</span>
                         <button type="button" aria-label={`Feld ${fi + 1} entfernen`} className="text-slate-400 hover:text-red-600" onClick={() => setSeite(si, { felder: s.felder.filter((_, k) => k !== fi) })}>✕</button>
                       </div>
                     )
