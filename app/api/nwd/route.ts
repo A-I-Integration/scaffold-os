@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { requireAuth, unauthorizedResponse, serverErrorResponse } from '@/lib/auth'
 import { validiere } from '@/lib/validation'
 import { apsKonfig, signierteUploadUrl, ApsFehler } from '@/lib/nwd/aps'
+import { externerDienstAktiv } from '@/lib/externe-dienste-server'
+import { dienstAusMeldung } from '@/lib/externe-dienste'
 import { NWD_MAX_BYTES, FALLBACK_HINWEIS, fehlerAus, raeumeAltesAuf, standardAbhaengigkeiten, startePruefung } from '@/lib/nwd/job'
 import { darfNwdKonvertieren } from '@/lib/nwd/zugang'
 
@@ -23,6 +25,7 @@ export async function POST(req: NextRequest) {
     if (!(await darfNwdKonvertieren(auth.userId))) return NextResponse.json({ success: false, error: 'Dafür fehlt die Berechtigung (CAD-Bereich).' }, { status: 403 })
     const v = validiere(schema, await req.json().catch(() => null))
     if (!v.ok) return v.response
+    if (!(await externerDienstAktiv('autodesk'))) return NextResponse.json({ success: false, error: `${dienstAusMeldung('autodesk')} ${FALLBACK_HINWEIS}`, ausgeschaltet: true }, { status: 403 })
     const konfig = apsKonfig()
     if (!konfig) return NextResponse.json({ success: false, error: `Die NWD-Konvertierung ist auf diesem System nicht eingerichtet (Autodesk-Zugang fehlt). ${FALLBACK_HINWEIS}` }, { status: 503 })
 

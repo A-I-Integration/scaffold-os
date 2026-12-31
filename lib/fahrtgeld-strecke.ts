@@ -5,6 +5,8 @@
 // Kann ein Dienst nicht antworten, gibt es keine erfundene Zahl, sondern eine klare Meldung.
 // ============================================================
 import { buildTable, geocodeAddress, type GeoPoint } from './routing'
+import { externerDienstAktiv } from '@/lib/externe-dienste-server'
+import { dienstAusMeldung } from '@/lib/externe-dienste'
 
 const OSRM_ROUTE = 'https://router.project-osrm.org/route/v1/driving'
 
@@ -26,6 +28,7 @@ const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 export async function berechneStreckeKm(wohnadresse: string, firmenadresse: string): Promise<StreckeErgebnis> {
   const wohn = wohnadresse.trim(), firma = firmenadresse.trim()
+  if (!(await externerDienstAktiv('osm_dienste'))) return { ok: false, fehler: dienstAusMeldung('osm_dienste') }
   if (!wohn) return { ok: false, fehler: 'Bei dem Mitarbeiter ist keine Wohnadresse hinterlegt (oben unter Stammdaten eintragen).' }
   if (!firma) return { ok: false, fehler: 'Die Firmenadresse fehlt (Einstellungen → Firmenprofil: Straße, PLZ und Ort).' }
   const a = await geocodeAddress(wohn)

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth'
 import { ROLLEN } from '@/lib/rollen'
+import { externerDienstAktiv } from '@/lib/externe-dienste-server'
+import { dienstAusMeldung } from '@/lib/externe-dienste'
 import { erstelleNominatim, GeocodeFehler, type Geocoder } from '@/lib/geodaten/geocoder'
 
 // Adresse → Koordinaten (Admin, Disposition, Bauleiter). POST { text } → { treffer[] }.
@@ -15,6 +17,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null)
     if (!body || typeof body.text !== 'string') return NextResponse.json({ success: false, error: 'Ungültige Eingabe.' }, { status: 400 })
+    if (!(await externerDienstAktiv('osm_dienste'))) return NextResponse.json({ success: false, error: dienstAusMeldung('osm_dienste'), ausgeschaltet: true }, { status: 403 })
     const treffer = await holeGeocoder().suche(body.text)
     return NextResponse.json({ success: true, treffer }, { headers: kein_cache })
   } catch (err) {

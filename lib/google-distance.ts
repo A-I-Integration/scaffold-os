@@ -15,6 +15,8 @@
 // lib/calculations/disposition.ts), statt falsche Werte anzuzeigen.
 // ============================================================
 
+import { externerDienstAktiv } from '@/lib/externe-dienste-server';
+
 const ENDPOINT = 'https://maps.googleapis.com/maps/api/distancematrix/json';
 
 /**
@@ -31,6 +33,11 @@ export async function distanceMatrixKm(
 ): Promise<Map<string, number | null>> {
   const result = new Map<string, number | null>();
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+  // Schalter je Betrieb (Einstellungen → Sicherheit & Daten): aus = keine Adresse geht an Google
+  if (!(await externerDienstAktiv('google_karten'))) {
+    for (const o of origins) result.set(o, null);
+    return result;
+  }
 
   if (!apiKey || origins.length === 0 || !destination) {
     for (const o of origins) result.set(o, null);

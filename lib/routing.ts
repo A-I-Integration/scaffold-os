@@ -9,6 +9,8 @@
 // so viele Adressen wie nötig (MAX_GEOCODE).
 // ============================================================
 
+import { externerDienstAktiv } from '@/lib/externe-dienste-server';
+
 export interface GeoPoint {
   label: string;      // z.B. Projektname oder "Lager"
   address: string;
@@ -24,6 +26,8 @@ const MAX_GEOCODE = 15;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function geocodeAddress(address: string): Promise<{ lat: number; lng: number } | null> {
+  // Schalter je Betrieb (Einstellungen → Sicherheit & Daten): aus = keine Anfrage an OpenStreetMap
+  if (!(await externerDienstAktiv('osm_dienste'))) return null;
   try {
     const res = await fetch(
       `${NOMINATIM}?q=${encodeURIComponent(address)}&format=json&limit=1&countrycodes=de`,
@@ -67,6 +71,7 @@ export interface TableResult {
 
 export async function buildTable(points: GeoPoint[]): Promise<TableResult> {
   if (points.length < 2) return { durations: null, distances: null };
+  if (!(await externerDienstAktiv('osm_dienste'))) return { durations: null, distances: null };
   try {
     const coords = points.map((p) => `${p.lng},${p.lat}`).join(';');
     const res = await fetch(`${OSRM}/${coords}?annotations=duration,distance`, {
