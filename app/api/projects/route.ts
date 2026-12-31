@@ -6,6 +6,7 @@ import { requireAuth, unauthorizedResponse, serverErrorResponse } from '@/lib/au
 import { beiAngebotsannahmeSicher } from '@/lib/angebot-annahme';
 import { fahrtNachholenSicher } from '@/lib/auto-tour';
 import { projektFuerRolle, schreibdatenFuerRolle } from '@/lib/projekt-sicht';
+import { bereichAusgeblendet } from '@/lib/sichtbarkeit-server';
 import { autosaveGesperrt, filtereAutosaveData, AUTOSAVE_PROJEKT_ABGESCHLOSSEN_FEHLER } from '@/lib/aufmass-autosave-regeln';
 import { istEntwurfSendung, pruefeEntwurfSendung } from '@/lib/aufmass-entwurf-regeln';
 import { pruefeVorhaltePeriodenAenderung, pruefeVorhaltungVereinbarungAenderung, normalisiereVereinbarung } from '@/lib/vorhaltung';
@@ -82,14 +83,15 @@ export async function GET(req: NextRequest) {
     );
     if (!res.ok) throw new Error(await res.text());
     const rows = await res.json();
+    const preiseAus = await bereichAusgeblendet('preise_margen', role);
     if (id) {
       if (!rows?.length) {
         return NextResponse.json({ success: false, error: 'Projekt nicht gefunden.' }, { status: 404 });
       }
-      return NextResponse.json({ success: true, project: projektFuerRolle(rows[0], role) });
+      return NextResponse.json({ success: true, project: projektFuerRolle(rows[0], role, preiseAus) });
     }
-    // Mitarbeiter und Lager sehen keine Preise (siehe lib/projekt-sicht.ts)
-    return NextResponse.json({ success: true, projects: rows.map((r: { data?: unknown }) => projektFuerRolle(r, role)) });
+    // Mitarbeiter und Lager sehen keine Preise, ebenso Rollen, für die der Betrieb "Preise und Margen" ausgeblendet hat (siehe lib/projekt-sicht.ts)
+    return NextResponse.json({ success: true, projects: rows.map((r: { data?: unknown }) => projektFuerRolle(r, role, preiseAus)) });
   } catch (err: any) {
     return serverErrorResponse(err);
   }
@@ -180,7 +182,7 @@ export async function PATCH(req: NextRequest) {
     // Bestellnummer des Kunden (Phase 168) – darf in beiden Modi mitkommen
     const bestellnummer = typeof body.bestellnummer === 'string' ? body.bestellnummer.trim().slice(0, 100) : undefined;
     // Mitarbeiter/Lager: nie Angebot, Stückliste oder Preise schreiben – nur die Aufmaß-Schritte 1–5
-    let data = autosave ? filtereAutosaveData(body.data) : schreibdatenFuerRolle(body.data, role) as Record<string, any>;
+    let data = autosave ? filtereAutosaveData(body.data) : schreibdatenFuerRolle(body.data, role, await bereichAusgeblendet('preise_margen', role)) as Record<string, any>;
     // Nachträge werden nur über /api/nachtraege geschrieben (Versionsprüfung). Ein veralteter Browser-Stand darf sie hier nie überschreiben.
     if (data && typeof data === 'object' && 'nachtraege' in data) delete (data as Record<string, unknown>).nachtraege;
     if (autosave && Object.keys(data).length === 0) {
@@ -430,7 +432,7 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ success: true, project: projektFuerRolle(rows[0], role) });
+    return NextResponse.json({ success: true, project: projektFuerRolle(rows[0], role, await bereichAusgeblendet('preise_margen', role)) });
   } catch (err: any) {
     return serverErrorResponse(err);
   }

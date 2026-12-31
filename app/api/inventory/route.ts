@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { aktuellerPlan, UPGRADE_HINWEIS } from '@/lib/plan-limits';
 import { serverErrorResponse, pruefeRolle } from '@/lib/auth';
+import { bereichAusgeblendet } from '@/lib/sichtbarkeit-server';
 import { ROLLEN } from '@/lib/rollen';
 import { filterWert } from '@/lib/filter-wert'
 
@@ -35,7 +36,7 @@ export async function GET() {
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
     // Den Stückpreis sehen nur Admin, Disposition und Lager (Entscheidung Prüfung 4).
-    const mitPreis = (ROLLEN.ARTIKELPREISE as readonly string[]).includes(rolle.role);
+    const mitPreis = (ROLLEN.ARTIKELPREISE as readonly string[]).includes(rolle.role) && !(await bereichAusgeblendet('preise_margen', rolle.role));
     const items = mitPreis ? data : data.map(({ unit_price: _preis, ...rest }: Record<string, unknown>) => rest);
     return NextResponse.json({ success: true, items });
   } catch (err: any) {
