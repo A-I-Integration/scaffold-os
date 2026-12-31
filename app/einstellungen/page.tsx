@@ -3,6 +3,7 @@
 import NummernkreiseEinstellungen from '@/components/NummernkreiseEinstellungen';
 import AngebotEinstellungen from '@/components/einstellungen/AngebotEinstellungen';
 import BranchenEinstellungen from '@/components/einstellungen/BranchenEinstellungen';
+import BonitaetEinstellungenForm from '@/components/einstellungen/BonitaetEinstellungenForm';
 import KiEinstellungen from '@/components/einstellungen/KiEinstellungen';
 import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
 import BetriebsferienEinstellungen from '@/components/BetriebsferienEinstellungen';
@@ -532,6 +533,7 @@ export default function EinstellungenPage() {
 
         {!loading && !error && <AngebotEinstellungen />}
         {!loading && !error && <BranchenEinstellungen />}
+        {!loading && !error && <BonitaetEinstellungenForm />}
         {!loading && !error && <KiEinstellungen />}
 
         <a href="/einstellungen/aenderungsprotokoll" className="block bg-[#f5f5f7] rounded-xl px-6 py-4 border border-black/10 hover:border-[#e8590c]/40 transition" data-testid="link-aenderungsprotokoll">
