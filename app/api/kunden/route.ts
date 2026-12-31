@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/server';
 import { serverErrorResponse } from '@/lib/auth';
 import { naechsteNummer } from '@/lib/kundennummer';
 import { filterWert } from '@/lib/filter-wert'
+import { adresseWurdeGeaendert, anschriftGeaendert, schreibeAdresseFort } from '@/lib/adress-fortschreibung'
 
 // ============================================================
 // SCAFFOLD OS – Kunden-API (Kundenstamm, Phase 18-Tabelle)
@@ -388,6 +389,18 @@ export async function PATCH(req: NextRequest) {
     if (clean.zahlungsbedingung_id !== undefined) clean.zahlungsbedingung_id = /^[a-z0-9-]{1,40}$/.test(String(clean.zahlungsbedingung_id || '')) ? String(clean.zahlungsbedingung_id) : null;
     clean.updated_at = new Date().toISOString();
 
+    // Anschrift vor der Änderung merken, um danach nur bei einer echten Änderung offene Angebote nachzuziehen
+    let altAnschrift: { street?: string | null; zip?: string | null; city?: string | null; land?: string | null } | null = null;
+    if (adresseWurdeGeaendert(clean)) {
+      try {
+        const vr = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}&select=street,zip,city,land`, { headers, cache: 'no-store' });
+        const vz = vr.ok ? await vr.json() : [];
+        altAnschrift = vz?.[0] ?? null;
+      } catch { altAnschrift = null; }
+      if (!altAnschrift) { // Spalte "land" fehlt in dieser Instanz: ohne Land lesen
+        try { const vr = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}&select=street,zip,city`, { headers, cache: 'no-store' }); const vz = vr.ok ? await vr.json() : []; altAnschrift = vz?.[0] ?? null; } catch { altAnschrift = null; }
+      }
+    }
     let res = await fetch(`${url}/rest/v1/customers?id=eq.${filterWert(id)}`, {
       method: 'PATCH',
       headers: { ...headers, 'Prefer': 'return=representation' },
@@ -466,7 +479,10 @@ export async function PATCH(req: NextRequest) {
     if (!rows?.length) {
       return NextResponse.json({ success: false, error: 'Kunde nicht gefunden.' }, { status: 404 });
     }
-    return NextResponse.json({ success: true, kunde: rows[0], ...(landWarnung ? { warnung: landWarnung } : {}) });
+    // Neue Anschrift in die offenen Material-Angebote übernehmen (nie in Rechnungen); Fehler dabei brechen das Speichern nicht ab
+    let fortschreibung: { angebote: number; fehler: string[] } | undefined;
+    if (altAnschrift && anschriftGeaendert(altAnschrift, rows[0])) fortschreibung = await schreibeAdresseFort({ url, headers }, rows[0], altAnschrift).catch(() => undefined);
+    return NextResponse.json({ success: true, kunde: rows[0], ...(landWarnung ? { warnung: landWarnung } : {}), ...(fortschreibung && fortschreibung.angebote > 0 ? { adresse_fortgeschrieben: fortschreibung.angebote } : {}) });
   } catch (err: any) {
     return serverErrorResponse(err);
   }
