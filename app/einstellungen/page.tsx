@@ -5,6 +5,7 @@ import AngebotEinstellungen from '@/components/einstellungen/AngebotEinstellunge
 import BranchenEinstellungen from '@/components/einstellungen/BranchenEinstellungen';
 import BonitaetEinstellungenForm from '@/components/einstellungen/BonitaetEinstellungenForm';
 import KiEinstellungen from '@/components/einstellungen/KiEinstellungen';
+import ExterneDiensteEinstellungen from '@/components/einstellungen/ExterneDiensteEinstellungen';
 import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
 import BetriebsferienEinstellungen from '@/components/BetriebsferienEinstellungen';
 
@@ -628,6 +629,7 @@ export default function EinstellungenPage() {
             <p className="text-sm font-medium text-[#1d1d1f]">Datenexport</p>
             <p className="text-xs text-[#86868b]">Alle Daten je Bereich oder komplett als ZIP herunterladen</p>
           </a>
+          {!loading && !error && <ExterneDiensteEinstellungen />}
         </div>
       </div>
     </div>

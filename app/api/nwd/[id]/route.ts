@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { requireAuth, unauthorizedResponse, serverErrorResponse } from '@/lib/auth'
 import { validiere, uuid } from '@/lib/validation'
 import { apsKonfig, uploadAbschliessen, uebersetze, urnVon } from '@/lib/nwd/aps'
+import { externerDienstAktiv } from '@/lib/externe-dienste-server'
+import { dienstAusMeldung } from '@/lib/externe-dienste'
 import { ergebnisEntfernen, fehlerAus, fehlschlag, fuehreWeiter, raeumeAuf, standardAbhaengigkeiten, type NwdJob } from '@/lib/nwd/job'
 import { ergebnisUrl } from '@/lib/nwd/zugang'
 
@@ -38,6 +40,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const job = await eigenerJob(ctx, auth.userId)
     if (!job) return NextResponse.json({ success: false, error: 'Auftrag nicht gefunden.' }, { status: 404 })
     if (job.status !== 'upload') return NextResponse.json(antwort(job))
+    if (!(await externerDienstAktiv('autodesk'))) return NextResponse.json({ success: false, error: dienstAusMeldung('autodesk'), ausgeschaltet: true }, { status: 403 })
     const d = standardAbhaengigkeiten()
     const konfig = apsKonfig()
     if (!konfig || !job.aps_objekt) return NextResponse.json({ success: false, error: 'Die Autodesk-Anbindung ist nicht eingerichtet.' }, { status: 503 })

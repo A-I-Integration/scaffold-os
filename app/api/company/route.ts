@@ -10,6 +10,8 @@ import { normalisiereEigeneGruende } from '@/lib/nicht-beauftragt';
 import { normalisiereBranchen } from '@/lib/kunden-zustaendigkeit';
 import { normalisiereBonitaetEinstellungen, pruefeBonitaetEinstellungen } from '@/lib/bonitaet-einstellungen';
 import { kiCacheLeeren, kiSpalteFehlt } from '@/lib/ki-schalter';
+import { externeDiensteSpalteFehlt, normalisiereExterneDienste, pruefeExterneDienste } from '@/lib/externe-dienste';
+import { externeDiensteCacheLeeren } from '@/lib/externe-dienste-server';
 
 // ============================================================
 // SCAFFOLD OS – Firmenprofil API (Phase 14)
@@ -121,6 +123,8 @@ export async function POST(req: NextRequest) {
       'ki_aktiv',
       // einstellbare Bewertungsstufen und Score-Schwellen (phase-242)
       'bonitaet_einstellungen',
+      // externe Dienste je Betrieb abschaltbar (phase-243)
+      'externe_dienste',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {
@@ -134,6 +138,11 @@ export async function POST(req: NextRequest) {
       const fehler = pruefeBonitaetEinstellungen(patch.bonitaet_einstellungen);
       if (fehler) return NextResponse.json({ success: false, error: fehler }, { status: 400 });
       patch.bonitaet_einstellungen = normalisiereBonitaetEinstellungen(patch.bonitaet_einstellungen);
+    }
+    if ('externe_dienste' in patch && patch.externe_dienste !== null) {
+      const fehler = pruefeExterneDienste(patch.externe_dienste);
+      if (fehler) return NextResponse.json({ success: false, error: fehler }, { status: 400 });
+      patch.externe_dienste = normalisiereExterneDienste(patch.externe_dienste);
     }
     if ('branchen' in patch) patch.branchen = patch.branchen === null ? null : normalisiereBranchen(patch.branchen);
     if ('belegvorlagen' in patch && patch.belegvorlagen !== null) patch.belegvorlagen = normalisiereSatz(patch.belegvorlagen);
@@ -166,6 +175,9 @@ export async function POST(req: NextRequest) {
     if (!erg.ok && kiSpalteFehlt(erg.text)) {
       return NextResponse.json({ success: false, error: 'Der KI-Schalter konnte nicht gespeichert werden: bitte phase-228-ki-schalter.sql in Supabase ausführen.' }, { status: 409 });
     }
+    if (!erg.ok && externeDiensteSpalteFehlt(erg.text)) {
+      return NextResponse.json({ success: false, error: 'Die Einstellung für externe Dienste konnte nicht gespeichert werden: bitte phase-243-externe-dienste.sql in Supabase ausführen.' }, { status: 409 });
+    }
     if (!erg.ok && /\bbonitaet_einstellungen\b/.test(erg.text) && /(column|schema cache|PGRST204|42703)/i.test(erg.text)) {
       return NextResponse.json({ success: false, error: 'Die Bewertungseinstellungen konnten nicht gespeichert werden: bitte phase-242-bonitaet-einstellungen.sql in Supabase ausführen.' }, { status: 409 });
     }
@@ -179,6 +191,7 @@ export async function POST(req: NextRequest) {
     }
     if (!erg.ok) throw new Error(erg.text);
     if ('ki_aktiv' in patch) kiCacheLeeren();
+    if ('externe_dienste' in patch) externeDiensteCacheLeeren();
     return NextResponse.json({ success: true, company: erg.zeile, ...(hinweis ? { hinweis } : {}) });
   } catch (err: any) {
     return serverErrorResponse(err);
