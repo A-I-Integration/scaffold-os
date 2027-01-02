@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fotoVerkleinern } from '@/components/RegieberichtBlock';
 import { MAX_FOTOS } from '@/lib/regiebericht';
 import { istFeiertag, type BundeslandCode } from '@/lib/feiertage';
+import { fuegeBausteinEin } from '@/lib/textbausteine';
 import { WETTER, deDatum, fehlendeWerktage, kurztext, leer, normAnwesende, wochentag, type BautagebuchEintrag } from '@/lib/bautagebuch';
 
 // ============================================================
@@ -28,6 +29,7 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
   const [meldung, setMeldung] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [mitFotos, setMitFotos] = useState(false);
+  const [bausteine, setBausteine] = useState<{ id: string; titel: string; text: string }[]>([]);
   const [land, setLand] = useState<{ code: BundeslandCode; name: string; plz: string; quelle?: 'manuell' | 'plz' } | null>(null);
 
   const lade = useCallback(async () => {
@@ -38,8 +40,15 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
       setListe(j.eintraege || []); setFehlt(!!j.tabelleFehlt); setLoeschen(!!j.darfLoeschen); setLand(j.bundesland ?? null);
     } catch (e) { setMeldung(e instanceof Error ? e.message : 'Das Bautagebuch konnte nicht geladen werden.'); } finally { setLaedt(false); }
   }, [projectId]);
+  useEffect(() => { let a = true; fetch('/api/textbausteine?bereich=bautagebuch', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (a && j?.success) setBausteine(j.bausteine || []); }).catch(() => undefined); return () => { a = false; }; }, []);
   useEffect(() => { void lade(); }, [lade]);
 
+  const bausteinWahl = (feld: 'taetigkeiten' | 'besonderheiten' | 'behinderungen') => bausteine.length === 0 || !ed ? null : (
+    <select data-testid={`bautagebuch-baustein-${feld}`} className={`${eingabe} text-xs`} value="" onChange={(e) => { const b = bausteine.find((x) => x.id === e.target.value); if (b && ed) setEd({ ...ed, [feld]: fuegeBausteinEin(ed[feld], b.text) }); }} aria-label="Textbaustein einfügen">
+      <option value="">Textbaustein einfügen …</option>
+      {bausteine.map((b) => <option key={b.id} value={b.id}>{b.titel}</option>)}
+    </select>
+  );
   const luecken = useMemo(() => fehlendeWerktage(liste.map((e) => e.datum), heute(), (d) => istFeiertag(d, land?.code ?? null)).reverse(), [liste, land]);
 
   async function oeffne(datum: string) {
@@ -155,6 +164,7 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
           <label className="text-xs block">Ausgeführte Arbeiten
             <textarea data-testid="bautagebuch-taetigkeiten" className={`${eingabe} min-h-[90px]`} maxLength={4000} value={ed.taetigkeiten} onChange={(e) => setEd({ ...ed, taetigkeiten: e.target.value })} placeholder="Was wurde heute gemacht?" />
           </label>
+          {bausteinWahl('taetigkeiten')}
 
           <details data-testid="bautagebuch-weitere">
             <summary className="text-xs font-semibold cursor-pointer">Weitere Angaben (Besonderheiten, Behinderungen, Fotos)</summary>
@@ -162,9 +172,11 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
               <label className="text-xs block">Besonderheiten
                 <textarea data-testid="bautagebuch-besonderheiten" className={`${eingabe} min-h-[60px]`} maxLength={4000} value={ed.besonderheiten} onChange={(e) => setEd({ ...ed, besonderheiten: e.target.value })} />
               </label>
+              {bausteinWahl('besonderheiten')}
               <label className="text-xs block">Behinderungen / Unterbrechungen
                 <textarea data-testid="bautagebuch-behinderungen" className={`${eingabe} min-h-[60px]`} maxLength={4000} value={ed.behinderungen} onChange={(e) => setEd({ ...ed, behinderungen: e.target.value })} />
               </label>
+              {bausteinWahl('behinderungen')}
               <div>
                 <p className="text-xs font-semibold mb-1">Fotos ({ed.fotos.length}/{MAX_FOTOS})</p>
                 <div className="flex flex-wrap gap-2 mb-1">
