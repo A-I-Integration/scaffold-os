@@ -1,5 +1,6 @@
 'use client'
 
+import BaustellenKarte from '@/components/disposition/BaustellenKarte'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import PlanungInhalt from '@/components/disposition/PlanungInhalt'
 import TourenInhalt from '@/components/disposition/TourenInhalt'
@@ -23,7 +24,7 @@ interface Fahrzeug { id: string; name: string; license_plate: string | null; is_
 interface Abw { employee_id: string; start_date: string; end_date: string; type: string; status?: string | null }
 interface Sperre { vehicle_id: string | null; geraet: string | null; employee_id?: string | null; von: string; bis: string; von_zeit?: string | null; bis_zeit?: string | null; grund: string | null }
 interface Aufgabe { id: string; art: string; text: string; status: string; created_at: string; project_id: string | null; projects?: { name: string } | null }
-interface Baustelle { id: string; name: string | null; adresse: string | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null; beginn?: string | null; ende?: string | null; verlaengert?: string | null; customer_id?: string | null; customer?: { name: string } | null; dispo_einsaetze?: { art: string; datum: string; status: string }[] | null }
+interface Baustelle { id: string; name: string | null; adresse: string | null; lat?: number | null; lng?: number | null; status: string | null; dispo_phase: string | null; dispo_sonderzustand: string | null; zufahrt_max_hoehe_m: number | null; zufahrt_max_breite_m: number | null; zufahrt_max_laenge_m: number | null; zufahrt_max_gewicht_t: number | null; zufahrt_notiz: string | null; beginn?: string | null; ende?: string | null; verlaengert?: string | null; customer_id?: string | null; customer?: { name: string } | null; dispo_einsaetze?: { art: string; datum: string; status: string }[] | null }
 interface Befund { schwere: 'konflikt' | 'warnung'; regel: string; text: string }
 
 const TABS = [['plan', 'Plan'], ['baustellen', 'Baustellen'], ['ressourcen', 'Ressourcen'], ['fahrten', 'Fahrten'], ['touren', 'Touren'], ['mitarbeiter', 'Mitarbeiter & Abwesenheiten'], ['aufgaben', 'Aufgaben']] as const
@@ -197,6 +198,7 @@ function BaustellenTab({ baustellen, onChange, setFehler, onEinsatz }: { baustel
   const [offen, setOffen] = useState<string | null>(null)
   const [zeigeBeendet, setZeigeBeendet] = useState(false)
   const [erweitert, setErweitert] = useState(false)
+  const [karteOffen, setKarteOffen] = useState<string | null>(null)
   const beendetAnzahl = baustellen.filter((b) => istBeendet(b, heute)).length
   const liste = baustellen.filter((b) => (zeigeBeendet || !istBeendet(b, heute)) && (phase === 'alle' || (b.dispo_phase ?? 'anfrage') === phase))
   async function patch(id: string, felder: Record<string, unknown>) {
@@ -218,6 +220,7 @@ function BaustellenTab({ baustellen, onChange, setFehler, onEinsatz }: { baustel
                 <div className="text-xs mt-0.5 flex gap-3">
                   <a href={`/aufmass/cockpit/${b.id}`} className="underline" data-testid="dispo-link-aufmass">Aufmaß</a>
                   {b.customer_id && <a href={`/kunden/${b.customer_id}?baustelle=${b.id}`} className="underline" data-testid="dispo-link-kunde">Kundenakte</a>}
+                  {(b.adresse || (b.lat != null && b.lng != null)) && <button type="button" onClick={() => setKarteOffen(karteOffen === b.id ? null : b.id)} className="underline" data-testid={`dispo-karte-${b.id}`}>{karteOffen === b.id ? 'Karte schließen' : 'Karte'}</button>}
                 </div></div>
               {!b.beginn || !(b.ende || b.verlaengert) ? <a href={`/aufmass/schritt1?id=${b.id}`} className="text-xs px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-900" data-testid="dispo-termin-fehlt">Termin im Aufmaß eintragen</a> : !istBeendet(b, heute) && <button onClick={() => onEinsatz(heute > (b.beginn ?? '') ? heute : (b.beginn ?? heute), b.id, 'aufbau')} className="text-xs px-2.5 py-1 rounded-lg bg-blue-600 text-white" data-testid="dispo-baustelle-einsatz">+ Einsatz</button>}
               {erweitert && (<>
@@ -235,6 +238,7 @@ function BaustellenTab({ baustellen, onChange, setFehler, onEinsatz }: { baustel
                 ))}
               </div>
             )}
+            {karteOffen === b.id && <BaustellenKarte adresse={b.adresse} lat={b.lat} lng={b.lng} />}
             {erweitert && offen === b.id && <ZufahrtForm b={b} onSave={(f) => patch(b.id, f)} />}
           </div>
         ))}
