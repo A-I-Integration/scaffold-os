@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import AbsenderWahl from '@/components/AbsenderWahl';
+import { absenderFuer, abonniereAbsender } from '@/lib/mail-absender-wahl';
+import type { Befund } from '@/lib/mail-domain-pruefung';
 import { X, Send, Eye, Paperclip, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { WIN } from '@/components/win/Win';
 import { generateInvoicePDF, fmtDate, fmtEur, type Invoice } from '@/lib/invoice-pdf';
@@ -28,6 +30,24 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
   const [pflicht, setPflicht] = useState<{ fall: PflichtFall; text: string; zustimmungAm: string | null } | null>(null);
   const [zustimmung, setZustimmung] = useState(false);
   const [hinweise, setHinweise] = useState<string[]>([]);
+  // Echtheit des Absenders (SPF, DKIM, DMARC der Absenderdomain): nur ein Hinweis, sperrt nichts; folgt der Auswahl „Senden von“
+  const [absenderBefunde, setAbsenderBefunde] = useState<Befund[]>([]);
+  useEffect(() => {
+    let a = true;
+    let lauf = 0;
+    const laden = () => {
+      const mein = ++lauf;
+      const w = absenderFuer('rechnung');
+      fetch(`/api/mail-domain-pruefung${w ? `?absender_id=${encodeURIComponent(w)}` : ''}`)
+        .then((r) => r.json())
+        .then((j) => { if (a && mein === lauf) setAbsenderBefunde(j?.success && Array.isArray(j.befunde) ? j.befunde : []); })
+        .catch(() => { if (a && mein === lauf) setAbsenderBefunde([]); });
+    };
+    laden();
+    const ab = abonniereAbsender(laden);
+    return () => { a = false; ab(); };
+  }, []);
+  const absenderProbleme = absenderBefunde.filter((b) => b.status !== 'ok');
   useEffect(() => {
     let a = true;
     fetch(`/api/e-rechnung-pflicht?invoice_number=${encodeURIComponent(rechnung.invoice_number)}`)
@@ -95,6 +115,13 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
               {an && !gueltig && <p className="mt-1 text-[12px]" style={{ color: '#b42318' }}>Bitte eine gültige E-Mail-Adresse eingeben.</p>}
             </div>
             <AbsenderWahl zweck="rechnung" />
+            {absenderProbleme.length > 0 && (
+              <details className="rounded-lg p-2.5 text-[12px]" style={{ background: '#fff4e5', color: '#a65300' }} data-testid="versand-absender-hinweis">
+                <summary className="cursor-pointer font-medium"><AlertTriangle className="inline h-3.5 w-3.5 mr-1 -mt-0.5" />Absender: {absenderProbleme.length === 1 ? '1 Hinweis' : `${absenderProbleme.length} Hinweise`} zur Echtheit der Mail</summary>
+                <ul className="mt-2 space-y-1.5 list-disc pl-5">{absenderProbleme.map((b) => <li key={b.art + b.text}>{b.text}</li>)}</ul>
+                <p className="mt-2" style={{ color: WIN.textGedaempft }}>Rechnungen per Mail werden oft gefälscht. Mit sauberem SPF, DKIM und DMARC vertrauen Empfänger Ihrer Mail eher. Der Versand wird dadurch nicht gesperrt.</p>
+              </details>
+            )}
 
             <fieldset className="rounded-lg border p-3 text-[13px] space-y-2" style={{ borderColor: WIN.randHell }}>
               <legend className="flex items-center gap-1.5 px-1 font-medium"><Paperclip className="h-3.5 w-3.5" /> Anhang und Format</legend>
