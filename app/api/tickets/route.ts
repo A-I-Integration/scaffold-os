@@ -48,10 +48,10 @@ async function namen(ids: string[]): Promise<Record<string, string>> {
 async function kundenNamen(ids: string[]): Promise<Record<string, string>> {
   const eindeutig = [...new Set(ids.filter((i) => UUID.test(i)))]
   if (!eindeutig.length) return {}
-  const res = await fetch(`${url}/rest/v1/customers?id=in.(${eindeutig.join(',')})&select=id,company_name`, { headers })
+  const res = await fetch(`${url}/rest/v1/customers?id=in.(${eindeutig.join(',')})&select=id,name`, { headers })
   if (!res.ok) return {}
   const out: Record<string, string> = {}
-  for (const k of (await res.json()) as { id: string; company_name: string | null }[]) out[k.id] = k.company_name || 'Ohne Namen'
+  for (const k of (await res.json()) as { id: string; name: string | null }[]) out[k.id] = k.name || 'Ohne Namen'
   return out
 }
 
@@ -72,13 +72,13 @@ export async function GET(req: NextRequest) {
     if (p.get('optionen') === '1') {
       const [pr, kr] = await Promise.all([
         fetch(`${url}/rest/v1/profiles?role=in.(${PERSONEN_ROLLEN.join(',')})&select=id,full_name,email&order=full_name.asc&limit=500`, { headers }),
-        fetch(`${url}/rest/v1/customers?select=id,company_name&order=company_name.asc&limit=2000`, { headers }),
+        fetch(`${url}/rest/v1/customers?select=id,name&order=name.asc&limit=2000`, { headers }),
       ])
       const personen = pr.ok
         ? ((await pr.json()) as { id: string; full_name: string | null; email: string | null }[]).map((x) => ({ id: x.id, name: (x.full_name || '').trim() || x.email || 'Ohne Namen' }))
         : []
       const kunden = kr.ok
-        ? ((await kr.json()) as { id: string; company_name: string | null }[]).map((x) => ({ id: x.id, name: x.company_name || 'Ohne Namen' }))
+        ? ((await kr.json()) as { id: string; name: string | null }[]).map((x) => ({ id: x.id, name: x.name || 'Ohne Namen' }))
         : []
       return NextResponse.json({ success: true, personen, kunden, ich: r.userId })
     }
