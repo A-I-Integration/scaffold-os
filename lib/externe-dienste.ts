@@ -17,10 +17,10 @@ export const EXTERNE_DIENSTE = [
   },
   {
     id: 'osm_dienste',
-    label: 'OpenStreetMap-Dienste (Adresssuche und Routen)',
-    anbieter: 'Nominatim (Adresssuche) und OSRM (Routen)',
-    daten: 'Adressen und Koordinaten werden an öffentliche OpenStreetMap-Server gesendet: Adresssuche im CAD, Ort zur Postleitzahl, Tourenplanung, Fahrtgeld-Strecke.',
-    ohne: 'Adresssuche, Ort-zu-PLZ, Touren-Fahrzeiten und Fahrtgeld-Strecke sind aus; Adressen lassen sich von Hand eintragen.',
+    label: 'OpenStreetMap-Dienste (Adresssuche, Karte und Routen)',
+    anbieter: 'Nominatim (Adresssuche), OSRM (Routen) und OpenStreetMap (Kartenanzeige)',
+    daten: 'Adressen und Koordinaten werden an öffentliche OpenStreetMap-Server gesendet: Adresssuche im CAD, Ort zur Postleitzahl, Tourenplanung, Fahrtgeld-Strecke; bei der Kartenanzeige einer Baustelle lädt Ihr Browser die Karte direkt von OpenStreetMap (dabei wird Ihre IP-Adresse übermittelt).',
+    ohne: 'Adresssuche, Baustellenkarte, Ort-zu-PLZ, Touren-Fahrzeiten und Fahrtgeld-Strecke sind aus; Adressen lassen sich von Hand eintragen.',
   },
   {
     id: 'autodesk',
