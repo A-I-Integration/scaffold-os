@@ -12891,6 +12891,14 @@ values ('phase-252-zuschlaege', 'Zuschläge und Lohnausgleich je Betrieb')
 on conflict (name) do nothing;
 notify pgrst, 'reload schema';
 
+-- ---- phase-253-textbausteine-bereich ----
+-- Phase 253: Textbausteine je Bereich (Angebot, Bautagebuch). Rein additiv.
+alter table public.textbausteine add column if not exists bereich text not null default 'angebot';
+insert into public.schema_migrationen (name, bemerkung)
+values ('phase-253-textbausteine-bereich', 'Textbausteine je Bereich (Angebot, Bautagebuch)')
+on conflict (name) do nothing;
+notify pgrst, 'reload schema';
+
 -- Basis-Eintrag im Protokoll: Stand, mit dem diese Instanz angelegt wurde (Basis-Eintrag, damit spätere phase-N-Dateien eindeutig nachvollziehbar sind)
 insert into public.schema_migrationen (name, bemerkung)
 values ('kunden-schema-2026-12-28', 'Instanz aus supabase/kunden-schema.sql angelegt')
