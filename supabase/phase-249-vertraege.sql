@@ -6,7 +6,7 @@
 -- die API prüft, dass es den Eintrag gibt.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS vertraege (
+CREATE TABLE IF NOT EXISTS public.vertraege (
   id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   vertrag_nr            integer GENERATED ALWAYS AS IDENTITY,
   art                   text NOT NULL CHECK (art IN ('kunde', 'lieferant', 'nachunternehmer', 'mitarbeiter')),
@@ -28,9 +28,9 @@ CREATE TABLE IF NOT EXISTS vertraege (
   updated_at            timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS vertrag_dokumente (
+CREATE TABLE IF NOT EXISTS public.vertrag_dokumente (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  vertrag_id    uuid NOT NULL REFERENCES vertraege(id) ON DELETE CASCADE,
+  vertrag_id    uuid NOT NULL REFERENCES public.vertraege(id) ON DELETE CASCADE,
   file_name     text NOT NULL,
   file_type     text,
   size_bytes    bigint,
@@ -40,9 +40,9 @@ CREATE TABLE IF NOT EXISTS vertrag_dokumente (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
-ALTER TABLE vertraege ENABLE ROW LEVEL SECURITY;
-ALTER TABLE vertrag_dokumente ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vertraege ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vertrag_dokumente ENABLE ROW LEVEL SECURITY;
 
-CREATE INDEX IF NOT EXISTS idx_vertraege_ende ON vertraege(ende);
-CREATE INDEX IF NOT EXISTS idx_vertraege_kunde ON vertraege(kunde_id);
-CREATE INDEX IF NOT EXISTS idx_vertrag_dokumente_vertrag ON vertrag_dokumente(vertrag_id);
+CREATE INDEX IF NOT EXISTS idx_vertraege_ende ON public.vertraege(ende);
+CREATE INDEX IF NOT EXISTS idx_vertraege_kunde ON public.vertraege(kunde_id);
+CREATE INDEX IF NOT EXISTS idx_vertrag_dokumente_vertrag ON public.vertrag_dokumente(vertrag_id);
