@@ -68,6 +68,19 @@ export function kundenUstIdZeile(inv: { customer_ust_id?: string | null }): stri
   return u ? `USt-IdNr. / TVA-Nr.: ${u}` : null
 }
 
+/**
+ * Formatprüfung der USt-IdNr. (Ausstellerin). Streng nur für DE (DE + 9 Ziffern) und AT (ATU + 8 Ziffern);
+ * alle anderen Länder: zwei Buchstaben Länderkennung + 2 bis 12 Buchstaben/Ziffern. Leer gilt als „nicht angegeben“ (true).
+ * Prüft nur die Form, nicht ob die Nummer existiert (das geht nur über das Bundeszentralamt für Steuern).
+ */
+export function ustIdFormatOk(wert: string | null | undefined): boolean {
+  const v = String(wert ?? '').replace(/\s+/g, '').toUpperCase()
+  if (!v) return true
+  if (v.startsWith('DE')) return /^DE\d{9}$/.test(v)
+  if (v.startsWith('AT')) return /^ATU\d{8}$/.test(v)
+  return /^[A-Z]{2}[A-Z0-9]{2,12}$/.test(v)
+}
+
 /** Zusätzliche Verkäuferangaben, die XRechnung (BR-DE-2) verlangt: Ansprechpartner, Telefon, E-Mail. */
 export function pruefeXrechnungVerkaeufer(cs: { ansprechpartner?: string | null; phone?: string | null; email?: string | null } | null | undefined): PflichtLuecke[] {
   const c = cs || {}
@@ -138,7 +151,9 @@ export function pruefePflichtangaben(inv: {
   const klein = Math.abs(Number(inv.gross_amount)) <= 250
   if (!cs.company_name) l.push({ code: 'AUSSTELLER_NAME', text: 'Name des Rechnungsausstellers fehlt (Einstellungen).' })
   if (!cs.street || !cs.zip || !cs.city) l.push({ code: 'AUSSTELLER_ANSCHRIFT', text: 'Anschrift des Rechnungsausstellers unvollständig (Einstellungen).' })
-  if (!cs.steuer_nr && !cs.ust_id) l.push({ code: 'STEUERNUMMER', text: 'Steuernummer oder USt-IdNr. des Ausstellers fehlt (Einstellungen).' })
+  const ustIdSchlecht = !!String(cs.ust_id || '').trim() && !ustIdFormatOk(cs.ust_id)
+  if (ustIdSchlecht) l.push({ code: 'USTID_FORMAT', text: 'Die USt-IdNr. des Ausstellers ist unvollständig oder hat ein falsches Format (Einstellungen → Firmenprofil). Deutsche Nummern lauten DE plus 9 Ziffern.' })
+  else if (!cs.steuer_nr && !cs.ust_id) l.push({ code: 'STEUERNUMMER', text: 'Steuernummer oder USt-IdNr. des Ausstellers fehlt (Einstellungen).' })
   if (!inv.invoice_number) l.push({ code: 'RECHNUNGSNUMMER', text: 'Rechnungsnummer fehlt.' })
   if (!inv.invoice_date) l.push({ code: 'RECHNUNGSDATUM', text: 'Rechnungsdatum fehlt.' })
   if (!inv.customer_name) l.push({ code: 'EMPFAENGER_NAME', text: 'Name des Rechnungsempfängers fehlt.' })

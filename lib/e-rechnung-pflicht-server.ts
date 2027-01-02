@@ -61,3 +61,22 @@ export async function bewertePdfVersandFuerRechnung(rechnungsnummer: string | nu
     return NICHT_PRUEFBAR
   }
 }
+
+/**
+ * Hinweise zu Angaben, die für eine vollständige E-Rechnung wichtig sind, aber den Versand nicht sperren (derzeit: IBAN).
+ * Bei jedem Lesefehler: keine Hinweise (ein Hinweis ist keine Sperre).
+ */
+export async function ladeZahlungshinweise(): Promise<string[]> {
+  try {
+    const z = zugang()
+    if (!z) return []
+    const res = await fetch(`${z.url}/rest/v1/company_settings?id=eq.${SINGLETON_ID}&select=iban,bank2_iban`, { headers: z.headers })
+    if (!res.ok) return []
+    const zeile = ((await res.json()) as { iban: string | null; bank2_iban: string | null }[])[0]
+    if (!zeile) return []
+    const hat = (v: string | null | undefined) => !!String(v ?? '').replace(/\s+/g, '')
+    return hat(zeile.iban) || hat(zeile.bank2_iban) ? [] : ['Im Firmenprofil ist keine IBAN hinterlegt. Die E-Rechnung enthält dann keine Bankverbindung, der Kunde weiß nicht, wohin er überweisen soll (Einstellungen → Firmenprofil).']
+  } catch {
+    return []
+  }
+}

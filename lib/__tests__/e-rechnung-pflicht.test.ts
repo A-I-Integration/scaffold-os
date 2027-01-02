@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { bewertePdfVersand, pdfErlaubt, erechnungSpalteFehlt, grenzeAusWert, heuteBerlin } from '../e-rechnung-pflicht'
-import { bewertePdfVersandFuerRechnung } from '../e-rechnung-pflicht-server'
+import { bewertePdfVersandFuerRechnung, ladeZahlungshinweise } from '../e-rechnung-pflicht-server'
 
 const basis = { kundentyp: 'gewerblich', land: 'Deutschland', stichtag: '2027-03-10', heute: '2027-03-12' }
 
@@ -129,5 +129,21 @@ describe('E-Rechnung: Bewertung für eine Rechnung (Server)', () => {
   it('ohne Rechnungsnummer: Geschäftskunde, Inland, Leistung heute', async () => {
     antworten = { 'company_settings': { ok: true, body: [{ erechnung_ueber_grenze: true }] } }
     expect((await bewertePdfVersandFuerRechnung(null, jetzt)).fall).toBe('verboten')
+  })
+  it('IBAN: ohne Hinweis, wenn eine hinterlegt ist', async () => {
+    antworten = { 'company_settings': { ok: true, body: [{ iban: 'DE00 0000', bank2_iban: null }] } }
+    expect(await ladeZahlungshinweise()).toEqual([])
+  })
+  it('IBAN: Hinweis, wenn keine hinterlegt ist (auch nur Leerzeichen)', async () => {
+    antworten = { 'company_settings': { ok: true, body: [{ iban: '  ', bank2_iban: null }] } }
+    expect((await ladeZahlungshinweise())).toHaveLength(1)
+  })
+  it('IBAN: zweite Bankverbindung genügt', async () => {
+    antworten = { 'company_settings': { ok: true, body: [{ iban: null, bank2_iban: 'DE11 1111' }] } }
+    expect(await ladeZahlungshinweise()).toEqual([])
+  })
+  it('IBAN: bei Lesefehler kein Hinweis (ein Hinweis sperrt nie)', async () => {
+    antworten = { 'company_settings': { ok: false, body: 'kaputt' } }
+    expect(await ladeZahlungshinweise()).toEqual([])
   })
 })
