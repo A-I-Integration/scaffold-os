@@ -80,6 +80,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/kolonnen', label: 'Kolonnenplanung', icon: Users, roles: BAU, stichwoerter: 'kolonnen team einsatz' },
       { href: '/disposition?bereich=ressourcen', label: 'Fahrzeugplanung', icon: Truck, roles: BAU, stichwoerter: 'fahrzeug lkw fuhrpark ressourcen fahrten' },
       { href: '/regiebericht', label: 'Regieberichte', icon: ClipboardList, roles: ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], stichwoerter: 'regie rapport stunden material unterschrift bauherr' },
+      { href: '/bautagebuch', label: 'Bautagebuch', icon: BookOpen, roles: ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], stichwoerter: 'bautagebuch tagesbericht wetter anwesend tagesrapport baustelle täglich' },
       { href: '/genehmigungen', label: 'Genehmigungen', icon: FileCheck, roles: BAU, stichwoerter: 'genehmigung straßenbehörde sondernutzung verkehrsrechtliche anordnung läuft ab verlängern' },
       { href: '/dokumentation', label: 'Baustellendokumentation', icon: ClipboardCheck },
       { href: '/nachunternehmer', label: 'Nachunternehmer', icon: Handshake, roles: BUERO },

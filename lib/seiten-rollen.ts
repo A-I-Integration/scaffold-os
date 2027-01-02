@@ -66,6 +66,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/gestell-simulator': ['admin', 'disponent', 'lager'],
   '/externe-anfragen': ['admin', 'disponent'],  // Kundenportal: Eingang der Anfragen (Zugangslink ohne Konto, öffentlich unter /portal)
   '/regiebericht':     ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],  // Regieberichte auf der Baustelle (Mitarbeiter ohne Preise)
+  '/bautagebuch':      ['admin', 'disponent', 'bauleiter', 'mitarbeiter'],  // Bautagebuch je Baustelle und Tag; gleiche Rollen wie /api/bautagebuch (Löschen nur Admin, Disposition, Bauleiter)
   '/aufgaben':         ['admin', 'disponent', 'bauleiter', 'mitarbeiter', 'lager'],  // interne Aufgabenlisten (eigene Aufgaben; Zuweisen nur Admin/Dispo/Bauleitung)
   '/genehmigungen':    ['admin', 'disponent', 'bauleiter'],  // Übersicht ablaufender Genehmigungen; gleiche Rollen wie /api/genehmigungen
   '/einstellungen':    ['admin'],
