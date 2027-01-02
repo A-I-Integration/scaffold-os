@@ -17,7 +17,12 @@ import { istInland } from '@/lib/land'
 export const UMSATZGRENZE_EURO = 800_000
 
 export type PflichtFall = 'frei' | 'zustimmung' | 'verboten' | 'unbekannt'
-export interface PflichtErgebnis { fall: PflichtFall; text: string }
+export interface PflichtErgebnis {
+  fall: PflichtFall
+  text: string
+  /** Datum (JJJJ-MM-TT), an dem der Kunde dem PDF-Versand zugestimmt hat (Kundenakte); nur im Fall „zustimmung“ gefüllt */
+  zustimmungAm?: string | null
+}
 
 export interface PflichtEingabe {
   /** Gesamtumsatz des Betriebs 2026 über 800.000 €? true = ja, false = nein, leer = nicht festgelegt */
@@ -67,8 +72,26 @@ export function bewertePdfVersand(e: PflichtEingabe): PflichtErgebnis {
 export const pdfErlaubt = (erg: PflichtErgebnis, zustimmungBestaetigt: boolean): boolean =>
   erg.fall === 'frei' || (erg.fall === 'zustimmung' && zustimmungBestaetigt)
 
+/** Fehlende Kundenspalte (phase-246 noch nicht eingespielt) erkennen */
+export const zustimmungSpalteFehlt = (text: string): boolean => /pdf_zustimmung_am/.test(text) && /(column|schema cache|PGRST204|PGRST200|42703)/i.test(text)
+
 /** Fehlende Spalte (phase-245 noch nicht eingespielt) erkennen */
 export const erechnungSpalteFehlt = (text: string): boolean => /erechnung_ueber_grenze/.test(text) && /(column|schema cache|PGRST204|PGRST200|42703)/i.test(text)
 
 /** Wert aus der Datenbank: nur ein ausdrückliches true/false zählt, alles andere ist „nicht festgelegt“ */
 export const grenzeAusWert = (v: unknown): boolean | null => (v === true ? true : v === false ? false : null)
+
+/**
+ * Prüft das Datum einer vermerkten Zustimmung (JJJJ-MM-TT): muss ein echtes Datum sein, nicht in der Zukunft, nicht vor 2000.
+ * Rückgabe: Fehlertext oder null, wenn in Ordnung.
+ */
+export function zustimmungDatumPruefen(wert: string, heute: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(wert)
+  if (!m) return 'Datum ungültig (erwartet JJJJ-MM-TT).'
+  const [j, mo, t] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const d = new Date(Date.UTC(j, mo - 1, t))
+  if (d.getUTCFullYear() !== j || d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== t) return 'Datum ungültig.'
+  if (j < 2000) return 'Datum liegt zu weit zurück.'
+  if (wert > heute) return 'Die Zustimmung kann nicht in der Zukunft liegen.'
+  return null
+}

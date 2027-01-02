@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const nr = new URL(req.url).searchParams.get('invoice_number')
     const erg = await bewertePdfVersandFuerRechnung(nr && nr.trim() ? nr.trim().slice(0, 60) : null)
     const hinweise = await ladeZahlungshinweise()
-    return NextResponse.json({ success: true, fall: erg.fall, text: erg.text, hinweise })
+    return NextResponse.json({ success: true, fall: erg.fall, text: erg.text, zustimmungAm: erg.zustimmungAm ?? null, hinweise })
   } catch (err) {
     return serverErrorResponse(err, 'e-rechnung-pflicht/GET')
   }
