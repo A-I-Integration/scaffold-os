@@ -79,8 +79,11 @@ export function wochentag(d: string): string {
   return Number.isNaN(t.getTime()) ? '' : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][t.getUTCDay()]
 }
 
-/** Lücken im Bautagebuch: Werktage (Mo–Fr) zwischen dem ersten und dem letzten Eintrag, für die nichts eingetragen ist. */
-export function fehlendeWerktage(daten: string[], bis?: string): string[] {
+/**
+ * Lücken im Bautagebuch: Werktage (Mo–Fr, ohne Feiertage) zwischen dem ersten und dem letzten Eintrag, für die nichts eingetragen ist.
+ * `frei` sagt, welche Tage Feiertage sind (je Bundesland, siehe lib/feiertage.ts); ohne Angabe zählen Feiertage als Werktag.
+ */
+export function fehlendeWerktage(daten: string[], bis?: string, frei?: (tag: string) => boolean): string[] {
   const ok = Array.from(new Set(daten.filter((d) => datumOk(d)))).sort()
   if (!ok.length) return []
   const ende = bis && datumOk(bis) && bis > ok[ok.length - 1] ? bis : ok[ok.length - 1]
@@ -91,7 +94,7 @@ export function fehlendeWerktage(daten: string[], bis?: string): string[] {
   for (; t <= e; t.setUTCDate(t.getUTCDate() + 1)) {
     const tag = t.getUTCDay()
     const s = t.toISOString().slice(0, 10)
-    if (tag !== 0 && tag !== 6 && !vorhanden.has(s)) out.push(s)
+    if (tag !== 0 && tag !== 6 && !vorhanden.has(s) && !(frei && frei(s))) out.push(s)
   }
   return out
 }

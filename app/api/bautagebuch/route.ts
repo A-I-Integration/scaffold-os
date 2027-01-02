@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { BETRIEB_ROLLEN, UUID, sbHeaders, sbUrl } from '@/lib/regiebericht-server';
 import { normFotos } from '@/lib/regiebericht';
+import { firmaBundesland } from '@/lib/feiertage-server';
 import { datumOk, normWetter, normTemperatur, normAnwesende, normText, hatInhalt } from '@/lib/bautagebuch';
 
 // ============================================================
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     }
     const r = await fetch(`${sbUrl()}/rest/v1/bautagebuch?project_id=eq.${projectId}&select=${LISTE}&order=datum.desc&limit=400`, { headers: sbHeaders() });
     if (!r.ok) { const t = await r.text(); if (tabelleFehlt(t)) return NextResponse.json({ success: true, eintraege: [], tabelleFehlt: true, warnung: MIGRATION }); throw new Error(t); }
-    return NextResponse.json({ success: true, eintraege: await r.json(), darfLoeschen: LOESCHEN.includes(rolle.role) });
+    return NextResponse.json({ success: true, eintraege: await r.json(), darfLoeschen: LOESCHEN.includes(rolle.role), bundesland: await firmaBundesland() });
   } catch (err) { return serverErrorResponse(err, 'bautagebuch/GET'); }
 }
 
