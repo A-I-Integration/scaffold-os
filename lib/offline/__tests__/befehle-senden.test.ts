@@ -20,6 +20,12 @@ describe('sendeBefehl', () => {
     await sendeBefehl(b('material', []), f); await sendeBefehl(b('schritt6', { id: 'p1', data: {} }), f)
     expect(urls).toEqual(['PUT /api/materialmanager', 'PATCH /api/projects'])
   })
+  it('Bautagebuch geht als PUT an /api/bautagebuch', async () => {
+    const urls: string[] = []
+    const f = (async (u: string, i: RequestInit) => { urls.push(`${i.method} ${u}`); return new Response(JSON.stringify({ success: true }), { status: 200 }) }) as unknown as typeof fetch
+    expect((await sendeBefehl(b('bautagebuch', { project_id: 'p1', datum: '2026-12-01' }), f)).ergebnis).toBe('erledigt')
+    expect(urls).toEqual(['PUT /api/bautagebuch'])
+  })
   it('kein Netz (TypeError), 401, 5xx und gleichzeitige Änderung: später erneut', async () => {
     expect((await sendeBefehl(b('nachtrag'), (async () => { throw new TypeError('Failed to fetch') }) as unknown as typeof fetch)).ergebnis).toBe('netz')
     expect((await sendeBefehl(b('nachtrag'), antwort(401, { error: 'x' }))).ergebnis).toBe('netz')

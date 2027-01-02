@@ -87,3 +87,17 @@ describe('Speicher voll', () => {
     expect(merkeBefehl('schritt6', 'p1', { x: 1 }, 'Aufmaß', voll)).toBeNull()
   })
 })
+
+describe('Befehl bautagebuch', () => {
+  const sp = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v) }, removeItem: (k: string) => { m.delete(k) } } }
+  it('ersetzt nur denselben Tag desselben Projekts, andere Tage bleiben', () => {
+    const s = sp()
+    merkeBefehl('bautagebuch', 'p1', { datum: '2026-12-01', taetigkeiten: 'a' }, 't', s)
+    merkeBefehl('bautagebuch', 'p1', { datum: '2026-12-02', taetigkeiten: 'b' }, 't', s)
+    merkeBefehl('bautagebuch', 'p1', { datum: '2026-12-01', taetigkeiten: 'c' }, 't', s)
+    merkeBefehl('bautagebuch', 'p2', { datum: '2026-12-01', taetigkeiten: 'd' }, 't', s)
+    const b = leseAusstehend(s).befehle
+    expect(b).toHaveLength(3)
+    expect(b.filter((x) => x.projectId === 'p1').map((x) => (x.daten as { taetigkeiten: string }).taetigkeiten).sort()).toEqual(['b', 'c'])
+  })
+})

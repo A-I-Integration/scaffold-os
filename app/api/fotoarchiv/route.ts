@@ -4,7 +4,7 @@ import { baueFotoliste, quelleOk, type FotoQuelle } from '@/lib/fotoarchiv';
 
 // ============================================================
 // SCAFFOLD OS – Fotoarchiv über alle Baustellen
-// GET ?project_id=&von=JJJJ-MM-TT&bis=JJJJ-MM-TT&quelle=dokumentation|ereignis|bautagebuch → { fotos, gesamt }
+// GET ?project_id=&von=JJJJ-MM-TT&bis=JJJJ-MM-TT&quelle=dokumentation|ereignis|bautagebuch&plaene=1 (Pläne/Grundrisse mitzeigen, sonst ausgeblendet) → { fotos, gesamt }
 // Rollen wie das Bautagebuch: Admin, Disposition, Bauleiter, Mitarbeiter. Nur Lesen. Die Bautagebuch-Bilder werden nicht mitgeschickt,
 // sondern über /api/fotoarchiv/bild einzeln geladen.
 // ============================================================
@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
   const rolle = await pruefeRolle(ROLLEN);
   if (!rolle.ok) return rolle.response;
   const p = new URL(req.url).searchParams;
+  const mitPlaenen = p.get('plaene') === '1';
   const projectId = p.get('project_id') || '', von = p.get('von') || '', bis = p.get('bis') || '', quelle = p.get('quelle') || '';
   if (projectId && !UUID.test(projectId)) return NextResponse.json({ success: false, error: 'Baustelle ungültig.' }, { status: 400 });
   if ((von && !DATUM.test(von)) || (bis && !DATUM.test(bis))) return NextResponse.json({ success: false, error: 'Datum bitte als JJJJ-MM-TT.' }, { status: 400 });
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
     const ids = [...new Set([...media, ...ereignisse, ...bautagebuch].map((z: any) => z.project_id).filter((x: unknown): x is string => typeof x === 'string' && UUID.test(x)))];
     const projekte: Record<string, string> = {};
     if (ids.length) for (const z of await lies(`projects?select=id,name,adresse&id=in.(${ids.join(',')})`)) projekte[z.id] = [z.name, z.adresse].filter(Boolean).join(' · ') || 'Unbenannt';
-    const erg = baueFotoliste({ media, ereignisse, bautagebuch, projekte, bucketUrl: `${url}/storage/v1/object/public/project-media/`, quellen });
+    const erg = baueFotoliste({ media, ereignisse, bautagebuch, projekte, bucketUrl: `${url}/storage/v1/object/public/project-media/`, quellen, mitPlaenen });
     return NextResponse.json({ success: true, ...erg }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) { return serverErrorResponse(err, 'fotoarchiv/GET'); }
 }

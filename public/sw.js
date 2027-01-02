@@ -3,10 +3,10 @@
 
    Was er tut:
    • Statische Dateien (/_next/static, 3D-Bausteine in /draco und /wasm, Icons) kommen aus dem Gerätespeicher, sobald sie einmal geladen wurden.
-   • Seiten der freigegebenen Bereiche (CAD, Aufmaß, Stückliste) werden online normal geladen und dabei als Kopie abgelegt.
+   • Seiten der freigegebenen Bereiche (CAD, Aufmaß, Stückliste, Bautagebuch) werden online normal geladen und dabei als Kopie abgelegt.
      Fällt das Netz aus (oder antwortet es nicht innerhalb von 4 Sekunden), wird die zuletzt gesehene Kopie gezeigt, sonst /offline.html.
    • Beim ersten Ablegen einer Seite werden auch ihre Skript- und Stildateien nachgeladen, die im Seitentext genannt sind.
-   • Stufe 2: Ausgewählte LESENDE Stammdaten-Abfragen (Kunden, Firma, Leistungskatalog, Fahrzeuge, Projekte, eigene Rolle) werden bei jedem
+   • Stufe 2: Ausgewählte LESENDE Stammdaten-Abfragen (Kunden, Firma, Leistungskatalog, Fahrzeuge, Projekte, eigene Rolle, Bautagebuch-Einträge, Textbausteine) werden bei jedem
      erfolgreichen Abruf als Kopie abgelegt. Ohne Netz kommt die zuletzt gesehene Kopie mit dem Kopfzeilen-Hinweis „x-offline-kopie“ (Stand-Zeit).
    Was er NICHT tut:
    • Keine anderen Server-Daten (/api sonst, Anmeldung, Überwachung) zwischenspeichern – die laufen immer übers Netz. Nur GET, nie Schreibzugriffe.
@@ -24,9 +24,9 @@ const OFFLINE_URL = '/offline.html'
 const NETZ_WARTEZEIT_MS = 4000
 
 // Bereiche, deren Seiten offline zur Verfügung stehen sollen
-const SEITEN_ERLAUBT = [/^\/cad(\/|$)/, /^\/aufmass(\/|$)/, /^\/stueckliste(\/|$)/]
+const SEITEN_ERLAUBT = [/^\/cad(\/|$)/, /^\/aufmass(\/|$)/, /^\/stueckliste(\/|$)/, /^\/bautagebuch(\/|$)/]
 // Lesende Stammdaten, die offline als letzte Kopie zur Verfügung stehen (nur GET, nur Erfolgsantworten mit JSON)
-const DATEN_ERLAUBT = [/^\/api\/(me|kunden|company|leistungskatalog|vehicles|projects)$/]
+const DATEN_ERLAUBT = [/^\/api\/(me|kunden|company|leistungskatalog|vehicles|projects|bautagebuch|textbausteine)$/]
 // Nie zwischenspeichern
 const NIE = [/^\/api\//, /^\/monitoring/, /^\/auth\//, /^\/login/, /^\/statiker/, /^\/admin/]
 

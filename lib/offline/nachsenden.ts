@@ -14,8 +14,9 @@ export const NACHSENDEN_KEY = 'scaffold_nachsenden_v1'
  *               Der Server wendet sie doppelt-sicher an (gleiche ID wird nicht zweimal angelegt).
  *  - material:  ganzer Stand der Bauabschnitte eines Projekts (der letzte gewinnt, ersetzt den früheren).
  *  - schritt6:  endgültiges Speichern eines Aufmaßes (ganzer Stand eines bestehenden Projekts; der letzte gewinnt).
+ *  - bautagebuch: ein Tageseintrag (ganzer Stand dieses Tages; je Projekt und Datum gilt der letzte, andere Tage bleiben erhalten).
  */
-export type BefehlArt = 'nachtrag' | 'material' | 'schritt6'
+export type BefehlArt = 'nachtrag' | 'material' | 'schritt6' | 'bautagebuch'
 export interface Befehl { id: string; art: BefehlArt; projectId: string; daten: unknown; erstellt: string; titel: string }
 export interface Ausstehend { entwurf: boolean; schritte: Record<string, { projectId: string; schritt: string; form: unknown }>; befehle: Befehl[] }
 type Speicher = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -63,7 +64,8 @@ export function merkeBefehl(art: BefehlArt, projectId: string, daten: unknown, t
   const neu: Befehl = { id, art, projectId, daten, titel, erstellt: new Date().toISOString() }
   if (art === 'nachtrag') a.befehle.push(neu)
   else {
-    const i = a.befehle.findIndex((b) => b.art === art && b.projectId === projectId)
+    const datumVon = (d: unknown) => (d && typeof d === 'object' ? (d as { datum?: unknown }).datum : undefined)
+    const i = a.befehle.findIndex((b) => b.art === art && b.projectId === projectId && (art !== 'bautagebuch' || datumVon(b.daten) === datumVon(daten)))
     if (i >= 0) a.befehle[i] = neu; else a.befehle.push(neu)
   }
   if (!schreibe(a, sp)) return null // Speicher voll oder gesperrt: nichts gemerkt – der Aufrufer muss das melden
