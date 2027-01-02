@@ -16,6 +16,7 @@ export default function FotoarchivSeite() {
   const [projekt, setProjekt] = useState('');
   const [von, setVon] = useState('');
   const [bis, setBis] = useState('');
+  const [plaene, setPlaene] = useState(false);
   const [quelle, setQuelle] = useState<'' | FotoQuelle>('');
   const [fotos, setFotos] = useState<Foto[]>([]);
   const [gesamt, setGesamt] = useState(0);
@@ -34,11 +35,12 @@ export default function FotoarchivSeite() {
       if (von) q.set('von', von);
       if (bis) q.set('bis', bis);
       if (quelle) q.set('quelle', quelle);
+      if (plaene) q.set('plaene', '1');
       const j = await fetch(`/api/fotoarchiv?${q}`, { cache: 'no-store' }).then((r) => r.json());
       if (!j.success) throw new Error(j.error || 'Fotos konnten nicht geladen werden.');
       setFotos(j.fotos); setGesamt(j.gesamt);
     } catch (e) { setFehler(e instanceof Error ? e.message : 'Fotos konnten nicht geladen werden.'); } finally { setLaedt(false); }
-  }, [projekt, von, bis, quelle]);
+  }, [projekt, von, bis, quelle, plaene]);
   useEffect(() => { void lade(); }, [lade]);
 
   return (
@@ -55,6 +57,7 @@ export default function FotoarchivSeite() {
         </select>
         <label className="text-xs">Von <input type="date" data-testid="fotoarchiv-von" value={von} onChange={(e) => setVon(e.target.value)} className={`${eingabe} w-full`} /></label>
         <label className="text-xs">Bis <input type="date" data-testid="fotoarchiv-bis" value={bis} onChange={(e) => setBis(e.target.value)} className={`${eingabe} w-full`} /></label>
+        <label className="text-xs sm:col-span-2 flex items-center gap-2"><input type="checkbox" data-testid="fotoarchiv-plaene" checked={plaene} onChange={(e) => setPlaene(e.target.checked)} /> Pläne und Grundrisse mitzeigen</label>
       </div>
       {fehler && <p className="text-sm text-red-600" role="alert">{fehler}</p>}
       {laedt ? <p className="text-sm text-[#86868b]">Wird geladen …</p> : fotos.length === 0 ? (

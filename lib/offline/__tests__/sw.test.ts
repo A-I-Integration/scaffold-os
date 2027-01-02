@@ -82,6 +82,16 @@ describe('Service Worker – Regeln', () => {
     const r = await (await w.anfrage('/aufmass/schritt3', { navigate: true }))!
     expect(await r.text()).toBe('OFFLINE-SEITE')
   })
+  it('Bautagebuch: Seite ist freigegeben, Einträge je Baustelle und Tag werden einzeln als Kopie abgelegt', async () => {
+    const json = (t: unknown) => basic(new Response(JSON.stringify(t), { status: 200, headers: { 'content-type': 'application/json' } }))
+    const w = baue((u) => (new URL(u, 'https://app.test').pathname === '/api/bautagebuch' ? (online ? json({ success: true, eintrag: { id: 'a' } }) : Promise.reject(new Error('offline'))) : html('x')))
+    expect(await w.anfrage('/bautagebuch', { navigate: true })).not.toBeNull()
+    await (await w.anfrage('/api/bautagebuch?project_id=p1&datum=2026-12-01'))!
+    online = false
+    const r = await (await w.anfrage('/api/bautagebuch?project_id=p1&datum=2026-12-01'))!
+    expect(r.headers.get('x-offline-kopie')).toBe('1')
+    await expect(w.anfrage('/api/bautagebuch?project_id=p1&datum=2026-12-02')).rejects.toThrow()
+  })
   it('Nicht freigegebene Bereiche (Rechnungen) werden nicht abgefangen', async () => {
     const w = baue(netz)
     expect(await w.anfrage('/rechnungen', { navigate: true })).toBeNull()

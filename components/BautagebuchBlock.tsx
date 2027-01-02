@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fotoVerkleinern } from '@/components/RegieberichtBlock';
 import { MAX_FOTOS } from '@/lib/regiebericht';
 import { istFeiertag, type BundeslandCode } from '@/lib/feiertage';
 import { fuegeBausteinEin } from '@/lib/textbausteine';
+import { befehleFuer, merkeBefehl, istNetzFehler, NACHSENDEN_EREIGNIS } from '@/lib/offline/nachsenden';
 import { WETTER, deDatum, fehlendeWerktage, kurztext, leer, normAnwesende, wochentag, type BautagebuchEintrag } from '@/lib/bautagebuch';
 
 // ============================================================
@@ -28,6 +29,7 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
   const [neuerName, setNeuerName] = useState('');
   const [meldung, setMeldung] = useState('');
   const [laeuft, setLaeuft] = useState(false);
+  const wartendRef = useRef(0);
   const [mitFotos, setMitFotos] = useState(false);
   const [bausteine, setBausteine] = useState<{ id: string; titel: string; text: string }[]>([]);
   const [land, setLand] = useState<{ code: BundeslandCode; name: string; plz: string; quelle?: 'manuell' | 'plz' } | null>(null);
@@ -42,6 +44,13 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
   }, [projectId]);
   useEffect(() => { let a = true; fetch('/api/textbausteine?bereich=bautagebuch', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (a && j?.success) setBausteine(j.bausteine || []); }).catch(() => undefined); return () => { a = false; }; }, []);
   useEffect(() => { void lade(); }, [lade]);
+  // Offline gemerkte Tage dieser Baustelle: Anzahl anzeigen und nach dem Nachsenden die Liste neu laden
+  const [wartend, setWartend] = useState(0);
+  useEffect(() => {
+    const los = () => { const vorher = wartendRef.current; const n = befehleFuer('bautagebuch', projectId).length; wartendRef.current = n; setWartend(n); if (n < vorher) void lade(); };
+    los(); window.addEventListener(NACHSENDEN_EREIGNIS, los);
+    return () => window.removeEventListener(NACHSENDEN_EREIGNIS, los);
+  }, [projectId, lade]);
 
   const bausteinWahl = (feld: 'taetigkeiten' | 'besonderheiten' | 'behinderungen') => bausteine.length === 0 || !ed ? null : (
     <select data-testid={`bautagebuch-baustein-${feld}`} className={`${eingabe} text-xs`} value="" onChange={(e) => { const b = bausteine.find((x) => x.id === e.target.value); if (b && ed) setEd({ ...ed, [feld]: fuegeBausteinEin(ed[feld], b.text) }); }} aria-label="Textbaustein einfügen">
@@ -53,6 +62,16 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
 
   async function oeffne(datum: string) {
     setMeldung('');
+    // Ein offline gemerkter Tag hat Vorrang: genau das wurde zuletzt auf diesem Gerät geschrieben
+    const gemerkt = befehleFuer('bautagebuch', projectId).find((b) => (b.daten as { datum?: string })?.datum === datum);
+    if (gemerkt) {
+      const d = gemerkt.daten as Record<string, unknown>;
+      const t = d.temperatur === null || d.temperatur === undefined ? '' : String(d.temperatur);
+      setVorhanden(null);
+      setEd({ ...leer(datum), wetter: (d.wetter as BautagebuchEintrag['wetter']) ?? null, temperatur: null, temperaturText: t, anwesende: Array.isArray(d.anwesende) ? (d.anwesende as string[]) : [], taetigkeiten: String(d.taetigkeiten ?? ''), besonderheiten: String(d.besonderheiten ?? ''), behinderungen: String(d.behinderungen ?? ''), fotos: Array.isArray(d.fotos) ? (d.fotos as string[]) : [] });
+      setMeldung('Dieser Tag wartet noch auf das Senden (kein Netz beim Speichern).');
+      return;
+    }
     try {
       const j = await fetch(`/api/bautagebuch?project_id=${projectId}&datum=${datum}`, { cache: 'no-store' }).then((r) => r.json());
       if (!j.success) throw new Error(j.error || 'Der Eintrag konnte nicht geladen werden.');
@@ -61,7 +80,11 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
       setEd(e
         ? { datum, wetter: e.wetter ?? null, temperatur: e.temperatur ?? null, temperaturText: e.temperatur === null || e.temperatur === undefined ? '' : String(e.temperatur).replace('.', ','), anwesende: e.anwesende || [], taetigkeiten: e.taetigkeiten || '', besonderheiten: e.besonderheiten || '', behinderungen: e.behinderungen || '', fotos: e.fotos || [] }
         : { ...leer(datum), temperaturText: '' });
-    } catch (err) { setMeldung(err instanceof Error ? err.message : 'Der Eintrag konnte nicht geladen werden.'); }
+    } catch (err) {
+      // Kein Netz und keine gemerkte Kopie: nur ein NEUER Tag (steht nicht in der Liste) darf leer geöffnet werden – sonst würde ein vorhandener Eintrag überschrieben
+      if (istNetzFehler(err) && !liste.some((e) => e.datum === datum)) { setVorhanden(null); setEd({ ...leer(datum), temperaturText: '' }); setMeldung('Kein Netz – du kannst den Tag trotzdem eintragen, er wird gesendet, sobald wieder Verbindung da ist.'); return; }
+      setMeldung(istNetzFehler(err) ? 'Kein Netz – dieser Tag wurde noch nicht geladen und kann offline nicht geöffnet werden.' : err instanceof Error ? err.message : 'Der Eintrag konnte nicht geladen werden.');
+    }
   }
 
   async function uebernehmeLetzte() {
@@ -82,7 +105,17 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
     setLaeuft(true); setMeldung('');
     try {
       const anwesende = normAnwesende([...ed.anwesende, ...neuerName.split(/[,;\n]/)]);
-      const r = await fetch('/api/bautagebuch', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: projectId, datum: ed.datum, wetter: ed.wetter, temperatur: ed.temperaturText, anwesende, taetigkeiten: ed.taetigkeiten, besonderheiten: ed.besonderheiten, behinderungen: ed.behinderungen, fotos: ed.fotos }) });
+      const nutzlast = { project_id: projectId, datum: ed.datum, wetter: ed.wetter, temperatur: ed.temperaturText, anwesende, taetigkeiten: ed.taetigkeiten, besonderheiten: ed.besonderheiten, behinderungen: ed.behinderungen, fotos: ed.fotos };
+      let r: Response;
+      try { r = await fetch('/api/bautagebuch', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nutzlast) }); }
+      catch (netz) {
+        if (!istNetzFehler(netz)) throw netz;
+        if (!merkeBefehl('bautagebuch', projectId, nutzlast, `Bautagebuch ${deDatum(ed.datum)}`)) throw new Error('Kein Netz und kein Speicherplatz auf dem Gerät – nicht gemerkt. Bitte mit weniger Fotos oder mit Netz erneut speichern.');
+        const tag = ed.datum;
+        setEd(null); setVorhanden(null); setNeuerName('');
+        setMeldung(`Kein Netz – der Eintrag vom ${deDatum(tag)} ist auf diesem Gerät gemerkt und wird gesendet, sobald wieder Verbindung da ist.`);
+        return;
+      }
       const j = await r.json();
       if (!j.success) throw new Error(j.error || 'Speichern nicht möglich.');
       setEd(null); setVorhanden(null); setNeuerName('');
@@ -123,6 +156,7 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
           <input data-testid="bautagebuch-anderer-tag" type="date" className="px-2 py-1 border border-black/10 rounded-lg text-xs bg-white" max={heute()} value="" onChange={(e) => e.target.value && void oeffne(e.target.value)} />
         </label>
         <a data-testid="bautagebuch-pdf" href={pdfLink} target="_blank" rel="noreferrer" className={knopf}>PDF</a>
+        {wartend > 0 && <span data-testid="bautagebuch-wartend" className="text-xs text-[#b45309] basis-full">{wartend === 1 ? '1 Tag wartet' : `${wartend} Tage warten`} auf das Senden (kein Netz beim Speichern).</span>}
         <label className="text-xs text-[#424245] flex items-center gap-1"><input data-testid="bautagebuch-pdf-fotos" type="checkbox" checked={mitFotos} onChange={(e) => setMitFotos(e.target.checked)} /> mit Fotos (höchstens 25 Tage)</label>
       </div>
       {meldung && <p data-testid="bautagebuch-meldung" className="text-sm text-[#424245]">{meldung}</p>}

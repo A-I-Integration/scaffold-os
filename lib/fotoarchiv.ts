@@ -24,11 +24,14 @@ export interface Foto { key: string; quelle: FotoQuelle; project_id: string | nu
 
 export const MAX_BAUTAGEBUCH_FOTOS = 25
 
+/** Grundrisse und Pläne aus dem Aufmaß (Ordner „grundrisse“, Dateiname „plan-…“) sind keine Baustellenfotos. */
+export const istPlan = (m: { file_name?: string | null; storage_path: string }): boolean => /\/grundrisse\//i.test(m.storage_path) || /^plan[-_ ]/i.test(String(m.file_name || ''))
+
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
 export function baueFotoliste(e: {
   media: MediaZeile[]; ereignisse: EreignisZeile[]; bautagebuch: BautagebuchZeile[]
-  projekte: Record<string, string>; bucketUrl: string; quellen?: FotoQuelle[]; limit?: number
+  projekte: Record<string, string>; bucketUrl: string; quellen?: FotoQuelle[]; limit?: number; mitPlaenen?: boolean
 }): { fotos: Foto[]; gesamt: number } {
   const wanted = new Set(e.quellen && e.quellen.length ? e.quellen : QUELLEN)
   const name = (id: string | null) => (id && e.projekte[id]) || 'Ohne Baustelle'
@@ -38,6 +41,7 @@ export function baueFotoliste(e: {
       if (!String(m.file_type || '').startsWith('image/')) continue
       const meta = obj(m.metadata)
       if (meta.type === 'unterschrift' || /^unterschrift/i.test(String(m.file_name || ''))) continue
+      if (!e.mitPlaenen && istPlan(m)) continue
       fotos.push({ key: `d-${m.id}`, quelle: 'dokumentation', project_id: m.project_id, projekt: name(m.project_id), datum: berlinDatum(m.created_at), titel: String(m.file_name || 'Foto'), url: e.bucketUrl + m.storage_path })
     }
   }

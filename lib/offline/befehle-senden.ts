@@ -25,6 +25,8 @@ export async function sendeBefehl(b: Befehl, abruf: typeof fetch = fetch): Promi
     let res: Response
     if (b.art === 'nachtrag') {
       res = await abruf('/api/nachtraege', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: b.projectId, aenderung: b.daten }) })
+    } else if (b.art === 'bautagebuch') {
+      res = await abruf('/api/bautagebuch', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b.daten) })
     } else if (b.art === 'material') {
       res = await abruf('/api/materialmanager', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: b.projectId, abschnitte: b.daten }) })
     } else {

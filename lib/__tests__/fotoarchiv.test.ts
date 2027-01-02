@@ -42,6 +42,17 @@ describe('baueFotoliste', () => {
   })
 })
 
+describe('Pläne', () => {
+  const e = { ereignisse: [], bautagebuch: [], projekte: P, bucketUrl: B, media: [
+    { id: 'm1', project_id: null, file_name: 'plan-x.jpg', file_type: 'image/jpeg', storage_path: 'temp/s/grundrisse/1.jpg', created_at: '2026-12-01T10:00:00Z' },
+    { id: 'm2', project_id: 'p1', file_name: 'Gerüst.jpg', file_type: 'image/jpeg', storage_path: 'projects/p1/g.jpg', created_at: '2026-12-01T10:00:00Z' },
+  ] }
+  it('blendet Pläne standardmäßig aus und zeigt sie auf Wunsch', () => {
+    expect(baueFotoliste(e).fotos.map((f) => f.key)).toEqual(['d-m2'])
+    expect(baueFotoliste({ ...e, mitPlaenen: true }).fotos).toHaveLength(2)
+  })
+})
+
 describe('dekodiereBild / quelleOk', () => {
   it('erlaubt nur Bild-Datenadressen', () => {
     expect(dekodiereBild('data:image/png;base64,iVBORw0KGgo=')?.typ).toBe('image/png')
