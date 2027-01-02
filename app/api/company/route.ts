@@ -14,6 +14,7 @@ import { externeDiensteSpalteFehlt, normalisiereExterneDienste, pruefeExterneDie
 import { externeDiensteCacheLeeren } from '@/lib/externe-dienste-server';
 import { erechnungSpalteFehlt } from '@/lib/e-rechnung-pflicht';
 import { BUNDESLAENDER } from '@/lib/feiertage';
+import { pruefeZuschlaege, normalisiereZuschlaege, zuschlagSpalteFehlt } from '@/lib/zuschlaege';
 import { normalisiereSichtbarkeit, pruefeSichtbarkeit, sichtbarkeitSpalteFehlt } from '@/lib/sichtbarkeit';
 import { bereichAusgeblendet, sichtbarkeitCacheLeeren } from '@/lib/sichtbarkeit-server';
 
@@ -138,6 +139,8 @@ export async function POST(req: NextRequest) {
       'erechnung_ueber_grenze',
       // Bundesland des Betriebs für die Feiertage (phase-251)
       'bundesland',
+      // Zuschläge und Lohnausgleich für die Brutto-Vorschau (phase-252)
+      'zuschlaege',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {
@@ -156,6 +159,11 @@ export async function POST(req: NextRequest) {
       const fehler = pruefeExterneDienste(patch.externe_dienste);
       if (fehler) return NextResponse.json({ success: false, error: fehler }, { status: 400 });
       patch.externe_dienste = normalisiereExterneDienste(patch.externe_dienste);
+    }
+    if ('zuschlaege' in patch && patch.zuschlaege !== null) {
+      const fehler = pruefeZuschlaege(patch.zuschlaege);
+      if (fehler) return NextResponse.json({ success: false, error: fehler }, { status: 400 });
+      patch.zuschlaege = normalisiereZuschlaege(patch.zuschlaege);
     }
     if ('bundesland' in patch && patch.bundesland !== null && !BUNDESLAENDER.some((b) => b.code === patch.bundesland)) return NextResponse.json({ success: false, error: 'Bundesland unbekannt.' }, { status: 400 });
     if ('erechnung_ueber_grenze' in patch && patch.erechnung_ueber_grenze !== null && typeof patch.erechnung_ueber_grenze !== 'boolean') return NextResponse.json({ success: false, error: 'E-Rechnung: erlaubt sind ja, nein oder nicht festgelegt.' }, { status: 400 });
@@ -200,6 +208,9 @@ export async function POST(req: NextRequest) {
     }
     if (!erg.ok && /\bbundesland\b/.test(erg.text) && /(column|schema cache|PGRST204|42703)/i.test(erg.text)) {
       return NextResponse.json({ success: false, error: 'Das Bundesland konnte nicht gespeichert werden: bitte phase-251-firma-bundesland.sql in Supabase ausführen.' }, { status: 409 });
+    }
+    if (!erg.ok && zuschlagSpalteFehlt(erg.text)) {
+      return NextResponse.json({ success: false, error: 'Die Zuschläge konnten nicht gespeichert werden: bitte phase-252-zuschlaege.sql in Supabase ausführen.' }, { status: 409 });
     }
     if (!erg.ok && erechnungSpalteFehlt(erg.text)) {
       return NextResponse.json({ success: false, error: 'Die E-Rechnung-Einstellung konnte nicht gespeichert werden: bitte phase-245-e-rechnung.sql in Supabase ausführen.' }, { status: 409 });

@@ -10,6 +10,7 @@ import SichtbarkeitEinstellungen from '@/components/einstellungen/SichtbarkeitEi
 import ERechnungEinstellungen from '@/components/einstellungen/ERechnungEinstellungen';
 import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
 import BetriebsferienEinstellungen from '@/components/BetriebsferienEinstellungen';
+import ZuschlaegeEinstellungen from '@/components/einstellungen/ZuschlaegeEinstellungen';
 
 import { useState, useEffect } from 'react';
 import { Settings, Save } from 'lucide-react';
@@ -369,6 +370,7 @@ export default function EinstellungenPage() {
         </div>
         <div className={tab === 'planung' ? '' : 'hidden'} data-testid="einstellungen-bereich-planung">
           {!loading && !error && <BetriebsferienEinstellungen />}
+          {!loading && !error && <div className="mt-4"><ZuschlaegeEinstellungen /></div>}
         </div>
 
         {/* ─── Kalkulations-Grundlagen (Angebots-Kalkulation) ─── */}

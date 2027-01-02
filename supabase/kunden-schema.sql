@@ -12883,6 +12883,14 @@ values ('phase-251-firma-bundesland', 'Bundesland des Betriebs für Feiertage')
 on conflict (name) do nothing;
 notify pgrst, 'reload schema';
 
+-- ---- phase-252-zuschlaege ----
+-- Phase 252: Zuschläge und Lohnausgleich je Betrieb (Einstellungen → Planung & Betrieb). Leer = alles aus. Rein additiv.
+alter table public.company_settings add column if not exists zuschlaege jsonb;
+insert into public.schema_migrationen (name, bemerkung)
+values ('phase-252-zuschlaege', 'Zuschläge und Lohnausgleich je Betrieb')
+on conflict (name) do nothing;
+notify pgrst, 'reload schema';
+
 -- Basis-Eintrag im Protokoll: Stand, mit dem diese Instanz angelegt wurde (Basis-Eintrag, damit spätere phase-N-Dateien eindeutig nachvollziehbar sind)
 insert into public.schema_migrationen (name, bemerkung)
 values ('kunden-schema-2026-12-28', 'Instanz aus supabase/kunden-schema.sql angelegt')

@@ -10,6 +10,7 @@ import { sachbezuegeImMonat } from '@/lib/sachbezuege';
 import { fahrtgeldFuerMonat } from '@/lib/fahrtgeld-server';
 import { bruttoVorschau } from '@/lib/brutto-vorschau';
 import { firmaBundesland } from '@/lib/feiertage-server';
+import { normalisiereZuschlaege } from '@/lib/zuschlaege';
 import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
@@ -20,6 +21,15 @@ import { filterWert } from '@/lib/filter-wert'
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
+
+// Zuschläge des Betriebs (company_settings.zuschlaege, SQL phase-252); fehlt die Spalte oder ist nichts eingestellt: alles aus.
+async function ladeZuschlaege() {
+  try {
+    const r = await fetch(`${url}/rest/v1/company_settings?id=eq.00000000-0000-0000-0000-000000000001&select=zuschlaege`, { headers });
+    if (!r.ok) return normalisiereZuschlaege(null);
+    return normalisiereZuschlaege((await r.json())?.[0]?.zuschlaege);
+  } catch { return normalisiereZuschlaege(null); }
+}
 
 export async function GET(req: NextRequest) {
   const rolle = await pruefeRolle(['admin']);
@@ -39,7 +49,7 @@ export async function GET(req: NextRequest) {
     catch { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours'), headers); }
 
     const [emp, wages, sonderRoh, sachRoh, abw] = await Promise.all([
-      lies('employees?select=id,first_name,last_name,weekly_hours&order=last_name.asc,first_name.asc'),
+      (async () => (await lies('employees?select=id,first_name,last_name,weekly_hours,tages_soll&order=last_name.asc,first_name.asc', false)) ?? lies('employees?select=id,first_name,last_name,weekly_hours&order=last_name.asc,first_name.asc'))(), // tages_soll: SQL phase-202
       (async () => (await lies('employee_wages?select=employee_id,lohnart,stundenlohn,monatsgehalt,gueltig_ab', false)) ?? lies('employee_wages?select=employee_id,stundenlohn,gueltig_ab'))(), // ältere Datenbank ohne Gehaltsspalten
       lies(`employee_sonderzahlungen?monat=eq.${filterWert(monat)}&select=employee_id,art,bezeichnung,betrag`, false),
       lies('employee_sachbezuege?select=employee_id,bezeichnung,betrag,ab_monat,bis_monat', false),
@@ -61,12 +71,13 @@ export async function GET(req: NextRequest) {
 
     const erg = bruttoVorschau({
       monat,
-      mitarbeiter: (emp as any[]).map((m) => ({ id: m.id, name: `${m.last_name}, ${m.first_name}`.trim() })),
+      mitarbeiter: (emp as any[]).map((m) => ({ id: m.id, name: `${m.last_name}, ${m.first_name}`.trim(), weekly_hours: m.weekly_hours, tages_soll: m.tages_soll })),
       buchungen, loehne,
       sonder: ((sonder || []) as any[]).map((s) => ({ employee_id: s.employee_id, art: s.art, art_label: SONDERZAHLUNG_LABEL[s.art] || s.art, bezeichnung: s.bezeichnung, betrag: s.betrag == null ? null : Number(s.betrag) })),
       spesenJeMitarbeiter: spesenJe,
       abwesenheiten: (abw || []) as any[],
       land: (await firmaBundesland())?.code,
+      zuschlaege: await ladeZuschlaege(),
     });
     return NextResponse.json({ success: true, monat, ...erg });
   } catch (err) {

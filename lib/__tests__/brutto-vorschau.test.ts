@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bruttoVorschau, feiertagsSatz } from '../brutto-vorschau'
+import { bruttoVorschau, feiertagsArt } from '../brutto-vorschau'
 
 const basis = {
   monat: '2026-11',
@@ -70,32 +70,69 @@ describe('bruttoVorschau', () => {
   })
 })
 
-describe('bruttoVorschau: Feiertagszuschlag', () => {
-  // 2026-12-25 = Freitag (1. Weihnachtstag); Lohn von a ab 10.11. = 25 €
-  it('rechnet 200 % auf den hinterlegten Stundenlohn als Zulage', () => {
-    const r = bruttoVorschau({ ...basis, monat: '2026-12', buchungen: [buch('a', '2026-12-25', 6), buch('a', '2026-12-28', 8)] })
+describe('bruttoVorschau: Zuschläge und Lohnausgleich (Einstellungen des Betriebs)', () => {
+  // Lohn von a: 20 € bis 09.11.2026, ab 10.11.2026 25 €. 2026-12-25 = Freitag (1. Weihnachtstag), 2026-12-27 = Sonntag
+  const aus = { feiertag: { aktiv: false, prozent: 0, prozentSonntag: 0 }, sonntag: { aktiv: false, prozent: 0 }, lohnausgleich: { aktiv: false, tage: [] as string[] } }
+  const an = { feiertag: { aktiv: true, prozent: 200, prozentSonntag: 75 }, sonntag: { aktiv: true, prozent: 50 }, lohnausgleich: { aktiv: true, tage: ['12-24', '12-25', '12-26', '12-31', '01-01'] } }
+  const dez = { ...basis, monat: '2026-12' }
+
+  it('ohne Einstellung ist alles aus: keine Zulage, aber Hinweis auf Feiertagsstunden', () => {
+    const r = bruttoVorschau({ ...dez, buchungen: [buch('a', '2026-12-25', 6)] })
+    expect(r.zeilen[0].zulagen).toEqual([])
+    expect(r.zeilen[0].hinweise.join(' ')).toMatch(/Feiertagszuschlag ist nicht eingestellt/)
+  })
+  it('Feiertagszuschlag: Prozent aus der Einstellung × Stundenlohn am Tag', () => {
+    const r = bruttoVorschau({ ...dez, buchungen: [buch('a', '2026-12-25', 6), buch('a', '2026-12-28', 8)], zuschlaege: { ...aus, feiertag: an.feiertag } })
     const z = r.zeilen[0]
     expect(z.lohn).toBe(350)
     expect(z.zulagen).toEqual([{ label: 'Feiertagszuschlag 200 % (1. Weihnachtstag 6 Std.)', betrag: 300 }])
-    expect(z.zulagenSumme).toBe(300)
     expect(z.summe).toBe(650)
   })
-  it('ohne hinterlegten Stundenlohn: kein Betrag, aber Hinweis', () => {
-    const r = bruttoVorschau({ ...basis, monat: '2026-12', buchungen: [buch('b', '2026-12-25', 4)] })
+  it('andere Prozentwerte wirken (100 %)', () => {
+    const r = bruttoVorschau({ ...dez, buchungen: [buch('a', '2026-12-25', 6)], zuschlaege: { ...aus, feiertag: { aktiv: true, prozent: 100, prozentSonntag: 0 } } })
+    expect(r.zeilen[0].zulagenSumme).toBe(150)
+  })
+  it('ohne hinterlegten Stundenlohn: kein Betrag, Hinweis', () => {
+    const r = bruttoVorschau({ ...dez, buchungen: [buch('b', '2026-12-25', 4)], zuschlaege: { ...aus, feiertag: an.feiertag } })
     expect(r.zeilen[0].zulagen).toEqual([])
     expect(r.zeilen[0].hinweise.join(' ')).toMatch(/Feiertagszuschlag nicht berechnet/)
   })
   it('Bundesland der Firma entscheidet (Fronleichnam NRW ja, Niedersachsen nein)', () => {
     const b = [buch('a', '2026-06-04', 8)]
-    expect(bruttoVorschau({ ...basis, monat: '2026-06', buchungen: b }).zeilen[0].zulagenSumme).toBe(320)
-    expect(bruttoVorschau({ ...basis, monat: '2026-06', buchungen: b, land: 'NI' }).zeilen[0].zulagenSumme).toBe(0)
+    const mitAn = { ...basis, monat: '2026-06', buchungen: b, zuschlaege: { ...aus, feiertag: an.feiertag } }
+    expect(bruttoVorschau(mitAn).zeilen[0].zulagenSumme).toBe(320)
+    expect(bruttoVorschau({ ...mitAn, land: 'NI' }).zeilen[0].zulagenSumme).toBe(0)
   })
-  it('Satz: Sonntagsfeiertag 75 %, außer Ostern/Pfingsten/1. Mai/1. Weihnachtstag', () => {
-    expect(feiertagsSatz('2026-12-25', '1. Weihnachtstag')).toBe(2)
-    expect(feiertagsSatz('2027-12-25', '1. Weihnachtstag')).toBe(2) // Samstag
-    expect(feiertagsSatz('2027-01-01', 'Neujahr')).toBe(2)          // Freitag
-    expect(feiertagsSatz('2027-05-16', 'Pfingstsonntag')).toBe(2)   // Sonntag
-    expect(feiertagsSatz('2028-01-01', 'Neujahr')).toBe(2)          // Samstag
-    expect(feiertagsSatz('2027-10-03', 'Tag der Deutschen Einheit')).toBe(0.75) // Sonntag
+  it('Sonntagszuschlag nur an Sonntagen ohne Feiertag', () => {
+    const r = bruttoVorschau({ ...dez, buchungen: [buch('a', '2026-12-27', 4), buch('a', '2026-12-28', 8)], zuschlaege: { ...aus, sonntag: an.sonntag } })
+    expect(r.zeilen[0].zulagen).toEqual([{ label: 'Sonntagszuschlag 50 % (4 Std.)', betrag: 50 }])
+  })
+  it('Sonntagsfeiertag: übrige Feiertage mit eigenem Satz (3.10.2027 = Sonntag)', () => {
+    const r = bruttoVorschau({ ...basis, monat: '2027-10', buchungen: [buch('a', '2027-10-03', 8)], zuschlaege: { ...aus, feiertag: an.feiertag, sonntag: an.sonntag } })
+    expect(r.zeilen[0].zulagen[0].betrag).toBe(8 * 25 * 0.75)
+  })
+  it('Lohnausgleich: Tages-Soll abzüglich gearbeiteter Stunden, nur Mo–Fr, nicht bei Urlaub', () => {
+    // Dezember 2026: 24.12. Do, 25.12. Fr, 26.12. Sa, 31.12. Do. Soll 8 h (40 Std./Woche)
+    const a = { ...basis.mitarbeiter[0], weekly_hours: 40 }
+    const eing = { ...dez, mitarbeiter: [a], buchungen: [buch('a', '2026-12-24', 3)], zuschlaege: { ...aus, lohnausgleich: an.lohnausgleich } }
+    const r = bruttoVorschau(eing)
+    // 24.12.: 5 h fehlen, 25.12.: 8 h, 31.12.: 8 h → 21 h × 25 €
+    expect(r.zeilen[0].zulagen).toEqual([{ label: 'Lohnausgleich (3 Tage, 21 Std.)', betrag: 525 }])
+    const mitUrlaub = bruttoVorschau({ ...eing, abwesenheiten: [{ employee_id: 'a', start_date: '2026-12-31', end_date: '2026-12-31', type: 'vacation', status: 'approved' }] })
+    expect(mitUrlaub.zeilen[0].zulagen[0].betrag).toBe(325)
+  })
+  it('Lohnausgleich ohne Soll oder ohne Lohn wird nicht geraten', () => {
+    const r = bruttoVorschau({ ...dez, buchungen: [buch('a', '2026-12-28', 1)], zuschlaege: { ...aus, lohnausgleich: an.lohnausgleich } })
+    expect(r.zeilen[0].zulagen).toEqual([]) // a hat keine Wochenstunden hinterlegt
+    const b = { ...basis.mitarbeiter[1], weekly_hours: 40 }
+    const r2 = bruttoVorschau({ ...dez, mitarbeiter: [b], buchungen: [buch('b', '2026-12-28', 1)], zuschlaege: { ...aus, lohnausgleich: an.lohnausgleich } })
+    expect(r2.zeilen[0].zulagen).toEqual([])
+    expect(r2.zeilen[0].hinweise.join(' ')).toMatch(/Lohnausgleich für .* ohne hinterlegten Stundenlohn/)
+  })
+  it('feiertagsArt', () => {
+    expect(feiertagsArt('2026-12-25', '1. Weihnachtstag')).toBe('hoch')
+    expect(feiertagsArt('2027-05-16', 'Pfingstsonntag')).toBe('hoch')
+    expect(feiertagsArt('2027-10-03', 'Tag der Deutschen Einheit')).toBe('sonntag')
+    expect(feiertagsArt('2027-01-01', 'Neujahr')).toBe('hoch')
   })
 })
