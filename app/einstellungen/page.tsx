@@ -14,6 +14,7 @@ import BetriebsferienEinstellungen from '@/components/BetriebsferienEinstellunge
 import { useState, useEffect } from 'react';
 import { Settings, Save } from 'lucide-react';
 import { ALLE_GERUESTTYPEN, leseAngeboteneTypen } from '@/lib/geruesttypen';
+import { BUNDESLAENDER } from '@/lib/feiertage';
 
 // ============================================================
 // SCAFFOLD OS – Einstellungen: Firmenprofil (Phase 14)
@@ -171,6 +172,9 @@ export default function EinstellungenPage() {
   // Zahlungserinnerung: Tage nach Fälligkeit (leer = aus). Wird nur gespeichert, wenn angefasst (DB-Spalte kommt per SQL).
   const [erinnerungTage, setErinnerungTage] = useState('')
   const [erinnerungGeaendert, setErinnerungGeaendert] = useState(false)
+  // Bundesland für die Feiertage ('' = automatisch nach PLZ). Wird nur gespeichert, wenn angefasst (DB-Spalte kommt per SQL, phase-251).
+  const [bundesland, setBundesland] = useState('')
+  const [bundeslandGeaendert, setBundeslandGeaendert] = useState(false)
 
   useEffect(() => {
     (async () => {
@@ -187,6 +191,7 @@ export default function EinstellungenPage() {
           setCompany(c);
           setAngeboten(leseAngeboteneTypen(json.company.angebotene_geruesttypen) || [])
           setStandortAn(json.company.tour_standort_erfassen !== false)
+          setBundesland(typeof json.company.bundesland === 'string' ? json.company.bundesland : '')
           if (json.company.mahnung_erinnerung_tage != null) setErinnerungTage(String(json.company.mahnung_erinnerung_tage))
           const dm = Number(json.company.tour_fahrt_dauer_min)
           if (Number.isFinite(dm) && dm >= 30) setFahrtDauerStd(String(Math.round((dm / 60) * 100) / 100).replace('.', ','))
@@ -229,6 +234,7 @@ export default function EinstellungenPage() {
         delete payload.angebotene_geruesttypen;
       }
       if (standortGeaendert) payload.tour_standort_erfassen = standortAn;
+      if (bundeslandGeaendert) payload.bundesland = bundesland || null;
       if (erinnerungGeaendert) {
         const t = erinnerungTage.trim() === '' ? null : parseInt(erinnerungTage, 10);
         if (t !== null && (!Number.isFinite(t) || t < 1 || t > 13)) {
@@ -319,6 +325,19 @@ export default function EinstellungenPage() {
                       {f.hint && <p className="text-[11px] text-[#86868b] mt-1">{f.hint}</p>}
                     </div>
                   ))}
+                  <div>
+                    <label className="block text-xs text-[#86868b] mb-1">Bundesland (für gesetzliche Feiertage)</label>
+                    <select
+                      value={bundesland}
+                      onChange={(e) => { setBundesland(e.target.value); setBundeslandGeaendert(true); }}
+                      className="w-full px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c]"
+                      data-testid="firma-bundesland"
+                    >
+                      <option value="">Automatisch nach PLZ</option>
+                      {BUNDESLAENDER.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+                    </select>
+                    <p className="text-[11px] text-[#86868b] mt-1">Wirkt auf Urlaub, Zeitkonto, Bautagebuch und Brutto-Vorschau. Leer: wird aus der PLZ erkannt.</p>
+                  </div>
                 </div>
 
                 <button
