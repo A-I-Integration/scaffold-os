@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { steuerFall, einheitZuUnitCode, zerlegeAdresse, leistungsdatumFuer, pruefePflichtangaben } from '../rechnung-steuer'
+import { steuerFall, einheitZuUnitCode, zerlegeAdresse, leistungsdatumFuer, pruefePflichtangaben, ustIdFormatOk } from '../rechnung-steuer'
 import { HINWEIS_13B } from '../ust-hinweis'
 
-const cs = { company_name: 'Test GmbH', street: 'Weg 1', zip: '48691', city: 'Vreden', steuer_nr: '1/2/3', ust_id: 'DE1' }
+const cs = { company_name: 'Test GmbH', street: 'Weg 1', zip: '48691', city: 'Vreden', steuer_nr: '1/2/3', ust_id: 'DE123456789' }
 const basis = { invoice_number: 'RE-1', invoice_date: '2026-11-19', customer_name: 'K', customer_address: 'Str 1\n48143 Münster', positions: [{ bezeichnung: 'Gerüst', menge: 1 }], tax_rate: 19, gross_amount: 1000, company_snapshot: cs }
 
 describe('Steuerfall', () => {
@@ -94,5 +94,35 @@ describe('§ 13b-Prüfung, XRechnung-Verkäuferangaben, Grundstücksbezug', () =
     expect(aufbewahrungsHinweis({ customer_privat: true, grundstuecksbezug: false })).toBeNull()
     expect(aufbewahrungsHinweis({ customer_privat: true, grundstuecksbezug: true })).toBe(HINWEIS_AUFBEWAHRUNG)
     expect(aufbewahrungsHinweis({ customer_privat: true })).toBe(HINWEIS_AUFBEWAHRUNG)
+  })
+})
+
+describe('USt-IdNr. des Ausstellers: Format', () => {
+  it('deutsche und österreichische Nummern streng, andere Länder allgemein', () => {
+    expect(ustIdFormatOk('DE123456789')).toBe(true)
+    expect(ustIdFormatOk('de 123 456 789')).toBe(true)
+    expect(ustIdFormatOk('DE12345678')).toBe(false)
+    expect(ustIdFormatOk('DE1')).toBe(false)
+    expect(ustIdFormatOk('ATU12345678')).toBe(true)
+    expect(ustIdFormatOk('ATU')).toBe(false)
+    expect(ustIdFormatOk('LU12345678')).toBe(true)
+    expect(ustIdFormatOk('X')).toBe(false)
+  })
+  it('leer gilt als nicht angegeben, nicht als Formatfehler', () => {
+    expect(ustIdFormatOk('')).toBe(true)
+    expect(ustIdFormatOk(null)).toBe(true)
+    expect(ustIdFormatOk('   ')).toBe(true)
+  })
+  it('unvollständige USt-IdNr. sperrt die E-Rechnung, auch wenn eine Steuernummer da ist', () => {
+    const codes = pruefePflichtangaben({ ...basis, company_snapshot: { ...cs, ust_id: 'ATU' } }).map((x) => x.code)
+    expect(codes).toContain('USTID_FORMAT')
+    expect(codes).not.toContain('STEUERNUMMER')
+  })
+  it('ohne USt-IdNr. und ohne Steuernummer: weiter „Steuernummer fehlt“', () => {
+    const codes = pruefePflichtangaben({ ...basis, company_snapshot: { ...cs, ust_id: '', steuer_nr: '' } }).map((x) => x.code)
+    expect(codes).toEqual(['STEUERNUMMER'])
+  })
+  it('nur Steuernummer, keine USt-IdNr.: keine Lücke', () => {
+    expect(pruefePflichtangaben({ ...basis, company_snapshot: { ...cs, ust_id: '' } })).toEqual([])
   })
 })

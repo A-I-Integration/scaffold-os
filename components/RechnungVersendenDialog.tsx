@@ -27,10 +27,12 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
   // E-Rechnungspflicht: darf diese Rechnung als „nur PDF“ raus? (frei / nur mit Zustimmung des Kunden / gesperrt / noch nicht festgelegt)
   const [pflicht, setPflicht] = useState<{ fall: PflichtFall; text: string } | null>(null);
   const [zustimmung, setZustimmung] = useState(false);
+  const [hinweise, setHinweise] = useState<string[]>([]);
   useEffect(() => {
     let a = true;
     fetch(`/api/e-rechnung-pflicht?invoice_number=${encodeURIComponent(rechnung.invoice_number)}`)
       .then((r) => r.json())
+      .then((j) => { if (a) setHinweise(Array.isArray(j?.hinweise) ? j.hinweise.map(String) : []); return j; })
       .then((j) => { if (a) setPflicht(j?.success ? { fall: j.fall, text: String(j.text || '') } : { fall: 'unbekannt', text: 'Die E-Rechnungspflicht konnte nicht geprüft werden. „Nur PDF“ ist gesperrt.' }); })
       .catch(() => { if (a) setPflicht({ fall: 'unbekannt', text: 'Die E-Rechnungspflicht konnte nicht geprüft werden. „Nur PDF“ ist gesperrt.' }); });
     return () => { a = false; };
@@ -115,6 +117,11 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
                       <span>Der Kunde hat zugestimmt, die Rechnung als PDF per E-Mail zu erhalten. (Gilt nur für „Nur PDF“.)</span>
                     </label>
                   )}
+                </div>
+              )}
+              {format !== 'pdf' && hinweise.length > 0 && (
+                <div className="rounded-lg p-2.5 text-[12px] space-y-1" style={{ background: '#fff4e5', color: '#a65300' }} data-testid="versand-zahlungshinweis">
+                  {hinweise.map((h) => <p key={h} className="flex items-start gap-1.5"><AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" /><span>{h}</span></p>)}
                 </div>
               )}
               <p style={{ color: WIN.textGedaempft }}>Lässt sich die gewählte E-Rechnung nicht erzeugen, wird <strong>nichts</strong> versendet und der Grund steht hier.</p>
