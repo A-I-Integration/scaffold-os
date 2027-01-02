@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { oeffentlichRateLimitPruefen } from '@/lib/rate-limit';
+import { interessenBereinigen, interessenLabels } from '@/lib/lead-interessen';
 
 // ============================================================
 // SCAFFOLD OS – Terminbuchung auf der Startseite (nur Master!)
@@ -113,6 +114,7 @@ export async function POST(req: NextRequest) {
   const email = String(body.email || '').trim().toLowerCase().slice(0, 200);
   const telefon = String(body.telefon || '').trim().slice(0, 50);
   const nachricht = String(body.nachricht || '').trim().slice(0, 2000);
+  const interessen = interessenBereinigen(body.interessen);
 
   const datumFehler = datumPruefen(datum);
   if (datumFehler) return NextResponse.json({ error: datumFehler }, { status: 400 });
@@ -138,11 +140,23 @@ export async function POST(req: NextRequest) {
   // 1) Slot in der Master-DB belegen (UNIQUE-Constraint fängt Doppelbuchungen)
   const eintrag = { datum, uhrzeit, art, name, firma, email, telefon: telefon || null, nachricht: nachricht || null };
   try {
-    const res = await fetch(`${url}/rest/v1/lead_termine`, {
+    let res = await fetch(`${url}/rest/v1/lead_termine`, {
       method: 'POST',
       headers: { ...headers, Prefer: 'return=minimal' },
-      body: JSON.stringify(eintrag),
+      body: JSON.stringify(interessen.length > 0 ? { ...eintrag, interessen } : eintrag),
     });
+    // Spalte „interessen" noch nicht angelegt (SQL nicht ausgeführt)? Dann ohne Spalte speichern;
+    // die Auswahl steht trotzdem in der Mail an uns.
+    if (!res.ok && res.status !== 409 && interessen.length > 0) {
+      const text = await res.clone().text();
+      if (text.includes('interessen')) {
+        res = await fetch(`${url}/rest/v1/lead_termine`, {
+          method: 'POST',
+          headers: { ...headers, Prefer: 'return=minimal' },
+          body: JSON.stringify(eintrag),
+        });
+      }
+    }
     if (res.status === 409) {
       return NextResponse.json(
         { error: 'Dieser Termin wurde soeben vergeben. Bitte wählen Sie eine andere Uhrzeit.' },
@@ -193,6 +207,7 @@ export async function POST(req: NextRequest) {
             <tr><td style="padding: 6px 12px 6px 0; color: #64748b;">Firma</td><td>${esc(firma)}</td></tr>
             <tr><td style="padding: 6px 12px 6px 0; color: #64748b;">E-Mail</td><td><a href="mailto:${esc(email)}">${esc(email)}</a></td></tr>
             ${telefon ? `<tr><td style="padding: 6px 12px 6px 0; color: #64748b;">Telefon</td><td>${esc(telefon)}</td></tr>` : ''}
+            ${interessen.length > 0 ? `<tr><td style="padding: 6px 12px 6px 0; color: #64748b; vertical-align: top;">Interessen</td><td>${interessenLabels(interessen).map(esc).join(', ')}</td></tr>` : ''}
             ${nachricht ? `<tr><td style="padding: 6px 12px 6px 0; color: #64748b; vertical-align: top;">Nachricht</td><td>${esc(nachricht).replace(/\n/g, '<br>')}</td></tr>` : ''}
           </table>
           <p style="color: #64748b; font-size: 12px; margin-top: 24px;">Antworten auf diese Mail geht direkt an den Interessenten.</p>

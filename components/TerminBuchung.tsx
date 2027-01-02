@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CalendarCheck, ChevronLeft, ChevronRight, Loader2, Phone, Video,
 } from 'lucide-react';
+import { LEAD_INTERESSEN } from '@/lib/lead-interessen';
 
 // ============================================================
 // SCAFFOLD OS – Terminbuchung (Startseite, nur Master)
@@ -55,6 +56,7 @@ export default function TerminBuchung() {
   const [email, setEmail] = useState('');
   const [telefon, setTelefon] = useState('');
   const [nachricht, setNachricht] = useState('');
+  const [interessen, setInteressen] = useState<string[]>([]);
   const [dsgvo, setDsgvo] = useState(false);
   const [honeypot, setHoneypot] = useState('');
 
@@ -116,7 +118,7 @@ export default function TerminBuchung() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          datum, uhrzeit, art, name, firma, email, telefon, nachricht, dsgvo, website: honeypot,
+          datum, uhrzeit, art, name, firma, email, telefon, nachricht, interessen, dsgvo, website: honeypot,
         }),
       });
       const daten = (await res.json().catch(() => ({}))) as { error?: string };
@@ -275,6 +277,33 @@ export default function TerminBuchung() {
             <input required value={telefon} onChange={(e) => setTelefon(e.target.value)}
               placeholder="Telefonnummer*" className={inputCls} maxLength={50} />
           )}
+          <fieldset data-testid="termin-interessen">
+            <legend className="text-[13px] font-medium text-[#6e6e73] mb-2">
+              Was interessiert Sie besonders? (optional)
+            </legend>
+            <div className="flex flex-wrap gap-2">
+              {LEAD_INTERESSEN.map((i) => {
+                const an = interessen.includes(i.id);
+                return (
+                  <button
+                    key={i.id}
+                    type="button"
+                    aria-pressed={an}
+                    data-testid={`termin-interesse-${i.id}`}
+                    onClick={() =>
+                      setInteressen((alt) => (an ? alt.filter((x) => x !== i.id) : [...alt, i.id]))
+                    }
+                    className={`rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition
+                      ${an
+                        ? 'border-[#e8590c] bg-[#e8590c]/10 text-[#e8590c]'
+                        : 'border-black/10 text-[#6e6e73] hover:border-black/25'}`}
+                  >
+                    {i.label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
           <textarea value={nachricht} onChange={(e) => setNachricht(e.target.value)}
             placeholder="Worum geht es? (optional)" rows={3} className={inputCls} maxLength={2000} />
 
