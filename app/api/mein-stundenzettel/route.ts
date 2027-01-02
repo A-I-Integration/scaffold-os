@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireOwnEmployeeOrAdmin, serverErrorResponse } from '@/lib/auth';
 import { monatsGrenzen } from '@/lib/stundenzettel';
 import { berechneZeitkonto } from '@/lib/zeitkonto';
+import { firmaBundesland } from '@/lib/feiertage-server';
 
 // ============================================================
 // SCAFFOLD OS – Stundenzettel des Mitarbeiters (Reiter „Stundenzettel“ unter Meine Touren)
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest) {
     const abw: any[] = abr.ok ? await abr.json() : [];
     const projekte = new Map<string, string>(((pr.ok ? await pr.json() : []) as any[]).map((x) => [x.id, x.name]));
 
-    const konto = berechneZeitkonto({ buchungen, abwesenheiten: abw, wochenstunden, von: g.von, bis: g.bis, heute: heuteBerlin(), kontoAb });
+    const konto = berechneZeitkonto({ buchungen, abwesenheiten: abw, wochenstunden, von: g.von, bis: g.bis, heute: heuteBerlin(), kontoAb, land: (await firmaBundesland())?.code });
     const tage = konto.tage
       .map((t) => ({
         ...t,

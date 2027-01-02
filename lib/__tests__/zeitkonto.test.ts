@@ -60,3 +60,35 @@ describe('Zeitkonto', () => {
   })
   it('Anzeige', () => { expect(fmtSaldo(90)).toBe('+1:30'); expect(fmtSaldo(-45)).toBe('−0:45'); expect(fmtSaldo(0)).toBe('+0:00') })
 })
+
+describe('Zeitkonto: Feiertage', () => {
+  // 2026-05-01 = Freitag (Tag der Arbeit), 2026-06-04 = Donnerstag (Fronleichnam: NRW ja, Niedersachsen nein)
+  const mai = { wochenstunden: 40, von: '2026-05-01', bis: '2026-05-31', heute: '2026-06-15', kontoAb: '2026-05-01', abwesenheiten: [] as any[] }
+  it('Feiertag unter der Woche hat Soll 0: kein Minus ohne Buchung', () => {
+    const r = berechneZeitkonto({ ...mai, buchungen: [] })
+    const t = r.tage.find((x) => x.datum === '2026-05-01')!
+    expect(t.soll_min).toBe(0)
+    expect(t.saldo_min).toBe(0)
+    expect(t.feiertag).toBe('Tag der Arbeit')
+  })
+  it('wer am Feiertag arbeitet, bekommt die Stunden als Plus', () => {
+    const r = berechneZeitkonto({ ...mai, buchungen: [{ work_date: '2026-05-01', hours: 6 }] })
+    expect(r.tage.find((x) => x.datum === '2026-05-01')!.saldo_min).toBe(360)
+  })
+  it('normaler Werktag bleibt unverändert, Feiertag am Wochenende hat kein Label', () => {
+    const r = berechneZeitkonto({ ...mai, buchungen: [] })
+    expect(r.tage.find((x) => x.datum === '2026-05-04')!.soll_min).toBe(480)
+    expect(r.tage.find((x) => x.datum === '2026-05-04')!.feiertag).toBeNull()
+  })
+  it('Bundesland entscheidet: Fronleichnam in NRW frei, in Niedersachsen Werktag', () => {
+    const juni = { ...mai, von: '2026-06-01', bis: '2026-06-30', buchungen: [] as any[] }
+    expect(berechneZeitkonto({ ...juni, land: 'NW' }).tage.find((x) => x.datum === '2026-06-04')!.soll_min).toBe(0)
+    expect(berechneZeitkonto({ ...juni, land: 'NI' }).tage.find((x) => x.datum === '2026-06-04')!.soll_min).toBe(480)
+    expect(berechneZeitkonto({ ...juni }).tage.find((x) => x.datum === '2026-06-04')!.soll_min).toBe(0)
+  })
+  it('Übertrag aus früheren Monaten berücksichtigt Feiertage', () => {
+    const r = berechneZeitkonto({ ...mai, von: '2026-06-01', bis: '2026-06-30', buchungen: [] })
+    // Mai 2026: 21 Mo–Fr-Tage, 2 davon Feiertag in NRW (01.05., 14.05.); 25.05. Pfingstmontag = 3
+    expect(r.uebertrag_min).toBe(-(21 - 3) * 480)
+  })
+})

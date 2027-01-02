@@ -13,6 +13,7 @@
 // ============================================================
 
 import { berlinDatum, minutenZwischen } from './zeit-abschnitte'
+import { feiertageFuer, type BundeslandCode } from './feiertage'
 
 export const WOCHENTAG_KEYS = ['mo', 'di', 'mi', 'do', 'fr'] as const
 export type WochentagKey = (typeof WOCHENTAG_KEYS)[number]
@@ -63,6 +64,8 @@ export interface UebTag {
   /** summe − soll; negativ = fehlt zum Soll. null ohne Soll */
   differenzMin: number | null
   abwesenheit: string | null
+  /** Name des gesetzlichen Feiertags (Mo–Fr), sonst null; Soll ist dann 0 */
+  feiertag: string | null
   /** an dem Tag gibt es weder Stempelzeit noch Abschnitt noch Abwesenheit */
   leer: boolean
 }
@@ -85,10 +88,20 @@ export interface UebEingabe {
   heute: string
   /** Auswahl; leer = alle */
   employeeIds?: string[]
+  /** Bundesland für die Feiertage; leer = NRW */
+  land?: BundeslandCode | null
 }
 
 export function baueUebersicht(e: UebEingabe, abwesenheitLabel: (t: string) => string = (t) => t): { tage: UebTag[]; summen: UebSumme[] } {
   const auswahl = e.employeeIds?.length ? new Set(e.employeeIds) : null
+  const land = e.land ?? 'NW'
+  const feiertagsCache = new Map<number, Map<string, string>>()
+  const feiertagAm = (datum: string): string | null => {
+    const j = Number(datum.slice(0, 4))
+    let fm = feiertagsCache.get(j)
+    if (!fm) { fm = feiertageFuer(j, land); feiertagsCache.set(j, fm) }
+    return fm.get(datum) ?? null
+  }
   const stempel = new Map<string, number>()
   for (const x of e.eintraege) {
     const h = Number(x.hours)
@@ -114,18 +127,20 @@ export function baueUebersicht(e: UebEingabe, abwesenheitLabel: (t: string) => s
       const a = abw.find((x) => x.start_date <= d && d <= x.end_date)
       const w = new Date(d + 'T12:00:00Z').getUTCDay()
       const werktag = w !== 0 && w !== 6
+      const feiertag = werktag ? feiertagAm(d) : null
       const hatDaten = st > 0 || fo > 0 || sw > 0 || !!a
       // Werktage ohne Daten nur bis heute zeigen (damit fehlende Erfassung auffällt), Wochenende nur mit Daten
-      if (!hatDaten && (!werktag || d > e.heute)) continue
+      if (!hatDaten && (!werktag || d > e.heute || feiertag)) continue
       const arbeit = st > 0 ? st : fo
       const summe = arbeit + sw
       let soll = sollMinutenAm(d, m.tages_soll, m.weekly_hours)
       if (soll !== null && a && SOLL_NULL.includes(a.type)) soll = 0
+      if (soll !== null && feiertag) soll = 0
       tage.push({
         employee_id: m.id, name: nameVon(m), datum: d, wochentag: WOCHENTAG_KURZ[w],
         stempelMin: st, fortbildungMin: fo, schlechtwetterMin: sw, summeMin: summe,
         sollMin: soll, differenzMin: soll === null ? null : summe - soll,
-        abwesenheit: a ? abwesenheitLabel(a.type) : null, leer: !hatDaten,
+        abwesenheit: a ? abwesenheitLabel(a.type) : null, feiertag, leer: !hatDaten,
       })
     }
   }
@@ -148,4 +163,4 @@ export const stundenMinuten = (min: number) => { const a = Math.abs(min); return
 
 export const UEBERSICHT_KOPF = ['Mitarbeiter', 'Datum', 'Tag', 'Abwesenheit', 'Stempel (h)', 'Fortbildung (h)', 'Schlechtwetter (h)', 'Summe (h)', 'Soll (h)', 'Differenz (h)']
 export const uebersichtZeilen = (tage: UebTag[]): (string | number)[][] =>
-  tage.map((t) => [t.name, t.datum.split('-').reverse().join('.'), t.wochentag, t.abwesenheit ?? '', stundenDezimal(t.stempelMin), stundenDezimal(t.fortbildungMin), stundenDezimal(t.schlechtwetterMin), stundenDezimal(t.summeMin), t.sollMin === null ? '' : stundenDezimal(t.sollMin), t.differenzMin === null ? '' : stundenDezimal(t.differenzMin)])
+  tage.map((t) => [t.name, t.datum.split('-').reverse().join('.'), t.wochentag, t.abwesenheit ?? t.feiertag ?? '', stundenDezimal(t.stempelMin), stundenDezimal(t.fortbildungMin), stundenDezimal(t.schlechtwetterMin), stundenDezimal(t.summeMin), t.sollMin === null ? '' : stundenDezimal(t.sollMin), t.differenzMin === null ? '' : stundenDezimal(t.differenzMin)])
