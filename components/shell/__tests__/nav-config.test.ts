@@ -99,13 +99,13 @@ describe('Zuordnung der Bereiche', () => {
     expect(alleLinks('bauleiter')).toContain('/terminplan')
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
-    expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/ausschreibungen', '/kunden', '/telefon', '/tickets', '/newsletter', '/terminanfragen', '/auftragsliste', '/meine-email'])
-    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/aufmass/massenermittlung'])
-    expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
+    expect(gruppe('kunden')).toEqual(['/kunden', '/anfragen-angebote', '/externe-anfragen', '/ausschreibungen', '/auftragsliste', '/telefon', '/meine-email', '/tickets', '/newsletter', '/terminanfragen'])
+    expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/aufmass/massenermittlung', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon'])
+    expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer', '/fahrzeuge', '/arbeitsschutz'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
-    expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren', '/arbeitsschutz'])
-    expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/herstellerverkauf', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/rwe', '/buchhaltung'])
-    expect(gruppe('verwaltung')).toEqual(['/vertraege', '/fahrzeuge', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/handbuch', '/hilfe'])
+    expect(gruppe('personal')).toEqual(['/mitarbeiter', '/zeiterfassung', '/stundenzettel', '/meine-touren'])
+    expect(gruppe('abrechnung')).toEqual(['/rechnungen', '/rechnung-erfassen', '/monatsabrechnung', '/monatsabrechnung?bereich=cockpit#cockpit', '/rwe', '/buchhaltung', '/herstellerverkauf'])
+    expect(gruppe('verwaltung')).toEqual(['/vertraege', '/datenimport', '/einstellungen/dokumente', '/datenpflege', '/einstellungen', '/handbuch', '/hilfe'])
   })
   it('Personal je Rolle wie bisher', () => {
     const personal = (r: Rolle) => sichtbareGruppen(r).find((g) => g.key === 'personal')?.eintraege.map((e) => e.href) ?? []
