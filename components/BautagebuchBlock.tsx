@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fotoVerkleinern } from '@/components/RegieberichtBlock';
 import { MAX_FOTOS } from '@/lib/regiebericht';
+import { istFeiertag, type BundeslandCode } from '@/lib/feiertage';
 import { WETTER, deDatum, fehlendeWerktage, kurztext, leer, normAnwesende, wochentag, type BautagebuchEintrag } from '@/lib/bautagebuch';
 
 // ============================================================
@@ -27,18 +28,19 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
   const [meldung, setMeldung] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [mitFotos, setMitFotos] = useState(false);
+  const [land, setLand] = useState<{ code: BundeslandCode; name: string; plz: string } | null>(null);
 
   const lade = useCallback(async () => {
     setLaedt(true);
     try {
       const j = await fetch(`/api/bautagebuch?project_id=${projectId}`, { cache: 'no-store' }).then((r) => r.json());
       if (!j.success) throw new Error(j.error || 'Das Bautagebuch konnte nicht geladen werden.');
-      setListe(j.eintraege || []); setFehlt(!!j.tabelleFehlt); setLoeschen(!!j.darfLoeschen);
+      setListe(j.eintraege || []); setFehlt(!!j.tabelleFehlt); setLoeschen(!!j.darfLoeschen); setLand(j.bundesland ?? null);
     } catch (e) { setMeldung(e instanceof Error ? e.message : 'Das Bautagebuch konnte nicht geladen werden.'); } finally { setLaedt(false); }
   }, [projectId]);
   useEffect(() => { void lade(); }, [lade]);
 
-  const luecken = useMemo(() => fehlendeWerktage(liste.map((e) => e.datum), heute()).reverse(), [liste]);
+  const luecken = useMemo(() => fehlendeWerktage(liste.map((e) => e.datum), heute(), (d) => istFeiertag(d, land?.code ?? null)).reverse(), [liste, land]);
 
   async function oeffne(datum: string) {
     setMeldung('');
@@ -185,6 +187,12 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
             {vorhanden && loeschen && <button data-testid="bautagebuch-loeschen" className={`${knopf} text-red-700 ml-auto`} disabled={laeuft} onClick={() => void loescheEintrag()}>Löschen</button>}
           </div>
         </div>
+      )}
+
+      {!laedt && liste.length > 0 && (
+        <p className="text-xs text-[#86868b]" data-testid="bautagebuch-feiertage">
+          {land ? `Feiertage für ${land.name} berücksichtigt (nach PLZ ${land.plz} der Firmendaten).` : 'Bundesland nicht erkannt: es gelten nur die bundesweiten Feiertage. Die PLZ steht im Firmenprofil, die Erkennung braucht den Dienst „OpenStreetMap“.'}
+        </p>
       )}
 
       {luecken.length > 0 && !ed && (
