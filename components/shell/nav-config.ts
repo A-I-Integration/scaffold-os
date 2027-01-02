@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, Ruler, Sparkles, Box, FileText, Handshake, Euro, Mail, CalendarClock, CalendarDays, CalendarCheck,
   Truck, Timer, Navigation, ClipboardList, ClipboardCheck, Warehouse, TrendingUp, BookOpen, KeyRound, Settings, Database,
   Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2, BookOpenCheck, ListChecks, HardHat,
-  PackageCheck, ShoppingCart, FileCheck, BarChart3, Factory, LifeBuoy,
+  PackageCheck, ShoppingCart, FileCheck, BarChart3, Factory, LifeBuoy, Megaphone,
 } from 'lucide-react'
 
 // ============================================================
@@ -54,6 +54,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/kunden', label: 'Kunden & Adressen', icon: Users, roles: BUERO },
       { href: '/telefon', label: 'Telefon', icon: Phone, roles: BUERO, stichwoerter: 'anruf anrufe rückruf telefonassistent anrufer' },
       { href: '/tickets', label: 'Tickets & Störungen', icon: LifeBuoy, roles: BUERO, stichwoerter: 'ticket tickets störung stoerung reklamation schaden beschwerde meldung helpdesk' },
+      { href: '/newsletter', label: 'Newsletter', icon: Megaphone, roles: BUERO, stichwoerter: 'newsletter rundmail marketing kunden mail abmelden einwilligung' },
       { href: '/auftragsliste', label: 'Projekte', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge anfragen angebote projekte liste faktura vorhaltung status offen' },
       { href: '/meine-email', label: 'E-Mail', icon: Mail, stichwoerter: 'meine e-mail mail postfach nachrichten' },
     ],

@@ -17,6 +17,7 @@ import { rechnungsEmail } from '@/lib/kunden-stammdaten'
 import { AUFTRAGGEBERARTEN, AUFTRAGGEBERART_LABEL, auftraggeberartAus, kundentypFuer } from '@/lib/kunden-dubletten'
 import StammdatenFelder from '@/components/kunden/StammdatenFelder'
 import ERechnungZustimmung from '@/components/kunden/ERechnungZustimmung'
+import NewsletterEinwilligung from '@/components/kunden/NewsletterEinwilligung'
 import KundenZeitleiste from '@/components/kunden/KundenZeitleiste'
 import ZahlungBonitaetReiter from '@/components/kunden/ZahlungBonitaetReiter'
 import { absageKennzahlen } from '@/lib/absage-kunde'
@@ -1413,7 +1414,7 @@ export default function KundenDetailPage() {
               </div>
             </div>
             <details className="border border-black/10 bg-[#fafafa] p-3" data-testid="kunde-weitere-angaben" {...((kundeForm.ust_id || kundeForm.leitweg_id || kundeForm.bauleister_nachweis_bis) ? { open: true } : {})}>
-              <summary className="text-xs font-semibold text-[#1d1d1f] cursor-pointer">Weitere Angaben (USt-IdNr., Leitweg-ID, § 13b, E-Rechnung)</summary>
+              <summary className="text-xs font-semibold text-[#1d1d1f] cursor-pointer">Weitere Angaben (USt-IdNr., Leitweg-ID, § 13b, E-Rechnung, Newsletter)</summary>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 mt-3">
               <div>
                 <label className="block text-xs text-[#86868b] mb-1">USt-IdNr. (optional)</label>
@@ -1428,6 +1429,7 @@ export default function KundenDetailPage() {
                 <input type="date" value={kundeForm.bauleister_nachweis_bis || ''} onChange={(e) => setKundeForm({ ...kundeForm, bauleister_nachweis_bis: e.target.value })} className={inputCls} />
               </div>
               <ERechnungZustimmung kundeId={kunde.id} inputCls={inputCls} />
+              <NewsletterEinwilligung kundeId={kunde.id} inputCls={inputCls} />
               </div>
             </details>
             <div className="border border-black/10 bg-[#f5f5f7] p-3 space-y-2" data-testid="preisvereinbarung">
