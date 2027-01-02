@@ -162,7 +162,7 @@ export const HANDBUCH_THEMEN: HandbuchThema[] = [
     schritte: [
       'Öffne im Menü „Bautagebuch“ (unter „3 Baustellen & Betrieb“).',
       'Wähle im Feld „Baustelle“ die richtige Baustelle. Mit „Baustelle suchen“ findest du sie schneller.',
-      'Tippe auf „Heute eintragen“. Für einen anderen Tag tippe in der Liste auf den Tag oder wähle ein Datum.',
+      'Tippe auf „Heute eintragen“. Für einen anderen Tag wähle bei „Anderer Tag“ das Datum oder tippe in der Liste auf den Tag.',
       'Wähle das „Wetter“ und trage die „Temperatur“ ein.',
       'Trage bei „Anwesende“ die Namen ein und tippe auf „Dazu“. Mit „Vom letzten Eintrag“ übernimmst du die Namen vom letzten Tag.',
       'Schreibe bei „Ausgeführte Arbeiten“, was heute gemacht wurde.',

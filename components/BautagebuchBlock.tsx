@@ -108,6 +108,9 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-bold text-[#1d1d1f] mr-auto">Bautagebuch</h2>
         <button data-testid="bautagebuch-neu" className={knopfHaupt} onClick={() => void oeffne(heute())}>Heute eintragen</button>
+        <label className="text-xs text-[#424245] flex items-center gap-1">Anderer Tag
+          <input data-testid="bautagebuch-anderer-tag" type="date" className="px-2 py-1 border border-black/10 rounded-lg text-xs bg-white" max={heute()} value="" onChange={(e) => e.target.value && void oeffne(e.target.value)} />
+        </label>
         <a data-testid="bautagebuch-pdf" href={pdfLink} target="_blank" rel="noreferrer" className={knopf}>PDF</a>
         <label className="text-xs text-[#424245] flex items-center gap-1"><input data-testid="bautagebuch-pdf-fotos" type="checkbox" checked={mitFotos} onChange={(e) => setMitFotos(e.target.checked)} /> mit Fotos (höchstens 25 Tage)</label>
       </div>
