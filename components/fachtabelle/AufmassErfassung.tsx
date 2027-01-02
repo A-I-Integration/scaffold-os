@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
-  angebot, berechneAufmass, datumKurz, entfernbar, ereignisTexte, haltStandFest, leistungsstand, letzterStand, naechsteKennung, rechnungsPositionen, rechnungsPositionenZuwachs, zuwachs, normalisiereStand, ohneBereich, ohneEreignis, ohnePosition, ohneZeile, vergleicheOz,
+  angebot, berechneAufmass, datumKurz, entfernbar, ereignisTexte, haltStandFest, leistungsstand, letzterStand, naechsteKennung, rechnungHinweis, rechnungsPositionen, rechnungsPositionenZuwachs, zuwachs, normalisiereStand, ohneBereich, ohneEreignis, ohnePosition, ohneZeile, vergleicheOz,
   LEERER_STAND, type AmBereich, type AmEreignis, type AmPosition, type AmPositionArt, type AmZeile, type Aufmass, type AufmassStand,
 } from '@/lib/aufmass-kern'
 import { erzeugeZusammenstellungPdf } from '@/lib/aufmass-zusammenstellung-pdf'
@@ -253,7 +253,7 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
   const ereignisWahl = (bereichId: string, art: AmEreignis['art']) => a.ereignisse.filter((e) => e.bereichId === bereichId && e.art === art).map((e) => texte.get(e.id)).filter((e): e is NonNullable<typeof e> => !!e).sort((x, y) => x.datum.localeCompare(y.datum))
 
   const zelle = (wert: string | number | null | undefined, onChange: (v: string) => void, extra = '', platz = '') =>
-    <input className={`${ZELLE_IN} ${extra}`} value={wert ?? ''} placeholder={platz} onChange={(e) => onChange(e.target.value)} />
+    <input className={`${ZELLE_IN} ${extra} ${rechnungHinweis(wert) === 'Nicht lesbar' ? 'text-[#b91c1c]' : ''}`} value={wert ?? ''} placeholder={platz} title={rechnungHinweis(wert) || undefined} onChange={(e) => onChange(e.target.value)} />
   const wahl = (wert: string, onChange: (v: string) => void, optionen: { id: string; text: string }[], leer = '–') => (
     <select className={`${ZELLE_IN} pr-0`} value={wert} onChange={(e) => onChange(e.target.value)}>
       <option value="">{leer}</option>
@@ -352,9 +352,9 @@ export default function AufmassErfassung({ projectId }: { projectId: string }) {
           <label className="col-span-2 sm:col-span-3 flex flex-col gap-1">Position<select className={SCHNELL} value={schnellZiel.positionId} onChange={(e) => setSchnell({ ...schnell, positionId: e.target.value })} data-testid="aufmass-schnell-position">{leistungen.map((p) => <option key={p.id} value={p.id}>{`${p.oz} ${p.kurztext}`.trim()}</option>)}</select></label>
           <label className="col-span-2 sm:col-span-3 flex flex-col gap-1">Bereich<select className={SCHNELL} value={schnellZiel.bereichId} onChange={(e) => setSchnell({ ...schnell, bereichId: e.target.value })} data-testid="aufmass-schnell-bereich">{bereiche.map((b) => <option key={b.id} value={b.id}>{`${b.nr} ${b.bezeichnung}`.trim()}</option>)}</select></label>
           <label className="col-span-2 sm:col-span-6 flex flex-col gap-1">Bezeichnung<input className={SCHNELL} value={schnell.bezeichnung} onChange={(e) => setSchnell({ ...schnell, bezeichnung: e.target.value })} placeholder="z. B. Achse A / 1-14" data-testid="aufmass-schnell-bezeichnung" /></label>
-          <label className="flex flex-col gap-1 sm:col-span-1">Anzahl<input className={`${SCHNELL} text-right`} inputMode="decimal" value={schnell.anzahl} onChange={(e) => setSchnell({ ...schnell, anzahl: e.target.value })} placeholder="1" data-testid="aufmass-schnell-anzahl" /></label>
-          <label className="flex flex-col gap-1 sm:col-span-2">Länge (m)<input className={`${SCHNELL} text-right`} inputMode="decimal" value={schnell.laenge} onChange={(e) => setSchnell({ ...schnell, laenge: e.target.value })} data-testid="aufmass-schnell-laenge" /></label>
-          <label className="flex flex-col gap-1 sm:col-span-2">Höhe (m)<input className={`${SCHNELL} text-right`} inputMode="decimal" value={schnell.hoehe} onChange={(e) => setSchnell({ ...schnell, hoehe: e.target.value })} data-testid="aufmass-schnell-hoehe" /></label>
+          <label className="flex flex-col gap-1 sm:col-span-1">Anzahl<input className={`${SCHNELL} text-right`} inputMode="decimal" value={schnell.anzahl} onChange={(e) => setSchnell({ ...schnell, anzahl: e.target.value })} placeholder="1" data-testid="aufmass-schnell-anzahl" />{rechnungHinweis(schnell.anzahl) && <span className={`text-right text-[12px] ${rechnungHinweis(schnell.anzahl) === 'Nicht lesbar' ? 'text-[#b91c1c]' : 'text-[#555]'}`} data-testid="aufmass-schnell-anzahl-ergebnis">{rechnungHinweis(schnell.anzahl)}</span>}</label>
+          <label className="flex flex-col gap-1 sm:col-span-2">Länge (m)<input className={`${SCHNELL} text-right`} inputMode="decimal" value={schnell.laenge} onChange={(e) => setSchnell({ ...schnell, laenge: e.target.value })} data-testid="aufmass-schnell-laenge" />{rechnungHinweis(schnell.laenge) && <span className={`text-right text-[12px] ${rechnungHinweis(schnell.laenge) === 'Nicht lesbar' ? 'text-[#b91c1c]' : 'text-[#555]'}`} data-testid="aufmass-schnell-laenge-ergebnis">{rechnungHinweis(schnell.laenge)}</span>}</label>
+          <label className="flex flex-col gap-1 sm:col-span-2">Höhe (m)<input className={`${SCHNELL} text-right`} inputMode="decimal" value={schnell.hoehe} onChange={(e) => setSchnell({ ...schnell, hoehe: e.target.value })} data-testid="aufmass-schnell-hoehe" />{rechnungHinweis(schnell.hoehe) && <span className={`text-right text-[12px] ${rechnungHinweis(schnell.hoehe) === 'Nicht lesbar' ? 'text-[#b91c1c]' : 'text-[#555]'}`} data-testid="aufmass-schnell-hoehe-ergebnis">{rechnungHinweis(schnell.hoehe)}</span>}</label>
           <button type="submit" className="h-[44px] self-end px-3 font-semibold text-white sm:col-span-1" style={{ background: DICHT.hauptknopf }} data-testid="aufmass-schnell-hinzu">Hinzufügen</button>
         </form>
         <div className="overflow-x-auto">

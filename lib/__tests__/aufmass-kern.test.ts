@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { berechneAufmass, ereignisTexte, faktor, kwText, mietWochen, runde, vergleicheOz, zeilenMenge, type Aufmass } from '../aufmass-kern'
+import { berechneAufmass, ereignisTexte, faktor, rechnungHinweis, kwText, mietWochen, runde, vergleicheOz, zeilenMenge, type Aufmass } from '../aufmass-kern'
 
 import { AUFMASS, z } from './aufmass-beispiel'
 
@@ -17,11 +17,23 @@ describe('Faktoren und Mengen', () => {
     expect(faktor('2 x 3')).toBe(6)
     expect(faktor('10-2*3')).toBe(4)
     expect(faktor(-1)).toBe(-1)
+    expect(faktor('3/2')).toBe(1.5)
+    expect(faktor('(4,5+6)/2')).toBeCloseTo(5.25, 9)
+    expect(faktor('2 x (3+1,5)')).toBe(9)
+    expect(faktor('12:4')).toBe(3)
+    expect(faktor('-(2+3)')).toBe(-5)
+    expect(faktor('2*(3+(1+1))')).toBe(10)
+    expect(faktor('3,2*2,77')).toBeCloseTo(8.864, 9)
+    expect(rechnungHinweis('3,2*2,77')).toBe('= 8,864')
+    expect(rechnungHinweis('(4+6)/2')).toBe('= 5')
+    expect(rechnungHinweis('9,5')).toBe('')
+    expect(rechnungHinweis('')).toBe('')
+    expect(rechnungHinweis('2,5m')).toBe('Nicht lesbar')
   })
   it('leer heißt nicht beteiligt, Unlesbares wird nie stillschweigend gerechnet', () => {
     expect(faktor('')).toBeNull()
     expect(faktor(null)).toBeNull()
-    for (const v of ['abc', '2,5m', '3/2', '1,2,3', '=2+2', '2**3']) expect(faktor(v), v).toBeNaN()
+    for (const v of ['abc', '2,5m', '1,2,3', '=2+2', '2**3', '2--3', '(2+3', '2+3)', '1/0', '()', '2+', '*3']) expect(faktor(v), v).toBeNaN()
   })
   it('Menge = Produkt der beteiligten Faktoren auf 3 Stellen', () => {
     expect(zeilenMenge({ laenge: '9,50', hoehe: '16,20' })).toBe(153.9)

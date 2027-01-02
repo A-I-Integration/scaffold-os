@@ -80,23 +80,60 @@ export function runde(n: number, stellen = 3): number {
 }
 
 /**
- * Faktor aus Eingabe: Zahl oder einfache Rechnung mit +, − und * (Punkt vor Strich), deutsches Komma erlaubt.
- * Leer → null (nicht beteiligt). Unlesbar → NaN (wird als Hinweis gemeldet, nie stillschweigend als 0 oder 1 gerechnet).
+ * Faktor aus Eingabe: Zahl oder Rechnung mit +, −, * (auch x, ×), / (auch :) und Klammern, Punkt vor Strich,
+ * deutsches Komma erlaubt (z. B. „3,2*2,77“, „(4,5+6)/2“, „2 x (3+1,5)“). Ein Vorzeichen ist nur ganz am Anfang oder direkt
+ * nach einer öffnenden Klammer erlaubt. Leer → null (nicht beteiligt). Unlesbar (auch Division durch 0, offene Klammer,
+ * Einheiten wie „m“) → NaN (wird als Hinweis gemeldet, nie stillschweigend als 0 oder 1 gerechnet).
  */
 export function faktor(v: string | number | null | undefined): number | null {
   if (v === null || v === undefined) return null
   if (typeof v === 'number') return Number.isFinite(v) ? v : NaN
-  const s = v.replace(/\s+/g, '').replace(/[x×]/gi, '*').replace(/−/g, '-')
+  const s = v.replace(/\s+/g, '').replace(/[x×]/gi, '*').replace(/−/g, '-').replace(/:/g, '/')
   if (s === '') return null
-  if (!/^[-+]?\d+(?:[.,]\d+)?(?:[-+*]\d+(?:[.,]\d+)?)*$/.test(s)) return NaN
-  let summe = 0
-  // Summanden an + / − trennen (Vorzeichen bleibt am Summanden), darin Produkte
-  for (const summand of s.match(/[-+]?[^-+]+/g) ?? []) {
-    const vorz = summand.startsWith('-') ? -1 : 1
-    const produkt = summand.replace(/^[-+]/, '').split('*').reduce((p, t) => p * Number(t.replace(',', '.')), 1)
-    summe += vorz * produkt
+  let i = 0
+  const zahl = (): number => {
+    const m = /^\d+(?:[.,]\d+)?/.exec(s.slice(i))
+    if (!m) return NaN
+    i += m[0].length
+    return Number(m[0].replace(',', '.'))
   }
-  return summe
+  const klammer = (): number => {
+    if (s[i] === '(') { i++; const w = ausdruck(); if (s[i] !== ')') return NaN; i++; return w }
+    return zahl()
+  }
+  const produkt = (): number => {
+    let w = klammer()
+    while (s[i] === '*' || s[i] === '/') {
+      const op = s[i++]
+      const r = klammer()
+      w = op === '*' ? w * r : (r === 0 ? NaN : w / r)
+    }
+    return w
+  }
+  const ausdruck = (): number => {
+    let vorz = 1
+    if (s[i] === '-' || s[i] === '+') { vorz = s[i] === '-' ? -1 : 1; i++ }
+    let w = vorz * produkt()
+    while (s[i] === '+' || s[i] === '-') {
+      const op = s[i++]
+      const r = produkt()
+      w = op === '+' ? w + r : w - r
+    }
+    return w
+  }
+  const ergebnis = ausdruck()
+  if (i !== s.length) return NaN
+  return Number.isFinite(ergebnis) ? ergebnis : NaN
+}
+
+/** Ergebnistext für ein Maßfeld mit Rechnung („= 3,85“); leer, wenn das Feld nur eine Zahl oder leer ist. Unlesbar → „Nicht lesbar“. */
+export function rechnungHinweis(v: string | number | null | undefined): string {
+  if (typeof v !== 'string') return ''
+  const f = faktor(v)
+  if (f === null) return ''
+  if (Number.isNaN(f)) return 'Nicht lesbar'
+  if (!/[-+*/x×:()]/i.test(v.trim().replace(/^[-+]/, ''))) return ''
+  return `= ${String(runde(f, 4)).replace('.', ',')}`
 }
 
 /** Menge der Zeile: Produkt der beteiligten Faktoren. Kein Faktor angegeben → 0. Unlesbarer Faktor → NaN. */
