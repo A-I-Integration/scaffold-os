@@ -12,6 +12,7 @@
 import { istKrankArt } from './abwesenheit'
 import { berechneLohnkosten, type ZeitBuchung } from './stundenzettel'
 import type { Stundenlohn } from './stundenlohn'
+import { feiertageFuer, type BundeslandCode } from './feiertage'
 
 export interface SonderEingabe { employee_id: string; art: string; art_label: string; bezeichnung?: string | null; betrag: number | null }
 export interface AbwesenheitEingabe { employee_id: string; start_date: string; end_date: string; type: string; status?: string | null }
@@ -54,6 +55,8 @@ export function bruttoVorschau(e: {
   sonder: SonderEingabe[]
   spesenJeMitarbeiter: Record<string, number>
   abwesenheiten: AbwesenheitEingabe[]
+  /** Bundesland der Firma für die Feiertage; leer = NRW */
+  land?: BundeslandCode | null
 }): { zeilen: BruttoZeile[]; summe: { lohn: number; zulagen: number; spesen: number; stunden: number }; hinweise: string[] } {
   const k = berechneLohnkosten(e.buchungen, e.loehne)
   const lohnJe = new Map<string, { stunden: number; kosten: number }>()
@@ -64,6 +67,13 @@ export function bruttoVorschau(e: {
   }
   const ohneJe = new Map(k.ohneLohn.mitarbeiter.map((m) => [m.employeeId, m.stunden]))
 
+  const land = e.land ?? 'NW'
+  const ftCache = new Map<number, Map<string, string>>()
+  const feiertagAm = (d: string): string | null => {
+    const j = Number(d.slice(0, 4)); let fm = ftCache.get(j)
+    if (!fm) { fm = feiertageFuer(j, land); ftCache.set(j, fm) }
+    return fm.get(d) ?? null
+  }
   const zeilen: BruttoZeile[] = []
   for (const m of e.mitarbeiter) {
     const lohn = lohnJe.get(m.id)
@@ -92,6 +102,13 @@ export function bruttoVorschau(e: {
     const stunden = runde2((lohn?.stunden ?? 0) + ohne)
     if (stunden === 0 && zulagen.length === 0 && ohneBetrag.length === 0 && vorschuss === 0 && spesen === 0 && abwes.size === 0) continue
     const hinweise: string[] = []
+    const ftStd = new Map<string, number>()
+    for (const b of e.buchungen) {
+      if (b.employee_id !== m.id) continue
+      const h = Number(b.hours); const name = feiertagAm(b.work_date)
+      if (name && Number.isFinite(h) && h > 0) ftStd.set(name, runde2((ftStd.get(name) ?? 0) + h))
+    }
+    if (ftStd.size) hinweise.push(`An Feiertagen gearbeitet: ${[...ftStd.entries()].map(([n, h]) => `${n} ${h.toLocaleString('de-DE')} Std.`).join(', ')} – Feiertagszuschlag ist nicht berechnet, bitte in der Lohnabrechnung prüfen.`)
     if (ohne > 0) hinweise.push(`${ohne.toLocaleString('de-DE')} Stunden ohne hinterlegten Stundenlohn – nicht bewertet.`)
     if (ohneBetrag.length) hinweise.push(`Eintrag ohne Betrag: ${ohneBetrag.join(', ')}.`)
     if (vorschuss > 0) hinweise.push(`Vorschuss ${vorschuss.toLocaleString('de-DE', { minimumFractionDigits: 2 })} € ist nicht in der Summe (Verrechnung klärt die Lohnbuchhaltung).`)
@@ -112,7 +129,7 @@ export function bruttoVorschau(e: {
     },
     hinweise: [
       'Keine Lohnabrechnung: ohne Lohnsteuer, Sozialversicherung, Netto und Meldungen.',
-      'Urlaub, Krank, Feiertage und Gleitzeit sind nicht bewertet (nur Kalendertage). Zuschläge für Nacht/Sonntag/Feiertag sind nicht berechnet.',
+      'Urlaub, Krank, Feiertage und Gleitzeit sind nicht bewertet (nur Kalendertage). Zuschläge für Nacht/Sonntag/Feiertag sind nicht berechnet; Stunden an Feiertagen werden je Mitarbeiter als Hinweis gezeigt.',
       'Ob eine Zulage steuer- oder beitragspflichtig ist, entscheidet die Lohnbuchhaltung.',
     ],
   }
