@@ -4,7 +4,7 @@ import { ROLLEN } from '@/lib/rollen';
 import { firmaBundesland } from '@/lib/feiertage-server';
 
 // Bundesland des Betriebs, erkannt aus der PLZ der Firmendaten (für die gesetzlichen Feiertage).
-// GET → { bundesland: { code, name, plz } | null }. null: nicht erkannt (keine PLZ, Adressdienst aus oder nichts gefunden).
+// GET → { bundesland: { code, name, plz, quelle } | null }. null: nicht erkannt (keine PLZ, Adressdienst aus oder nichts gefunden).
 export async function GET() {
   const r = await pruefeRolle(ROLLEN.ALLE);
   if (!r.ok) return r.response;

@@ -28,7 +28,7 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
   const [meldung, setMeldung] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [mitFotos, setMitFotos] = useState(false);
-  const [land, setLand] = useState<{ code: BundeslandCode; name: string; plz: string } | null>(null);
+  const [land, setLand] = useState<{ code: BundeslandCode; name: string; plz: string; quelle?: 'manuell' | 'plz' } | null>(null);
 
   const lade = useCallback(async () => {
     setLaedt(true);
@@ -191,7 +191,7 @@ export default function BautagebuchBlock({ projectId }: { projectId: string }) {
 
       {!laedt && liste.length > 0 && (
         <p className="text-xs text-[#86868b]" data-testid="bautagebuch-feiertage">
-          {land ? `Feiertage für ${land.name} berücksichtigt (nach PLZ ${land.plz} der Firmendaten).` : 'Bundesland nicht erkannt: es gelten nur die bundesweiten Feiertage. Die PLZ steht im Firmenprofil, die Erkennung braucht den Dienst „OpenStreetMap“.'}
+          {land ? `Feiertage für ${land.name} berücksichtigt (${land.quelle === 'manuell' ? 'im Firmenprofil eingestellt' : `nach PLZ ${land.plz} der Firmendaten`}).` : 'Bundesland nicht erkannt: es gelten nur die bundesweiten Feiertage. Die PLZ steht im Firmenprofil, die Erkennung braucht den Dienst „OpenStreetMap“.'}
         </p>
       )}
 

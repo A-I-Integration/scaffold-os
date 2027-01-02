@@ -12875,6 +12875,14 @@ values ('phase-250-bautagebuch', 'Bautagebuch je Baustelle und Tag')
 on conflict (name) do nothing;
 notify pgrst, 'reload schema';
 
+-- ---- phase-251-firma-bundesland ----
+-- Phase 251: Bundesland des Betriebs (Einstellungen → Firmenprofil) für die gesetzlichen Feiertage. Leer = automatisch nach der PLZ. Rein additiv.
+alter table public.company_settings add column if not exists bundesland text;
+insert into public.schema_migrationen (name, bemerkung)
+values ('phase-251-firma-bundesland', 'Bundesland des Betriebs für Feiertage')
+on conflict (name) do nothing;
+notify pgrst, 'reload schema';
+
 -- Basis-Eintrag im Protokoll: Stand, mit dem diese Instanz angelegt wurde (Basis-Eintrag, damit spätere phase-N-Dateien eindeutig nachvollziehbar sind)
 insert into public.schema_migrationen (name, bemerkung)
 values ('kunden-schema-2026-12-28', 'Instanz aus supabase/kunden-schema.sql angelegt')
