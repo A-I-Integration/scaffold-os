@@ -13,7 +13,7 @@ import { istKrankArt } from './abwesenheit'
 import { berechneLohnkosten, type ZeitBuchung } from './stundenzettel'
 import { stundenlohnAm, type Stundenlohn } from './stundenlohn'
 import { feiertageFuer, type BundeslandCode } from './feiertage'
-import { ZUSCHLAG_AUS, type ZuschlagEinstellungen } from './zuschlaege'
+import { ZUSCHLAG_AUS, nachtStunden, type ZuschlagEinstellungen } from './zuschlaege'
 import { sollMinutenAm } from './zeit-uebersicht'
 
 export interface SonderEingabe { employee_id: string; art: string; art_label: string; bezeichnung?: string | null; betrag: number | null }
@@ -66,6 +66,8 @@ export function bruttoVorschau(e: {
   abwesenheiten: AbwesenheitEingabe[]
   /** Bundesland der Firma für die Feiertage; leer = NRW */
   land?: BundeslandCode | null
+  /** Alle Buchungen der Kalenderwochen, die den Monat berühren (für Mehrarbeit über die Monatsgrenze); leer = nur die Buchungen des Monats */
+  buchungenUmfeld?: ZeitBuchung[]
   /** Zuschläge und Lohnausgleich des Betriebs; leer = alles aus */
   zuschlaege?: ZuschlagEinstellungen | null
 }): { zeilen: BruttoZeile[]; summe: { lohn: number; zulagen: number; spesen: number; stunden: number }; hinweise: string[] } {
@@ -106,6 +108,7 @@ export function bruttoVorschau(e: {
     // Zuschläge aus den Stempelzeiten, Basis = hinterlegter Stundenlohn am Arbeitstag (Einstellungen des Betriebs)
     const ftZeilen = new Map<string, { std: number; betrag: number; proz: number; ohneLohn: number }>()
     let soStd = 0, soBetrag = 0, soOhneLohn = 0
+    let naStd = 0, naBetrag = 0, naOhneLohn = 0
     const stdJeTag = new Map<string, number>()
     for (const b of e.buchungen) {
       if (b.employee_id !== m.id) continue
@@ -113,6 +116,10 @@ export function bruttoVorschau(e: {
       if (!Number.isFinite(h) || h <= 0) continue
       stdJeTag.set(b.work_date, (stdJeTag.get(b.work_date) ?? 0) + h)
       const lohnSatz = stundenlohnAm(e.loehne[m.id] ?? [], b.work_date)
+      if (zs.nacht.aktiv) {
+        const n = Math.min(h, nachtStunden(b.start_time, b.end_time, zs.nacht.von, zs.nacht.bis))
+        if (n > 0) { if (lohnSatz == null) naOhneLohn = runde2(naOhneLohn + n); else { naStd = runde2(naStd + n); naBetrag = runde2(naBetrag + n * lohnSatz * zs.nacht.prozent / 100) } }
+      }
       const name = feiertagAm(b.work_date)
       if (name) {
         const proz = zs.feiertag.aktiv ? (feiertagsArt(b.work_date, name) === 'hoch' ? zs.feiertag.prozent : zs.feiertag.prozentSonntag) : 0
@@ -127,6 +134,33 @@ export function bruttoVorschau(e: {
     for (const [name, z] of ftZeilen) {
       if (zs.feiertag.aktiv && z.betrag > 0) zulagen.push({ label: `Feiertagszuschlag ${z.proz} % (${name} ${(z.std - z.ohneLohn).toLocaleString('de-DE')} Std.)`, betrag: z.betrag })
     }
+    if (naBetrag > 0) zulagen.push({ label: `Nachtzuschlag ${zs.nacht.prozent} % (${naStd.toLocaleString('de-DE')} Std., ${zs.nacht.von}–${zs.nacht.bis} Uhr)`, betrag: naBetrag })
+    // Mehrarbeit: Stunden je Kalenderwoche (Mo–So) über der Grenze, dem Tag zugeordnet, an dem die Grenze überschritten wird
+    let maStd = 0, maBetrag = 0, maOhneLohn = 0, maOhneGrenze = false, maGrenze: number | null = null
+    if (zs.mehrarbeit.aktiv) {
+      const grenze = zs.mehrarbeit.grenzeStunden ?? (Number(m.weekly_hours) > 0 ? Number(m.weekly_hours) : null)
+      if (grenze == null) maOhneGrenze = true
+      else {
+        maGrenze = grenze
+        const jeTag = new Map<string, number>()
+        for (const b of e.buchungenUmfeld ?? e.buchungen) {
+          if (b.employee_id !== m.id) continue
+          const h = Number(b.hours)
+          if (Number.isFinite(h) && h > 0) jeTag.set(b.work_date, (jeTag.get(b.work_date) ?? 0) + h)
+        }
+        const montag = (d: string) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10) }
+        const wochenSumme = new Map<string, number>()
+        for (const d of [...jeTag.keys()].sort()) {
+          const wk = montag(d), vorher = wochenSumme.get(wk) ?? 0, nachher = vorher + (jeTag.get(d) ?? 0)
+          wochenSumme.set(wk, nachher)
+          const mehr = Math.max(0, nachher - grenze) - Math.max(0, vorher - grenze)
+          if (mehr <= 0 || d.slice(0, 7) !== e.monat) continue
+          const lohnSatz = stundenlohnAm(e.loehne[m.id] ?? [], d)
+          if (lohnSatz == null) maOhneLohn = runde2(maOhneLohn + mehr); else { maStd = runde2(maStd + mehr); maBetrag = runde2(maBetrag + mehr * lohnSatz * zs.mehrarbeit.prozent / 100) }
+        }
+      }
+    }
+    if (maBetrag > 0) zulagen.push({ label: `Mehrarbeitszuschlag ${zs.mehrarbeit.prozent} % (${maStd.toLocaleString('de-DE')} Std. über ${(maGrenze ?? 0).toLocaleString('de-DE')} Std./Woche)`, betrag: maBetrag })
     if (soBetrag > 0) zulagen.push({ label: `Sonntagszuschlag ${zs.sonntag.prozent} % (${soStd.toLocaleString('de-DE')} Std.)`, betrag: soBetrag })
     // Lohnausgleich: an den eingestellten Tagen (Mo–Fr) Tages-Soll minus gearbeitete Stunden, ohne Tage mit Abwesenheit
     if (zs.lohnausgleich.aktiv && zs.lohnausgleich.tage.length) {
@@ -165,6 +199,9 @@ export function bruttoVorschau(e: {
       if (!zs.feiertag.aktiv) hinweise.push(`An ${name} ${z.std.toLocaleString('de-DE')} Std. gearbeitet – Feiertagszuschlag ist nicht eingestellt (Einstellungen → Planung & Betrieb).`)
       else if (z.ohneLohn > 0) hinweise.push(`An ${name} ${z.ohneLohn.toLocaleString('de-DE')} Std. ohne hinterlegten Stundenlohn gearbeitet – Feiertagszuschlag nicht berechnet.`)
     }
+    if (naOhneLohn > 0) hinweise.push(`${naOhneLohn.toLocaleString('de-DE')} Nachtstunden ohne hinterlegten Stundenlohn – Nachtzuschlag nicht berechnet.`)
+    if (maOhneLohn > 0) hinweise.push(`${maOhneLohn.toLocaleString('de-DE')} Mehrarbeitsstunden ohne hinterlegten Stundenlohn – Mehrarbeitszuschlag nicht berechnet.`)
+    if (maOhneGrenze) hinweise.push('Mehrarbeit: keine Wochenstunden hinterlegt und keine Grenze eingestellt – nicht berechnet.')
     if (soOhneLohn > 0) hinweise.push(`${soOhneLohn.toLocaleString('de-DE')} Sonntagsstunden ohne hinterlegten Stundenlohn – Sonntagszuschlag nicht berechnet.`)
     if (lohnausgleichOhneLohn.has(m.id)) hinweise.push(`Lohnausgleich für ${lohnausgleichOhneLohn.get(m.id)!.toLocaleString('de-DE')} Std. ohne hinterlegten Stundenlohn nicht berechnet.`)
     if (ohne > 0) hinweise.push(`${ohne.toLocaleString('de-DE')} Stunden ohne hinterlegten Stundenlohn – nicht bewertet.`)
@@ -187,7 +224,7 @@ export function bruttoVorschau(e: {
     },
     hinweise: [
       'Keine Lohnabrechnung: ohne Lohnsteuer, Sozialversicherung, Netto und Meldungen.',
-      'Urlaub, Krank, Feiertage und Gleitzeit sind nicht bewertet (nur Kalendertage). Feiertags-, Sonntagszuschlag und Lohnausgleich werden nur gerechnet, wenn der Betrieb sie eingestellt hat (Einstellungen → Planung & Betrieb); Basis ist der hinterlegte Stundenlohn. Nacht- und Mehrarbeitszuschlag sind nicht berechnet.',
+      'Urlaub, Krank, Feiertage und Gleitzeit sind nicht bewertet (nur Kalendertage). Feiertags-, Sonntags-, Nacht- und Mehrarbeitszuschlag sowie Lohnausgleich werden nur gerechnet, wenn der Betrieb sie eingestellt hat (Einstellungen → Planung & Betrieb); Basis ist der hinterlegte Stundenlohn. Nacht- und Mehrarbeitszuschlag werden aus den Stempelzeiten gerechnet (Nacht ohne Pausenabzug).',
       'Ob eine Zulage steuer- oder beitragspflichtig ist, entscheidet die Lohnbuchhaltung.',
     ],
   }

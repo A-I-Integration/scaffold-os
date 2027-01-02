@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { normalisiereZuschlaege, pruefeZuschlaege, zuschlagSpalteFehlt, tagAnzeige, ZUSCHLAG_AUS } from '../zuschlaege'
+import { nachtStunden, normalisiereZuschlaege, pruefeZuschlaege, zuschlagSpalteFehlt, tagAnzeige, ZUSCHLAG_AUS } from '../zuschlaege'
 
-const gut = { feiertag: { aktiv: true, prozent: 200, prozentSonntag: 75 }, sonntag: { aktiv: true, prozent: 50 }, lohnausgleich: { aktiv: true, tage: ['12-24', '01-01'] } }
+const gut = { feiertag: { aktiv: true, prozent: 200, prozentSonntag: 75 }, sonntag: { aktiv: true, prozent: 50 }, nacht: { aktiv: true, prozent: 20, von: '20:00', bis: '05:00' }, mehrarbeit: { aktiv: true, prozent: 25, grenzeStunden: 39 }, lohnausgleich: { aktiv: true, tage: ['12-24', '01-01'] } }
 
 describe('Zuschläge je Betrieb', () => {
   it('Standard ist alles aus', () => {
@@ -22,6 +22,21 @@ describe('Zuschläge je Betrieb', () => {
     const z = normalisiereZuschlaege({ ...gut, lohnausgleich: { aktiv: true, tage: ['12-25', '12-24', '12-24', 'x', '13-01'] } })
     expect(z.lohnausgleich.tage).toEqual(['12-24', '12-25'])
     expect(normalisiereZuschlaege({ feiertag: { aktiv: true, prozent: 'abc' } }).feiertag).toEqual({ aktiv: true, prozent: 0, prozentSonntag: 0 })
+  })
+  it('prüft Nacht und Mehrarbeit', () => {
+    expect(pruefeZuschlaege({ ...gut, nacht: { ...gut.nacht, von: '25:00' } })).toMatch(/Nachtzuschlag/)
+    expect(pruefeZuschlaege({ ...gut, nacht: { ...gut.nacht, von: '20:00', bis: '20:00' } })).toMatch(/Nachtzuschlag/)
+    expect(pruefeZuschlaege({ ...gut, mehrarbeit: { aktiv: true, prozent: 25, grenzeStunden: 0 } })).toMatch(/Mehrarbeitszuschlag/)
+    expect(pruefeZuschlaege({ ...gut, mehrarbeit: { aktiv: true, prozent: 25, grenzeStunden: null } })).toBeNull()
+  })
+  it('Nachtstunden: Fenster über Mitternacht, Schicht über Mitternacht, Fenster am Tag', () => {
+    // Dezember = MEZ: 17:00Z = 18:00 Berlin
+    expect(nachtStunden('2026-12-08T17:00:00Z', '2026-12-09T01:00:00Z', '20:00', '05:00')).toBe(6)
+    expect(nachtStunden('2026-12-08T05:00:00Z', '2026-12-08T13:00:00Z', '20:00', '05:00')).toBe(0)        // 06:00–14:00
+    expect(nachtStunden('2026-12-08T03:00:00Z', '2026-12-08T09:00:00Z', '20:00', '05:00')).toBe(1)        // 04:00–10:00 Berlin: nur 04–05 liegt in der Nacht
+    expect(nachtStunden('2026-12-08T21:00:00Z', '2026-12-09T05:00:00Z', '22:00', '06:00')).toBe(8)        // 22:00–06:00 Berlin = ganzes Fenster
+    expect(nachtStunden('2026-12-08T10:00:00Z', '2026-12-08T12:00:00Z', '11:00', '13:00')).toBe(2)        // Fenster am Tag, Schicht 11–13 Berlin
+    expect(nachtStunden(null, '2026-12-09T01:00:00Z', '20:00', '05:00')).toBe(0)
   })
   it('erkennt die fehlende Spalte und formatiert Tage', () => {
     expect(zuschlagSpalteFehlt('column company_settings.zuschlaege does not exist')).toBe(true)
