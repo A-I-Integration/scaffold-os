@@ -49,7 +49,7 @@ describe('Menüstruktur nach Arbeitsablauf', () => {
 
   it('neu im Menü sind nur das Ausschreibungsmanagement, die Tickets, der Newsletter, die Genehmigungen und die Rechnungsliste; alles andere Neue sind Abkürzungen auf Reiter oder Abschnitte', () => {
     const neu = NAV_GRUPPEN.flatMap((g) => g.eintraege).filter((e) => !(e.href in VORHER))
-    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/telefon', '/tickets', '/newsletter', '/genehmigungen', '/rechnungen', '/rwe'])
+    expect(neu.filter((e) => !e.href.includes('?')).map((e) => e.href)).toEqual(['/ausschreibungen', '/telefon', '/tickets', '/newsletter', '/terminanfragen', '/genehmigungen', '/rechnungen', '/rwe'])
     expect(neu.filter((e) => e.href.includes('?')).map((e) => e.href).sort()).toEqual(
       ['/disposition?bereich=baustellen', '/disposition?bereich=ressourcen', '/lager?reiter=verkauf', '/monatsabrechnung?bereich=cockpit#cockpit'])
   })
@@ -99,7 +99,7 @@ describe('Zuordnung der Bereiche', () => {
     expect(alleLinks('bauleiter')).toContain('/terminplan')
   })
   it('1 bis 7 in der Reihenfolge des Arbeitsablaufs', () => {
-    expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/ausschreibungen', '/kunden', '/telefon', '/tickets', '/newsletter', '/auftragsliste', '/meine-email'])
+    expect(gruppe('kunden')).toEqual(['/externe-anfragen', '/anfragen-angebote', '/ausschreibungen', '/kunden', '/telefon', '/tickets', '/newsletter', '/terminanfragen', '/auftragsliste', '/meine-email'])
     expect(gruppe('planung')).toEqual(['/aufmass/schritt1', '/cad', '/cad/maker', '/cad/bruecke', '/cad/traggeruest', '/cad/pylon', '/aufmass/massenermittlung'])
     expect(gruppe('baustellen')).toEqual(['/disposition?bereich=baustellen', '/disposition', '/kolonnen', '/disposition?bereich=ressourcen', '/regiebericht', '/genehmigungen', '/dokumentation', '/nachunternehmer'])
     expect(gruppe('lager')).toEqual(['/lager', '/materialmanager', '/lager?reiter=verkauf', '/prognose', '/mj-katalog', '/gestell-simulator'])
