@@ -1,4 +1,4 @@
-import { bewertePdfVersand, erechnungSpalteFehlt, grenzeAusWert, heuteBerlin, type PflichtErgebnis } from '@/lib/e-rechnung-pflicht'
+import { bewertePdfVersand, erechnungSpalteFehlt, zustimmungSpalteFehlt, grenzeAusWert, heuteBerlin, type PflichtErgebnis } from '@/lib/e-rechnung-pflicht'
 
 // ============================================================
 // SCAFFOLD OS – E-Rechnung: Bewertung „nur PDF“ für eine bestehende Rechnung (serverseitig)
@@ -41,6 +41,7 @@ export async function bewertePdfVersandFuerRechnung(rechnungsnummer: string | nu
     let kundentyp: string | null = null
     let land: string | null = null
     let stichtag: string | null = null
+    let zustimmungAm: string | null = null
     if (rechnungsnummer) {
       const r = await fetch(`${z.url}/rest/v1/invoices?invoice_number=eq.${encodeURIComponent(rechnungsnummer)}&select=customer_id,leistungsdatum,invoice_date&limit=1`, { headers: z.headers })
       if (!r.ok) return NICHT_PRUEFBAR
@@ -48,15 +49,23 @@ export async function bewertePdfVersandFuerRechnung(rechnungsnummer: string | nu
       if (inv) {
         stichtag = inv.leistungsdatum || inv.invoice_date || null
         if (inv.customer_id && UUID.test(inv.customer_id)) {
-          const k = await fetch(`${z.url}/rest/v1/customers?id=eq.${inv.customer_id}&select=kundentyp,land&limit=1`, { headers: z.headers })
-          if (!k.ok) return NICHT_PRUEFBAR
-          const kunde = ((await k.json()) as { kundentyp: string | null; land: string | null }[])[0]
+          let k = await fetch(`${z.url}/rest/v1/customers?id=eq.${inv.customer_id}&select=kundentyp,land,pdf_zustimmung_am&limit=1`, { headers: z.headers })
+          if (!k.ok) {
+            // phase-246 noch nicht eingespielt: ohne Zustimmungsdatum weiterlesen (dann gilt keine gespeicherte Zustimmung)
+            const t = await k.text().catch(() => '')
+            if (!zustimmungSpalteFehlt(t)) return NICHT_PRUEFBAR
+            k = await fetch(`${z.url}/rest/v1/customers?id=eq.${inv.customer_id}&select=kundentyp,land&limit=1`, { headers: z.headers })
+            if (!k.ok) return NICHT_PRUEFBAR
+          }
+          const kunde = ((await k.json()) as { kundentyp: string | null; land: string | null; pdf_zustimmung_am?: string | null }[])[0]
           kundentyp = kunde?.kundentyp ?? null
           land = kunde?.land ?? null
+          zustimmungAm = typeof kunde?.pdf_zustimmung_am === 'string' && /^\d{4}-\d{2}-\d{2}/.test(kunde.pdf_zustimmung_am) ? kunde.pdf_zustimmung_am.slice(0, 10) : null
         }
       }
     }
-    return bewertePdfVersand({ ueberGrenze, kundentyp, land, stichtag, heute: heuteBerlin(jetzt) })
+    const erg = bewertePdfVersand({ ueberGrenze, kundentyp, land, stichtag, heute: heuteBerlin(jetzt) })
+    return erg.fall === 'zustimmung' ? { ...erg, zustimmungAm } : erg
   } catch {
     return NICHT_PRUEFBAR
   }

@@ -25,16 +25,16 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
   const [ergebnis, setErgebnis] = useState<VersandErgebnis | null>(null);
   const [format, setFormat] = useState<VersandFormat>('zugferd');
   // E-Rechnungspflicht: darf diese Rechnung als „nur PDF“ raus? (frei / nur mit Zustimmung des Kunden / gesperrt / noch nicht festgelegt)
-  const [pflicht, setPflicht] = useState<{ fall: PflichtFall; text: string } | null>(null);
+  const [pflicht, setPflicht] = useState<{ fall: PflichtFall; text: string; zustimmungAm: string | null } | null>(null);
   const [zustimmung, setZustimmung] = useState(false);
   const [hinweise, setHinweise] = useState<string[]>([]);
   useEffect(() => {
     let a = true;
     fetch(`/api/e-rechnung-pflicht?invoice_number=${encodeURIComponent(rechnung.invoice_number)}`)
       .then((r) => r.json())
-      .then((j) => { if (a) setHinweise(Array.isArray(j?.hinweise) ? j.hinweise.map(String) : []); return j; })
-      .then((j) => { if (a) setPflicht(j?.success ? { fall: j.fall, text: String(j.text || '') } : { fall: 'unbekannt', text: 'Die E-Rechnungspflicht konnte nicht geprüft werden. „Nur PDF“ ist gesperrt.' }); })
-      .catch(() => { if (a) setPflicht({ fall: 'unbekannt', text: 'Die E-Rechnungspflicht konnte nicht geprüft werden. „Nur PDF“ ist gesperrt.' }); });
+      .then((j) => { if (a) { setHinweise(Array.isArray(j?.hinweise) ? j.hinweise.map(String) : []); setZustimmung(j?.success === true && j.fall === 'zustimmung' && typeof j.zustimmungAm === 'string'); } return j; })
+      .then((j) => { if (a) setPflicht(j?.success ? { fall: j.fall, text: String(j.text || ''), zustimmungAm: typeof j.zustimmungAm === 'string' ? j.zustimmungAm : null } : { fall: 'unbekannt', text: 'Die E-Rechnungspflicht konnte nicht geprüft werden. „Nur PDF“ ist gesperrt.', zustimmungAm: null }); })
+      .catch(() => { if (a) setPflicht({ fall: 'unbekannt', text: 'Die E-Rechnungspflicht konnte nicht geprüft werden. „Nur PDF“ ist gesperrt.', zustimmungAm: null }); });
     return () => { a = false; };
   }, [rechnung.invoice_number]);
   const pdfGesperrt = !pflicht || pflicht.fall === 'verboten' || pflicht.fall === 'unbekannt';
@@ -114,7 +114,7 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
                   {pflicht.fall === 'zustimmung' && (
                     <label className="flex items-start gap-2 cursor-pointer" style={{ color: WIN.text }}>
                       <input type="checkbox" className="mt-0.5" checked={zustimmung} onChange={(e) => setZustimmung(e.target.checked)} data-testid="versand-pdf-zustimmung" />
-                      <span>Der Kunde hat zugestimmt, die Rechnung als PDF per E-Mail zu erhalten. (Gilt nur für „Nur PDF“.)</span>
+                      <span>Der Kunde hat zugestimmt, die Rechnung als PDF per E-Mail zu erhalten. (Gilt nur für „Nur PDF“.){pflicht.zustimmungAm ? <> Vermerkt in der Kundenakte am {fmtDate(pflicht.zustimmungAm)}.</> : null}</span>
                     </label>
                   )}
                 </div>

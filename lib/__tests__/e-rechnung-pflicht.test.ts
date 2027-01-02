@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { bewertePdfVersand, pdfErlaubt, erechnungSpalteFehlt, grenzeAusWert, heuteBerlin } from '../e-rechnung-pflicht'
+import { bewertePdfVersand, pdfErlaubt, erechnungSpalteFehlt, zustimmungSpalteFehlt, zustimmungDatumPruefen, grenzeAusWert, heuteBerlin } from '../e-rechnung-pflicht'
 import { bewertePdfVersandFuerRechnung, ladeZahlungshinweise } from '../e-rechnung-pflicht-server'
 
 const basis = { kundentyp: 'gewerblich', land: 'Deutschland', stichtag: '2027-03-10', heute: '2027-03-12' }
@@ -145,5 +145,64 @@ describe('E-Rechnung: Bewertung für eine Rechnung (Server)', () => {
   it('IBAN: bei Lesefehler kein Hinweis (ein Hinweis sperrt nie)', async () => {
     antworten = { 'company_settings': { ok: false, body: 'kaputt' } }
     expect(await ladeZahlungshinweise()).toEqual([])
+  })
+  it('Zustimmung in der Kundenakte wird mitgeliefert (nur im Fall „Zustimmung“)', async () => {
+    antworten = {
+      'company_settings': { ok: true, body: [{ erechnung_ueber_grenze: false }] },
+      'invoices': { ok: true, body: [{ customer_id: '11111111-1111-1111-1111-111111111111', leistungsdatum: '2027-03-10', invoice_date: '2027-03-10' }] },
+      'customers': { ok: true, body: [{ kundentyp: 'gewerblich', land: 'Deutschland', pdf_zustimmung_am: '2027-01-15' }] },
+    }
+    const erg = await bewertePdfVersandFuerRechnung('R-8', jetzt)
+    expect(erg.fall).toBe('zustimmung')
+    expect(erg.zustimmungAm).toBe('2027-01-15')
+    expect(pdfErlaubt(erg, !!erg.zustimmungAm)).toBe(true)
+  })
+  it('ohne vermerkte Zustimmung: zustimmungAm leer, Versand weiter nur mit Haken', async () => {
+    antworten = {
+      'company_settings': { ok: true, body: [{ erechnung_ueber_grenze: false }] },
+      'invoices': { ok: true, body: [{ customer_id: '11111111-1111-1111-1111-111111111111', leistungsdatum: '2027-03-10', invoice_date: '2027-03-10' }] },
+      'customers': { ok: true, body: [{ kundentyp: 'gewerblich', land: null, pdf_zustimmung_am: null }] },
+    }
+    const erg = await bewertePdfVersandFuerRechnung('R-9', jetzt)
+    expect(erg.zustimmungAm).toBeNull()
+    expect(pdfErlaubt(erg, !!erg.zustimmungAm)).toBe(false)
+  })
+  it('gespeicherte Zustimmung hebt eine Sperre nicht auf (Betrieb über der Grenze)', async () => {
+    antworten = {
+      'company_settings': { ok: true, body: [{ erechnung_ueber_grenze: true }] },
+      'invoices': { ok: true, body: [{ customer_id: '11111111-1111-1111-1111-111111111111', leistungsdatum: '2027-03-10', invoice_date: '2027-03-10' }] },
+      'customers': { ok: true, body: [{ kundentyp: 'gewerblich', land: null, pdf_zustimmung_am: '2027-01-15' }] },
+    }
+    const erg = await bewertePdfVersandFuerRechnung('R-10', jetzt)
+    expect(erg.fall).toBe('verboten')
+    expect(pdfErlaubt(erg, !!erg.zustimmungAm)).toBe(false)
+  })
+  it('Spalte phase-246 fehlt: ohne Zustimmung weiterlesen statt zu sperren', async () => {
+    const f = vi.fn(async (u: string) => {
+      const s = String(u)
+      if (s.includes('company_settings')) return new Response(JSON.stringify([{ erechnung_ueber_grenze: false }]), { status: 200 })
+      if (s.includes('invoices')) return new Response(JSON.stringify([{ customer_id: '11111111-1111-1111-1111-111111111111', leistungsdatum: '2027-03-10', invoice_date: '2027-03-10' }]), { status: 200 })
+      if (s.includes('pdf_zustimmung_am')) return new Response('column customers.pdf_zustimmung_am does not exist', { status: 400 })
+      return new Response(JSON.stringify([{ kundentyp: 'gewerblich', land: null }]), { status: 200 })
+    })
+    vi.stubGlobal('fetch', f)
+    const erg = await bewertePdfVersandFuerRechnung('R-11', jetzt)
+    expect(erg.fall).toBe('zustimmung')
+    expect(erg.zustimmungAm).toBeNull()
+  })
+})
+
+describe('E-Rechnung: Zustimmungsdatum', () => {
+  it('erkennt fehlende Spalte phase-246', () => {
+    expect(zustimmungSpalteFehlt('column customers.pdf_zustimmung_am does not exist')).toBe(true)
+    expect(zustimmungSpalteFehlt('irgendein anderer Fehler')).toBe(false)
+  })
+  it('prüft das Datum', () => {
+    expect(zustimmungDatumPruefen('2027-01-15', '2027-01-20')).toBeNull()
+    expect(zustimmungDatumPruefen('2027-01-20', '2027-01-20')).toBeNull()
+    expect(zustimmungDatumPruefen('2027-01-21', '2027-01-20')).toContain('Zukunft')
+    expect(zustimmungDatumPruefen('2027-02-30', '2027-03-20')).toContain('ungültig')
+    expect(zustimmungDatumPruefen('15.01.2027', '2027-03-20')).toContain('ungültig')
+    expect(zustimmungDatumPruefen('1999-12-31', '2027-03-20')).toContain('zurück')
   })
 })

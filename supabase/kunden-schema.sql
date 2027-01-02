@@ -2325,6 +2325,7 @@ CREATE TABLE public.customers (
     bewertung text,
     kreditlimit numeric(12,2),
     vorkasse boolean DEFAULT false NOT NULL,
+    pdf_zustimmung_am date,
     CONSTRAINT customers_auftraggeberart_check CHECK (((auftraggeberart IS NULL) OR (auftraggeberart = ANY (ARRAY['unternehmen'::text, 'einzelunternehmer'::text, 'privatperson'::text, 'oeffentlich'::text, 'sonstige'::text])))),
     CONSTRAINT customers_festpreis_positiv_check CHECK ((((festpreis_m2 IS NULL) OR (festpreis_m2 >= (0)::numeric)) AND ((festpreis_pauschale IS NULL) OR (festpreis_pauschale >= (0)::numeric)) AND ((fahrt_satz_pro_km IS NULL) OR (fahrt_satz_pro_km >= (0)::numeric)))),
     CONSTRAINT customers_kundenart_check CHECK ((kundenart = ANY (ARRAY['bau'::text, 'material'::text, 'beides'::text]))),

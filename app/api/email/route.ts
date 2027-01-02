@@ -53,7 +53,7 @@ export async function POST(req: Request) {
     // E-Rechnung: „nur PDF“ ist an inländische Geschäftskunden je nach Jahr und Betrieb gesperrt oder nur mit Zustimmung des Kunden erlaubt (UStG § 27 Abs. 38)
     if (mailType === 'rechnung' && format === 'pdf') {
       const pflicht = await bewertePdfVersandFuerRechnung(invoiceNumber ? String(invoiceNumber) : null);
-      if (!pdfErlaubt(pflicht, pdfZustimmung === true)) {
+      if (!pdfErlaubt(pflicht, pdfZustimmung === true || !!pflicht.zustimmungAm)) {
         const text = pflicht.fall === 'zustimmung' ? 'Für den Versand als PDF ist die Zustimmung des Kunden nötig. ' + pflicht.text : pflicht.text;
         if (protokollKontext) await protokolliereVersand({ ...protokollKontext, status: 'fehlgeschlagen', error: text });
         return NextResponse.json({ success: false, error: text + ' Es wurde nichts versendet.' }, { status: 422 });
