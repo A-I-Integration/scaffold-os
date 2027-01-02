@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bruttoVorschau } from '../brutto-vorschau'
+import { bruttoVorschau, feiertagsSatz } from '../brutto-vorschau'
 
 const basis = {
   monat: '2026-11',
@@ -70,16 +70,32 @@ describe('bruttoVorschau', () => {
   })
 })
 
-describe('bruttoVorschau: Feiertage', () => {
-  it('weist Stunden an Feiertagen als Hinweis aus, ohne den Lohn zu ändern', () => {
-    // 2026-11-03 Dienstag normal, 2026-12-25 1. Weihnachtstag
+describe('bruttoVorschau: Feiertagszuschlag', () => {
+  // 2026-12-25 = Freitag (1. Weihnachtstag); Lohn von a ab 10.11. = 25 €
+  it('rechnet 200 % auf den hinterlegten Stundenlohn als Zulage', () => {
     const r = bruttoVorschau({ ...basis, monat: '2026-12', buchungen: [buch('a', '2026-12-25', 6), buch('a', '2026-12-28', 8)] })
-    expect(r.zeilen[0].hinweise.join(' ')).toMatch(/An Feiertagen gearbeitet: 1\. Weihnachtstag 6 Std\./)
-    expect(r.zeilen[0].lohn).toBe(350)
+    const z = r.zeilen[0]
+    expect(z.lohn).toBe(350)
+    expect(z.zulagen).toEqual([{ label: 'Feiertagszuschlag 200 % (1. Weihnachtstag 6 Std.)', betrag: 300 }])
+    expect(z.zulagenSumme).toBe(300)
+    expect(z.summe).toBe(650)
   })
-  it('kein Hinweis an normalen Tagen; Bundesland entscheidet', () => {
-    const b = [buch('a', '2026-06-04', 8)] // Fronleichnam: NRW ja, Niedersachsen nein
-    expect(bruttoVorschau({ ...basis, monat: '2026-06', buchungen: b }).zeilen[0].hinweise.join(' ')).toMatch(/Fronleichnam/)
-    expect(bruttoVorschau({ ...basis, monat: '2026-06', buchungen: b, land: 'NI' }).zeilen[0].hinweise.join(' ')).not.toMatch(/Feiertagen gearbeitet/)
+  it('ohne hinterlegten Stundenlohn: kein Betrag, aber Hinweis', () => {
+    const r = bruttoVorschau({ ...basis, monat: '2026-12', buchungen: [buch('b', '2026-12-25', 4)] })
+    expect(r.zeilen[0].zulagen).toEqual([])
+    expect(r.zeilen[0].hinweise.join(' ')).toMatch(/Feiertagszuschlag nicht berechnet/)
+  })
+  it('Bundesland der Firma entscheidet (Fronleichnam NRW ja, Niedersachsen nein)', () => {
+    const b = [buch('a', '2026-06-04', 8)]
+    expect(bruttoVorschau({ ...basis, monat: '2026-06', buchungen: b }).zeilen[0].zulagenSumme).toBe(320)
+    expect(bruttoVorschau({ ...basis, monat: '2026-06', buchungen: b, land: 'NI' }).zeilen[0].zulagenSumme).toBe(0)
+  })
+  it('Satz: Sonntagsfeiertag 75 %, außer Ostern/Pfingsten/1. Mai/1. Weihnachtstag', () => {
+    expect(feiertagsSatz('2026-12-25', '1. Weihnachtstag')).toBe(2)
+    expect(feiertagsSatz('2027-12-25', '1. Weihnachtstag')).toBe(2) // Samstag
+    expect(feiertagsSatz('2027-01-01', 'Neujahr')).toBe(2)          // Freitag
+    expect(feiertagsSatz('2027-05-16', 'Pfingstsonntag')).toBe(2)   // Sonntag
+    expect(feiertagsSatz('2028-01-01', 'Neujahr')).toBe(2)          // Samstag
+    expect(feiertagsSatz('2027-10-03', 'Tag der Deutschen Einheit')).toBe(0.75) // Sonntag
   })
 })

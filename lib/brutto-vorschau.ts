@@ -11,7 +11,7 @@
 // ============================================================
 import { istKrankArt } from './abwesenheit'
 import { berechneLohnkosten, type ZeitBuchung } from './stundenzettel'
-import type { Stundenlohn } from './stundenlohn'
+import { stundenlohnAm, type Stundenlohn } from './stundenlohn'
 import { feiertageFuer, type BundeslandCode } from './feiertage'
 
 export interface SonderEingabe { employee_id: string; art: string; art_label: string; bezeichnung?: string | null; betrag: number | null }
@@ -33,6 +33,17 @@ export interface BruttoZeile {
   /** Lohn + Zulagen (ohne Spesen, ohne Vorschuss). Vorläufig, kein Bruttolohn im Sinne der Abrechnung. */
   summe: number
   hinweise: string[]
+}
+
+/**
+ * Feiertagszuschlag auf den Stundenlohn (Anteil, 2,0 = 200 %), nach dem Rahmentarifvertrag des Gerüstbauer-Handwerks (§ 3 RTV) laut Angabe des Betriebs:
+ * gesetzliche Feiertage Mo–Sa 200 %; Oster-/Pfingstsonntag, 1. Mai und 1. Weihnachtstag 200 % auch am Sonntag; übrige Feiertage am Sonntag 75 %.
+ * Nachtzuschlag und Mehrarbeitszuschlag sind nicht enthalten.
+ */
+export function feiertagsSatz(datum: string, name: string): number {
+  const sonntag = new Date(datum + 'T12:00:00Z').getUTCDay() === 0
+  if (!sonntag) return 2
+  return ['Ostersonntag', 'Pfingstsonntag', 'Tag der Arbeit', '1. Weihnachtstag'].includes(name) ? 2 : 0.75
 }
 
 const runde2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
@@ -90,6 +101,22 @@ export function bruttoVorschau(e: {
       if (s.art === 'abzug') { zulagen.push({ label, betrag: -Math.abs(s.betrag) }); continue }
       zulagen.push({ label, betrag: s.betrag })
     }
+    // Feiertagszuschlag auf den hinterlegten Stundenlohn des Arbeitstags (Satz je Feiertag, siehe feiertagsSatz)
+    const ftZeilen = new Map<string, { std: number; betrag: number; satz: number; ohneLohn: number }>()
+    for (const b of e.buchungen) {
+      if (b.employee_id !== m.id) continue
+      const h = Number(b.hours); const name = feiertagAm(b.work_date)
+      if (!name || !Number.isFinite(h) || h <= 0) continue
+      const satz = feiertagsSatz(b.work_date, name)
+      const lohnSatz = stundenlohnAm(e.loehne[m.id] ?? [], b.work_date)
+      const z = ftZeilen.get(name) ?? { std: 0, betrag: 0, satz, ohneLohn: 0 }
+      z.std = runde2(z.std + h)
+      if (lohnSatz == null) z.ohneLohn = runde2(z.ohneLohn + h); else z.betrag = runde2(z.betrag + h * lohnSatz * satz)
+      ftZeilen.set(name, z)
+    }
+    for (const [name, z] of ftZeilen) {
+      if (z.betrag > 0) zulagen.push({ label: `Feiertagszuschlag ${Math.round(z.satz * 100)} % (${name} ${(z.std - z.ohneLohn).toLocaleString('de-DE')} Std.)`, betrag: z.betrag })
+    }
     const zulagenSumme = runde2(zulagen.reduce((s, z) => s + z.betrag, 0))
     const abwes = new Map<string, number>()
     for (const a of e.abwesenheiten) {
@@ -102,13 +129,7 @@ export function bruttoVorschau(e: {
     const stunden = runde2((lohn?.stunden ?? 0) + ohne)
     if (stunden === 0 && zulagen.length === 0 && ohneBetrag.length === 0 && vorschuss === 0 && spesen === 0 && abwes.size === 0) continue
     const hinweise: string[] = []
-    const ftStd = new Map<string, number>()
-    for (const b of e.buchungen) {
-      if (b.employee_id !== m.id) continue
-      const h = Number(b.hours); const name = feiertagAm(b.work_date)
-      if (name && Number.isFinite(h) && h > 0) ftStd.set(name, runde2((ftStd.get(name) ?? 0) + h))
-    }
-    if (ftStd.size) hinweise.push(`An Feiertagen gearbeitet: ${[...ftStd.entries()].map(([n, h]) => `${n} ${h.toLocaleString('de-DE')} Std.`).join(', ')} – Feiertagszuschlag ist nicht berechnet, bitte in der Lohnabrechnung prüfen.`)
+    for (const [name, z] of ftZeilen) if (z.ohneLohn > 0) hinweise.push(`An ${name} ${z.ohneLohn.toLocaleString('de-DE')} Std. ohne hinterlegten Stundenlohn gearbeitet – Feiertagszuschlag nicht berechnet.`)
     if (ohne > 0) hinweise.push(`${ohne.toLocaleString('de-DE')} Stunden ohne hinterlegten Stundenlohn – nicht bewertet.`)
     if (ohneBetrag.length) hinweise.push(`Eintrag ohne Betrag: ${ohneBetrag.join(', ')}.`)
     if (vorschuss > 0) hinweise.push(`Vorschuss ${vorschuss.toLocaleString('de-DE', { minimumFractionDigits: 2 })} € ist nicht in der Summe (Verrechnung klärt die Lohnbuchhaltung).`)
@@ -129,7 +150,7 @@ export function bruttoVorschau(e: {
     },
     hinweise: [
       'Keine Lohnabrechnung: ohne Lohnsteuer, Sozialversicherung, Netto und Meldungen.',
-      'Urlaub, Krank, Feiertage und Gleitzeit sind nicht bewertet (nur Kalendertage). Zuschläge für Nacht/Sonntag/Feiertag sind nicht berechnet; Stunden an Feiertagen werden je Mitarbeiter als Hinweis gezeigt.',
+      'Urlaub, Krank, Feiertage und Gleitzeit sind nicht bewertet (nur Kalendertage). Feiertagszuschlag (200 %, Sonntagsfeiertage teils 75 %) ist auf den hinterlegten Stundenlohn gerechnet, ohne Nacht- und Mehrarbeitszuschlag. Nacht- und Sonntagszuschläge sind nicht berechnet.',
       'Ob eine Zulage steuer- oder beitragspflichtig ist, entscheidet die Lohnbuchhaltung.',
     ],
   }
