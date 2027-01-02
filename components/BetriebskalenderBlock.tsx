@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { KALENDER_ARTEN, KALENDER_LABEL, lohnausgleichVorschlag } from '@/lib/betriebskalender';
-import { arbeitstage, feiertageNrw, kalenderTage } from '@/lib/urlaubskonto';
+import { arbeitstage, kalenderTage } from '@/lib/urlaubskonto';
+import { feiertageFuer, type BundeslandCode } from '@/lib/feiertage';
 
 // ============================================================
 // SCAFFOLD OS – Betriebskalender: Betriebsferien und zusätzliche freie Tage für ALLE Mitarbeiter (nur Chef pflegt, Dispo liest)
 // Betriebsferien werden bei jedem Mitarbeiter fest vom Urlaub abgezogen; freie Tage zählen nicht als Urlaubstag.
-// Die gesetzlichen Feiertage in NRW gelten automatisch.
+// Die gesetzlichen Feiertage des Bundeslands des Betriebs gelten automatisch (erkannt aus der PLZ der Firmendaten; nicht erkannt: NRW).
 // ============================================================
 
 interface Eintrag { id: string; art: string; bezeichnung: string; von: string; bis: string }
@@ -24,6 +25,7 @@ export default function BetriebskalenderBlock() {
   const [laeuft, setLaeuft] = useState(false);
   const [darfPflegen, setDarfPflegen] = useState(true);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
+  const [land, setLand] = useState<{ code: BundeslandCode; name: string; plz: string } | null>(null);
 
   const laden = useCallback(async () => {
     const res = await fetch('/api/betriebskalender', { cache: 'no-store' });
@@ -32,6 +34,7 @@ export default function BetriebskalenderBlock() {
     else setMeldung({ ok: false, text: j.error || 'Betriebskalender konnte nicht geladen werden.' });
   }, []);
   useEffect(() => { laden(); }, [laden]);
+  useEffect(() => { fetch('/api/firma-bundesland', { cache: 'no-store' }).then((r) => r.json()).then((j) => setLand(j.bundesland ?? null)).catch(() => setLand(null)); }, []);
 
   async function speichern() {
     setLaeuft(true); setMeldung(null);
@@ -70,7 +73,8 @@ export default function BetriebskalenderBlock() {
   }
 
   const frei = kalenderTage({ anspruch: [], kalender: liste }).frei;
-  const tageVon = (e: Eintrag) => e.art === 'betriebsferien' ? arbeitstage(e.von, e.bis, frei).length : null;
+  const landCode: BundeslandCode = land?.code ?? 'NW';
+  const tageVon = (e: Eintrag) => e.art === 'betriebsferien' ? arbeitstage(e.von, e.bis, frei, landCode).length : null;
   const jahr = Number(heute().slice(0, 4));
 
   return (
@@ -103,8 +107,9 @@ export default function BetriebskalenderBlock() {
           ))}
         </ul>
       )}
-      <details className="text-xs text-[#86868b]"><summary className="cursor-pointer">Gesetzliche Feiertage {jahr} (NRW, automatisch berücksichtigt)</summary>
-        <p className="mt-1">{[...feiertageNrw(jahr)].sort().map(de).join(' · ')}</p></details>
+      <details className="text-xs text-[#86868b]" data-testid="kalender-feiertage"><summary className="cursor-pointer">Gesetzliche Feiertage {jahr} ({land ? land.name : 'Nordrhein-Westfalen, Bundesland nicht erkannt'}, automatisch berücksichtigt)</summary>
+        <p className="mt-1">{[...feiertageFuer(jahr, landCode)].sort(([a], [b]) => a.localeCompare(b)).map(([t, n]) => `${de(t)} ${n}`).join(' · ')}</p>
+        {!land && <p className="mt-1">Das Bundesland wird aus der PLZ im Firmenprofil erkannt. Ohne Erkennung rechnet die App mit den Feiertagen von Nordrhein-Westfalen.</p>}</details>
       {meldung && <p className={`text-sm ${meldung.ok ? 'text-emerald-700' : 'text-red-600'}`} data-testid="kalender-meldung">{meldung.ok ? '✅' : '❌'} {meldung.text}</p>}
     </section>
   );

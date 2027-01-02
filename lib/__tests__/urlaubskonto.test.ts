@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { feiertageNrw, arbeitstage, anspruchBisMonat, urlaubskonto, urlaubsVorschau } from '../urlaubskonto'
+import { feiertageNrw, arbeitstage, anspruchBisMonat, urlaubskonto, urlaubsVorschau, kalenderTage } from '../urlaubskonto'
 
 const A30 = [{ tage_pro_jahr: 30, gueltig_ab: '2020-01-01' }]
 describe('Feiertage und Arbeitstage (NRW)', () => {
@@ -154,5 +154,33 @@ describe('Resturlaub (Übertrag) und ganze Tage', () => {
     expect(konto.restBisHeute).toBe(6)
     expect(konto.uebertrag).toBe(4)
     expect(konto.anspruchJahr).toBe(34)
+  })
+})
+
+describe('Feiertage je Bundesland im Urlaubskonto', () => {
+  const k = { anspruch: [{ tage_pro_jahr: 30, gueltig_ab: '2020-01-01' }] }
+  it('arbeitstage: ohne Angabe wie bisher NRW, mit Land die Feiertage dieses Landes', () => {
+    // Mi 05.01. bis Fr 07.01.2028, dazwischen Do 06.01. (Heilige Drei Könige: BW, BY, ST)
+    expect(arbeitstage('2028-01-05', '2028-01-07')).toEqual(['2028-01-05', '2028-01-06', '2028-01-07'])
+    expect(arbeitstage('2028-01-05', '2028-01-07', undefined, 'NW')).toEqual(['2028-01-05', '2028-01-06', '2028-01-07'])
+    expect(arbeitstage('2028-01-05', '2028-01-07', undefined, 'BY')).toEqual(['2028-01-05', '2028-01-07'])
+    expect(arbeitstage('2028-01-05', '2028-01-07', undefined, 'ST')).toEqual(['2028-01-05', '2028-01-07'])
+  })
+  it('Buß- und Bettag ist nur in Sachsen ein freier Tag', () => {
+    expect(arbeitstage('2027-11-16', '2027-11-18', undefined, 'SN')).toEqual(['2027-11-16', '2027-11-18'])
+    expect(arbeitstage('2027-11-16', '2027-11-18', undefined, 'NW')).toEqual(['2027-11-16', '2027-11-17', '2027-11-18'])
+  })
+  it('Urlaubsvorschau: im Land mit Feiertag ein Urlaubstag weniger', () => {
+    const nrw = urlaubsVorschau({ ...k }, [], '2028-01-05', '2028-01-07', '2028-01-03')
+    const bayern = urlaubsVorschau({ ...k, land: 'BY' }, [], '2028-01-05', '2028-01-07', '2028-01-03')
+    expect(nrw.tage).toBe(3)
+    expect(bayern.tage).toBe(2)
+    expect(urlaubsVorschau({ ...k, land: null }, [], '2028-01-05', '2028-01-07', '2028-01-03').tage).toBe(3) // nicht erkannt: NRW
+  })
+  it('Betriebsferien: Feiertag des Landes wird nicht abgezogen', () => {
+    const kal = [{ art: 'betriebsferien', von: '2028-01-03', bis: '2028-01-07' }]
+    expect(kalenderTage({ ...k, kalender: kal }).betrieb.size).toBe(5)
+    expect(kalenderTage({ ...k, kalender: kal, land: 'BY' }).betrieb.size).toBe(4)
+    expect(kalenderTage({ ...k, kalender: kal, land: 'BY' }).betrieb.has('2028-01-06')).toBe(false)
   })
 })
