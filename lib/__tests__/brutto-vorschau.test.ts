@@ -69,3 +69,17 @@ describe('bruttoVorschau', () => {
     expect(r.hinweise.join(' ')).toMatch(/Keine Lohnabrechnung/)
   })
 })
+
+describe('bruttoVorschau: Feiertage', () => {
+  it('weist Stunden an Feiertagen als Hinweis aus, ohne den Lohn zu ändern', () => {
+    // 2026-11-03 Dienstag normal, 2026-12-25 1. Weihnachtstag
+    const r = bruttoVorschau({ ...basis, monat: '2026-12', buchungen: [buch('a', '2026-12-25', 6), buch('a', '2026-12-28', 8)] })
+    expect(r.zeilen[0].hinweise.join(' ')).toMatch(/An Feiertagen gearbeitet: 1\. Weihnachtstag 6 Std\./)
+    expect(r.zeilen[0].lohn).toBe(350)
+  })
+  it('kein Hinweis an normalen Tagen; Bundesland entscheidet', () => {
+    const b = [buch('a', '2026-06-04', 8)] // Fronleichnam: NRW ja, Niedersachsen nein
+    expect(bruttoVorschau({ ...basis, monat: '2026-06', buchungen: b }).zeilen[0].hinweise.join(' ')).toMatch(/Fronleichnam/)
+    expect(bruttoVorschau({ ...basis, monat: '2026-06', buchungen: b, land: 'NI' }).zeilen[0].hinweise.join(' ')).not.toMatch(/Feiertagen gearbeitet/)
+  })
+})

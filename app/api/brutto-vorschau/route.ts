@@ -9,6 +9,7 @@ import { SONDERZAHLUNG_LABEL } from '@/lib/konditionen';
 import { sachbezuegeImMonat } from '@/lib/sachbezuege';
 import { fahrtgeldFuerMonat } from '@/lib/fahrtgeld-server';
 import { bruttoVorschau } from '@/lib/brutto-vorschau';
+import { firmaBundesland } from '@/lib/feiertage-server';
 import { filterWert } from '@/lib/filter-wert'
 
 // ============================================================
@@ -65,6 +66,7 @@ export async function GET(req: NextRequest) {
       sonder: ((sonder || []) as any[]).map((s) => ({ employee_id: s.employee_id, art: s.art, art_label: SONDERZAHLUNG_LABEL[s.art] || s.art, bezeichnung: s.bezeichnung, betrag: s.betrag == null ? null : Number(s.betrag) })),
       spesenJeMitarbeiter: spesenJe,
       abwesenheiten: (abw || []) as any[],
+      land: (await firmaBundesland())?.code,
     });
     return NextResponse.json({ success: true, monat, ...erg });
   } catch (err) {
