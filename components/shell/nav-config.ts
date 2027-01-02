@@ -1,7 +1,7 @@
 import {
   Phone,
   LayoutDashboard, Users, Ruler, Sparkles, Box, FileText, Handshake, Euro, Mail, CalendarClock, CalendarDays, CalendarCheck,
-  Truck, Timer, Navigation, ClipboardList, ClipboardCheck, Warehouse, TrendingUp, BookOpen, KeyRound, Settings, Database,
+  Truck, Timer, Navigation, ClipboardList, ClipboardCheck, Warehouse, TrendingUp, BookOpen, Images, KeyRound, Settings, Database,
   Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2, BookOpenCheck, ListChecks, HardHat,
   PackageCheck, ShoppingCart, FileCheck, BarChart3, Factory, LifeBuoy, Megaphone, FileSignature,
 } from 'lucide-react'
@@ -81,6 +81,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/disposition?bereich=ressourcen', label: 'Fahrzeugplanung', icon: Truck, roles: BAU, stichwoerter: 'fahrzeug lkw fuhrpark ressourcen fahrten' },
       { href: '/regiebericht', label: 'Regieberichte', icon: ClipboardList, roles: ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], stichwoerter: 'regie rapport stunden material unterschrift bauherr' },
       { href: '/bautagebuch', label: 'Bautagebuch', icon: BookOpen, roles: ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], stichwoerter: 'bautagebuch tagesbericht wetter anwesend tagesrapport baustelle täglich' },
+      { href: '/fotoarchiv', label: 'Fotoarchiv', icon: Images, roles: ['admin', 'disponent', 'bauleiter', 'mitarbeiter'], stichwoerter: 'foto fotos bilder archiv baustelle dokumentation bautagebuch' },
       { href: '/genehmigungen', label: 'Genehmigungen', icon: FileCheck, roles: BAU, stichwoerter: 'genehmigung straßenbehörde sondernutzung verkehrsrechtliche anordnung läuft ab verlängern' },
       { href: '/dokumentation', label: 'Baustellendokumentation', icon: ClipboardCheck },
       { href: '/nachunternehmer', label: 'Nachunternehmer', icon: Handshake, roles: BUERO },

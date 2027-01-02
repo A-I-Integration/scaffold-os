@@ -172,6 +172,16 @@ export const HANDBUCH_THEMEN: HandbuchThema[] = [
     hinweis: 'Es gibt einen Eintrag je Baustelle und Tag. Öffnest du einen Tag noch einmal, änderst du den vorhandenen Eintrag. Löschen dürfen nur Administrator, Disposition und Bauleitung.',
   },
   {
+    id: 'fotoarchiv', titel: 'Fotoarchiv: Fotos wiederfinden', kurz: 'Alle Baustellenfotos an einem Ort suchen.',
+    schritte: [
+      'Öffne im Menü „Fotoarchiv“ (unter „3 Baustellen & Betrieb“).',
+      'Wähle bei „Alle Baustellen“ eine Baustelle, wenn du nur deren Fotos sehen willst.',
+      'Mit „Von“ und „Bis“ grenzt du die Zeit ein. Bei „Alle Herkünfte“ wählst du, woher die Fotos kommen: Baustellendateien, Baustellendokumentation oder Bautagebuch.',
+      'Tippe auf ein Foto, um es groß in einem neuen Fenster zu öffnen.',
+    ],
+    hinweis: 'Es werden die neuesten Fotos gezeigt. Sind es mehr, grenze die Auswahl ein, um ältere zu sehen. Fotos in Regieberichten sind hier noch nicht dabei.',
+  },
+  {
     id: 'aufmass', titel: 'Aufmaß: die sechs Schritte', kurz: 'Ein Gebäude erfassen, damit das Büro ein Angebot machen kann.',
     schritte: [
       'Öffne im Menü „2 Technik & Planung“ und tippe auf „Aufmaß“.',
