@@ -80,7 +80,7 @@ export const HANDBUCH_THEMEN: HandbuchThema[] = [
   {
     id: 'disposition', titel: 'Disposition: Wo bin ich eingeteilt?', kurz: 'Der Wochenplan: wer ist wann auf welcher Baustelle. Nur ansehen.',
     schritte: [
-      'Klappe im Menü links „3 Baustellen & Disposition“ auf.',
+      'Klappe im Menü links „3 Baustellen & Betrieb“ auf.',
       'Tippe auf „Disposition“.',
       'Du siehst den Reiter „Plan“: sieben Kästchen, eins für jeden Tag von Mo bis So.',
       'In jedem Kästchen stehen die Einsätze des Tages: Art, Uhrzeit, Baustelle mit Adresse, eingeteilte Kollegen und Status.',
@@ -97,7 +97,7 @@ export const HANDBUCH_THEMEN: HandbuchThema[] = [
       'Die Kacheln zeigen „Gearbeitet“ (deine Stunden) und „Soll“ (so viele Stunden wären es nach deinem Vertrag).',
       'Darunter steht jeder Tag mit deinen Buchungen. Steht dort „Nichts gebucht“, wurde an dem Tag nichts gestempelt.',
       'Unter „Lohnabrechnungen“ siehst du deine Abrechnungen, sobald dein Betrieb sie abgelegt hat.',
-      'Im Menü gibt es außerdem die Seite „Stundenzettel“ unter „5 Personal & Fuhrpark“: Monat wählen, dann „PDF“.',
+      'Im Menü gibt es außerdem die Seite „Stundenzettel“ unter „5 Personal & Zeiterfassung“: Monat wählen, dann „PDF“.',
     ],
     hinweis: 'Stimmt eine Zeit nicht, sag es dem Büro. Du kannst die gebuchten Stunden hier nur ansehen.',
     bilder: [
@@ -145,7 +145,7 @@ export const HANDBUCH_THEMEN: HandbuchThema[] = [
   {
     id: 'regiebericht', titel: 'Regiebericht schreiben und unterschreiben lassen', kurz: 'Für Arbeit nach Aufwand, die nicht im Auftrag steht.',
     schritte: [
-      'Öffne im Menü „Regieberichte“ (unter „3 Baustellen & Disposition“) oder im Reiter „Werkzeuge“ die Karte „Regiebericht“.',
+      'Öffne im Menü „Regieberichte“ (unter „3 Baustellen & Betrieb“) oder im Reiter „Werkzeuge“ die Karte „Regiebericht“.',
       'Wähle im Feld „Baustelle“ die richtige Baustelle. Mit „Baustelle suchen“ findest du sie schneller.',
       'Tippe auf „+ Neuer Regiebericht“.',
       'Prüfe das „Datum“. Schreibe bei „Anlass“, warum die Arbeit nötig war, und bei „Beschreibung der Leistung“, was du gemacht hast.',
@@ -160,7 +160,7 @@ export const HANDBUCH_THEMEN: HandbuchThema[] = [
   {
     id: 'aufmass', titel: 'Aufmaß: die sechs Schritte', kurz: 'Ein Gebäude erfassen, damit das Büro ein Angebot machen kann.',
     schritte: [
-      'Öffne im Menü „2 Aufmaß & Planung“ und tippe auf „Aufmaß“.',
+      'Öffne im Menü „2 Technik & Planung“ und tippe auf „Aufmaß“.',
       'Oben siehst du die sechs Schritte: 1 Projekt, 2 Gebäude, 3 Gerüst, 4 Sicherheit, 5 Material, 6 Planung.',
       'Schritt 1 „Projekt“: wähle die Projektart (Gebäude oder Brücke), trage „Kunde / Projektname“ und „Baustellen-Adresse“ ein (beides Pflicht), dazu Ansprechpartner, Bauleiter, Termine, Gewerke und Lastklasse.',
       'Felder mit einem Stern (*) musst du ausfüllen, sonst kommst du nicht weiter.',

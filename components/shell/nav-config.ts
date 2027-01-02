@@ -9,8 +9,8 @@ import {
 // ============================================================
 // SCAFFOLD OS – eine einzige Menüstruktur für alle Rollen und alle Bildschirmgrößen.
 // Aufbau nach dem Arbeitsablauf im Betrieb: Arbeitsplatz (Tagesgeschäft, immer sichtbar), dann
-// 1 Kunden & Projekte → 2 Aufmaß & Planung → 3 Baustellen & Disposition → 4 Lager & Material →
-// 5 Personal & Fuhrpark → 6 Abrechnung & Finanzen → 7 Verwaltung.
+// 1 Geschäft & Kunden → 2 Technik & Planung → 3 Baustellen & Betrieb → 4 Lager & Material →
+// 5 Personal & Zeiterfassung → 6 Kaufmännisch → 7 Unternehmen.
 // Jede Seite steht in genau einer Gruppe. Einträge mit "?" öffnen einen Reiter einer Seite, die selbst
 // schon im Menü steht (z. B. Fahrzeugplanung = Disposition, Reiter Ressourcen): Sie sind Abkürzungen, keine eigenen Seiten.
 // ============================================================
@@ -46,34 +46,34 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     ],
   },
   {
-    key: 'kunden', nummer: 1, label: 'Kunden & Projekte',
+    key: 'kunden', nummer: 1, label: 'Geschäft & Kunden',
     eintraege: [
-      { href: '/externe-anfragen', label: 'Portal-Anfragen', icon: Inbox, roles: BUERO, stichwoerter: 'externe anfragen kundenportal anfrage link upload plan eingang' },
-      { href: '/anfragen-angebote', label: 'Anfragen & Angebote', icon: FileText, roles: BUERO, stichwoerter: 'anfragen angebote interne anfrage angebot noch nicht beauftragt auftrag erteilt' },
-      { href: '/ausschreibungen', label: 'Ausschreibungsmanagement', icon: FileText, roles: ['admin', 'disponent'], stichwoerter: 'ausschreibung vergabe elvis öffentliche ausschreibung formblatt gaeb lv leistungsverzeichnis x83 x84 angebotsfrist submission' },
       { href: '/kunden', label: 'Kunden & Adressen', icon: Users, roles: BUERO },
+      { href: '/anfragen-angebote', label: 'Anfragen & Angebote', icon: FileText, roles: BUERO, stichwoerter: 'anfragen angebote interne anfrage angebot noch nicht beauftragt auftrag erteilt' },
+      { href: '/externe-anfragen', label: 'Portal-Anfragen', icon: Inbox, roles: BUERO, stichwoerter: 'externe anfragen kundenportal anfrage link upload plan eingang' },
+      { href: '/ausschreibungen', label: 'Ausschreibungsmanagement', icon: FileText, roles: ['admin', 'disponent'], stichwoerter: 'ausschreibung vergabe elvis öffentliche ausschreibung formblatt gaeb lv leistungsverzeichnis x83 x84 angebotsfrist submission' },
+      { href: '/auftragsliste', label: 'Projekte', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge anfragen angebote projekte liste faktura vorhaltung status offen' },
       { href: '/telefon', label: 'Telefon', icon: Phone, roles: BUERO, stichwoerter: 'anruf anrufe rückruf telefonassistent anrufer' },
+      { href: '/meine-email', label: 'E-Mail', icon: Mail, stichwoerter: 'meine e-mail mail postfach nachrichten' },
       { href: '/tickets', label: 'Tickets & Störungen', icon: LifeBuoy, roles: BUERO, stichwoerter: 'ticket tickets störung stoerung reklamation schaden beschwerde meldung helpdesk' },
       { href: '/newsletter', label: 'Newsletter', icon: Megaphone, roles: BUERO, stichwoerter: 'newsletter rundmail marketing kunden mail abmelden einwilligung' },
       { href: '/terminanfragen', label: 'Terminanfragen', icon: CalendarCheck, roles: BUERO, stichwoerter: 'terminanfragen terminbuchung lead leads interessent interessenten beratung termin übernehmen' },
-      { href: '/auftragsliste', label: 'Projekte', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge anfragen angebote projekte liste faktura vorhaltung status offen' },
-      { href: '/meine-email', label: 'E-Mail', icon: Mail, stichwoerter: 'meine e-mail mail postfach nachrichten' },
     ],
   },
   {
-    key: 'planung', nummer: 2, label: 'Aufmaß & Planung',
+    key: 'planung', nummer: 2, label: 'Technik & Planung',
     eintraege: [
       { href: '/aufmass/schritt1', label: 'Aufmaß', icon: Ruler, roles: ['admin', 'bauleiter', 'mitarbeiter'], neuAufmass: true, stichwoerter: 'aufmass messen gebäude' },
+      { href: '/aufmass/massenermittlung', label: 'Massenermittlung', icon: Ruler, roles: BAU, stichwoerter: 'massenermittlung aufmass tabelle masse miete wochen vorhaltung kalkulation' },
       { href: '/cad', label: 'CAD & 3D-Konstruktion', icon: Box, roles: BAU, stichwoerter: 'cad gerüstplanung 3d plan gerüst dxf' },
       { href: '/cad/maker', label: 'Gerüst-Maker', icon: Box, roles: BAU, stichwoerter: 'maker einfach schnell gerüst 3d anleitung aufbau' },
       { href: '/cad/bruecke', label: 'Brücke', icon: Box, roles: BAU },
       { href: '/cad/traggeruest', label: 'Traggerüst-Anfrage', icon: Box, roles: BAU },
       { href: '/cad/pylon', label: 'Geneigter Körper', icon: Triangle, roles: BAU, stichwoerter: 'pylon schräg' },
-      { href: '/aufmass/massenermittlung', label: 'Massenermittlung', icon: Ruler, roles: BAU, stichwoerter: 'massenermittlung aufmass tabelle masse miete wochen vorhaltung kalkulation' },
     ],
   },
   {
-    key: 'baustellen', nummer: 3, label: 'Baustellen & Disposition',
+    key: 'baustellen', nummer: 3, label: 'Baustellen & Betrieb',
     eintraege: [
       { href: '/disposition?bereich=baustellen', label: 'Baustellen', icon: HardHat, roles: BAU, stichwoerter: 'baustelle laufend übersicht' },
       { href: '/disposition', label: 'Disposition', icon: CalendarClock, roles: [...BAU, 'mitarbeiter'], stichwoerter: 'planung wochenplanung touren einsatz fuhrpark lkw mitarbeiter urlaub krank abwesenheit' },
@@ -83,6 +83,8 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/genehmigungen', label: 'Genehmigungen', icon: FileCheck, roles: BAU, stichwoerter: 'genehmigung straßenbehörde sondernutzung verkehrsrechtliche anordnung läuft ab verlängern' },
       { href: '/dokumentation', label: 'Baustellendokumentation', icon: ClipboardCheck },
       { href: '/nachunternehmer', label: 'Nachunternehmer', icon: Handshake, roles: BUERO },
+      { href: '/fahrzeuge', label: 'Prüfungen & Fristen', icon: CalendarCheck, roles: BUERO, stichwoerter: 'fahrzeuge tüv uvv frist prüfung' },
+      { href: '/arbeitsschutz', label: 'Arbeitsschutz', icon: ShieldCheck, roles: BUERO, stichwoerter: 'unterweisung gefährdungsbeurteilung' },
     ],
   },
   {
@@ -97,32 +99,30 @@ export const NAV_GRUPPEN: NavGruppe[] = [
     ],
   },
   {
-    key: 'personal', nummer: 5, label: 'Personal & Fuhrpark',
+    key: 'personal', nummer: 5, label: 'Personal & Zeiterfassung',
     eintraege: [
       { href: '/mitarbeiter', label: 'Mitarbeiter', icon: KeyRound, roles: BUERO, stichwoerter: 'personal lohn stundenlohn zugang zugänge login' },
       { href: '/zeiterfassung', label: 'Zeiterfassung', icon: Timer, roles: BAU, stichwoerter: 'stunden arbeitszeit pause' },
       { href: '/stundenzettel', label: 'Stundenzettel', icon: FileText, stichwoerter: 'stunden monat arbeitszeit lohnkosten' },
       { href: '/meine-touren', label: 'Meine Touren', icon: Navigation, stichwoerter: 'touren stempeln fahrten ortung' },
-      { href: '/arbeitsschutz', label: 'Arbeitsschutz', icon: ShieldCheck, roles: BUERO, stichwoerter: 'unterweisung gefährdungsbeurteilung' },
     ],
   },
   {
-    key: 'abrechnung', nummer: 6, label: 'Abrechnung & Finanzen',
+    key: 'abrechnung', nummer: 6, label: 'Kaufmännisch',
     eintraege: [
       { href: '/rechnungen', label: 'Rechnungen', icon: Euro, roles: BUERO, stichwoerter: 'rechnung liste faktura offen bezahlt' },
-      { href: '/herstellerverkauf', label: 'Herstellerverkauf', icon: ShoppingCart, roles: BUERO, stichwoerter: 'hersteller verkauf material angebot layher mj nachlass listenpreis annahme' },
       { href: '/rechnung-erfassen', label: 'Rechnung erfassen', icon: FilePlus2, roles: BUERO, stichwoerter: 'rechnung erfassen neu faktura positionen basispreis' },
       { href: '/monatsabrechnung', label: 'Monatsabrechnung', icon: Receipt, roles: BUERO, stichwoerter: 'monatsende monatsrechnung miete abschlag controlling umsatz cockpit' },
       { href: '/monatsabrechnung?bereich=cockpit#cockpit', label: 'Umsatz-Cockpit', icon: BarChart3, roles: BUERO, nurMit: 'cockpit', stichwoerter: 'umsatz cockpit monatsumsatz fakturiert controlling' },
       { href: '/rwe', label: 'RWE', icon: Factory, roles: BUERO, nurMit: 'rwe', stichwoerter: 'rwe ises ses lab regiezettel rahmenvertrag erfassungsblatt optimus lmra' },
       { href: '/buchhaltung', label: 'Buchhaltung', icon: BookOpenCheck, roles: BUERO, stichwoerter: 'buchungen konten journal saldenliste kontenplan soll haben storno' },
+      { href: '/herstellerverkauf', label: 'Herstellerverkauf', icon: ShoppingCart, roles: BUERO, stichwoerter: 'hersteller verkauf material angebot layher mj nachlass listenpreis annahme' },
     ],
   },
   {
-    key: 'verwaltung', nummer: 7, label: 'Verwaltung',
+    key: 'verwaltung', nummer: 7, label: 'Unternehmen',
     eintraege: [
       { href: '/vertraege', label: 'Verträge', icon: FileSignature, roles: BUERO, stichwoerter: 'vertrag verträge vertragsverwaltung kündigung kündigungsfrist laufzeit verlängerung wartungsvertrag rahmenvertrag leasing versicherung' },
-      { href: '/fahrzeuge', label: 'Prüfungen & Fristen', icon: CalendarCheck, roles: BUERO, stichwoerter: 'fahrzeuge tüv uvv frist prüfung' },
       { href: '/datenimport', label: 'Datenimport', icon: Upload, roles: BUERO },
       { href: '/einstellungen/dokumente', label: 'Dokumente', icon: FileText, roles: ['admin'], stichwoerter: 'dokumenten-maker briefpapier logo fußzeile agb rechnung angebot layout vorlage briefkopf rückseite belegvorlage auftragsbestätigung pdf hochladen zahlungsbedingungen zahlungsziel skonto' },
       { href: '/datenpflege', label: 'Datenpflege', icon: Database, roles: ['admin'] },

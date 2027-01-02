@@ -1,7 +1,7 @@
 // ============================================================
 // SCAFFOLD OS – Angebot zu einer Anfrage erstellen: die vier Wege zur Auswahl (reine Logik)
 // Von einer Anfrage in „Anfragen & Angebote“ aus: Freies Angebot (ohne Aufmaß), Angebot aus LV (PDF einlesen), Angebot mit Aufmaß (Projekt-Cockpit)
-// oder KI-Angebot (Chat). Die Menüpunkte unter „Aufmaß & Planung“ bleiben als zweiter Weg bestehen.
+// oder KI-Angebot (Chat). Die Menüpunkte unter „Technik & Planung“ bleiben als zweiter Weg bestehen.
 // ============================================================
 export type AngebotWegArt = 'frei' | 'lv' | 'aufmass' | 'ki'
 export interface AngebotWeg { art: AngebotWegArt; titel: string; text: string; href: string }

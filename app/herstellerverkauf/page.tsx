@@ -3,7 +3,7 @@
 import MaterialverkaufTab from '@/components/lager/MaterialverkaufTab';
 
 // ============================================================
-// SCAFFOLD OS – Herstellerverkauf (Abrechnung & Finanzen): Material direkt vom Hersteller verkaufen.
+// SCAFFOLD OS – Herstellerverkauf (Kaufmännisch): Material direkt vom Hersteller verkaufen.
 // Ablauf: Angebot erstellen (Herstellerangebot einlesen, Nachlass) -> versenden -> Kunde nimmt an -> Rechnung. Hat nichts mit dem Lager zu tun.
 // ============================================================
 export default function HerstellerverkaufSeite() {
