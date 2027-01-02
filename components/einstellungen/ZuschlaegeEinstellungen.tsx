@@ -29,6 +29,13 @@ export default function ZuschlaegeEinstellungen() {
   const [ftSonntag, setFtSonntag] = useState('')
   const [soAktiv, setSoAktiv] = useState(false)
   const [soProzent, setSoProzent] = useState('')
+  const [naAktiv, setNaAktiv] = useState(false)
+  const [naProzent, setNaProzent] = useState('')
+  const [naVon, setNaVon] = useState('20:00')
+  const [naBis, setNaBis] = useState('05:00')
+  const [maAktiv, setMaAktiv] = useState(false)
+  const [maProzent, setMaProzent] = useState('')
+  const [maGrenze, setMaGrenze] = useState('')
   const [laAktiv, setLaAktiv] = useState(false)
   const [laTage, setLaTage] = useState('')
   const [laedt, setLaedt] = useState(true)
@@ -42,6 +49,8 @@ export default function ZuschlaegeEinstellungen() {
       const z = normalisiereZuschlaege(j.company.zuschlaege)
       setFtAktiv(z.feiertag.aktiv); setFtProzent(z.feiertag.aktiv ? anzeige(z.feiertag.prozent) : ''); setFtSonntag(z.feiertag.aktiv ? anzeige(z.feiertag.prozentSonntag) : '')
       setSoAktiv(z.sonntag.aktiv); setSoProzent(z.sonntag.aktiv ? anzeige(z.sonntag.prozent) : '')
+      setNaAktiv(z.nacht.aktiv); setNaProzent(z.nacht.aktiv ? anzeige(z.nacht.prozent) : ''); setNaVon(z.nacht.von); setNaBis(z.nacht.bis)
+      setMaAktiv(z.mehrarbeit.aktiv); setMaProzent(z.mehrarbeit.aktiv ? anzeige(z.mehrarbeit.prozent) : ''); setMaGrenze(z.mehrarbeit.grenzeStunden != null ? anzeige(z.mehrarbeit.grenzeStunden) : '')
       setLaAktiv(z.lohnausgleich.aktiv); setLaTage(z.lohnausgleich.tage.map(tagAnzeige).join(', '))
     }).catch(() => undefined).finally(() => { if (a) setLaedt(false) })
     return () => { a = false }
@@ -54,9 +63,14 @@ export default function ZuschlaegeEinstellungen() {
     const ft = zahl(ftProzent), fts = zahl(ftSonntag), so = zahl(soProzent)
     if (ftAktiv && (!Number.isFinite(ft) || !Number.isFinite(fts))) { setMeldung({ art: 'fehler', text: 'Feiertagszuschlag: bitte beide Prozentwerte eintragen (0 ist erlaubt).' }); return }
     if (soAktiv && !Number.isFinite(so)) { setMeldung({ art: 'fehler', text: 'Sonntagszuschlag: bitte den Prozentwert eintragen.' }); return }
+    const na = zahl(naProzent), ma = zahl(maProzent), grenze = maGrenze.trim() === '' ? null : zahl(maGrenze)
+    if (naAktiv && (!Number.isFinite(na) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(naVon) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(naBis) || naVon === naBis)) { setMeldung({ art: 'fehler', text: 'Nachtzuschlag: bitte Prozent und zwei verschiedene Uhrzeiten (HH:MM) eintragen.' }); return }
+    if (maAktiv && (!Number.isFinite(ma) || (grenze !== null && !Number.isFinite(grenze)))) { setMeldung({ art: 'fehler', text: 'Mehrarbeitszuschlag: bitte Prozent eintragen und die Wochengrenze als Zahl oder leer lassen.' }); return }
     const werte = {
       feiertag: { aktiv: ftAktiv, prozent: ftAktiv ? ft : 0, prozentSonntag: ftAktiv ? fts : 0 },
       sonntag: { aktiv: soAktiv, prozent: soAktiv ? so : 0 },
+      nacht: { aktiv: naAktiv, prozent: naAktiv ? na : 0, von: naVon, bis: naBis },
+      mehrarbeit: { aktiv: maAktiv, prozent: maAktiv ? ma : 0, grenzeStunden: maAktiv ? grenze : null },
       lohnausgleich: { aktiv: laAktiv, tage },
     }
     setSpeichert(true)
@@ -69,7 +83,7 @@ export default function ZuschlaegeEinstellungen() {
     finally { setSpeichert(false) }
   }
 
-  const feld = 'w-24 px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c] disabled:opacity-40'
+  const feld = 'w-28 px-3 py-2 bg-black/10 border border-black/10 rounded-xl text-sm text-[#1d1d1f] focus:outline-none focus:border-[#e8590c] disabled:opacity-40'
   void ZUSCHLAG_AUS
 
   return (
@@ -95,6 +109,23 @@ export default function ZuschlaegeEinstellungen() {
             <label className="flex items-center gap-2 text-sm">Zuschlag <input className={feld} inputMode="decimal" value={soProzent} onChange={(e) => setSoProzent(e.target.value)} disabled={!soAktiv} data-testid="zuschlag-sonntag-prozent" /> %</label>
           </div>
           <div className="rounded-lg border border-black/10 bg-white p-3 space-y-2">
+            <label className="flex items-center gap-2 text-sm font-semibold text-[#1d1d1f]"><input type="checkbox" className="h-5 w-5" checked={naAktiv} onChange={(e) => setNaAktiv(e.target.checked)} data-testid="zuschlag-nacht-aktiv" />Nachtzuschlag</label>
+            <p className="text-xs text-[#515154]">Für Stunden im Nachtfenster, gerechnet aus Beginn und Ende der Stempelzeit (Uhrzeit wie in Deutschland). Pausen werden nicht abgezogen, mehr als die Netto-Stunden des Eintrags zählen nie. Einträge ohne Beginn und Ende (nachgetragene Stunden) zählen nicht.</p>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <label className="flex items-center gap-2">Zuschlag <input className={feld} inputMode="decimal" value={naProzent} onChange={(e) => setNaProzent(e.target.value)} disabled={!naAktiv} data-testid="zuschlag-nacht-prozent" /> %</label>
+              <label className="flex items-center gap-2">von <input className={feld} type="time" value={naVon} onChange={(e) => setNaVon(e.target.value)} disabled={!naAktiv} data-testid="zuschlag-nacht-von" /></label>
+              <label className="flex items-center gap-2">bis <input className={feld} type="time" value={naBis} onChange={(e) => setNaBis(e.target.value)} disabled={!naAktiv} data-testid="zuschlag-nacht-bis" /> Uhr</label>
+            </div>
+          </div>
+          <div className="rounded-lg border border-black/10 bg-white p-3 space-y-2">
+            <label className="flex items-center gap-2 text-sm font-semibold text-[#1d1d1f]"><input type="checkbox" className="h-5 w-5" checked={maAktiv} onChange={(e) => setMaAktiv(e.target.checked)} data-testid="zuschlag-mehrarbeit-aktiv" />Mehrarbeitszuschlag</label>
+            <p className="text-xs text-[#515154]">Für Stunden einer Kalenderwoche (Mo–So) über der Grenze, auch über die Monatsgrenze hinweg. Die Grenze leer lassen: dann gelten die Wochenstunden, die beim Mitarbeiter hinterlegt sind.</p>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <label className="flex items-center gap-2">Zuschlag <input className={feld} inputMode="decimal" value={maProzent} onChange={(e) => setMaProzent(e.target.value)} disabled={!maAktiv} data-testid="zuschlag-mehrarbeit-prozent" /> %</label>
+              <label className="flex items-center gap-2">ab <input className={feld} inputMode="decimal" value={maGrenze} onChange={(e) => setMaGrenze(e.target.value)} disabled={!maAktiv} placeholder="leer" data-testid="zuschlag-mehrarbeit-grenze" /> Std. pro Woche</label>
+            </div>
+          </div>
+          <div className="rounded-lg border border-black/10 bg-white p-3 space-y-2">
             <label className="flex items-center gap-2 text-sm font-semibold text-[#1d1d1f]"><input type="checkbox" className="h-5 w-5" checked={laAktiv} onChange={(e) => setLaAktiv(e.target.checked)} data-testid="zuschlag-lohnausgleich-aktiv" />Lohnausgleich</label>
             <p className="text-xs text-[#515154]">Für die Tage unten zahlt der Betrieb Lohn ohne Arbeit: Tages-Soll abzüglich gearbeiteter Stunden, zum Stundenlohn. Nur Mo–Fr, nicht an Tagen mit Urlaub oder Krankheit.</p>
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -102,7 +133,7 @@ export default function ZuschlaegeEinstellungen() {
               <button type="button" disabled={!laAktiv} onClick={() => setLaTage(LOHNAUSGLEICH_VORSCHLAG.map(tagAnzeige).join(', '))} className="rounded-lg border border-black/10 bg-white px-3 py-2 text-xs hover:bg-black/5 disabled:opacity-40">Weihnachten und Jahreswechsel einsetzen</button>
             </div>
           </div>
-          <p className="text-[11px] text-[#86868b]">Nacht- und Mehrarbeitszuschlag folgen in einem eigenen Schritt.</p>
+          <p className="text-[11px] text-[#86868b]">Die Zuschläge stehen nebeneinander: Wer z. B. nachts an einem Feiertag arbeitet, bekommt beide.</p>
           {meldung && <p className={`text-sm ${meldung.art === 'ok' ? 'text-emerald-700' : 'text-red-700'}`} role={meldung.art === 'fehler' ? 'alert' : undefined} data-testid="zuschlaege-meldung">{meldung.text}</p>}
           <button type="button" onClick={() => void speichern()} disabled={speichert} className="w-full rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 py-3 font-bold text-white transition-colors flex items-center justify-center gap-2" data-testid="zuschlaege-speichern">
             <Save className="h-4 w-4" />{speichert ? 'Speichert…' : 'Zuschläge speichern'}

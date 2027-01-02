@@ -72,8 +72,8 @@ describe('bruttoVorschau', () => {
 
 describe('bruttoVorschau: Zuschläge und Lohnausgleich (Einstellungen des Betriebs)', () => {
   // Lohn von a: 20 € bis 09.11.2026, ab 10.11.2026 25 €. 2026-12-25 = Freitag (1. Weihnachtstag), 2026-12-27 = Sonntag
-  const aus = { feiertag: { aktiv: false, prozent: 0, prozentSonntag: 0 }, sonntag: { aktiv: false, prozent: 0 }, lohnausgleich: { aktiv: false, tage: [] as string[] } }
-  const an = { feiertag: { aktiv: true, prozent: 200, prozentSonntag: 75 }, sonntag: { aktiv: true, prozent: 50 }, lohnausgleich: { aktiv: true, tage: ['12-24', '12-25', '12-26', '12-31', '01-01'] } }
+  const aus = { feiertag: { aktiv: false, prozent: 0, prozentSonntag: 0 }, sonntag: { aktiv: false, prozent: 0 }, nacht: { aktiv: false, prozent: 0, von: '20:00', bis: '05:00' }, mehrarbeit: { aktiv: false, prozent: 0, grenzeStunden: null as number | null }, lohnausgleich: { aktiv: false, tage: [] as string[] } }
+  const an = { feiertag: { aktiv: true, prozent: 200, prozentSonntag: 75 }, sonntag: { aktiv: true, prozent: 50 }, nacht: { aktiv: true, prozent: 20, von: '20:00', bis: '05:00' }, mehrarbeit: { aktiv: true, prozent: 25, grenzeStunden: 39 as number | null }, lohnausgleich: { aktiv: true, tage: ['12-24', '12-25', '12-26', '12-31', '01-01'] } }
   const dez = { ...basis, monat: '2026-12' }
 
   it('ohne Einstellung ist alles aus: keine Zulage, aber Hinweis auf Feiertagsstunden', () => {
@@ -128,6 +128,36 @@ describe('bruttoVorschau: Zuschläge und Lohnausgleich (Einstellungen des Betrie
     const r2 = bruttoVorschau({ ...dez, mitarbeiter: [b], buchungen: [buch('b', '2026-12-28', 1)], zuschlaege: { ...aus, lohnausgleich: an.lohnausgleich } })
     expect(r2.zeilen[0].zulagen).toEqual([])
     expect(r2.zeilen[0].hinweise.join(' ')).toMatch(/Lohnausgleich für .* ohne hinterlegten Stundenlohn/)
+  })
+  // Stempelzeiten: Dezember 2026 läuft in Berlin auf MEZ (UTC+1)
+  const stempel = (employee_id: string, work_date: string, start: string, ende: string, hours: number) => ({ employee_id, project_id: 'p', work_date, hours, start_time: start, end_time: ende })
+  it('Nachtzuschlag aus den Stempelzeiten (18:00–02:00 Berlin: 6 Nachtstunden von 8 Netto-Stunden)', () => {
+    const r = bruttoVorschau({ ...dez, buchungen: [stempel('a', '2026-12-08', '2026-12-08T17:00:00Z', '2026-12-09T01:00:00Z', 8)], zuschlaege: { ...aus, nacht: an.nacht } })
+    expect(r.zeilen[0].zulagen).toEqual([{ label: 'Nachtzuschlag 20 % (6 Std., 20:00–05:00 Uhr)', betrag: 6 * 25 * 0.2 }])
+  })
+  it('Nachtstunden sind höchstens die Netto-Stunden; ohne Beginn/Ende keine Nacht', () => {
+    const r = bruttoVorschau({ ...dez, buchungen: [stempel('a', '2026-12-08', '2026-12-08T19:00:00Z', '2026-12-09T03:00:00Z', 5), buch('a', '2026-12-09', 8)], zuschlaege: { ...aus, nacht: an.nacht } })
+    expect(r.zeilen[0].zulagen[0].label).toMatch(/\(5 Std\./)
+  })
+  it('Mehrarbeit: Stunden einer Kalenderwoche über der Grenze (5 × 9 Std. bei Grenze 39 → 6 Std.)', () => {
+    // 2026-12-07 (Mo) bis 2026-12-11 (Fr)
+    const b = ['07', '08', '09', '10', '11'].map((d) => buch('a', `2026-12-${d}`, 9))
+    const r = bruttoVorschau({ ...dez, buchungen: b, zuschlaege: { ...aus, mehrarbeit: an.mehrarbeit } })
+    expect(r.zeilen[0].zulagen).toEqual([{ label: 'Mehrarbeitszuschlag 25 % (6 Std. über 39 Std./Woche)', betrag: 6 * 25 * 0.25 }])
+  })
+  it('Mehrarbeit: Grenze leer = Wochenstunden des Mitarbeiters; ohne beides Hinweis', () => {
+    const b = ['07', '08', '09', '10', '11'].map((d) => buch('a', `2026-12-${d}`, 9))
+    const mitWoche = { ...basis.mitarbeiter[0], weekly_hours: 40 }
+    const z = { ...aus, mehrarbeit: { aktiv: true, prozent: 25, grenzeStunden: null } }
+    expect(bruttoVorschau({ ...dez, mitarbeiter: [mitWoche], buchungen: b, zuschlaege: z }).zeilen[0].zulagen[0].label).toMatch(/5 Std\. über 40/)
+    expect(bruttoVorschau({ ...dez, buchungen: b, zuschlaege: z }).zeilen[0].hinweise.join(' ')).toMatch(/keine Wochenstunden hinterlegt/)
+  })
+  it('Mehrarbeit über die Monatsgrenze: nur Stunden im Monat zählen, Woche aus dem Umfeld', () => {
+    // Woche Mo 28.12.2026 – So 03.01.2027, Monat Januar 2027: Mo–Mi im Dezember (je 10 Std.), Do 31.12.; Fr 01.01. und Sa 02.01. im Januar
+    const umfeld = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01'].map((d) => buch('a', d, 10))
+    const r = bruttoVorschau({ ...basis, monat: '2027-01', buchungen: [buch('a', '2027-01-01', 10)], buchungenUmfeld: umfeld, zuschlaege: { ...aus, mehrarbeit: an.mehrarbeit } })
+    // 50 Std. in der Woche, Grenze 39 → 11 Std. Mehrarbeit, davon am 31.12. 1 Std. (Dez.) und am 01.01. 10 Std. (Jan.)
+    expect(r.zeilen[0].zulagen[0].label).toMatch(/\(10 Std\./)
   })
   it('feiertagsArt', () => {
     expect(feiertagsArt('2026-12-25', '1. Weihnachtstag')).toBe('hoch')

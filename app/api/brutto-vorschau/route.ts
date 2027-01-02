@@ -45,8 +45,8 @@ export async function GET(req: NextRequest) {
     };
     const buchungsUrl = (sp: string) => `${url}/rest/v1/time_entries?select=${sp}&work_date=gte.${g.von}&work_date=lte.${g.bis}&order=work_date.asc`;
     let buchungen: ZeitBuchung[];
-    try { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours,spesen_euro'), headers); }
-    catch { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours'), headers); }
+    try { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours,start_time,end_time,spesen_euro'), headers); }
+    catch { buchungen = await leseAlleZeilen<ZeitBuchung>(buchungsUrl('id,employee_id,project_id,work_date,hours,start_time,end_time'), headers); }
 
     const [emp, wages, sonderRoh, sachRoh, abw] = await Promise.all([
       (async () => (await lies('employees?select=id,first_name,last_name,weekly_hours,tages_soll&order=last_name.asc,first_name.asc', false)) ?? lies('employees?select=id,first_name,last_name,weekly_hours&order=last_name.asc,first_name.asc'))(), // tages_soll: SQL phase-202
@@ -69,6 +69,15 @@ export async function GET(req: NextRequest) {
     const spesenJe: Record<string, number> = {};
     buchungen.forEach((b, i) => { const t = sv.jeBuchung[i]; if (t > 0) spesenJe[b.employee_id] = (spesenJe[b.employee_id] || 0) + t; });
 
+    // Für die Mehrarbeit zählen ganze Kalenderwochen: Buchungen 6 Tage vor und nach dem Monat dazu (nur wenn Mehrarbeit eingestellt ist)
+    const zuschlaege = await ladeZuschlaege();
+    let buchungenUmfeld: ZeitBuchung[] | undefined;
+    if (zuschlaege.mehrarbeit.aktiv) {
+      const tag = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+      try { buchungenUmfeld = await leseAlleZeilen<ZeitBuchung>(`${url}/rest/v1/time_entries?select=employee_id,work_date,hours&work_date=gte.${tag(g.von, -6)}&work_date=lte.${tag(g.bis, 6)}&order=work_date.asc`, headers); }
+      catch { buchungenUmfeld = undefined; }
+    }
+
     const erg = bruttoVorschau({
       monat,
       mitarbeiter: (emp as any[]).map((m) => ({ id: m.id, name: `${m.last_name}, ${m.first_name}`.trim(), weekly_hours: m.weekly_hours, tages_soll: m.tages_soll })),
@@ -77,7 +86,8 @@ export async function GET(req: NextRequest) {
       spesenJeMitarbeiter: spesenJe,
       abwesenheiten: (abw || []) as any[],
       land: (await firmaBundesland())?.code,
-      zuschlaege: await ladeZuschlaege(),
+      zuschlaege,
+      buchungenUmfeld,
     });
     return NextResponse.json({ success: true, monat, ...erg });
   } catch (err) {
