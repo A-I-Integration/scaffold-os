@@ -6,6 +6,7 @@ import {
   type UebMitarbeiter, type UebEintrag, type UebAbschnitt, type UebAbwesenheit, type WochentagKey,
 } from '@/lib/zeit-uebersicht';
 import { absenceLabel } from '@/lib/abwesenheit';
+import type { BundeslandCode } from '@/lib/feiertage';
 import { berlinDatum } from '@/lib/zeit-abschnitte';
 import { ladeExcel } from '@/lib/excel-liste';
 
@@ -27,6 +28,7 @@ export default function ZeitUebersicht({ canEdit }: { canEdit: boolean }) {
   const [abschnitte, setAbschnitte] = useState<UebAbschnitt[]>([]);
   const [abwesenheiten, setAbwesenheiten] = useState<UebAbwesenheit[]>([]);
   const [von, setVon] = useState('');
+  const [land, setLand] = useState<BundeslandCode | null>(null);
   const [bis, setBis] = useState('');
   const [auswahl, setAuswahl] = useState<string[]>([]);
   const [nurAbweichung, setNurAbweichung] = useState(false);
@@ -42,15 +44,15 @@ export default function ZeitUebersicht({ canEdit }: { canEdit: boolean }) {
       if (!j.success) throw new Error(j.error);
       setMitarbeiter((j.mitarbeiter as (UebMitarbeiter & { status?: string | null })[]).filter(m => (m.status ?? 'active') !== 'inactive'));
       setEintraege(j.eintraege); setAbschnitte(j.abschnitte); setAbwesenheiten(j.abwesenheiten);
-      setVon(j.von); setBis(j.bis); setSpalteFehlt(!!j.spalteFehlt);
+      setVon(j.von); setBis(j.bis); setSpalteFehlt(!!j.spalteFehlt); setLand(j.bundesland ?? null);
     } catch (e: any) { setFehler(e.message || 'Laden fehlgeschlagen.'); } finally { setLaedt(false); }
   }, [monat]);
   useEffect(() => { laden(); }, [laden]);
 
   const heute = berlinDatum(new Date().toISOString());
   const { tage, summen } = useMemo(
-    () => (von ? baueUebersicht({ mitarbeiter, eintraege, abschnitte, abwesenheiten, von, bis, heute, employeeIds: auswahl }, absenceLabel) : { tage: [], summen: [] }),
-    [mitarbeiter, eintraege, abschnitte, abwesenheiten, von, bis, heute, auswahl],
+    () => (von ? baueUebersicht({ mitarbeiter, eintraege, abschnitte, abwesenheiten, von, bis, heute, employeeIds: auswahl, land }, absenceLabel) : { tage: [], summen: [] }),
+    [mitarbeiter, eintraege, abschnitte, abwesenheiten, von, bis, heute, auswahl, land],
   );
   const sichtbar = useMemo(() => (nurAbweichung ? tage.filter(t => t.differenzMin !== null && t.differenzMin < 0) : tage), [tage, nurAbweichung]);
 
@@ -113,7 +115,7 @@ export default function ZeitUebersicht({ canEdit }: { canEdit: boolean }) {
       {fehler && <p className="text-sm text-red-600 mb-3">{fehler}</p>}
       <p className="text-xs text-[#6e6e73] mb-3">
         Arbeitszeit = Stempelzeit; ohne Stempelzeit zählt die eingetragene Fortbildung. Schlechtwetter wird dazugezählt. Soll = je Wochentag festgelegt (siehe unten), sonst Wochenstunden ÷ 5;
-        bei genehmigtem Urlaub, Krankheit, Schulung oder Sonstigem ist das Soll 0. Feiertage sind nicht hinterlegt.
+        bei genehmigtem Urlaub, Krankheit, Schulung oder Sonstigem ist das Soll 0. An gesetzlichen Feiertagen (Bundesland aus den Firmendaten) ist das Soll ebenfalls 0.
       </p>
 
       {laedt ? <p className="text-sm text-[#6e6e73]">Lade …</p> : (
@@ -138,7 +140,7 @@ export default function ZeitUebersicht({ canEdit }: { canEdit: boolean }) {
                 <tr key={`${t.employee_id}|${t.datum}`} className="border-t border-black/5" data-testid="uebersicht-zeile">
                   <td className="p-2">{t.name}</td>
                   <td className="p-2 whitespace-nowrap">{t.wochentag}, {datumDe(t.datum)}</td>
-                  <td className="p-2">{t.abwesenheit ?? ''}</td>
+                  <td className="p-2">{t.abwesenheit ?? ''}{t.feiertag ? <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 text-amber-800" data-testid="uebersicht-feiertag">{t.feiertag}</span> : null}</td>
                   <td className="p-2 text-right">{h(t.stempelMin)}</td>
                   <td className="p-2 text-right">{h(t.fortbildungMin)}</td>
                   <td className="p-2 text-right">{h(t.schlechtwetterMin)}</td>

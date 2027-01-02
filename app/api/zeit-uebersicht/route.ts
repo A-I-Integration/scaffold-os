@@ -2,6 +2,7 @@ import { REST_FILTER_ZEITERFASSUNG } from '@/lib/personal-planung';
 import { NextRequest, NextResponse } from 'next/server';
 import { pruefeRolle, serverErrorResponse } from '@/lib/auth';
 import { leseAlleZeilen } from '@/lib/zeit-validierung';
+import { firmaBundesland } from '@/lib/feiertage-server';
 
 // ============================================================
 // SCAFFOLD OS – Daten für die Tagesübersicht der Zeiterfassung (je Mitarbeiter und Tag)
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest) {
     // Abschnitte und Abwesenheiten: fehlt die Tabelle, bleibt die Übersicht ohne sie nutzbar.
     const abschnitte = await leseAlleZeilen<any>(`${url}/rest/v1/zeit_abschnitte?select=employee_id,work_date,art,start_time,end_time&work_date=gte.${von}&work_date=lte.${bis}&art=in.(fortbildung,schlechtwetter)&order=work_date.asc,id.asc`, headers).catch(() => []);
     const abwesenheiten = await leseAlleZeilen<any>(`${url}/rest/v1/absences?select=employee_id,start_date,end_date,type,status&start_date=lte.${bis}&end_date=gte.${von}&order=start_date.asc,id.asc`, headers).catch(() => []);
-    return NextResponse.json({ success: true, von, bis, mitarbeiter, eintraege, abschnitte, abwesenheiten, spalteFehlt });
+    return NextResponse.json({ success: true, von, bis, mitarbeiter, eintraege, abschnitte, abwesenheiten, spalteFehlt, bundesland: (await firmaBundesland())?.code ?? null });
   } catch (err) {
     return serverErrorResponse(err, 'zeit-uebersicht/GET');
   }

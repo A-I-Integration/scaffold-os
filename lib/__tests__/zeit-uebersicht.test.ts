@@ -72,3 +72,21 @@ describe('Tagesübersicht', () => {
     expect(tage.map(t => t.employee_id)).toEqual(['k'])
   })
 })
+
+describe('Tagesübersicht: Feiertage', () => {
+  // 2026-05-01 = Freitag (Tag der Arbeit)
+  const m = { ...kunz }
+  const e = { mitarbeiter: [m], eintraege: [] as any[], abschnitte: [] as any[], abwesenheiten: [] as any[], von: '2026-05-01', bis: '2026-05-08', heute: '2026-05-20' }
+  it('Feiertag ohne Daten wird nicht als „nichts erfasst“ aufgeführt', () => {
+    const { tage } = baueUebersicht(e)
+    expect(tage.find((t) => t.datum === '2026-05-01')).toBeUndefined()
+    expect(tage.find((t) => t.datum === '2026-05-04')!.leer).toBe(true)
+  })
+  it('Feiertag mit Arbeit: Soll 0, Differenz = Summe, Name gesetzt', () => {
+    const { tage } = baueUebersicht({ ...e, eintraege: [{ employee_id: 'u', work_date: '2026-05-01', hours: 5 }] })
+    const t = tage.find((x) => x.datum === '2026-05-01')!
+    expect(t.feiertag).toBe('Tag der Arbeit')
+    expect(t.sollMin).toBe(0)
+    expect(t.differenzMin).toBe(300)
+  })
+})

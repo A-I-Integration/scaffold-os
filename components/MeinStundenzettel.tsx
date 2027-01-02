@@ -11,7 +11,7 @@ import { fmtSaldo } from '@/lib/zeitkonto'
 // ============================================================
 
 interface Tag {
-  datum: string; ist_min: number; soll_min: number; saldo_min: number; laeuft: boolean; abwesenheit: string | null
+  datum: string; ist_min: number; soll_min: number; saldo_min: number; laeuft: boolean; abwesenheit: string | null; feiertag?: string | null
   buchungen: { id: string; von: string | null; bis: string | null; netto_h: number; pause_min: number; fahrzeit_min: number; baustelle: string | null; notiz: string | null }[]
   abschnitte: { id: string; art: string; von: string | null; bis: string | null; baustelle: string | null; notiz: string | null }[]
 }
@@ -68,7 +68,7 @@ export default function MeinStundenzettel({ employeeId }: { employeeId: string }
             {daten.tage.map((t) => (
               <div key={t.datum} className="p-3" data-testid="mein-stundenzettel-tag">
                 <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                  <span className="font-semibold">{tagText(t.datum)}{t.laeuft ? <span className="ml-2 text-xs text-emerald-700">heute</span> : null}{t.abwesenheit ? <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-blue-50 text-blue-800">{ABW[t.abwesenheit] ?? 'Abwesend'}</span> : null}</span>
+                  <span className="font-semibold">{tagText(t.datum)}{t.laeuft ? <span className="ml-2 text-xs text-emerald-700">heute</span> : null}{t.feiertag ? <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-50 text-amber-800" data-testid="mein-stundenzettel-feiertag">{t.feiertag}</span> : null}{t.abwesenheit ? <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-blue-50 text-blue-800">{ABW[t.abwesenheit] ?? 'Abwesend'}</span> : null}</span>
                   <span className="text-sm tabular-nums">{hm(t.ist_min)} h{t.soll_min > 0 ? <span className="text-[#6e6e73]"> von {hm(t.soll_min)}</span> : null}{daten.aktiv && !t.laeuft && (t.soll_min > 0 || t.ist_min > 0) ? <b className={`ml-2 ${farbe(t.saldo_min)}`}>{fmtSaldo(t.saldo_min)}</b> : null}</span>
                 </div>
                 {t.buchungen.map((b) => (
@@ -86,7 +86,7 @@ export default function MeinStundenzettel({ employeeId }: { employeeId: string }
               </div>
             ))}
           </div>
-          <p className="text-[11px] text-[#86868b]">Soll = {daten.wochenstunden} Wochenstunden ÷ 5 je Werktag. Genehmigter Urlaub und Krankheit zählen ohne Minus. Feiertage sind nicht hinterlegt.{daten.aktiv ? ` Arbeitszeitkonto seit ${daten.konto_start?.split('-').reverse().join('.')}, Ausgleichszeitraum bis ${daten.ausgleich_bis?.split('-').reverse().join('.')} (höchstens 12 Monate). Plus und Minus gehören monatlich auf die Lohnabrechnung.` : ''}</p>
+          <p className="text-[11px] text-[#86868b]">Soll = {daten.wochenstunden} Wochenstunden ÷ 5 je Werktag. Genehmigter Urlaub und Krankheit zählen ohne Minus. Gesetzliche Feiertage (nach Bundesland der Firma) haben Soll 0; wer arbeitet, bekommt die Stunden als Plus.{daten.aktiv ? ` Arbeitszeitkonto seit ${daten.konto_start?.split('-').reverse().join('.')}, Ausgleichszeitraum bis ${daten.ausgleich_bis?.split('-').reverse().join('.')} (höchstens 12 Monate). Plus und Minus gehören monatlich auf die Lohnabrechnung.` : ''}</p>
         </>
       )}
     </section>
