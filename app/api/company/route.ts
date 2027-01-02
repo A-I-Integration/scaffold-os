@@ -12,6 +12,7 @@ import { normalisiereBonitaetEinstellungen, pruefeBonitaetEinstellungen } from '
 import { kiCacheLeeren, kiSpalteFehlt } from '@/lib/ki-schalter';
 import { externeDiensteSpalteFehlt, normalisiereExterneDienste, pruefeExterneDienste } from '@/lib/externe-dienste';
 import { externeDiensteCacheLeeren } from '@/lib/externe-dienste-server';
+import { erechnungSpalteFehlt } from '@/lib/e-rechnung-pflicht';
 import { normalisiereSichtbarkeit, pruefeSichtbarkeit, sichtbarkeitSpalteFehlt } from '@/lib/sichtbarkeit';
 import { bereichAusgeblendet, sichtbarkeitCacheLeeren } from '@/lib/sichtbarkeit-server';
 
@@ -132,6 +133,8 @@ export async function POST(req: NextRequest) {
       'externe_dienste',
       // Sichtbarkeit je Betrieb: welche Rolle welchen Bereich nicht sieht (phase-244)
       'sichtbarkeit',
+      // E-Rechnung: Gesamtumsatz 2026 über 800.000 €? (phase-245)
+      'erechnung_ueber_grenze',
     ];
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of allowed) {
@@ -151,6 +154,7 @@ export async function POST(req: NextRequest) {
       if (fehler) return NextResponse.json({ success: false, error: fehler }, { status: 400 });
       patch.externe_dienste = normalisiereExterneDienste(patch.externe_dienste);
     }
+    if ('erechnung_ueber_grenze' in patch && patch.erechnung_ueber_grenze !== null && typeof patch.erechnung_ueber_grenze !== 'boolean') return NextResponse.json({ success: false, error: 'E-Rechnung: erlaubt sind ja, nein oder nicht festgelegt.' }, { status: 400 });
     if ('sichtbarkeit' in patch && patch.sichtbarkeit !== null) {
       const fehler = pruefeSichtbarkeit(patch.sichtbarkeit);
       if (fehler) return NextResponse.json({ success: false, error: fehler }, { status: 400 });
@@ -189,6 +193,9 @@ export async function POST(req: NextRequest) {
     }
     if (!erg.ok && externeDiensteSpalteFehlt(erg.text)) {
       return NextResponse.json({ success: false, error: 'Die Einstellung für externe Dienste konnte nicht gespeichert werden: bitte phase-243-externe-dienste.sql in Supabase ausführen.' }, { status: 409 });
+    }
+    if (!erg.ok && erechnungSpalteFehlt(erg.text)) {
+      return NextResponse.json({ success: false, error: 'Die E-Rechnung-Einstellung konnte nicht gespeichert werden: bitte phase-245-e-rechnung.sql in Supabase ausführen.' }, { status: 409 });
     }
     if (!erg.ok && sichtbarkeitSpalteFehlt(erg.text)) {
       return NextResponse.json({ success: false, error: 'Die Sichtbarkeits-Einstellung konnte nicht gespeichert werden: bitte phase-244-sichtbarkeit.sql in Supabase ausführen.' }, { status: 409 });

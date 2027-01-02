@@ -7,6 +7,7 @@ import BonitaetEinstellungenForm from '@/components/einstellungen/BonitaetEinste
 import KiEinstellungen from '@/components/einstellungen/KiEinstellungen';
 import ExterneDiensteEinstellungen from '@/components/einstellungen/ExterneDiensteEinstellungen';
 import SichtbarkeitEinstellungen from '@/components/einstellungen/SichtbarkeitEinstellungen';
+import ERechnungEinstellungen from '@/components/einstellungen/ERechnungEinstellungen';
 import ZahlungsbedingungenEinstellungen from '@/components/ZahlungsbedingungenEinstellungen';
 import BetriebsferienEinstellungen from '@/components/BetriebsferienEinstellungen';
 
@@ -342,6 +343,7 @@ export default function EinstellungenPage() {
         {/* ─── Nummernkreise ─── */}
         <div className={tab === 'zahlungen' ? '' : 'hidden'} data-testid="einstellungen-bereich-zahlungen">
           {!loading && !error && <ZahlungsbedingungenEinstellungen />}
+          {!loading && !error && <ERechnungEinstellungen />}
         </div>
         <div className={tab === 'angebote' ? '' : 'hidden'} data-testid="einstellungen-bereich-angebote">
           {!loading && !error && <NummernkreiseEinstellungen />}

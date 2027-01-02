@@ -2186,6 +2186,7 @@ CREATE TABLE public.company_settings (
     bonitaet_einstellungen jsonb,
     externe_dienste jsonb,
     sichtbarkeit jsonb,
+    erechnung_ueber_grenze boolean,
     CONSTRAINT company_settings_default_skonto_prozent_check CHECK (((default_skonto_prozent >= (0)::numeric) AND (default_skonto_prozent <= (20)::numeric))),
     CONSTRAINT company_settings_default_skonto_tage_check CHECK (((default_skonto_tage >= 0) AND (default_skonto_tage <= 60))),
     CONSTRAINT company_settings_default_zahlungsziel_tage_check CHECK (((default_zahlungsziel_tage >= 0) AND (default_zahlungsziel_tage <= 120))),
