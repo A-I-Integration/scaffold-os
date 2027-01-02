@@ -158,6 +158,20 @@ export const HANDBUCH_THEMEN: HandbuchThema[] = [
     bilder: [{ datei: 'regieberichte.jpg', alt: 'Seite Regieberichte', text: 'Seite „Regieberichte“: erst die Baustelle suchen und wählen.' }],
   },
   {
+    id: 'bautagebuch', titel: 'Bautagebuch: den Tag eintragen', kurz: 'Wetter, Anwesende und Arbeiten des Tages festhalten.',
+    schritte: [
+      'Öffne im Menü „Bautagebuch“ (unter „3 Baustellen & Betrieb“).',
+      'Wähle im Feld „Baustelle“ die richtige Baustelle. Mit „Baustelle suchen“ findest du sie schneller.',
+      'Tippe auf „Heute eintragen“. Für einen anderen Tag tippe in der Liste auf den Tag oder wähle ein Datum.',
+      'Wähle das „Wetter“ und trage die „Temperatur“ ein.',
+      'Trage bei „Anwesende“ die Namen ein und tippe auf „Dazu“. Mit „Vom letzten Eintrag“ übernimmst du die Namen vom letzten Tag.',
+      'Schreibe bei „Ausgeführte Arbeiten“, was heute gemacht wurde.',
+      'Unter „Weitere Angaben“ stehen Besonderheiten, Behinderungen und Fotos. Tippe dann auf „Speichern“.',
+      'Mit „PDF“ oben druckst du das Bautagebuch der Baustelle aus. Mit dem Haken „mit Fotos“ kommen die Bilder der letzten 25 Tage dazu.',
+    ],
+    hinweis: 'Es gibt einen Eintrag je Baustelle und Tag. Öffnest du einen Tag noch einmal, änderst du den vorhandenen Eintrag. Löschen dürfen nur Administrator, Disposition und Bauleitung.',
+  },
+  {
     id: 'aufmass', titel: 'Aufmaß: die sechs Schritte', kurz: 'Ein Gebäude erfassen, damit das Büro ein Angebot machen kann.',
     schritte: [
       'Öffne im Menü „2 Technik & Planung“ und tippe auf „Aufmaß“.',

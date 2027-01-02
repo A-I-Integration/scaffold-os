@@ -33,7 +33,7 @@ const knopfHaupt = 'px-3 py-1.5 rounded-lg bg-[#e8590c] text-white text-xs font-
 const STATUS_FARBE: Record<RegieStatus, string> = { entwurf: 'bg-black/5 text-[#424245]', unterschrieben: 'bg-green-100 text-green-800', versendet: 'bg-amber-100 text-amber-800', zurueck: 'bg-green-100 text-green-800' };
 
 /** Foto im Browser verkleinern (JPEG, längste Seite 1100 px), damit der Bericht klein bleibt. */
-async function fotoVerkleinern(datei: File): Promise<string> {
+export async function fotoVerkleinern(datei: File): Promise<string> {
   const url = URL.createObjectURL(datei);
   try {
     const img = await new Promise<HTMLImageElement>((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error('Bild nicht lesbar')); i.src = url; });
