@@ -7,6 +7,8 @@ import { protokolliereVersand, type VersandProtokollEingabe } from '@/lib/versan
 import { sperreFuerExterneVerwendung, markiereVersandFehler, pruefeProjektnummerImDokument, projektIdZuRechnung, FEHLVERSAND_NICHT_PROTOKOLLIERT, SperreFehler } from '@/lib/cad/projektnummer-sperre';
 import { mailClient, mailVersandMoeglich } from '@/lib/mail-versand';
 import { ladeProjektAnlagen } from '@/lib/projekt-anlage';
+import { bewertePdfVersandFuerRechnung } from '@/lib/e-rechnung-pflicht-server';
+import { pdfErlaubt } from '@/lib/e-rechnung-pflicht';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 
@@ -28,7 +30,7 @@ export async function POST(req: Request) {
       }, { status: 503 });
     }
 
-    const { to, projectName, projectId, pdfBase64, customerName, type, invoiceNumber, grossAmount, dueDate, projektnummer, format, xmlBase64, vorabFehler, absender_id } = await req.json();
+    const { to, projectName, projectId, pdfBase64, customerName, type, invoiceNumber, grossAmount, dueDate, projektnummer, format, xmlBase64, vorabFehler, absender_id, pdfZustimmung } = await req.json();
     if (!to || !projectName) {
       return NextResponse.json({ error: 'Empfänger und Projektname erforderlich' }, { status: 400 });
     }
@@ -46,6 +48,16 @@ export async function POST(req: Request) {
     if (typeof vorabFehler === 'string' && vorabFehler && protokollKontext) {
       await protokolliereVersand({ ...protokollKontext, status: 'fehlgeschlagen', error: vorabFehler });
       return NextResponse.json({ success: false, error: vorabFehler }, { status: 422 });
+    }
+
+    // E-Rechnung: „nur PDF“ ist an inländische Geschäftskunden je nach Jahr und Betrieb gesperrt oder nur mit Zustimmung des Kunden erlaubt (UStG § 27 Abs. 38)
+    if (mailType === 'rechnung' && format === 'pdf') {
+      const pflicht = await bewertePdfVersandFuerRechnung(invoiceNumber ? String(invoiceNumber) : null);
+      if (!pdfErlaubt(pflicht, pdfZustimmung === true)) {
+        const text = pflicht.fall === 'zustimmung' ? 'Für den Versand als PDF ist die Zustimmung des Kunden nötig. ' + pflicht.text : pflicht.text;
+        if (protokollKontext) await protokolliereVersand({ ...protokollKontext, status: 'fehlgeschlagen', error: text });
+        return NextResponse.json({ success: false, error: text + ' Es wurde nichts versendet.' }, { status: 422 });
+      }
     }
 
     // Anlagen zum Angebot (z. B. Fremdangebote): vor der Sperre lesen, damit eine unlesbare Anlage keine Projektnummer verbraucht

@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useCallback, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import AbsenderWahl from '@/components/AbsenderWahl';
 import { X, Send, Eye, Paperclip, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { WIN } from '@/components/win/Win';
 import { generateInvoicePDF, fmtDate, fmtEur, type Invoice } from '@/lib/invoice-pdf';
 import { versendeRechnung, istGueltigeEmailAdresse, belegBezeichnung, FORMAT_LABEL, type VersandErgebnis } from '@/lib/rechnung-versand-dienst';
 import type { VersandFormat } from '@/lib/invoice-pdf';
+import type { PflichtFall } from '@/lib/e-rechnung-pflicht';
 
 // ============================================================
 // SCAFFOLD OS – ein Versand-Dialog für Rechnungen (Faktura F3)
@@ -23,6 +24,19 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
   const [fehler, setFehler] = useState<string | null>(null);
   const [ergebnis, setErgebnis] = useState<VersandErgebnis | null>(null);
   const [format, setFormat] = useState<VersandFormat>('zugferd');
+  // E-Rechnungspflicht: darf diese Rechnung als „nur PDF“ raus? (frei / nur mit Zustimmung des Kunden / gesperrt / noch nicht festgelegt)
+  const [pflicht, setPflicht] = useState<{ fall: PflichtFall; text: string } | null>(null);
+  const [zustimmung, setZustimmung] = useState(false);
+  useEffect(() => {
+    let a = true;
+    fetch(`/api/e-rechnung-pflicht?invoice_number=${encodeURIComponent(rechnung.invoice_number)}`)
+      .then((r) => r.json())
+      .then((j) => { if (a) setPflicht(j?.success ? { fall: j.fall, text: String(j.text || '') } : { fall: 'unbekannt', text: 'Die E-Rechnungspflicht konnte nicht geprüft werden. „Nur PDF“ ist gesperrt.' }); })
+      .catch(() => { if (a) setPflicht({ fall: 'unbekannt', text: 'Die E-Rechnungspflicht konnte nicht geprüft werden. „Nur PDF“ ist gesperrt.' }); });
+    return () => { a = false; };
+  }, [rechnung.invoice_number]);
+  const pdfGesperrt = !pflicht || pflicht.fall === 'verboten' || pflicht.fall === 'unbekannt';
+  const zustimmungFehlt = format === 'pdf' && pflicht?.fall === 'zustimmung' && !zustimmung;
   const art = belegBezeichnung(rechnung.invoice_type);
   const gueltig = istGueltigeEmailAdresse(an);
 
@@ -32,10 +46,10 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
   }
 
   async function senden() {
-    if (!gueltig || laeuft) return;
+    if (!gueltig || laeuft || zustimmungFehlt) return;
     setLaeuft(true); setFehler(null);
     try {
-      const erg = await versendeRechnung(rechnung, an, { format });
+      const erg = await versendeRechnung(rechnung, an, { format, pdfZustimmung: format === 'pdf' && pflicht?.fall === 'zustimmung' && zustimmung });
       setErgebnis(erg);
       onVersuch?.(erg);
     } catch (err) {
@@ -87,11 +101,22 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
                 ['xrechnung', 'Reine XML-Rechnung (Behörden, öffentliche Auftraggeber). Braucht die Leitweg-ID des Kunden; die PDF liegt als Lesekopie bei.'],
                 ['pdf', 'Normale PDF ohne E-Rechnung-Daten. Nur wählen, wenn der Kunde keine E-Rechnung braucht.'],
               ] as [VersandFormat, string][]).map(([k, t]) => (
-                <label key={k} className="flex items-start gap-2 cursor-pointer">
-                  <input type="radio" name="versand-format" value={k} checked={format === k} onChange={() => setFormat(k)} className="mt-1" />
+                <label key={k} className={`flex items-start gap-2 ${k === 'pdf' && pdfGesperrt ? 'opacity-60' : 'cursor-pointer'}`}>
+                  <input type="radio" name="versand-format" value={k} checked={format === k} disabled={k === 'pdf' && pdfGesperrt} onChange={() => setFormat(k)} className="mt-1" data-testid={`versand-format-${k}`} />
                   <span><span className="font-medium">{FORMAT_LABEL[k]}</span><span className="block" style={{ color: WIN.textGedaempft }}>{t}</span></span>
                 </label>
               ))}
+              {pflicht && pflicht.fall !== 'frei' && (
+                <div className="rounded-lg p-2.5 text-[12px] space-y-2" style={{ background: pflicht.fall === 'zustimmung' ? '#fff4e5' : '#fdecea', color: pflicht.fall === 'zustimmung' ? '#a65300' : '#b42318' }} data-testid="versand-pflicht-hinweis">
+                  <p className="flex items-start gap-1.5"><AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" /><span>{pflicht.text}</span></p>
+                  {pflicht.fall === 'zustimmung' && (
+                    <label className="flex items-start gap-2 cursor-pointer" style={{ color: WIN.text }}>
+                      <input type="checkbox" className="mt-0.5" checked={zustimmung} onChange={(e) => setZustimmung(e.target.checked)} data-testid="versand-pdf-zustimmung" />
+                      <span>Der Kunde hat zugestimmt, die Rechnung als PDF per E-Mail zu erhalten. (Gilt nur für „Nur PDF“.)</span>
+                    </label>
+                  )}
+                </div>
+              )}
               <p style={{ color: WIN.textGedaempft }}>Lässt sich die gewählte E-Rechnung nicht erzeugen, wird <strong>nichts</strong> versendet und der Grund steht hier.</p>
             </fieldset>
 
@@ -99,7 +124,7 @@ export function RechnungVersendenDialog({ rechnung, vorschlag, onClose, onVersuc
 
             <div className="flex gap-2">
               <button onClick={vorschau} className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold" style={{ borderColor: WIN.rand }}><Eye className="h-4 w-4" /> Vorschau</button>
-              <button onClick={senden} disabled={!gueltig || laeuft} className="ml-auto flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: WIN.akzent }}>
+              <button onClick={senden} disabled={!gueltig || laeuft || zustimmungFehlt} className="ml-auto flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: WIN.akzent }}>
                 {laeuft ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {laeuft ? 'Wird gesendet …' : 'Jetzt senden'}
               </button>
             </div>

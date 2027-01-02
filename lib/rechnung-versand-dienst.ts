@@ -19,6 +19,8 @@ export interface VersandOptionen {
   faelligText?: string;
   /** Standard: ZUGFeRD (strikt) */
   format?: VersandFormat;
+  /** Nur bei „Nur PDF“: der Kunde hat der Rechnung als PDF per E-Mail zugestimmt (nötig, wenn die Übergangsregel gilt) */
+  pdfZustimmung?: boolean;
 }
 
 export const FORMAT_LABEL: Record<VersandFormat, string> = { zugferd: 'PDF mit E-Rechnung (ZUGFeRD)', xrechnung: 'XRechnung (XML)', pdf: 'Nur PDF (ohne E-Rechnung)' };
@@ -66,6 +68,7 @@ export async function versendeRechnung(inv: Invoice, an: string, optionen: Versa
       pdfBase64,
       xmlBase64,
       format,
+      ...(format === 'pdf' && optionen.pdfZustimmung ? { pdfZustimmung: true } : {}),
       projektnummer: projektnummer || undefined,
       // Auswahl „Senden von“ im Dialog; ohne Auswahl gilt die Zuordnung aus „E-Mail → Versand“
       ...absenderFeld('rechnung'),

@@ -30,6 +30,8 @@ vi.mock('@/lib/supabase/server', () => ({
 }))
 vi.mock('@/lib/angebot-annahme', () => ({ beiAngebotsannahmeSicher: async () => {} }))
 vi.mock('@/lib/auto-tour', () => ({ fahrtNachholenSicher: async () => {} }))
+// Diese Prüfung gilt dem Rechnungsablauf, nicht der E-Rechnungspflicht (die hat eigene Tests: lib/__tests__/e-rechnung-pflicht.test.ts)
+vi.mock('@/lib/e-rechnung-pflicht-server', () => ({ bewertePdfVersandFuerRechnung: async () => ({ fall: 'frei', text: '' }) }))
 let mailErgebnis: () => Promise<{ data?: { id: string }; error?: { message: string } }> = async () => ({ data: { id: 're_1' } })
 vi.mock('resend', () => ({ Resend: class { emails = { send: () => mailErgebnis() } } }))
 
