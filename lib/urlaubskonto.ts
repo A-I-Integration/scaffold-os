@@ -8,10 +8,12 @@
 //    Ohne erfassten Eintritt gilt das volle Jahr. Gerundet wird auf halbe Tage, oder (Einstellung des Betriebs) auf ganze Tage nach unten:
 //    bei 30 Tagen stehen dann Ende Januar 2, Ende Februar 5, Ende März 7 Tage zu usw. Wartezeit ist nicht abgebildet.
 //  • Resturlaub aus dem Vorjahr (Übertrag) steht ab dem 1. Januar des Jahres voll zur Verfügung und wird zum anteiligen Anspruch addiert.
-//  • Urlaubstage = Arbeitstage Montag bis Freitag ohne gesetzliche Feiertage in NRW.
+//  • Urlaubstage = Arbeitstage Montag bis Freitag ohne gesetzliche Feiertage des Bundeslands des Betriebs (aus der PLZ der Firmendaten; ohne Angabe NRW).
 //  • Reihenfolge: Urlaubstage werden nach Datum aufgebraucht. Ein Tag ist bezahlt, wenn der bis zu diesem Tag (Monat) zustehende
 //    Anspruch noch reicht, sonst unbezahlt. Genehmigte und beantragte Urlaube zählen; abgelehnte nicht.
 // ============================================================
+
+import { feiertageFuer, type BundeslandCode } from './feiertage'
 
 export type Tag = string // JJJJ-MM-TT
 
@@ -29,17 +31,13 @@ function ostern(jahr: number): Tag {
   return `${jahr}-${String(monat).padStart(2, '0')}-${String(tag).padStart(2, '0')}`
 }
 
-/** Gesetzliche Feiertage in Nordrhein-Westfalen. */
+/** Gesetzliche Feiertage in Nordrhein-Westfalen (gleich wie feiertageFuer(jahr, 'NW'), siehe lib/feiertage.ts). */
 export function feiertageNrw(jahr: number): Set<Tag> {
-  const o = ostern(jahr)
-  return new Set<Tag>([
-    `${jahr}-01-01`, plus(o, -2), plus(o, 1), `${jahr}-05-01`, plus(o, 39), plus(o, 50), plus(o, 60),
-    `${jahr}-10-03`, `${jahr}-11-01`, `${jahr}-12-25`, `${jahr}-12-26`,
-  ])
+  return new Set<Tag>(feiertageFuer(jahr, 'NW').keys())
 }
 
-/** Arbeitstage (Mo–Fr, ohne Feiertage) von bis einschließlich, als Liste. */
-export function arbeitstage(von: Tag, bis: Tag, extraFrei?: Set<Tag>): Tag[] {
+/** Arbeitstage (Mo–Fr, ohne Feiertage des Bundeslands; ohne Angabe NRW) von bis einschließlich, als Liste. */
+export function arbeitstage(von: Tag, bis: Tag, extraFrei?: Set<Tag>, land: BundeslandCode = 'NW'): Tag[] {
   const aus: Tag[] = []
   if (bis < von) return aus
   const feiertage = new Map<number, Set<Tag>>()
@@ -47,7 +45,7 @@ export function arbeitstage(von: Tag, bis: Tag, extraFrei?: Set<Tag>): Tag[] {
     const wt = utc(t).getUTCDay()
     if (wt === 0 || wt === 6) continue
     const j = Number(t.slice(0, 4))
-    if (!feiertage.has(j)) feiertage.set(j, feiertageNrw(j))
+    if (!feiertage.has(j)) feiertage.set(j, new Set<Tag>(feiertageFuer(j, land).keys()))
     if (!feiertage.get(j)!.has(t) && !extraFrei?.has(t)) aus.push(t)
   }
   return aus
@@ -78,6 +76,8 @@ export interface KontoEingabe {
   eintritt?: Tag | null
   austritt?: Tag | null
   kalender?: KalenderEintrag[]
+  /** Bundesland für die gesetzlichen Feiertage; ohne Angabe Nordrhein-Westfalen (wie bisher). */
+  land?: BundeslandCode | null
 }
 
 /** Alle Kalendertage von bis einschließlich. */
@@ -94,7 +94,7 @@ export function kalenderTage(k: KontoEingabe): { frei: Set<Tag>; betrieb: Set<Ta
   for (const e of kal.filter(x => x.art === 'feiertag')) for (const t of tageVonBis(e.von, e.bis)) frei.add(t)
   const betrieb = new Set<Tag>()
   for (const e of kal.filter(x => x.art === 'betriebsferien')) {
-    for (const t of arbeitstage(e.von, e.bis, frei)) {
+    for (const t of arbeitstage(e.von, e.bis, frei, k.land ?? 'NW')) {
       if (k.eintritt && t < k.eintritt) continue
       if (k.austritt && t > k.austritt) continue
       betrieb.add(t)
@@ -151,7 +151,7 @@ const BETRIEBSFERIEN = '__betriebsferien__'
 function verteile(k: KontoEingabe, urlaube: UrlaubAbwesenheit[]): TagErgebnis[] {
   const { frei, betrieb } = kalenderTage(k)
   const tage: { tag: Tag; id: string }[] = []
-  for (const a of urlaube.filter(zaehlt)) for (const t of arbeitstage(a.start_date, a.end_date, frei)) if (!betrieb.has(t)) tage.push({ tag: t, id: a.id })
+  for (const a of urlaube.filter(zaehlt)) for (const t of arbeitstage(a.start_date, a.end_date, frei, k.land ?? 'NW')) if (!betrieb.has(t)) tage.push({ tag: t, id: a.id })
   for (const t of betrieb) tage.push({ tag: t, id: BETRIEBSFERIEN })
   tage.sort((x, y) => (x.tag < y.tag ? -1 : x.tag > y.tag ? 1 : x.id === BETRIEBSFERIEN ? -1 : 1))
   const verbraucht = new Map<number, number>()
@@ -204,7 +204,7 @@ export function urlaubsVorschau(k: KontoEingabe, urlaube: UrlaubAbwesenheit[], v
   const alle = [...urlaube.filter(a => a.id !== '__neu__'), { id: '__neu__', start_date: von, end_date: bis, status: 'pending' }]
   const z = summiere(verteile(k, alle), '__neu__')
   const { frei, betrieb } = kalenderTage(k)
-  const inBf = arbeitstage(von, bis, frei).filter(t => betrieb.has(t)).length
+  const inBf = arbeitstage(von, bis, frei, k.land ?? 'NW').filter(t => betrieb.has(t)).length
   const t = (n: number) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`
   const bfText = inBf > 0 ? ` ${t(inBf)} liegen in den Betriebsferien und werden dort schon abgezogen.` : ''
   const hinweis = (z.tage === 0
