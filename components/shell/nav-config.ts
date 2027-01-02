@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, Ruler, Sparkles, Box, FileText, Handshake, Euro, Mail, CalendarClock, CalendarDays, CalendarCheck,
   Truck, Timer, Navigation, ClipboardList, ClipboardCheck, Warehouse, TrendingUp, BookOpen, KeyRound, Settings, Database,
   Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2, BookOpenCheck, ListChecks, HardHat,
-  PackageCheck, ShoppingCart, FileCheck, BarChart3, Factory, LifeBuoy, Megaphone,
+  PackageCheck, ShoppingCart, FileCheck, BarChart3, Factory, LifeBuoy, Megaphone, FileSignature,
 } from 'lucide-react'
 
 // ============================================================
@@ -121,6 +121,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
   {
     key: 'verwaltung', nummer: 7, label: 'Verwaltung',
     eintraege: [
+      { href: '/vertraege', label: 'Verträge', icon: FileSignature, roles: BUERO, stichwoerter: 'vertrag verträge vertragsverwaltung kündigung kündigungsfrist laufzeit verlängerung wartungsvertrag rahmenvertrag leasing versicherung' },
       { href: '/fahrzeuge', label: 'Prüfungen & Fristen', icon: CalendarCheck, roles: BUERO, stichwoerter: 'fahrzeuge tüv uvv frist prüfung' },
       { href: '/datenimport', label: 'Datenimport', icon: Upload, roles: BUERO },
       { href: '/einstellungen/dokumente', label: 'Dokumente', icon: FileText, roles: ['admin'], stichwoerter: 'dokumenten-maker briefpapier logo fußzeile agb rechnung angebot layout vorlage briefkopf rückseite belegvorlage auftragsbestätigung pdf hochladen zahlungsbedingungen zahlungsziel skonto' },

@@ -21,6 +21,10 @@
       "schedule": "45 6 * * *"
     },
     {
+      "path": "/api/cron/vertrag-fristen",
+      "schedule": "50 6 * * *"
+    },
+    {
       "path": "/api/cron/personal-fristen",
       "schedule": "15 7 * * *"
     },
