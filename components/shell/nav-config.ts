@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, Ruler, Sparkles, Box, FileText, Handshake, Euro, Mail, CalendarClock, CalendarDays, CalendarCheck,
   Truck, Timer, Navigation, ClipboardList, ClipboardCheck, Warehouse, TrendingUp, BookOpen, KeyRound, Settings, Database,
   Upload, Inbox, Scale, HelpCircle, ShieldCheck, Triangle, Receipt, FilePlus2, BookOpenCheck, ListChecks, HardHat,
-  PackageCheck, ShoppingCart, FileCheck, BarChart3, Factory,
+  PackageCheck, ShoppingCart, FileCheck, BarChart3, Factory, LifeBuoy,
 } from 'lucide-react'
 
 // ============================================================
@@ -53,6 +53,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/ausschreibungen', label: 'Ausschreibungsmanagement', icon: FileText, roles: ['admin', 'disponent'], stichwoerter: 'ausschreibung vergabe elvis öffentliche ausschreibung formblatt gaeb lv leistungsverzeichnis x83 x84 angebotsfrist submission' },
       { href: '/kunden', label: 'Kunden & Adressen', icon: Users, roles: BUERO },
       { href: '/telefon', label: 'Telefon', icon: Phone, roles: BUERO, stichwoerter: 'anruf anrufe rückruf telefonassistent anrufer' },
+      { href: '/tickets', label: 'Tickets & Störungen', icon: LifeBuoy, roles: BUERO, stichwoerter: 'ticket tickets störung stoerung reklamation schaden beschwerde meldung helpdesk' },
       { href: '/auftragsliste', label: 'Projekte', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge anfragen angebote projekte liste faktura vorhaltung status offen' },
       { href: '/meine-email', label: 'E-Mail', icon: Mail, stichwoerter: 'meine e-mail mail postfach nachrichten' },
     ],

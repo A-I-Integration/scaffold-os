@@ -38,6 +38,7 @@ const ROLE_ACCESS: Record<string, string[]> = {
   '/cad':              ['admin', 'disponent', 'bauleiter'],
   '/kunden':           ['admin', 'disponent'],
   '/telefon':          ['admin', 'disponent'],  // Telefon (Anrufe); gleiche Rollen wie /api/telefon
+  '/tickets':          ['admin', 'disponent'],  // Tickets & Störungen; gleiche Rollen wie /api/tickets
   '/arbeitsschutz':    ['admin', 'disponent'],
   '/rechnungen':       ['admin', 'disponent'],
   '/zahlungsabgleich': ['admin', 'disponent'],
