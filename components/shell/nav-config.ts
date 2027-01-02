@@ -55,6 +55,7 @@ export const NAV_GRUPPEN: NavGruppe[] = [
       { href: '/telefon', label: 'Telefon', icon: Phone, roles: BUERO, stichwoerter: 'anruf anrufe rückruf telefonassistent anrufer' },
       { href: '/tickets', label: 'Tickets & Störungen', icon: LifeBuoy, roles: BUERO, stichwoerter: 'ticket tickets störung stoerung reklamation schaden beschwerde meldung helpdesk' },
       { href: '/newsletter', label: 'Newsletter', icon: Megaphone, roles: BUERO, stichwoerter: 'newsletter rundmail marketing kunden mail abmelden einwilligung' },
+      { href: '/terminanfragen', label: 'Terminanfragen', icon: CalendarCheck, roles: BUERO, stichwoerter: 'terminanfragen terminbuchung lead leads interessent interessenten beratung termin übernehmen' },
       { href: '/auftragsliste', label: 'Projekte', icon: ClipboardList, roles: BUERO, stichwoerter: 'auftragsliste aufträge anfragen angebote projekte liste faktura vorhaltung status offen' },
       { href: '/meine-email', label: 'E-Mail', icon: Mail, stichwoerter: 'meine e-mail mail postfach nachrichten' },
     ],
